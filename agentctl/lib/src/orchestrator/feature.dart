@@ -77,9 +77,11 @@ Future<GateResult> featureStart(
   final spec = Plan.dirOf(topic);
   if (!wtWs.exists('$spec/requirements.md')) {
     if (ws.exists('$spec/requirements.md')) {
-      _copyDir(ws.abs(spec), wtWs.abs(spec));
+      final moved = await moveSpec(ws, wtWs, spec);
       say(
-        '✔ copied $spec from ${ws.root} (the original stays; delete it there when you like)',
+        moved
+            ? '✔ moved $spec in from ${ws.root}'
+            : '✔ copied $spec from ${ws.root} (it is tracked there, so it stays)',
       );
     } else {
       final r = await ws.run('dart', [
@@ -220,6 +222,17 @@ String dummyEnv(String example, String envDart) {
     }
   }
   return '${out.join('\n')}\n';
+}
+
+/// Copies the spec at [dir] from the main checkout into the worktree, then
+/// deletes the original unless git tracks it, so a draft can't be committed
+/// to `dev` or drift from the worktree's copy. True when it was deleted.
+Future<bool> moveSpec(Workspace from, Workspace to, String dir) async {
+  _copyDir(from.abs(dir), to.abs(dir));
+  final tracked = await from.run('git', ['ls-files', '--', dir]);
+  if (tracked.stdout.trim().isNotEmpty) return false;
+  Directory(from.abs(dir)).deleteSync(recursive: true);
+  return true;
 }
 
 void _copyDir(String from, String to) {

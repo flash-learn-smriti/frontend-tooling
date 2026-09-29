@@ -20,7 +20,7 @@ Why each step exists: [[planning]] (the rules) and [[agentic_workflow]] (the des
 
 ```mermaid
 flowchart TD
-    A["1 · Spec<br/>just spec"] --> B["2 · Worktree<br/>just feature-start"]
+    A["1 · Worktree<br/>just feature-start"] --> B["2 · Spec<br/>requirements.md"]
     B --> C["3 · Plan<br/>/plan-feature"]
     C --> D["4 · Publish<br/>just publish-plan"]
     D --> E["5 · Run chain<br/>just chain"]
@@ -37,15 +37,24 @@ flowchart TD
 - `gh` is logged in, and `claude` runs on your machine.
 - Your main checkout is clean. A dirty tree stops `just chain`.
 
-## 1. Write the spec
+## 1. Create the worktree
 
-**Where:** main checkout (`frontend/`). **Who:** you.
+**Where:** main checkout (`frontend/`). **Who:** script.
 
 ```bash
-just spec NAME=<topic> ISSUE=<n>
+just feature-start TOPIC=<topic> ISSUE=<n>
 ```
 
-1. Open `docs/specs/<topic>/requirements.md` in Obsidian.
+It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
+dummy `.env.dev`. It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
+template, so the spec is on the feature branch from the start and never on `dev`. If you drafted
+the spec in the main checkout anyway, `feature-start` moves it in.
+
+## 2. Write the spec
+
+**Where:** the worktree. **Who:** you.
+
+1. Open `../frontend-wk-<topic>/docs/specs/<topic>/requirements.md` in Obsidian.
 2. Fill **Overview**, **Functional requirements** and the **acceptance examples** (`A1`, `A2` …).
    Each example must be checkable by a test.
 3. Drop wireframes and images in `docs/specs/<topic>/assets/`.
@@ -56,16 +65,7 @@ just spec NAME=<topic> ISSUE=<n>
 
 Template and rules: [[spec_requirements]], [[planning#The spec folder]].
 
-## 2. Create the worktree
-
-**Where:** main checkout. **Who:** script.
-
-```bash
-just feature-start TOPIC=<topic>
-```
-
-It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
-dummy `.env.dev`. Then move there and start Claude:
+Then start Claude in the worktree:
 
 ```bash
 cd ../frontend-wk-<topic>
@@ -197,8 +197,8 @@ chain and feature branches, and removes the worktree.
 
 | Step | Command | Where |
 | --- | --- | --- |
-| 1 | `just spec NAME=<topic> ISSUE=<n>` | main checkout |
-| 2 | `just feature-start TOPIC=<topic>` | main checkout |
+| 1 | `just feature-start TOPIC=<topic> ISSUE=<n>` | main checkout |
+| 2 | fill `docs/specs/<topic>/requirements.md` | worktree |
 | 3 | `/plan-feature <topic>`, `just plan-check TOPIC=<topic>` | worktree |
 | 4 | `just publish-plan TOPIC=<topic>` | worktree |
 | 5 | `just chain TOPIC=<topic> N=<NN>` | worktree |

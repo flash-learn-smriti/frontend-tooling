@@ -34,10 +34,16 @@ Future<GateResult> newSpec(
   if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name)) {
     throw GateError('NAME must be snake_case, e.g. browse_page');
   }
+  final git = Git(ws);
+  if (const {'main', 'dev'}.contains(await git.branch())) {
+    throw GateError(
+      'specs live on the feature branch: run just feature-start TOPIC=$name, '
+      'which creates this spec in the worktree',
+    );
+  }
   final path = '${Plan.dirOf(name)}/requirements.md';
   if (ws.exists(path)) throw GateError('$path already exists');
 
-  final git = Git(ws);
   final owner = (await ws.run('git', ['config', 'user.name'])).stdout.trim();
   final version = RegExp(
     r'^version:\s*(\S+)',

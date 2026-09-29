@@ -18,7 +18,7 @@ You run **inside the feature worktree** (`…/frontend-wk-<topic>`, branch `feat
 current directory isn't it, tell the user to run `just feature-start TOPIC=<topic> ISSUE=<n>`
 from the main checkout and start `claude` in the worktree it prints, and stop. If
 `docs/specs/<topic>/requirements.md` doesn't exist, tell them to run `just spec NAME=<topic>
-ISSUE=<n>` and fill it in, and stop.
+ISSUE=<n>` in the worktree and fill it in, and stop.
 
 `docs/guides/planning.md` is the canonical description of the spec format, the step
 frontmatter, goals, the `tdd` modes and the chain run. Read it now; don't restate it in the

@@ -62,8 +62,8 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    spec["<b>you</b> · just spec NAME=#lt;topic#gt; ISSUE=#lt;n#gt;<br/>main checkout; you fill requirements.md"]
-    start["<b>script</b> · just feature-start TOPIC=#lt;topic#gt;<br/>worktree, feat-#lt;topic#gt; from dev, dummy .env.dev, codegen"]
+    start["<b>script</b> · just feature-start TOPIC=#lt;topic#gt; ISSUE=#lt;n#gt;<br/>worktree, feat-#lt;topic#gt; from dev, requirements.md, dummy .env.dev, codegen"]
+    spec["<b>you</b> · fill requirements.md<br/>inside the worktree"]
     plan["<b>you + Opus</b> · /plan-feature #lt;topic#gt;<br/>inside the worktree; interactive"]
     publish["<b>script</b> · just publish-plan TOPIC=#lt;topic#gt;<br/>commit plan, chain sub-issues, draft PR → dev"]
     chain["<b>script</b> · just chain TOPIC=#lt;topic#gt; N=NN<br/>preflight → goals → chain gate → bench → review → wrap-up"]
@@ -72,7 +72,7 @@ flowchart TD
     dev["<b>you</b> · merge feat-#lt;topic#gt; → dev"]
     finish["<b>script</b> · just feature-finish TOPIC=#lt;topic#gt;<br/>close issues, delete branches, remove worktree"]
 
-    spec --> start --> plan --> publish --> chain --> merge --> more
+    start --> spec --> plan --> publish --> chain --> merge --> more
     more -- yes --> chain
     more -- no --> dev --> finish
 ```

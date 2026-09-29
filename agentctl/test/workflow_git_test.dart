@@ -1,9 +1,14 @@
+import 'dart:io';
+
 import 'package:agentctl/src/commands/commit.dart';
 import 'package:agentctl/src/commands/plan_check.dart';
 import 'package:agentctl/src/commands/preflight.dart';
 import 'package:agentctl/src/commands/spec_docs.dart';
 import 'package:agentctl/src/git.dart';
+import 'package:agentctl/src/orchestrator/feature.dart';
+import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -266,6 +271,7 @@ void main() {
 
   test('new-spec renders the template with repository metadata', () async {
     await f.git(['remote', 'add', 'origin', 'git@github.com:o/r.git']);
+    await f.git(['checkout', '-q', '-b', 'feat-my_feature']);
     final r = await newSpec(f.ws, 'my_feature', '7', DateTime(2026));
     expect(r.ok, isTrue);
     expect(
@@ -280,5 +286,39 @@ void main() {
       () => newSpec(f.ws, 'Bad-Name', null, DateTime(2026)),
       throwsA(anything),
     );
+  });
+
+  test('new-spec refuses the main and dev branches', () async {
+    expect(
+      () => newSpec(f.ws, 'my_feature', null, DateTime(2026)),
+      throwsA(isA<GateError>()),
+    );
+    await f.git(['checkout', '-q', '-b', 'dev']);
+    expect(
+      () => newSpec(f.ws, 'my_feature', null, DateTime(2026)),
+      throwsA(isA<GateError>()),
+    );
+    expect(f.ws.exists('docs/specs/my_feature/requirements.md'), isFalse);
+  });
+
+  group('moveSpec', () {
+    late Directory to;
+    setUp(() => to = Directory.systemTemp.createTempSync('wk'));
+    tearDown(() => to.deleteSync(recursive: true));
+
+    test('moves an untracked spec out of the main checkout', () async {
+      f.write('docs/specs/other/requirements.md', 'draft');
+      final wt = Workspace(to.path, f.ws.shell);
+      expect(await moveSpec(f.ws, wt, 'docs/specs/other'), isTrue);
+      expect(wt.read('docs/specs/other/requirements.md'), 'draft');
+      expect(f.ws.exists('docs/specs/other/requirements.md'), isFalse);
+    });
+
+    test('copies a tracked spec and leaves it in place', () async {
+      final wt = Workspace(to.path, f.ws.shell);
+      expect(await moveSpec(f.ws, wt, 'docs/specs/topic'), isFalse);
+      expect(wt.exists('docs/specs/topic/requirements.md'), isTrue);
+      expect(f.ws.exists('docs/specs/topic/requirements.md'), isTrue);
+    });
   });
 }
