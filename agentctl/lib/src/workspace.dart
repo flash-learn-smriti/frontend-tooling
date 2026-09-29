@@ -1,0 +1,59 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import 'result.dart';
+import 'shell.dart';
+
+/// The frontend repository: its root, git, and package directories.
+class Workspace {
+  Workspace(this.root, this.shell);
+
+  final String root;
+  final Shell shell;
+
+  static Future<Workspace> discover(Shell shell) async {
+    final r = await shell.run('git', ['rev-parse', '--show-toplevel']);
+    if (!r.ok) throw GateError('not inside a git repository');
+    return Workspace(r.stdout.trim(), shell);
+  }
+
+  String abs(String rel) => p.normalize(p.join(root, rel));
+
+  bool exists(String rel) =>
+      FileSystemEntity.typeSync(abs(rel)) != FileSystemEntityType.notFound;
+
+  String read(String rel) => File(abs(rel)).readAsStringSync();
+
+  void write(String rel, String content) => (File(
+    abs(rel),
+  )..parent.createSync(recursive: true)).writeAsStringSync(content);
+
+  /// `feature_deck` → `packages/feature_deck`; `smriti` or `apps/smriti` →
+  /// `apps/smriti`. Null when no such package exists.
+  String? packageDir(String name) {
+    for (final candidate in [name, 'packages/$name', 'apps/$name']) {
+      if (exists(p.posix.join(candidate, 'pubspec.yaml'))) return candidate;
+    }
+    return null;
+  }
+
+  /// The package directory owning [path], e.g. `packages/core/lib/x.dart` →
+  /// `packages/core`.
+  static String? owningPackage(String path) {
+    final parts = p.posix.split(path);
+    if (parts.length < 3) return null;
+    if (parts[0] == 'packages' || parts[0] == 'apps') {
+      return p.posix.join(parts[0], parts[1]);
+    }
+    if (parts[0] == 'tool' && parts[1] == 'agentctl') return 'tool/agentctl';
+    return null;
+  }
+
+  Future<ProcResult> run(String exe, List<String> args, {String? cwd}) =>
+      shell.run(exe, args, cwd: cwd == null ? root : abs(cwd));
+
+  /// Runs [command] through bash from [cwd] (default: the root).
+  Future<ProcResult> bash(String command, {String? cwd}) =>
+      run('bash', ['-c', command], cwd: cwd);
+}

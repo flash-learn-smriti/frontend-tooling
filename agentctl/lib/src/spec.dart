@@ -1,0 +1,199 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
+
+import 'result.dart';
+import 'workspace.dart';
+
+const tddModes = {'strict', 'behaviour', 'none'};
+
+final _chainDir = RegExp(r'^(\d\d)-[a-z0-9_-]+$');
+final _stepFile = RegExp(r'^(\d\d)-(\d\d)-[a-z0-9_-]+\.md$');
+final _decisionRow = RegExp(r'^\|\s*\**(D\d+)\**\s*\|', multiLine: true);
+
+/// A test file a step must start from, and the case names it must contain.
+class TestSpec {
+  const TestSpec(this.file, this.cases);
+
+  final String file;
+  final List<String> cases;
+}
+
+/// One `CC-SS-slug.md` step file. Fields are read leniently; [issues] holds
+/// what `plan-check` reports.
+class Step {
+  Step._(this.path, this.fields, this.body, this.issues);
+
+  factory Step.parse(String path, String content) {
+    final issues = <String>[];
+    final match = RegExp(
+      r'^---\r?\n(.*?)\r?\n---\r?\n?(.*)$',
+      dotAll: true,
+    ).firstMatch(content);
+    if (match == null) {
+      return Step._(path, const {}, content, ['missing YAML frontmatter']);
+    }
+    Map<String, Object?> fields = const {};
+    try {
+      final yaml = loadYaml(match.group(1)!);
+      if (yaml is YamlMap) {
+        fields = {for (final e in yaml.entries) '${e.key}': _plain(e.value)};
+      } else {
+        issues.add('frontmatter is not a map');
+      }
+    } on YamlException catch (e) {
+      issues.add('frontmatter YAML: ${e.message}');
+    }
+    return Step._(path, fields, match.group(2)!, issues);
+  }
+
+  /// Repository-relative path of the step file.
+  final String path;
+  final Map<String, Object?> fields;
+  final String body;
+  final List<String> issues;
+
+  String get id => _string('id');
+  String get title => _string('title');
+  String get tdd => _string('tdd');
+  String get commit => _string('commit');
+  String get stubs => _string('stubs');
+  bool get workspaceRedOk => fields['workspace_red_ok'] == true;
+  List<String> get packages => _strings('packages');
+  List<String> get decisions => _strings('decisions');
+  List<String> get read => _strings('read');
+  List<String> get verify => _strings('verify');
+
+  int get chain => int.tryParse(id.split('-').first) ?? -1;
+
+  List<TestSpec> get tests {
+    final raw = fields['tests'];
+    if (raw is! List) return const [];
+    return [
+      for (final t in raw)
+        if (t is Map)
+          TestSpec('${t['file'] ?? ''}', [
+            if (t['cases'] is List)
+              for (final c in t['cases'] as List) '$c',
+          ]),
+    ];
+  }
+
+  /// Conventional-commit scope of [commit], e.g. `card` in `feat(card): x`.
+  String? get scope => RegExp(r'^\w+\(([^)]+)\)').firstMatch(commit)?.group(1);
+
+  String _string(String key) {
+    final v = fields[key];
+    return v == null ? '' : '$v'.trim();
+  }
+
+  List<String> _strings(String key) {
+    final v = fields[key];
+    if (v is List) return [for (final e in v) '$e'];
+    return const [];
+  }
+
+  static Object? _plain(Object? v) => switch (v) {
+    YamlMap m => {for (final e in m.entries) '${e.key}': _plain(e.value)},
+    YamlList l => [for (final e in l) _plain(e)],
+    _ => v,
+  };
+}
+
+class Chain {
+  Chain(this.number, this.dir, this.steps);
+
+  final int number;
+  final String dir;
+  final List<Step> steps;
+
+  String get tag => number.toString().padLeft(2, '0');
+  String get name => p.posix.basename(dir);
+}
+
+/// `specs/<topic>/`: requirements, plan and every chain's steps.
+class Plan {
+  Plan(this.topic, this.dir, this.chains, this.decisions, this.issues);
+
+  static String dirOf(String topic) => 'specs/$topic';
+
+  static Plan load(Workspace ws, String topic) {
+    final dir = dirOf(topic);
+    if (!ws.exists(dir)) throw GateError('no such spec: $dir');
+    final issues = <String>[];
+    final decisions = <String>{};
+    if (!ws.exists('$dir/requirements.md')) {
+      issues.add('$dir/requirements.md is missing');
+    }
+    if (ws.exists('$dir/plan.md')) {
+      decisions.addAll(
+        _decisionRow.allMatches(ws.read('$dir/plan.md')).map((m) => m[1]!),
+      );
+    } else {
+      issues.add('$dir/plan.md is missing');
+    }
+
+    final chains = <Chain>[];
+    final chainsDir = Directory(ws.abs('$dir/chains'));
+    if (!chainsDir.existsSync()) {
+      issues.add('$dir/chains/ is missing');
+    } else {
+      final dirs = chainsDir.listSync().whereType<Directory>().toList()
+        ..sort((a, b) => a.path.compareTo(b.path));
+      for (final d in dirs) {
+        final name = p.basename(d.path);
+        final m = _chainDir.firstMatch(name);
+        if (m == null) {
+          issues.add('chain dir "$name" is not NN-slug');
+          continue;
+        }
+        final files = d.listSync().whereType<File>().toList()
+          ..sort((a, b) => a.path.compareTo(b.path));
+        final steps = <Step>[];
+        for (final f in files) {
+          final base = p.basename(f.path);
+          if (!base.endsWith('.md')) continue;
+          final rel = '$dir/chains/$name/$base';
+          if (_stepFile.firstMatch(base) == null) {
+            issues.add('$rel: step file is not CC-SS-slug.md');
+            continue;
+          }
+          steps.add(Step.parse(rel, f.readAsStringSync()));
+        }
+        chains.add(Chain(int.parse(m[1]!), '$dir/chains/$name', steps));
+      }
+    }
+    return Plan(topic, dir, chains, decisions, issues);
+  }
+
+  final String topic;
+  final String dir;
+  final List<Chain> chains;
+  final Set<String> decisions;
+
+  /// Plan-level problems found while loading.
+  final List<String> issues;
+
+  String get requirements => '$dir/requirements.md';
+
+  Chain chain(int number) => chains.firstWhere(
+    (c) => c.number == number,
+    orElse: () => throw GateError('$topic has no chain $number'),
+  );
+
+  Step step(String id) {
+    for (final c in chains) {
+      for (final s in c.steps) {
+        if (s.id == id) return s;
+      }
+    }
+    throw GateError('$topic has no step $id');
+  }
+
+  /// Commit tags. The coverage gate and preflight find work by these.
+  String redTag(String id) => '[$topic $id red]';
+  String implTag(String id) => '[$topic $id]';
+  String reviewTag(int chain) =>
+      '[$topic ${chain.toString().padLeft(2, '0')} review]';
+}

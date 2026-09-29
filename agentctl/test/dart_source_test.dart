@@ -1,0 +1,74 @@
+import 'package:agentctl/src/dart_source.dart';
+import 'package:test/test.dart';
+
+const _src = '''
+void main() {
+  group('SearchCards', () {
+    // test('commented out', () {});
+    test('returns titles', () {
+      expect(1, 1);
+      verify(() => repo.search()).called(1);
+    });
+    blocTest<SearchBloc, SearchState>(
+      "emits loaded",
+      build: build,
+      expect: () => [loaded],
+      verify: (_) {},
+    );
+    testWidgets('it\\'s shown', (tester) async {
+      await expectLater(find.text('x'), findsOneWidget);
+    });
+  });
+}
+''';
+
+void main() {
+  test('testDeclarations lists groups and tests, skipping comments', () {
+    expect(testDeclarations(_src), [
+      'group: SearchCards',
+      'test: returns titles',
+      'blocTest: emits loaded',
+      "testWidgets: it\\'s shown",
+    ]);
+  });
+
+  test('assertionCount counts matcher calls and blocTest arguments', () {
+    // expect(, verify(, expect:, verify:, expectLater(
+    expect(assertionCount(_src), 5);
+  });
+
+  test('stubCount finds the tdd-stub marker in either quote style', () {
+    expect(
+      stubCount('''
+  int a() => throw UnimplementedError('tdd-stub');
+  int b() => throw UnimplementedError("tdd-stub");
+  int c() => throw UnimplementedError();
+'''),
+      2,
+    );
+  });
+
+  test('isIgnoreComment spots ignore and ignore_for_file', () {
+    expect(isIgnoreComment('  // ignore: avoid_print'), isTrue);
+    expect(isIgnoreComment('// ignore_for_file: type=lint'), isTrue);
+    expect(isIgnoreComment('// we ignore nothing here'), isFalse);
+  });
+
+  test('isGenerated covers codegen and l10n output', () {
+    expect(isGenerated('packages/a/lib/x.freezed.dart'), isTrue);
+    expect(isGenerated('packages/a/lib/x.pbenum.dart'), isTrue);
+    expect(isGenerated('packages/a/lib/l10n/a_en.dart'), isTrue);
+    expect(isGenerated('packages/a/lib/src/x.dart'), isFalse);
+  });
+
+  test('stripComments keeps URLs inside strings', () {
+    expect(
+      stripComments("var u = 'https://x.y'; // note"),
+      contains('https://x.y'),
+    );
+    expect(
+      stripComments("var u = 'https://x.y'; // note"),
+      isNot(contains('note')),
+    );
+  });
+}

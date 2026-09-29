@@ -1,0 +1,53 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+/// A gate's verdict. [data] is printed (keep it small — an agent relays it);
+/// [details] only goes to the report file an agent can read on demand.
+class GateResult {
+  GateResult(
+    this.gate, {
+    required this.ok,
+    required this.summary,
+    Map<String, Object?>? data,
+    Map<String, Object?>? details,
+  }) : data = data ?? {},
+       details = details ?? {};
+
+  final String gate;
+  final bool ok;
+  final String summary;
+  final Map<String, Object?> data;
+  final Map<String, Object?> details;
+
+  Map<String, Object?> toJson({String? report}) => {
+    'gate': gate,
+    'ok': ok,
+    'summary': summary,
+    'report': ?report,
+    ...data,
+  };
+}
+
+/// Raised for bad usage or an environment the gate can't run in (exit 2).
+class GateError implements Exception {
+  GateError(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Writes the full result to `.agent/runs/<topic>/<name>.json` and returns the
+/// relative path.
+String writeReport(String root, String topic, String name, GateResult r) {
+  final rel = p.posix.join('.agent', 'runs', topic, '$name.json');
+  final file = File(p.join(root, rel))..parent.createSync(recursive: true);
+  file.writeAsStringSync(
+    const JsonEncoder.withIndent('  ')
+        .convert({...r.toJson(), 'details': r.details}),
+  );
+  return rel;
+}

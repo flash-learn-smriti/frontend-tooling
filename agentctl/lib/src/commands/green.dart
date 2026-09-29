@@ -1,0 +1,98 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../dart_source.dart';
+import '../flutter_tests.dart';
+import '../result.dart';
+import '../shell.dart';
+import '../step_context.dart';
+
+/// Green: the pinned tests pass untouched, no stub is left, and the step's own
+/// verify commands succeed.
+Future<GateResult> green(StepContext ctx) async {
+  final step = ctx.step;
+  final problems = <String>[];
+  final details = <String, Object?>{};
+
+  // Tests are frozen once red is committed; a tdd:none step may only delete.
+  final List<String> testEdits;
+  if (step.tdd == 'none') {
+    testEdits = [
+      for (final c in await ctx.git.uncommitted())
+        if (c.isTest && c.status != 'D') c.toString(),
+    ];
+  } else {
+    final redSha = await ctx.redCommit();
+    if (redSha == null) {
+      return GateResult(
+        'green',
+        ok: false,
+        summary: 'no red commit ${ctx.plan.redTag(step.id)} — run red first',
+      );
+    }
+    testEdits = [
+      for (final c in await ctx.git.changesSince(redSha))
+        if (c.isTest) c.toString(),
+    ];
+  }
+  if (testEdits.isNotEmpty) {
+    problems.add('test files changed after red: ${testEdits.join(', ')}');
+  }
+
+  final stubs = <String>[];
+  for (final dir in ctx.packageDirs) {
+    final lib = Directory(ctx.ws.abs('$dir/lib'));
+    if (!lib.existsSync()) continue;
+    for (final f in lib.listSync(recursive: true).whereType<File>()) {
+      if (!f.path.endsWith('.dart')) continue;
+      if (stubCount(f.readAsStringSync()) > 0) {
+        stubs.add(p.relative(f.path, from: ctx.ws.root).replaceAll(r'\', '/'));
+      }
+    }
+  }
+  if (stubs.isNotEmpty) problems.add('stubs left in ${stubs.join(', ')}');
+
+  final failing = <String>[];
+  for (final MapEntry(key: dir, value: files) in ctx.testsByPackage().entries) {
+    final run = await runFlutterTests(ctx.ws, dir, files);
+    if (!run.compiled) {
+      problems.add('$dir: tests do not compile');
+      details['$dir.load_errors'] = run.loadErrors;
+    }
+    for (final t in run.failing) {
+      failing.add('${t.file.split('/test/').last}: ${t.name}');
+    }
+    if (!run.allPassed) details['$dir.output'] = run.rawTail;
+  }
+  if (failing.isNotEmpty) {
+    problems.add('${failing.length} planned test(s) fail');
+  }
+
+  final verifyFailed = <String>[];
+  for (final command in step.verify) {
+    final r = await ctx.ws.bash(command);
+    if (!r.ok) {
+      verifyFailed.add(command);
+      details['verify: $command'] = tail(r.output);
+    }
+  }
+  if (verifyFailed.isNotEmpty) {
+    problems.add('verify failed: ${verifyFailed.join(' ; ')}');
+  }
+
+  return GateResult(
+    'green',
+    ok: problems.isEmpty,
+    summary: problems.isEmpty
+        ? 'green: planned tests and verify pass'
+        : problems.join('; '),
+    data: {
+      'failing_tests': failing.take(20).toList(),
+      'test_edits': testEdits,
+      'stubs_left': stubs,
+      'verify_failed': verifyFailed,
+    },
+    details: details,
+  );
+}
