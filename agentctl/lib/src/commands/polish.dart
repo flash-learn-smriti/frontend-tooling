@@ -63,8 +63,9 @@ Map<String, Map<String, Object>> testSnapshot(Workspace ws, List<String> dirs) {
 /// Differences that mean a test's meaning changed between two snapshots.
 List<String> snapshotRegressions(
   Map<String, Object?> before,
-  Map<String, Object?> after,
-) {
+  Map<String, Object?> after, {
+  bool allowAdditions = false,
+}) {
   final out = <String>[];
   for (final MapEntry(key: path, value: old) in before.entries) {
     final now = after[path];
@@ -81,13 +82,17 @@ List<String> snapshotRegressions(
     if (removed.isNotEmpty) {
       out.add('$path: removed/renamed ${removed.join(', ')}');
     }
-    if (added.isNotEmpty) out.add('$path: added ${added.join(', ')}');
+    if (added.isNotEmpty && !allowAdditions) {
+      out.add('$path: added ${added.join(', ')}');
+    }
     final na = a['assertions']! as int;
     final nb = b['assertions']! as int;
     if (nb < na) out.add('$path: assertions dropped $na → $nb');
   }
   for (final path in after.keys) {
-    if (!before.containsKey(path)) out.add('$path is a new test file');
+    if (!before.containsKey(path) && !allowAdditions) {
+      out.add('$path is a new test file');
+    }
   }
   return out;
 }

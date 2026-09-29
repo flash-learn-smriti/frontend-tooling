@@ -2,8 +2,9 @@ import 'dart_source.dart';
 import 'result.dart';
 import 'workspace.dart';
 
-/// Paths ignored by every cleanliness check: gate reports.
-bool _ignored(String path) => path.startsWith('.agent/');
+/// Paths ignored by every cleanliness check: gate reports and coverage output.
+bool _ignored(String path) =>
+    path.startsWith('.agent/') || RegExp(r'(^|/)coverage/').hasMatch(path);
 
 /// A working-tree change relative to some revision.
 class Change {
@@ -68,6 +69,35 @@ class Git {
       '--grep=$tag',
     ]);
     return sha.isEmpty ? null : sha;
+  }
+
+  /// Newest commit on HEAD carrying every `Agent-<key>: <value>` trailer in
+  /// [trailers]; a value is an extended regex matched against the whole value.
+  Future<String?> findTrailerCommit(Map<String, String> trailers) async {
+    final sha = await out([
+      'log',
+      '-1',
+      '--format=%H',
+      '--extended-regexp',
+      '--all-match',
+      for (final e in trailers.entries)
+        '--grep=^Agent-${e.key}: (${e.value})\$',
+    ]);
+    return sha.isEmpty ? null : sha;
+  }
+
+  /// Every commit on HEAD carrying all of [trailers] (see [findTrailerCommit]),
+  /// newest first.
+  Future<List<String>> trailerCommits(Map<String, String> trailers) async {
+    final text = await out([
+      'log',
+      '--format=%H',
+      '--extended-regexp',
+      '--all-match',
+      for (final e in trailers.entries)
+        '--grep=^Agent-${e.key}: (${e.value})\$',
+    ]);
+    return text.isEmpty ? [] : text.split('\n');
   }
 
   /// Every commit whose message matches the extended regex [pattern].

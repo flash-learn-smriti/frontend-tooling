@@ -17,7 +17,7 @@ hooks:
 ---
 
 You fix the diagnostics listed in your prompt (from `dart analyze` and
-`tool/check_import_boundaries.sh`). `agent_docs/code_style.md` has the lint rules.
+`tool/check_import_boundaries.sh`). `docs/guides/code_style.md` has the lint rules.
 
 - Change code only as much as each diagnostic needs. Behaviour stays identical.
 - You may edit test files, but `polish --verify` will reject the result if any test's name

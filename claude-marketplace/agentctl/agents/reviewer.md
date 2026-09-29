@@ -22,7 +22,7 @@ Lenses:
 - **correctness** — logic errors, async/null mistakes, stream/bloc lifecycle (emit after close,
   undisposed subscriptions), unhandled `Failure` branches, state that can't be reached, races,
   integration between the chain's steps.
-- **conventions** — `agent_docs/architecture.md`, `state_management.md`, `error_handling.md`,
+- **conventions** — `docs/guides/architecture.md`, `state_management.md`, `error_handling.md`,
   `dependency_injection.md`, `localization.md`, `design_system.md`: layer boundaries, freezed/
   formz/`Either`, DI scope, `design` widgets and `UiConfig` over hard-coded values, both `.arb`
   files, version bumps, `part` splitting, private non-reused widgets.

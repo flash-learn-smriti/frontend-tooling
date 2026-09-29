@@ -5,33 +5,66 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'src/commands/bench.dart';
 import 'src/commands/chain.dart';
 import 'src/commands/commit.dart';
 import 'src/commands/coverage.dart';
+import 'src/commands/docs_check.dart';
 import 'src/commands/green.dart';
+import 'src/commands/orchestrator_gates.dart';
 import 'src/commands/plan_check.dart';
 import 'src/commands/polish.dart';
 import 'src/commands/preflight.dart';
 import 'src/commands/red.dart';
+import 'src/commands/snap.dart';
 import 'src/commands/spec_docs.dart';
+import 'src/orchestrator/agent_settings.dart';
+import 'src/orchestrator/entry.dart';
+import 'src/orchestrator/feature.dart';
+import 'src/orchestrator/github.dart';
+import 'src/orchestrator/paths.dart';
+import 'src/orchestrator/roles.dart';
 import 'src/result.dart';
 import 'src/shell.dart';
 import 'src/step_context.dart';
+import 'src/spec.dart';
 import 'src/workspace.dart';
 
 const usage = '''
 agentctl <command> [args]
 
-  new-spec <name> [issue]            scaffold specs/<name>/requirements.md
+Feature lifecycle (docs/workflow/agentic_workflow.md):
+  feature-start <topic> [issue]      worktree ../<repo>-wk-<topic> on feat-<topic> from dev
+  publish-plan <topic>               commit the plan, chain sub-issues, draft feature PR
+  run-chain <topic> <NN>             one autonomous chain run (resumes where it stopped)
+  rollback <topic> <CC-SS> [--yes]   undo a step: reset the chain branch, or a revert PR
+  feature-finish <topic> [--yes]     after the merge into dev: close issues, delete branches
+  env-check                          which env keys the bake has — never their values
+  dev-env                            a dummy .env.dev from .env.example, unless one exists
+  sandbox-settings <role>            print the --settings an agent of <role> launches with
+
+Gates (print one JSON object; exit 0 pass, 1 fail, 2 error):
+  new-spec <name> [issue]            scaffold docs/specs/<name>/requirements.md
   plan-check <topic>                 validate plan.md + every step's frontmatter
-  preflight <topic> <chain>          branch, clean tree, step states for a chain
-  red <topic> <step>                 tests compile, planned cases exist, ≥1 fails
+  red <topic> <step> [--fix]         tests compile, planned cases exist, ≥1 fails
   green <topic> <step>               planned tests pass untouched, no stubs, verify ok
+  snap <topic> <step>                render the step's declared goldens; stable, none undeclared
   polish <topic> <step> [--verify]   format + fix + analyze (verify: test invariants)
+  check <topic> <step>               cases present, in scope, no forbid:, goldens declared, tests intact
+  goal <topic> <NN> <G> --base=<sha> workspace green + ≥90 % diff coverage since base
+  chain-gate <topic> <NN> --base=<sha>   the same over the whole chain
+  pin <topic> <package> --base=<sha> new failing tests pin a review finding
+  pkg-green <topic> <package> --since=<sha>  package green, tests untouched since sha
+  quick <topic> --since=<sha>        changed packages analyze clean and pass
+  bench <topic> [--write-baseline]   report-only benchmark medians vs benchmark/baseline.json
+  progress <topic> [<chain> <status>] refresh requirements.md Progress block
+  docs-check                         vault links, names, placement, frontmatter; no retired paths
+
+Old /run-chain workflow (kept until feat/refactor_keyboard_shortcut is done):
+  preflight <topic> <chain>          branch, clean tree, step states for a chain
   commit <topic> <step|chain> <red|red-fix|impl|review>
   chain <topic> <chain>              just test + lint + format + coverage
-  coverage <topic> <chain|all>       ≥90 % line coverage on changed lib files
-  progress <topic> [<chain> <status>] refresh requirements.md Progress block''';
+  coverage <topic> <chain|all>       ≥90 % line coverage on changed lib files''';
 
 Future<int> run(List<String> argv) async {
   if (argv.isEmpty || argv.first == '-h' || argv.first == '--help') {
@@ -41,6 +74,14 @@ Future<int> run(List<String> argv) async {
   final command = argv.first;
   final args = argv.skip(1).where((a) => !a.startsWith('--')).toList();
   final flags = argv.where((a) => a.startsWith('--')).toSet();
+  String flag(String name) {
+    for (final f in flags) {
+      if (f.startsWith('--$name=')) return f.substring(name.length + 3);
+    }
+    throw GateError('$command: missing --$name=<value>\n$usage');
+  }
+
+  void say(String line) => stderr.writeln(line);
 
   String arg(int i, String name) => i < args.length
       ? args[i]
@@ -55,7 +96,83 @@ Future<int> run(List<String> argv) async {
     final GateResult result;
     String topic = args.isEmpty ? '_' : args.first;
     String name = command;
+    GitHub gh() => GhCli(ws.shell, ws.root);
     switch (command) {
+      case 'sandbox-settings':
+        final layout = await sandboxLayout(
+          ws,
+          await resolveFlutterSdk(ws.shell),
+        );
+        stdout.writeln(
+          const JsonEncoder.withIndent('  ')
+              .convert(agentSettings(layout, role(arg(0, 'role')))),
+        );
+        return 0;
+      case 'run-chain':
+        return await runChainCommand(
+          ws,
+          arg(0, 'topic'),
+          _int(arg(1, 'chain')),
+        );
+      case 'feature-start':
+        await requireTools(ws);
+        result = await featureStart(
+          ws,
+          arg(0, 'topic'),
+          args.length > 1 ? args[1] : null,
+          await resolveFlutterSdk(ws.shell),
+          say,
+        );
+      case 'publish-plan':
+        await requireTools(ws);
+        result = await publishPlan(ws, arg(0, 'topic'), gh(), say);
+      case 'rollback':
+        await requireTools(ws);
+        result = await rollback(
+          ws,
+          arg(0, 'topic'),
+          arg(1, 'step'),
+          gh(),
+          say,
+          yes: flags.contains('--yes'),
+        );
+      case 'feature-finish':
+        await requireTools(ws);
+        result = await featureFinish(
+          ws,
+          arg(0, 'topic'),
+          gh(),
+          say,
+          yes: flags.contains('--yes'),
+        );
+      case 'env-check':
+        result = envCheck(ws);
+      case 'dev-env':
+        final wrote = writeDummyEnv(ws);
+        result = GateResult(
+          'dev-env',
+          ok: ws.exists('$envDir/.env.dev'),
+          summary: wrote
+              ? '$envDir/.env.dev from .env.example (dummy values, no secrets)'
+              : '$envDir/.env.dev ${ws.exists('$envDir/.env.dev') ? 'exists, left alone' : 'not written: no .env.example'}',
+        );
+      case 'check':
+        name = '${arg(1, 'step')}-check';
+        result = await check(await step());
+      case 'goal':
+        name = 'goal-${arg(1, 'chain')}-${arg(2, 'goal')}';
+        result = await workspaceGate(ws, 'goal', flag('base'));
+      case 'chain-gate':
+        name = 'chain-gate-${arg(1, 'chain')}';
+        result = await workspaceGate(ws, 'chain-gate', flag('base'));
+      case 'pin':
+        name = 'pin';
+        result = await pin(ws, arg(1, 'package'), flag('base'));
+      case 'pkg-green':
+        name = 'pkg-green';
+        result = await pkgGreen(ws, arg(1, 'package'), flag('since'));
+      case 'quick':
+        result = await quick(ws, flag('since'));
       case 'new-spec':
         topic = arg(0, 'name');
         result = await newSpec(
@@ -70,11 +187,20 @@ Future<int> run(List<String> argv) async {
         name = 'preflight-${arg(1, 'chain')}';
         result = await preflight(ws, arg(0, 'topic'), _int(arg(1, 'chain')));
       case 'red':
-        name = '${arg(1, 'step')}-red';
-        result = await red(await step());
+        final fix = flags.contains('--fix');
+        name = '${arg(1, 'step')}-${fix ? 'red-fix' : 'red'}';
+        result = await red(await step(), fix: fix);
       case 'green':
         name = '${arg(1, 'step')}-green';
         result = await green(await step());
+      case 'snap':
+        name = '${arg(1, 'step')}-snap';
+        result = await snap(await step());
+      case 'bench':
+        result = await bench(
+          ws,
+          writeBaseline: flags.contains('--write-baseline'),
+        );
       case 'polish':
         final verify = flags.contains('--verify');
         name = '${arg(1, 'step')}-${verify ? 'polish-verify' : 'polish'}';
@@ -95,6 +221,8 @@ Future<int> run(List<String> argv) async {
       case 'coverage':
         name = 'coverage-${arg(1, 'chain')}';
         result = await coverage(ws, arg(0, 'topic'), arg(1, 'chain'));
+      case 'docs-check':
+        result = await docsCheck(ws);
       case 'progress':
         result = await progress(
           ws,
@@ -106,7 +234,7 @@ Future<int> run(List<String> argv) async {
       default:
         throw GateError('unknown command "$command"\n$usage');
     }
-    final report = ws.exists('specs/$topic')
+    final report = ws.exists(Plan.dirOf(topic))
         ? writeReport(ws.root, topic, name, result)
         : null;
     stdout.writeln(jsonEncode(result.toJson(report: report)));

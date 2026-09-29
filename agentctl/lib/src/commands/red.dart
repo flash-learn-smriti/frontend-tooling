@@ -4,8 +4,9 @@ import '../result.dart';
 import '../step_context.dart';
 
 /// Red: the step's tests compile, every planned case exists, and at least one
-/// fails — against stubs, not missing symbols.
-Future<GateResult> red(StepContext ctx) async {
+/// fails — against stubs, not missing symbols. With [fix] (a test corrected
+/// after a dispute, implementation already in the tree) failing isn't required.
+Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final step = ctx.step;
   if (step.tdd == 'none') {
     return GateResult('red', ok: true, summary: 'tdd: none — no red phase');
@@ -42,10 +43,13 @@ Future<GateResult> red(StepContext ctx) async {
     }
   }
 
+  for (final g in step.goldens) {
+    if (!ctx.ws.exists(g)) missing.add('$g (golden test missing)');
+  }
   if (missing.isNotEmpty) {
     problems.add('${missing.length} planned case(s) not found');
   }
-  if (problems.isEmpty && failing.isEmpty) {
+  if (!fix && problems.isEmpty && failing.isEmpty) {
     problems.add('no planned case fails — nothing is pinned by these tests');
   }
 
@@ -58,7 +62,7 @@ Future<GateResult> red(StepContext ctx) async {
     libChanges.add(c.path);
     stubs += stubCount(ctx.ws.read(c.path));
   }
-  if (step.stubs.isNotEmpty && stubs == 0) {
+  if (!fix && step.stubs.isNotEmpty && stubs == 0) {
     problems.add(
       "step declares stubs but no UnimplementedError('$stubMarker') was found",
     );

@@ -1,6 +1,6 @@
 ---
 name: plan-feature
-description: Turn specs/<topic>/requirements.md into a test-first task-chain plan — interrogate the user until nothing is ambiguous, lock every answer in a Decisions table, pin acceptance examples, explore the codebase, then write plan.md and the step files /run-chain executes. Planning only; writes no product code.
+description: Turn docs/specs/<topic>/requirements.md into a test-first task-chain plan — interrogate the user until nothing is ambiguous, lock every answer in a Decisions table, pin acceptance examples, explore the codebase, then write plan.md (Decisions, Goals, Chains) and the step files `just chain` executes. Planning only; writes no product code. Run inside the feature worktree.
 argument-hint: <topic>
 disable-model-invocation: true
 model: opus
@@ -10,13 +10,19 @@ effort: high
 # Plan a feature into test-first task chains
 
 Your only job is to **interrogate the user** and **divide the work**. You write markdown under
-`specs/<topic>/` and nothing else. No product code, no `lib/**` or `test/**` edits, no commits.
+`docs/specs/<topic>/` and nothing else. No product code, no `lib/**` or `test/**` edits, no commits.
 
-Topic: `$ARGUMENTS`. If it's empty, ask for one. If `specs/<topic>/requirements.md` doesn't
-exist, tell the user to run `just spec NAME=<topic> ISSUE=<n>` and fill it in, and stop.
+Topic: `$ARGUMENTS`. If it's empty, ask for one.
 
-`agent_docs/planning.md` is the canonical description of the spec format, the step
-frontmatter, the `tdd` modes and the per-step loop. Read it now; don't restate it in the plan.
+You run **inside the feature worktree** (`…/frontend-wk-<topic>`, branch `feat-<topic>`). If the
+current directory isn't it, tell the user to run `just feature-start TOPIC=<topic> ISSUE=<n>`
+from the main checkout and start `claude` in the worktree it prints, and stop. If
+`docs/specs/<topic>/requirements.md` doesn't exist, tell them to run `just spec NAME=<topic>
+ISSUE=<n>` and fill it in, and stop.
+
+`docs/guides/planning.md` is the canonical description of the spec format, the step
+frontmatter, goals, the `tdd` modes and the chain run. Read it now; don't restate it in the
+plan. Read `docs/lessons/planner.md` too — earlier chains' planning mistakes.
 
 ## Phase 1 — Grill (do not skip, do not rush)
 
@@ -61,21 +67,32 @@ which packages import a symbol you plan to delete, what the reference implementa
 `packages/feature_deck/` does, what the existing tests for a bloc look like.
 
 Read the root `AGENTS.md`, the package `AGENTS.md` of each package you'll touch, and only the
-`agent_docs/*.md` the plan will cite. Record everything you learn in **Facts found while
+`docs/guides/*.md` the plan will cite. Record everything you learn in **Facts found while
 planning** so no agent re-derives it.
 
 ## Phase 3 — Write the plan
 
-`specs/<topic>/plan.md`:
+`docs/specs/<topic>/plan.md`:
 
 - **Decisions** — a table `| # | Topic | Decision |`, rows `D1`, `D2`, …, one per answer you
   extracted. Mark decisions *you* made without the user with *(planner)* — they will audit those.
 - **Facts found while planning** — what Phase 2 turned up, with `file:line`.
+- **Goals** — `| Goal | Chain | Steps | What is green at the end |`, rows `G1`, `G2`, … per
+  chain. A goal is a group of steps that ends **workspace-green** (every package's tests, lint,
+  format, ≥ 90 % diff coverage), usually centred on one main file. Its gate runs the full suite
+  (5+ minutes), so a goal is a few steps, not one per step and not the whole chain.
 - **Chains** — `| Chain | Directory | What | Packages |`, then one line per step file.
 - Any feature-wide rules (performance budgets, shared naming) the steps cite.
 
-`specs/<topic>/chains/NN-slug/CC-SS-slug.md` — one per step, frontmatter exactly as in
-`agent_docs/planning.md`, then `## Goal`, `## Do`, `## Don't`.
+`docs/specs/<topic>/chains/NN-slug/CC-SS-slug.md` — one per step, frontmatter exactly as in
+`docs/guides/planning.md`, then `## Goal`, `## Do`, `## Don't`.
+
+The spec is part of the `docs/` Obsidian vault (`docs/guides/documentation.md`). In prose, link
+with wikilinks: `[[specs/<topic>/requirements|requirements]]` from the plan, `[[architecture]]`,
+`[[W17]]`. **Never** in the places `agentctl` parses: step frontmatter (`read:` takes repository
+paths such as `docs/guides/forms.md`), the `D1` cell of a Decisions row, the requirements
+metadata table or Progress block. Diagrams are mermaid; wireframes stay in
+`docs/specs/<topic>/assets/`. Run `just docs-check` with `just plan-check` before hand-off.
 
 Designing a step:
 
@@ -90,21 +107,28 @@ Designing a step:
   it's the contract between the test-writer and the implementer.
 - **`tdd`:** `strict` for logic, `behaviour` for UI (assert states, dispatched intents,
   breakpoint differences — never pixels), `none` only for pure deletion/move.
+- **`goldens:`** on every step that changes how a page or `design` widget looks — pixels are
+  pinned there, never in `tests:`. **Performance** requirements become count budgets in
+  acceptance examples (rows, queries, builds, states), never times; optional `bench:` files
+  add report-only timings.
 - **Do** is exhaustive: exports, DI registration, route entries, both `.arb` files, the version
   bump (first step of the chain touching each package). **Don't** names the specific wrong
   turns an implementer would otherwise take.
 - **`verify:`** runnable commands scoped to the step (package tests, `dart analyze`).
+- **`goal:`** names the step's goal; a goal's steps are contiguous.
+- **`forbid:`** turns the checkable part of **Don't** into regexes no added line may match
+  (`'\bprint\('`, `'Colors\.\w+'`, a deleted symbol's name). Keep them narrow: a pattern that
+  also matches legitimate code halts the run.
 - `workspace_red_ok: true` only when a step genuinely must break another package until a later
-  step; the **last step of every chain** is `false`. Order chains so each is independently
-  reviewable and ends green; removals usually go first.
+  step of its goal; the **last step of every chain** is `false`. Order chains so each is
+  independently reviewable and ends green; removals usually go first.
 
 ## Phase 4 — Check the plan
 
 1. Run `just plan-check TOPIC=<topic>` and fix every issue it reports until it passes.
 2. Spawn the **`plan-critic`** agent on the topic. Fix every blocking finding (re-grill the user
    if a finding exposes a real ambiguity); weigh the minor ones. Re-run `just plan-check`.
-3. Run `just progress TOPIC=<topic>` — Status becomes `Planned`, the Progress table lists every
-   chain as Pending.
+3. Set **Status** in `requirements.md` to `Planned`.
 
 ## Finish
 
@@ -115,6 +139,6 @@ Show the user the Decisions table and the chain breakdown, and call out explicit
 - anything still unresolved and which step will hit it;
 - where you disagree with the requirement as written.
 
-Then hand off with the exact command: **`/run-chain <topic> 01`** — one chain per run. The plan
-files are committed by the workflow's preflight on `feat/<topic>`. You don't run the plan
-yourself.
+Then hand off with the exact commands: **`just publish-plan TOPIC=<topic>`** (commits the plan,
+creates a sub-issue per chain and the draft feature PR), then **`just chain TOPIC=<topic> N=01`**
+— one chain per run. You don't commit or run the plan yourself.

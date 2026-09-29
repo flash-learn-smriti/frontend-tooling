@@ -16,16 +16,29 @@ class ProcResult {
 /// Runs processes. An interface so gates can be tested without a toolchain.
 abstract interface class Shell {
   Future<ProcResult> run(String executable, List<String> args, {String? cwd});
+
+  /// [run] with [env] added to (or overriding) the inherited environment.
+  Future<ProcResult> runWithEnv(
+    String executable,
+    List<String> args, {
+    String? cwd,
+    Map<String, String> env,
+  });
 }
 
 class IoShell implements Shell {
   const IoShell();
 
   @override
-  Future<ProcResult> run(
+  Future<ProcResult> run(String executable, List<String> args, {String? cwd}) =>
+      runWithEnv(executable, args, cwd: cwd);
+
+  @override
+  Future<ProcResult> runWithEnv(
     String executable,
     List<String> args, {
     String? cwd,
+    Map<String, String> env = const {},
   }) async {
     final ProcessResult result;
     try {
@@ -33,6 +46,7 @@ class IoShell implements Shell {
         executable,
         args,
         workingDirectory: cwd,
+        environment: env.isEmpty ? null : env,
         runInShell: Platform.isWindows,
         stdoutEncoding: utf8,
         stderrEncoding: utf8,

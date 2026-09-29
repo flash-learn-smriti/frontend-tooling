@@ -60,6 +60,22 @@ void main() {
     expect(out, isNot(contains('Halted')));
   });
 
+  test('applyProgress mirrors the Status cell into frontmatter status', () {
+    final doc =
+        '---\ntags:\n  - spec\nstatus: Draft\n---\n${_doc}status: body\n';
+    final out = applyProgress(doc, renderProgress(const []), 'Done', 'd');
+    expect(out, startsWith('---\ntags:\n  - spec\nstatus: Done\n---\n'));
+    expect(out, endsWith('status: body\n'));
+  });
+
+  test('setFrontmatterStatus leaves a doc without frontmatter alone', () {
+    expect(setFrontmatterStatus(_doc, 'Done'), _doc);
+    expect(
+      setFrontmatterStatus('---\ntopic: x\n---\nstatus: y\n', 'Done'),
+      '---\ntopic: x\n---\nstatus: y\n',
+    );
+  });
+
   test(
     'isoDate pads',
     () => expect(isoDate(DateTime(2026, 3, 4)), '2026-03-04'),

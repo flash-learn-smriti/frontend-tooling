@@ -1,0 +1,631 @@
+/// The feature lifecycle around chain runs: start a worktree, publish the
+/// plan to GitHub, roll a step back, check the env bake, finish the feature.
+library;
+
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../commands/plan_check.dart';
+import '../result.dart';
+import '../shell.dart';
+import '../spec.dart';
+import '../workspace.dart';
+import 'github.dart';
+import 'ledger.dart';
+import 'native_assets.dart';
+import 'paths.dart';
+import 'pr_body.dart';
+import 'repo.dart';
+import 'run_chain.dart'
+    show chainIssueTitle, featureIssueNumber, markResolved, titleOfChain;
+import 'templates.dart';
+import 'trailers.dart';
+
+typedef Say = void Function(String line);
+
+const envDir = 'packages/core/env';
+const envGenerated = 'packages/core/lib/src/config/env/env.g.dart';
+
+// ------------------------------------------------------------- feature-start
+
+/// Creates `<repo>-wk-<topic>` on `feat-<topic>` from `origin/dev`, moves the
+/// spec in, gives it a dummy `.env.dev` from `.env.example` (no real secret
+/// ever enters a worktree), resolves dependencies and runs codegen.
+Future<GateResult> featureStart(
+  Workspace ws,
+  String topic,
+  String? issue,
+  String sdk,
+  Say say,
+) async {
+  if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(topic)) {
+    throw GateError('TOPIC must be snake_case, e.g. browse_page');
+  }
+  if (p.basename(ws.root).contains('-wk-')) {
+    throw GateError('run feature-start from the main checkout, not a worktree');
+  }
+  final repo = Repo(ws);
+  final wt = worktreePathFor(ws.root, topic);
+  final branch = featureBranch(topic);
+  await repo.fetch();
+
+  if (!Directory(wt).existsSync()) {
+    final remote = await repo.remoteBranchExists(branch);
+    final local = await repo.git.branchExists(branch);
+    await repo.git.out([
+      'worktree',
+      'add',
+      if (!remote && !local) ...[
+        '-b',
+        branch,
+        wt,
+        'origin/dev',
+      ] else ...[
+        wt,
+        branch,
+      ],
+    ]);
+    say('✔ worktree $wt on $branch');
+  } else {
+    say('• worktree $wt already exists');
+  }
+  final wtWs = Workspace(wt, ws.shell);
+  final wtRepo = Repo(wtWs);
+
+  final spec = Plan.dirOf(topic);
+  if (!wtWs.exists('$spec/requirements.md')) {
+    if (ws.exists('$spec/requirements.md')) {
+      _copyDir(ws.abs(spec), wtWs.abs(spec));
+      say(
+        '✔ copied $spec from ${ws.root} (the original stays; delete it there when you like)',
+      );
+    } else {
+      final r = await ws.run('dart', [
+        'run',
+        'tool/agentctl/bin/agentctl.dart',
+        'new-spec',
+        topic,
+        ?issue,
+      ], cwd: wt);
+      if (!r.ok) throw GateError('new-spec failed: ${r.output}');
+      say('✔ created $spec/requirements.md — fill it in before /plan-feature');
+    }
+    await wtRepo.commit(
+      subject: 'docs($topic): requirements',
+      trailers: {'Topic': topic, 'Phase': 'plan'},
+      scope: CommitScope(allowed: (path) => path.startsWith('$spec/')),
+    );
+  }
+  await wtRepo.push(branch);
+
+  // A dummy env: agents compile and test against it and never run the app.
+  if (writeDummyEnv(wtWs)) {
+    say('✔ $envDir/.env.dev from .env.example (dummy values, no secrets)');
+  }
+  if ((await wtWs.run('git', [
+    'ls-files',
+    '--error-unmatch',
+    envGenerated,
+  ])).ok) {
+    await wtRepo.git.out(['update-index', '--skip-worktree', envGenerated]);
+  }
+
+  final env = {
+    'PATH': '$sdk/bin:${Platform.environment['PATH']}',
+    'ENV': 'dev',
+  };
+  for (final (cmd, args) in [
+    ('flutter', ['pub', 'get']),
+    ('just', ['codegen']),
+  ]) {
+    say('… $cmd ${args.join(' ')}');
+    final r = await ws.shell.runWithEnv(cmd, args, cwd: wt, env: env);
+    if (!r.ok) {
+      throw GateError('$cmd ${args.join(' ')} failed:\n${tail(r.output, 30)}');
+    }
+  }
+  markResolved(wtWs);
+  await seedNativeAssets(wtWs);
+  // Codegen emits unformatted code over the committed, formatted files.
+  await ws.shell.runWithEnv('just', ['format'], cwd: wt, env: env);
+  // Anything still different lagged its sources on dev: start from a tree
+  // codegen agrees with, so no agent's commit carries the drift.
+  if ((await wtRepo.pending()).isNotEmpty) {
+    await wtRepo.commit(
+      subject: 'chore($topic): regenerate code',
+      body: 'Codegen output at feature start (ENV=dev with a dummy env).',
+      trailers: {'Topic': topic, 'Phase': 'plan'},
+      scope: CommitScope(
+        allowed: (path) =>
+            path.startsWith('packages/') ||
+            path.startsWith('apps/') ||
+            path == 'pubspec.lock',
+      ),
+    );
+    await wtRepo.push(branch);
+    say('✔ committed regenerated code that was stale on dev');
+  }
+
+  final mono = p.dirname(ws.root);
+  if (!(await ws.run('git', ['-C', mono, 'check-ignore', '-q', wt])).ok) {
+    say(
+      '⚠ ${p.basename(wt)} is not git-ignored in $mono — add "*-wk-*/" to its .gitignore',
+    );
+  }
+  return GateResult(
+    'feature-start',
+    ok: true,
+    summary: 'worktree ready: $wt',
+    data: {
+      'worktree': wt,
+      'branch': branch,
+      'next':
+          'cd $wt && claude, then /plan-feature $topic, then just publish-plan TOPIC=$topic',
+    },
+  );
+}
+
+/// Writes [dummyEnv] to `.env.dev` unless it already exists (a real one is
+/// never overwritten) or there is no `.env.example`. True when it wrote.
+bool writeDummyEnv(Workspace ws) {
+  const example = '$envDir/.env.example';
+  const target = '$envDir/.env.dev';
+  if (!ws.exists(example) || ws.exists(target)) return false;
+  ws.write(
+    target,
+    dummyEnv(
+      ws.read(example),
+      ws.read('packages/core/lib/src/config/env/env.dart'),
+    ),
+  );
+  return true;
+}
+
+/// A `.env.dev` with no real value in it, built from [example]: invalid
+/// placeholders (`...`) are dropped so `env.dart`'s defaults apply, except
+/// URLs, hosts and keys, which get obviously fake values.
+String dummyEnv(String example, String envDart) {
+  final types = {
+    for (final m in RegExp(
+      r"varName:\s*'(\w+)'[\s\S]*?static\s+const\s+(\w+)\s",
+    ).allMatches(envDart))
+      m[1]!: m[2]!,
+  };
+  final out = <String>[
+    '# Generated by agentctl feature-start from .env.example: dummy values only.',
+  ];
+  for (final line in const LineSplitter().convert(example)) {
+    final m = RegExp(r'^\s*([A-Z0-9_]+)\s*=\s*(.*)$').firstMatch(line);
+    if (m == null) {
+      out.add(line);
+      continue;
+    }
+    final key = m[1]!;
+    final value = m[2]!.trim();
+    final type = types[key] ?? 'String';
+    final valid = switch (type) {
+      'bool' => value == 'true' || value == 'false',
+      'int' => int.tryParse(value) != null,
+      _ => value.isNotEmpty && value != '...',
+    };
+    if (valid) {
+      out.add('$key=$value');
+    } else if (type == 'String' && RegExp(r'(URL|HOST)$').hasMatch(key)) {
+      out.add('$key=https://example.invalid');
+    } else if (type == 'String' &&
+        RegExp(r'(KEY|TOKEN|SECRET)$').hasMatch(key)) {
+      out.add('$key=dummy');
+    }
+  }
+  return '${out.join('\n')}\n';
+}
+
+void _copyDir(String from, String to) {
+  for (final e in Directory(from).listSync(recursive: true)) {
+    final rel = p.relative(e.path, from: from);
+    if (e is File) {
+      final target = File(p.join(to, rel))..parent.createSync(recursive: true);
+      e.copySync(target.path);
+    }
+  }
+}
+
+// -------------------------------------------------------------- publish-plan
+
+/// Commits the plan, creates the labels and one sub-issue per chain, and
+/// opens the draft feature PR into `dev`. Safe to re-run.
+Future<GateResult> publishPlan(
+  Workspace ws,
+  String topic,
+  GitHub gh,
+  Say say,
+) async {
+  final plan = Plan.load(ws, topic);
+  final issues = planIssues(ws, plan);
+  if (issues.isNotEmpty) {
+    return GateResult(
+      'publish-plan',
+      ok: false,
+      summary: 'plan-check failed (${issues.length})',
+      data: {'issues': issues.take(20).toList()},
+    );
+  }
+  if (plan.chains.expand((c) => c.steps).any((s) => s.goal.isEmpty)) {
+    throw GateError('every step needs a goal: (re-run /plan-feature)');
+  }
+  final repo = Repo(ws);
+  final branch = featureBranch(topic);
+  if (await repo.git.branch() != branch) {
+    throw GateError('publish-plan runs on $branch in the feature worktree');
+  }
+  final feature = featureIssueNumber(ws.read(plan.requirements));
+  if (feature == null) {
+    throw GateError(
+      '${plan.requirements} has no GitHub issue — fill the **GitHub issue** cell',
+    );
+  }
+
+  if ((await repo.pending()).any((c) => c.path.startsWith('${plan.dir}/'))) {
+    await repo.commit(
+      subject: 'docs($topic): plan',
+      body:
+          '${plan.chains.length} chains, '
+          '${plan.chains.fold(0, (n, c) => n + c.steps.length)} steps.',
+      trailers: {'Topic': topic, 'Phase': 'plan'},
+      scope: CommitScope(
+        allowed: (path) => path.startsWith('${plan.dir}/'),
+        include: (c) => c.path.startsWith('${plan.dir}/'),
+      ),
+    );
+    say('✔ committed ${plan.dir}');
+  }
+  await repo.push(branch);
+
+  for (final e in workflowLabels.entries) {
+    await gh.ensureLabel(e.key, e.value.$1, e.value.$2);
+  }
+
+  final templates = Templates(ws);
+  final links = _Links(
+    await repo.git.out(['remote', 'get-url', 'origin']),
+    branch,
+  );
+  final planDoc = ws.read('${plan.dir}/plan.md');
+  final requirements = ws.read(plan.requirements);
+  final chainLines = <String>[];
+  for (final c in plan.chains) {
+    final title = chainIssueTitle(topic, c.tag, titleOfChain(c));
+    var issue = await gh.findIssue(chainIssueTitle(topic, c.tag, ''));
+    if (issue == null) {
+      issue = await gh.createIssue(
+        title: title,
+        body: templates.render('chain-issue', {
+          'chain': c.tag,
+          'topic': topic,
+          'issue': '$feature',
+          'chain_dir': c.dir,
+          'chain_dir_url': links.tree(c.dir),
+          'plan_url': links.blob('${plan.dir}/plan.md'),
+          'requirements_url': links.blob(plan.requirements),
+          'goals': [
+            for (final (goal, steps) in c.goals)
+              '| $goal | ${steps.map((s) => s.id).join(', ')} | '
+                  '${goalGreen(planDoc, goal, c.tag)} |',
+          ].join('\n'),
+          'steps': [
+            for (final s in c.steps)
+              '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title} (${Chain.goalOf(s)})',
+          ].join('\n'),
+          'acceptance': _acceptanceFor(c, requirements, ws),
+        }),
+        assignMe: true,
+      );
+      say('✔ issue ${issue.url}');
+    }
+    await gh.addSubIssue(feature, issue.number);
+    chainLines.add('- [ ] ${c.tag} ${titleOfChain(c)} — #${issue.number}');
+  }
+
+  var pr = await gh.findPr(head: branch, base: 'dev');
+  final body =
+      renderFeaturePr(ws, templates, topic, feature, chainLines.join('\n'))
+          .replaceAll(
+            '(${Plan.dirOf(topic)}/requirements.md)',
+            '(${links.blob(plan.requirements)})',
+          )
+          .replaceAll(
+            '(${Plan.dirOf(topic)}/plan.md)',
+            '(${links.blob('${plan.dir}/plan.md')})',
+          );
+  if (pr == null) {
+    pr = await gh.createPr(
+      head: branch,
+      base: 'dev',
+      title: titleOfTopic(topic),
+      body: body,
+    );
+    say('✔ draft PR ${pr.url}');
+  } else {
+    await gh.editPr(pr.number, body: body);
+  }
+  return GateResult(
+    'publish-plan',
+    ok: true,
+    summary: 'plan published: ${pr.url}',
+    data: {'pr': pr.url, 'next': 'just chain TOPIC=$topic N=01'},
+  );
+}
+
+String _acceptanceFor(Chain c, String requirements, Workspace ws) {
+  final ids = <String>{
+    for (final s in c.steps)
+      for (final m in RegExp(r'\bA(\d+)\b').allMatches(ws.read(s.path)))
+        'A${m[1]}',
+  };
+  final lines = [
+    for (final line in requirements.split('\n'))
+      if (RegExp(r'^\s*[-*]\s*\**(A\d+)\**').firstMatch(line) case final m?
+          when ids.contains(m[1]))
+        line.trim(),
+  ];
+  return lines.join('\n');
+}
+
+/// The "what is green at the end" cell of plan.md's Goals table.
+String goalGreen(String planDoc, String goal, String chain) {
+  for (final line in planDoc.split('\n')) {
+    final cells = line.split('|').map((c) => c.trim()).toList();
+    if (cells.length >= 5 &&
+        cells[1].replaceAll('*', '') == goal &&
+        cells[2].replaceAll('*', '').padLeft(2, '0') == chain) {
+      return cells[4];
+    }
+  }
+  return 'whole workspace';
+}
+
+class _Links {
+  _Links(String remote, this.branch) : base = _repoUrl(remote);
+
+  static String? _repoUrl(String remote) {
+    final m = RegExp(r'github\.com[:/]([^/]+)/(.+?)(\.git)?$')
+        .firstMatch(remote);
+    return m == null ? null : 'https://github.com/${m[1]}/${m[2]}';
+  }
+
+  final String? base;
+  final String branch;
+
+  String blob(String path) => base == null ? path : '$base/blob/$branch/$path';
+  String tree(String path) => base == null ? path : '$base/tree/$branch/$path';
+}
+
+// ------------------------------------------------------------------ rollback
+
+/// Undoes step [stepId] and everything after it. Before the chain PR merges:
+/// reset the chain branch and force-push it (with lease). After: open a PR
+/// into `feat-<topic>` reverting the step's commits from the kept branch.
+Future<GateResult> rollback(
+  Workspace ws,
+  String topic,
+  String stepId,
+  GitHub gh,
+  Say say, {
+  required bool yes,
+}) async {
+  final chain = stepId.split('-').first;
+  final branch = chainBranch(topic, chain);
+  final feat = featureBranch(topic);
+  final repo = Repo(ws);
+  await repo.fetch();
+  final pr = await gh.findPr(head: branch, base: feat);
+
+  Future<List<TrailerCommit>> stepCommits(String ref) async => [
+    for (final c in parseLog(
+      await repo.git.out([
+        'log',
+        '--reverse',
+        '--format=%H%x1f%s%x1f%B%x1e',
+        'origin/$feat..$ref',
+      ]),
+    ))
+      if (c.topic == topic && c.chain == chain) c,
+  ];
+
+  if (pr == null || !pr.merged) {
+    if (await repo.git.branch() != branch) {
+      throw GateError('check out $branch in the feature worktree first');
+    }
+    if ((await repo.pending()).isNotEmpty) {
+      throw GateError('the tree is not clean');
+    }
+    final all = await stepCommits('HEAD');
+    final first = all.indexWhere((c) => c.step == stepId);
+    if (first < 0) throw GateError('no commits for step $stepId on $branch');
+    final dropped = all.sublist(first);
+    say('Rolling $branch back to before $stepId. Discards:');
+    for (final c in dropped) {
+      say('  $c');
+    }
+    if (!yes) {
+      return GateResult(
+        'rollback',
+        ok: false,
+        summary: 're-run with YES=1 to do it',
+      );
+    }
+    await repo.git.out(['reset', '--hard', '${dropped.first.sha}^']);
+    await repo.push(branch, force: true);
+    InProgress.clear(StatePaths.forTopic(topic).inProgress);
+    return GateResult(
+      'rollback',
+      ok: true,
+      summary:
+          '$branch reset before $stepId (${dropped.length} commits); re-run just chain',
+    );
+  }
+
+  final commits = [
+    for (final c in await stepCommits('origin/$branch'))
+      if (c.step == stepId) c,
+  ];
+  if (commits.isEmpty) {
+    throw GateError('no commits for step $stepId on origin/$branch');
+  }
+  final revert = 'revert-$topic-$stepId';
+  say(
+    'Reverting ${commits.length} commit(s) of $stepId on a new branch $revert:',
+  );
+  for (final c in commits) {
+    say('  $c');
+  }
+  if (!yes) {
+    return GateResult(
+      'rollback',
+      ok: false,
+      summary: 're-run with YES=1 to do it',
+    );
+  }
+  if ((await repo.pending()).isNotEmpty) {
+    throw GateError('the tree is not clean');
+  }
+  final back = await repo.git.branch();
+  await repo.git.out(['switch', '-c', revert, 'origin/$feat']);
+  final r = await ws.run('git', [
+    'revert',
+    '--no-edit',
+    ...commits.reversed.map((c) => c.sha),
+  ]);
+  if (!r.ok) {
+    await ws.run('git', ['revert', '--abort']);
+    await repo.git.out(['switch', back]);
+    await ws.run('git', ['branch', '-D', revert]);
+    throw GateError(
+      'the revert conflicts; revert by hand:\n${tail(r.output, 20)}',
+    );
+  }
+  await repo.push(revert);
+  final revertPr = await gh.createPr(
+    head: revert,
+    base: feat,
+    title: 'Revert step $stepId of $topic',
+    body:
+        'Reverts step `$stepId` (chain $chain, merged in ${pr.url}), built '
+        'from the kept branch `$branch`.\n\n${commits.map((c) => '- $c').join('\n')}',
+    draft: false,
+  );
+  await repo.git.out(['switch', back]);
+  return GateResult('rollback', ok: true, summary: 'revert PR ${revertPr.url}');
+}
+
+// ------------------------------------------------------------ feature-finish
+
+/// After `feat-<topic>` merged into dev: close the issues, delete the chain
+/// and feature branches, and remove the worktree.
+Future<GateResult> featureFinish(
+  Workspace ws,
+  String topic,
+  GitHub gh,
+  Say say, {
+  required bool yes,
+}) async {
+  if (p.basename(ws.root).contains('-wk-')) {
+    throw GateError('run feature-finish from the main checkout');
+  }
+  final feat = featureBranch(topic);
+  final pr = await gh.findPr(head: feat, base: 'dev');
+  if (pr == null || !pr.merged) {
+    throw GateError(
+      '$feat is not merged into dev yet${pr == null ? '' : ' (${pr.url})'}',
+    );
+  }
+  final wt = worktreePathFor(ws.root, topic);
+  final wtWs = Workspace(wt, ws.shell);
+  final plan = Directory(wt).existsSync() ? Plan.load(wtWs, topic) : null;
+  final chains = plan?.chains.map((c) => c.tag).toList() ?? <String>[];
+  final branches = [for (final c in chains) chainBranch(topic, c), feat];
+  say('Finishing $topic (${pr.url}):');
+  say('  close the chain issues and the feature issue');
+  say('  delete branches: ${branches.join(', ')} (local and origin)');
+  say('  remove the worktree $wt');
+  if (!yes) {
+    return GateResult(
+      'feature-finish',
+      ok: false,
+      summary: 're-run with YES=1 to do it',
+    );
+  }
+
+  if (Directory(wt).existsSync() &&
+      (await Repo(
+        wtWs,
+      ).pending()).any((c) => !c.path.startsWith('$specsRoot/'))) {
+    throw GateError(
+      '$wt has uncommitted changes; commit or discard them first',
+    );
+  }
+  for (final c in chains) {
+    final issue = await gh.findIssue(chainIssueTitle(topic, c, ''));
+    if (issue != null && issue.open) {
+      await gh.closeIssue(issue.number, comment: 'Shipped in ${pr.url}.');
+    }
+  }
+  if (plan != null) {
+    final feature = featureIssueNumber(wtWs.read(plan.requirements));
+    if (feature != null && (await gh.issue(feature)).open) {
+      await gh.closeIssue(feature, comment: 'Shipped in ${pr.url}.');
+    }
+  }
+  if (Directory(wt).existsSync()) {
+    await ws.run('git', ['worktree', 'remove', '--force', wt]);
+  }
+  for (final b in branches) {
+    await ws.run('git', ['branch', '-D', b]);
+    await ws.run('git', ['push', 'origin', '--delete', b]);
+  }
+  final state = Directory(StatePaths.forTopic(topic).dir);
+  if (state.existsSync()) state.deleteSync(recursive: true);
+  return GateResult('feature-finish', ok: true, summary: '$topic finished');
+}
+
+// ---------------------------------------------------------------- env-check
+
+/// Which env keys the bake has, without printing a single value: the env
+/// file name, then per key whether the env file sets it and its length.
+GateResult envCheck(Workspace ws) {
+  final envDart = ws.read('packages/core/lib/src/config/env/env.dart');
+  final file =
+      RegExp(r"@Envied\(\s*path:\s*'([^']+)'").firstMatch(envDart)?[1] ??
+      'env/.env.dev';
+  final envName = RegExp(r'\.env\.(\w+)$').firstMatch(file)?[1] ?? '?';
+  final keys = [
+    for (final m in RegExp(r"varName:\s*'(\w+)'").allMatches(envDart)) m[1]!,
+  ];
+  final path = 'packages/core/$file';
+  final values = <String, String>{};
+  if (ws.exists(path)) {
+    for (final line in const LineSplitter().convert(ws.read(path))) {
+      final m = RegExp(r'^\s*([A-Z0-9_]+)\s*=\s*(.*)$').firstMatch(line);
+      if (m != null) values[m[1]!] = m[2]!.trim();
+    }
+  }
+  final generated = ws.exists(envGenerated) ? ws.read(envGenerated) : '';
+  final rows = [
+    for (final k in keys)
+      '$k: ${values.containsKey(k) ? (values[k]!.isEmpty ? 'empty' : 'set, ${values[k]!.length} chars') : 'not in $file (default)'}',
+  ];
+  final missing = [
+    for (final k in keys)
+      if (!values.containsKey(k)) k,
+  ];
+  return GateResult(
+    'env-check',
+    ok: ws.exists(path) && generated.contains('class _Env'),
+    summary:
+        'ENV=$envName · $path ${ws.exists(path) ? 'exists' : 'MISSING'} · '
+        'env.g.dart ${generated.contains('class _Env') ? 'generated' : 'MISSING — run just codegen'}',
+    data: {'env': envName, 'keys': rows, 'defaulted': missing},
+  );
+}

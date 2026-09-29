@@ -1,0 +1,185 @@
+import 'dart:io';
+
+import 'package:agentctl/src/commands/docs_check.dart';
+import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace.dart';
+import 'package:test/test.dart';
+
+const _decision = '''
+---
+id: W1
+source: U
+status: accepted
+tags:
+  - decision
+---
+Links to [[a]].
+''';
+
+const _source = '''
+---
+url: https://example.com
+captured: 2026-09-29
+kind: article
+tags:
+  - source
+informs:
+  - "[[W1]]"
+---
+# Example
+''';
+
+/// A small vault that passes every rule.
+const _valid = {
+  'docs/home.md': 'Start at [[a]], [[b#Second heading]] and [[W1]]. Specs: `specs/<topic>/`.\n',
+  'docs/guides/a.md':
+      '# A\n\nSee [[b|the b guide]], [[#A]], [[specs/t/plan|plan]], '
+      '![[guides/assets/x.png]], ![[x.excalidraw]], [[m.canvas]] and '
+      '![[d.base]].\n\n```\n[[not-a-link]]\n```\n\nInline `[[nope]]` too.\n',
+  'docs/guides/b.md': '# B\n\n<!-- e.g. [[gone]]\n     or [[gone-too]] -->\n## Second heading\n',
+  'docs/guides/assets/x.png': 'png',
+  'docs/guides/assets/x.excalidraw.md': '# Excalidraw Data\n[[ignored]]\n',
+  'docs/guides/assets/x.excalidraw.svg': '<svg/>',
+  'docs/decisions/W1.md': _decision,
+  'docs/sources/example.md': _source,
+  'docs/bases/d.base': 'views: []\n',
+  'docs/maps/m.canvas':
+      '{"nodes":[{"id":"1","type":"file","file":"guides/a.md"}],"edges":[]}',
+  'docs/lessons/planner.md': '# Lessons: planner\n',
+  'docs/specs/t/plan.md': '| D1 | x | y |\n',
+  'docs/specs/t/requirements.md': 'Plan: [[specs/t/plan|plan]].\n',
+  'docs/specs/t/chains/01-a/01-01-x.md': '---\nid: 01-01\n---\n',
+  'docs/specs/u/plan.md': 'Other plan.\n',
+  'docs/_templates/decision.md': '[[{{title}}]]\n',
+  'docs/.obsidian/app.json': '{}',
+  'README.md':
+      'Docs live in docs/specs/ and docs/guides/; history: '
+      '`git show abc123:specs/old/plan.md`.\n',
+};
+
+void main() {
+  late Directory dir;
+  late Workspace ws;
+
+  Future<List<String>> issues([Map<String, String?> changes = const {}]) async {
+    for (final e in {..._valid, ...changes}.entries) {
+      final f = File('${dir.path}/${e.key}');
+      if (e.value == null) {
+        if (f.existsSync()) f.deleteSync();
+      } else {
+        f
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(e.value!);
+      }
+    }
+    final r = await docsCheck(ws);
+    final list = (r.details['issues']! as List).cast<String>();
+    expect(r.ok, list.isEmpty);
+    return list;
+  }
+
+  setUp(() async {
+    dir = Directory.systemTemp.createTempSync('docs_check_');
+    ws = Workspace(dir.path, const IoShell());
+    await ws.run('git', ['init', '-q']);
+  });
+
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  test('a vault that follows every rule passes', () async {
+    expect(await issues(), isEmpty);
+  });
+
+  test('reports unresolved, ambiguous and missing-heading links', () async {
+    expect(
+      await issues({
+        'docs/guides/b.md': '# B\n\n[[missing]] [[plan]] [[a#Nope]]\n',
+      }),
+      unorderedEquals([
+        'docs/guides/b.md: [[missing]] does not resolve',
+        'docs/guides/b.md: [[plan]] is ambiguous (docs/specs/t/plan.md, '
+            'docs/specs/u/plan.md); qualify it with its path',
+        'docs/guides/b.md: [[a#Nope]] has no heading "Nope"',
+        'docs/home.md: [[b#Second heading]] has no heading "Second heading"',
+      ]),
+    );
+  });
+
+  test('note names outside specs must be unique', () async {
+    expect(
+      await issues({'docs/workflow/b.md': '# Another B\n'}),
+      contains('duplicate note name "b": docs/guides/b.md, docs/workflow/b.md'),
+    );
+  });
+
+  test('enforces where files may live', () async {
+    expect(
+      await issues({
+        'docs/stray.png': 'png',
+        'docs/guides/loose.pdf': 'pdf',
+        'docs/notes.md': '# Root note\n',
+        'docs/misc/c.md': '# C\n',
+        'docs/guides/e.base': 'views: []\n',
+        'docs/guides/f.canvas': '{"nodes":[]}',
+        'docs/guides/assets/y.excalidraw.md': '# Excalidraw Data\n',
+        'docs/specs/t/chains/01-a/notes.md': '# Scratch\n',
+      }),
+      unorderedEquals([
+        'docs/stray.png: attachments belong in an assets/ folder',
+        'docs/stray.png: only home.md may sit at the vault root',
+        'docs/guides/loose.pdf: attachments belong in an assets/ folder',
+        'docs/notes.md: only home.md may sit at the vault root',
+        'docs/misc: unknown top-level folder '
+            '(allowed: _templates, bases, decisions, guides, lessons, maps, '
+            'sources, specs, workflow)',
+        'docs/guides/e.base: .base files belong in bases/',
+        'docs/guides/f.canvas: canvases belong in maps/',
+        'docs/guides/assets/y.excalidraw.md: drawing has no exported '
+            'y.excalidraw.svg beside it',
+        'docs/specs/t/chains/01-a/notes.md: chain folders hold only '
+            'CC-SS-slug.md step files',
+      ]),
+    );
+  });
+
+  test('decisions and sources need their frontmatter', () async {
+    expect(
+      await issues({
+        'docs/decisions/W1.md': _decision.replaceFirst('source: U\n', ''),
+        'docs/sources/example.md': _source
+            .replaceFirst('captured: 2026-09-29\n', '')
+            .replaceFirst('kind: article', 'kind: tweet'),
+      }),
+      unorderedEquals([
+        'docs/decisions/W1.md: frontmatter is missing "source"',
+        'docs/sources/example.md: frontmatter is missing "captured"',
+        'docs/sources/example.md: kind "tweet" is not one of '
+            'article, doc, paper, probe, video',
+      ]),
+    );
+  });
+
+  test('canvas file nodes must exist', () async {
+    expect(
+      await issues({
+        'docs/maps/m.canvas':
+            '{"nodes":[{"id":"1","type":"file","file":"guides/gone.md"}]}',
+      }),
+      ['docs/maps/m.canvas: file node "guides/gone.md" does not exist'],
+    );
+  });
+
+  test('flags paths to the retired spec and agent doc folders', () async {
+    expect(
+      await issues({
+        'README.md':
+            'Read agent_docs/testing.md and specs/x/plan.md, '
+            'not docs/specs/x.\n',
+      }),
+      [
+        'README.md:1: "agent_docs/" was retired; docs live under docs/',
+        'README.md:1: "specs/" was retired; specs live under docs/specs/',
+      ],
+    );
+  });
+}

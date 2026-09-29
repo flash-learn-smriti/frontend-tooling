@@ -49,16 +49,22 @@ class Fixture {
     f.write('packages/demo/lib/demo.dart', 'int answer() => 0;\n');
     f.write('apps/smriti/pubspec.yaml', 'name: smriti\nversion: 1.2.3+4\n');
     f.write(
-      'specs/_template/requirements.md',
+      'docs/_templates/spec_requirements.md',
       '# {{title}} {{version}} {{issue}}\n',
     );
-    f.write('specs/topic/requirements.md', _requirements);
+    f.write('docs/specs/topic/requirements.md', _requirements);
     f.write(
-      'specs/topic/plan.md',
+      'docs/specs/topic/plan.md',
       '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n',
     );
-    f.write('specs/topic/chains/01-first/01-01-a.md', stepFile(id: '01-01'));
-    f.write('specs/topic/chains/01-first/01-02-b.md', stepFile(id: '01-02'));
+    f.write(
+      'docs/specs/topic/chains/01-first/01-01-a.md',
+      stepFile(id: '01-01'),
+    );
+    f.write(
+      'docs/specs/topic/chains/01-first/01-02-b.md',
+      stepFile(id: '01-02'),
+    );
     await f.git(['init', '-q', '-b', 'main']);
     await f.git(['config', 'user.email', 't@t']);
     await f.git(['config', 'user.name', 'Tester']);
@@ -86,6 +92,9 @@ class Fixture {
 }
 
 const _requirements = '''
+---
+status: Draft
+---
 # Topic
 
 | | |

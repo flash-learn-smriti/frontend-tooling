@@ -3,7 +3,7 @@ import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
 
-const templatePath = 'specs/_template/requirements.md';
+const templatePath = 'docs/_templates/spec_requirements.md';
 
 String isoDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -135,7 +135,19 @@ String applyProgress(
   out = cell(out, 'Status', overall);
   out = cell(out, 'Last updated', date);
   if (pr != null) out = cell(out, 'PR', pr);
-  return out;
+  return setFrontmatterStatus(out, overall);
+}
+
+/// Mirrors the Status cell into the `status:` property that Obsidian Bases
+/// read. Only an existing key in leading frontmatter is rewritten.
+String setFrontmatterStatus(String doc, String status) {
+  final m = RegExp(r'^---\r?\n.*?\r?\n---', dotAll: true).firstMatch(doc);
+  if (m == null) return doc;
+  final front = m[0]!.replaceFirst(
+    RegExp(r'^status:.*$', multiLine: true),
+    'status: $status',
+  );
+  return doc.replaceRange(m.start, m.end, front);
 }
 
 Future<GateResult> progress(

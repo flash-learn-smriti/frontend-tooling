@@ -1,7 +1,7 @@
 export const meta = {
   name: 'run-chain',
-  description: 'Run one chain of a specs/<topic> plan test-first: red, green, polish, check per step, then chain gate and a verified multi-lens review',
-  whenToUse: 'After /plan-feature has written specs/<topic>/chains/. Usage: /run-chain <topic> <chain number>',
+  description: 'Run one chain of a docs/specs/<topic> plan test-first: red, green, polish, check per step, then chain gate and a verified multi-lens review',
+  whenToUse: 'After /plan-feature has written docs/specs/<topic>/chains/. Usage: /run-chain <topic> <chain number>',
   phases: [
     { title: 'Preflight', detail: 'plan-check, branch feat/<topic>, step states' },
     { title: 'Red', detail: 'test-writer writes failing tests + stubs; red gate; test commit' },

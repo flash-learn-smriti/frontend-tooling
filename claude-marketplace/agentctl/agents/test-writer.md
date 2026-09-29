@@ -17,14 +17,14 @@ hooks:
 ---
 
 You write the **failing tests** for one step of a plan, before any implementation exists. The
-rules of the workflow are in `agent_docs/planning.md`; testing patterns in
-`agent_docs/testing.md` — read both.
+rules of the workflow are in `docs/guides/planning_v1.md`; testing patterns in
+`docs/guides/testing.md` — read both.
 
 ## Read first
 
 1. The step file you're given: frontmatter (`tests`, `stubs`, `tdd`, `read`) and Goal / Do / Don't.
-2. `specs/<topic>/plan.md` (Decisions, Facts) and the acceptance examples in
-   `specs/<topic>/requirements.md` that the case names cite (`A3` …).
+2. `docs/specs/<topic>/plan.md` (Decisions, Facts) and the acceptance examples in
+   `docs/specs/<topic>/requirements.md` that the case names cite (`A3` …).
 3. Every file in `read:`, the package `AGENTS.md`, and the existing tests next to where yours go
    — copy their harnesses, mocks and `flutter_test_config.dart` fallbacks.
 

@@ -10,6 +10,7 @@ final _commitSubject = RegExp(
 List<String> planIssues(Workspace ws, Plan plan) {
   final issues = [...plan.issues];
   if (plan.chains.isEmpty) issues.add('${plan.dir}: no chains');
+  issues.addAll(goalIssues(ws, plan));
 
   for (final (i, chain) in plan.chains.indexed) {
     if (chain.number != i + 1) {
@@ -101,11 +102,81 @@ List<String> stepIssues(
       if (!seen.add('${t.file}::$c')) add('duplicate case "$c" in ${t.file}');
     }
   }
+  for (final pattern in step.forbid) {
+    try {
+      RegExp(pattern);
+    } on FormatException catch (e) {
+      add('forbid pattern "$pattern" does not compile: ${e.message}');
+    }
+  }
+  if (step.fields['forbid'] != null && step.fields['forbid'] is! List) {
+    add('forbid must be a list of regexes');
+  }
+  for (final (key, files) in [
+    ('goldens', step.goldens),
+    ('bench', step.bench),
+  ]) {
+    if (step.fields[key] != null && step.fields[key] is! List) {
+      add('$key must be a list of files');
+    }
+    for (final file in files) {
+      final (under, suffix) = key == 'goldens'
+          ? ('test/goldens/', '_golden_test.dart')
+          : ('benchmark/', '_benchmark.dart');
+      if (!file.endsWith(suffix)) add('$key: $file is not *$suffix');
+      if (!packageDirs.any((d) => file.startsWith('$d/$under'))) {
+        add("$key: $file is not under a listed package's $under");
+      }
+    }
+  }
+  if (step.goldens.isNotEmpty && step.tdd == 'none') {
+    add('a tdd: none step cannot declare goldens');
+  }
   if (!RegExp(r'^## Goal', multiLine: true).hasMatch(step.body)) {
     add('body has no "## Goal" section');
   }
   if (!RegExp(r'^## Do\b', multiLine: true).hasMatch(step.body)) {
     add('body has no "## Do" section');
+  }
+  return out;
+}
+
+final _goalId = RegExp(r'^G\d+$');
+
+/// Goals are optional for plans written before they existed; once plan.md has
+/// a Goals table or any step names a goal, every step must, and each chain's
+/// goals must be contiguous runs of steps.
+List<String> goalIssues(Workspace ws, Plan plan) {
+  final steps = [for (final c in plan.chains) ...c.steps];
+  final planDoc = ws.exists('${plan.dir}/plan.md')
+      ? ws.read('${plan.dir}/plan.md')
+      : '';
+  final usesGoals =
+      RegExp(r'^## Goals\b', multiLine: true).hasMatch(planDoc) ||
+      steps.any((s) => s.goal.isNotEmpty);
+  if (!usesGoals) return const [];
+  final out = <String>[];
+  for (final chain in plan.chains) {
+    final seen = <String>{};
+    String? previous;
+    for (final s in chain.steps) {
+      if (s.goal.isEmpty) {
+        out.add('${s.path}: goal is missing');
+        continue;
+      }
+      if (!_goalId.hasMatch(s.goal)) {
+        out.add('${s.path}: goal "${s.goal}" is not G<n>');
+      }
+      if (s.goal != previous && !seen.add(s.goal)) {
+        out.add('${s.path}: goal ${s.goal} is not contiguous in ${chain.name}');
+      }
+      previous = s.goal;
+    }
+  }
+  if (!RegExp(r'^## Goals\b', multiLine: true).hasMatch(planDoc)) {
+    out.add(
+      '${plan.dir}/plan.md: steps name goals but there is no "## Goals" table',
+    );
   }
   return out;
 }

@@ -65,6 +65,22 @@ class Step {
   List<String> get read => _strings('read');
   List<String> get verify => _strings('verify');
 
+  /// The goal this step belongs to (`G1` …). Plans written before goals
+  /// existed have none; the orchestrator then treats the chain as one goal.
+  String get goal => _string('goal');
+
+  /// Regexes that must not match any line the step adds.
+  List<String> get forbid => _strings('forbid');
+
+  /// Golden test files (`<pkg>/test/goldens/**_golden_test.dart`) whose PNGs
+  /// this step may create or change. The test-writer writes them in red; the
+  /// orchestrator renders their PNGs in the snap phase.
+  List<String> get goldens => _strings('goldens');
+
+  /// Benchmark files (`<pkg>/benchmark/**_benchmark.dart`) this step adds or
+  /// changes. Report-only: they never gate.
+  List<String> get bench => _strings('bench');
+
   int get chain => int.tryParse(id.split('-').first) ?? -1;
 
   List<TestSpec> get tests {
@@ -110,13 +126,33 @@ class Chain {
 
   String get tag => number.toString().padLeft(2, '0');
   String get name => p.posix.basename(dir);
+
+  /// Goal of [step], `G1` when the plan declares none.
+  static String goalOf(Step step) => step.goal.isEmpty ? 'G1' : step.goal;
+
+  /// Goals in plan order, each with its steps.
+  List<(String, List<Step>)> get goals {
+    final out = <(String, List<Step>)>[];
+    for (final s in steps) {
+      final g = goalOf(s);
+      if (out.isEmpty || out.last.$1 != g) {
+        out.add((g, [s]));
+      } else {
+        out.last.$2.add(s);
+      }
+    }
+    return out;
+  }
 }
 
-/// `specs/<topic>/`: requirements, plan and every chain's steps.
+/// Where every feature spec lives, inside the `docs/` Obsidian vault.
+const specsRoot = 'docs/specs';
+
+/// `docs/specs/<topic>/`: requirements, plan and every chain's steps.
 class Plan {
   Plan(this.topic, this.dir, this.chains, this.decisions, this.issues);
 
-  static String dirOf(String topic) => 'specs/$topic';
+  static String dirOf(String topic) => '$specsRoot/$topic';
 
   static Plan load(Workspace ws, String topic) {
     final dir = dirOf(topic);

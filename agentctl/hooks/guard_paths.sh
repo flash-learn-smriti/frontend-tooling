@@ -2,9 +2,9 @@
 # PreToolUse hook (Edit|Write|NotebookEdit) for workflow agents. Blocks edits a
 # role may not make; exit 2 sends the reason back to the agent.
 #
-#   guard_paths.sh implementer   no test files, no specs/
+#   guard_paths.sh implementer   no test files, no docs/specs/
 #   guard_paths.sh test-writer   only packages|apps/*/{test,lib}/ — tests and stubs
-#   guard_paths.sh <other>       no specs/
+#   guard_paths.sh <other>       no docs/specs/
 set -uo pipefail
 
 role="${1:?role}"
@@ -22,7 +22,7 @@ deny() {
 }
 
 case "$rel" in
-  specs/*) deny "the plan is read-only; report spec defects instead" ;;
+  docs/specs/*) deny "the plan is read-only; report spec defects instead" ;;
   .claude/*|tool/agentctl/*) deny "workflow tooling is out of scope" ;;
 esac
 

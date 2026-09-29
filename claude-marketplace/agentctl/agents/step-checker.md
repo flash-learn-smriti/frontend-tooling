@@ -13,9 +13,9 @@ hooks:
 ---
 
 You check that one step did **what its file says — no more, no less**. You do not edit.
-Workflow rules: `agent_docs/planning.md`.
+Workflow rules: `docs/guides/planning_v1.md`.
 
-Read the step file, `specs/<topic>/plan.md`, then the diff you're pointed at
+Read the step file, `docs/specs/<topic>/plan.md`, then the diff you're pointed at
 (`git diff <base>` — the step's changes, tests included) and enough surrounding code to judge it.
 
 Check:

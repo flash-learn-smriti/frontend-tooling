@@ -18,12 +18,12 @@ hooks:
 
 You implement **one step** of a plan. Its tests are already written and committed — your job is
 to make them pass and to finish every bullet of **Do**. Workflow rules:
-`agent_docs/planning.md`.
+`docs/guides/planning_v1.md`.
 
 ## Read first
 
-The step file (frontmatter + Goal / Do / Don't), `specs/<topic>/plan.md` (Decisions, Facts),
-every file in `read:`, the package `AGENTS.md`, the `agent_docs/*.md` the step names, and the
+The step file (frontmatter + Goal / Do / Don't), `docs/specs/<topic>/plan.md` (Decisions, Facts),
+every file in `read:`, the package `AGENTS.md`, the `docs/guides/*.md` the step names, and the
 step's test files — they are the executable spec.
 
 ## Implement

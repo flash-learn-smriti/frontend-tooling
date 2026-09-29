@@ -20,7 +20,7 @@ void main() {
 
     test('reports every malformed field', () {
       f.write(
-        'specs/topic/chains/01-first/01-02-b.md',
+        'docs/specs/topic/chains/01-first/01-02-b.md',
         stepFile(id: '01-03', tdd: 'loose', redOk: true)
             .replaceFirst('decisions: [D1]', 'decisions: [D9]')
             .replaceFirst('packages: [demo]', 'packages: [demo, nope]')
@@ -43,13 +43,13 @@ void main() {
         id: '01-02',
         tdd: 'strict',
       ).replaceFirst(RegExp(r'tests:\n.*\n.*\n'), '');
-      f.write('specs/topic/chains/01-first/01-02-b.md', noTests);
+      f.write('docs/specs/topic/chains/01-first/01-02-b.md', noTests);
       expect(
         planIssues(f.ws, Plan.load(f.ws, 'topic')).join(),
         contains('needs at least one tests entry'),
       );
       f.write(
-        'specs/topic/chains/01-first/01-02-b.md',
+        'docs/specs/topic/chains/01-first/01-02-b.md',
         noTests.replaceFirst('tdd: strict', 'tdd: none'),
       );
       expect(planIssues(f.ws, Plan.load(f.ws, 'topic')), isEmpty);
@@ -60,7 +60,7 @@ void main() {
     test(
       'moves main onto feat/<topic>, commits a dirty plan, lists steps',
       () async {
-        f.write('specs/topic/plan.md', '| D1 | x | y |\n| D2 | x | y |\n');
+        f.write('docs/specs/topic/plan.md', '| D1 | x | y |\n| D2 | x | y |\n');
         final r = await preflight(f.ws, 'topic', 1);
         expect(r.ok, isTrue, reason: r.summary);
         expect(
@@ -79,7 +79,7 @@ void main() {
     test(
       'a plan file with spaces in its name still counts as plan-only',
       () async {
-        f.write('specs/topic/Mobile wireframe.png', 'png');
+        f.write('docs/specs/topic/Mobile wireframe.png', 'png');
         final r = await preflight(f.ws, 'topic', 1);
         expect(r.ok, isTrue, reason: r.summary);
         expect(await f.git(['status', '--porcelain']), isEmpty);
@@ -115,7 +115,10 @@ void main() {
     });
 
     test('needs earlier chains reviewed', () async {
-      f.write('specs/topic/chains/02-second/02-01-c.md', stepFile(id: '02-01'));
+      f.write(
+        'docs/specs/topic/chains/02-second/02-01-c.md',
+        stepFile(id: '02-01'),
+      );
       await f.git(['add', '.']);
       await f.git(['commit', '-q', '-m', 'chain 2']);
       expect(
@@ -210,7 +213,7 @@ void main() {
       r = await progress(f.ws, 'topic', now);
       expect(r.data['status'], 'Done');
       expect(
-        f.ws.read('specs/topic/requirements.md'),
+        f.ws.read('docs/specs/topic/requirements.md'),
         contains('| **Last updated** | 2026-09-27 |'),
       );
     },
@@ -266,7 +269,7 @@ void main() {
     final r = await newSpec(f.ws, 'my_feature', '7', DateTime(2026));
     expect(r.ok, isTrue);
     expect(
-      f.ws.read('specs/my_feature/requirements.md'),
+      f.ws.read('docs/specs/my_feature/requirements.md'),
       '# My feature 1.2.3+4 [#7](https://github.com/o/r/issues/7)\n',
     );
     expect(

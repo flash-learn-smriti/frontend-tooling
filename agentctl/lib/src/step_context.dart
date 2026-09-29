@@ -34,11 +34,31 @@ class StepContext {
   String get topic => plan.topic;
   String get reportName => step.id;
 
-  Future<String?> redCommit() => git.findCommit(plan.redTag(step.id));
+  /// The newest red or red-fix commit: tests are frozen from here on. Found by
+  /// `Agent-*` trailers, or by the `[topic CC-SS red]` tag of the old workflow.
+  Future<String?> redCommit() async =>
+      await git.findTrailerCommit({
+        'Topic': RegExp.escape(topic),
+        'Step': RegExp.escape(step.id),
+        'Phase': 'red|red-fix',
+      }) ??
+      await git.findCommit(plan.redTag(step.id));
+
+  /// The step's first commit's parent when the orchestrator already committed
+  /// part of it, else null.
+  Future<String?> trailerBase() async {
+    final commits = await git.trailerCommits({
+      'Topic': RegExp.escape(topic),
+      'Step': RegExp.escape(step.id),
+    });
+    return commits.isEmpty ? null : git.out(['rev-parse', '${commits.last}^']);
+  }
 
   /// The commit this step started from: the red commit's parent, or HEAD when
   /// the step has no red commit yet.
   Future<String> base() async {
+    final first = await trailerBase();
+    if (first != null) return first;
     final red = await redCommit();
     return red == null ? git.head() : git.out(['rev-parse', '$red^']);
   }

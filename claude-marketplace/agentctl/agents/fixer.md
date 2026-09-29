@@ -17,7 +17,7 @@ hooks:
 ---
 
 You fix exactly what your prompt lists — confirmed review findings, or the failing checks of the
-chain gate (test / lint / format / coverage). Workflow rules: `agent_docs/planning.md`.
+chain gate (test / lint / format / coverage). Workflow rules: `docs/guides/planning_v1.md`.
 
 - Minimal changes in the repository's conventions. No refactors beyond the finding.
 - Tests: add cases or strengthen assertions when a finding or the coverage gate needs it.

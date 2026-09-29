@@ -7,7 +7,8 @@ const trailer = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
 
 /// Files a phase may commit besides its packages' own.
 bool _alwaysAllowed(String path, String topic) =>
-    path == 'pubspec.lock' || path.startsWith('specs/$topic/requirements.md');
+    path == 'pubspec.lock' ||
+    path.startsWith('${Plan.dirOf(topic)}/requirements.md');
 
 /// Commits exactly what a phase changed, inside the step's (or chain's)
 /// packages. `red-fix` — a test corrected after a dispute — commits only test
