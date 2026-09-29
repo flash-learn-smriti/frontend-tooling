@@ -42,7 +42,7 @@ flowchart TD
 
 1. `plan-check` the topic.
 2. **Acceptance check.** For `NN > 01`, the chain PR for `NN-1` must be merged. If it isn't, **stop** and print its URL. Close that chain's sub-issue if it's still open.
-3. Fetch. Create `feat-<topic>--NN` from `origin/feat-<topic>`, or, if it exists, rebase it onto `origin/feat-<topic>`. **A rebase conflict halts the run**; agents never resolve conflicts.
+3. Fetch. Create `feat-<topic>--NN` from `origin/feat-<topic>`, or, if it exists, rebase it onto `origin/feat-<topic>`. **A rebase conflict halts the run**; agents never resolve conflicts. If the switch or rebase changed agentctl's own code, agentctl exits with code 75 and `just chain` starts it once more, so the new code runs the chain.
 4. Open the draft chain PR if it doesn't exist yet, and label it `agent:running`.
 5. **Reconstruct state from git trailers** (see [[workflow_resumability]]) and pick up at the first unfinished phase.
 

@@ -217,8 +217,12 @@ class ChainRun {
 
   // -------------------------------------------------------------- the run
 
+  /// Exit code asking the caller to start agentctl again: preflight's switch
+  /// or rebase changed the agentctl code this process already runs.
+  static const restartCode = 75;
+
   Future<int> run() async {
-    await preflight();
+    if (!await preflight()) return restartCode;
     try {
       for (final (goal, steps) in chain.goals) {
         for (final s in steps) {
@@ -240,7 +244,8 @@ class ChainRun {
 
   // ------------------------------------------------------------ preflight
 
-  Future<void> preflight() async {
+  /// False when agentctl must restart before the chain can run.
+  Future<bool> preflight() async {
     plan = Plan.load(ws, topic);
     final issues = planIssues(ws, plan);
     if (issues.isNotEmpty) {
@@ -270,6 +275,7 @@ class ChainRun {
     }
 
     log('▶ preflight  $topic chain $tag (${chain.name})');
+    final agentctl = await _agentctlCode();
     await repo.fetch();
     featureIssue = featureIssueNumber(ws.read(plan.requirements));
 
@@ -332,6 +338,10 @@ class ChainRun {
       await refreshCommits();
     }
     await repo.push(branch, force: rebased);
+    if (await _agentctlCode() != agentctl) {
+      log('  agentctl changed on $baseRef; restarting it');
+      return false;
+    }
 
     await resolveDependencies();
     chainIssue = await github.findIssue(chainIssueTitle(topic, tag, ''));
@@ -359,7 +369,17 @@ class ChainRun {
     log(
       '  next: $next${record == null ? '' : ' (resuming ${record.role}, session ${record.session})'}',
     );
+    return true;
   }
+
+  /// The committed agentctl code, as git tree entries.
+  Future<String> _agentctlCode() => repo.git.out([
+    'ls-tree',
+    'HEAD',
+    'tool/agentctl/lib',
+    'tool/agentctl/bin',
+    'tool/agentctl/pubspec.yaml',
+  ]);
 
   Future<void> _pubGet() async {
     final r = await ws.shell.runWithEnv(

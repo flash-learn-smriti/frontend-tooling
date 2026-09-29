@@ -482,6 +482,28 @@ void main() {
     );
   });
 
+  test('a rebase that changes agentctl asks for a restart first', () async {
+    await f.git(['switch', '-q', '-c', 'feat-topic--01']);
+    await f.git(['push', '-q', '-u', 'origin', 'feat-topic--01']);
+    await f.git(['switch', '-q', 'feat-topic']);
+    f.write('tool/agentctl/lib/new.dart', 'void main() {}\n');
+    await f.git(['add', '.']);
+    await f.git(['commit', '-q', '-m', 'agentctl change']);
+    await f.git(['push', '-q', 'origin', 'feat-topic']);
+    await f.git(['switch', '-q', 'feat-topic--01']);
+    final runner = FakeRunner((spec) => defaultAgent(f, spec));
+    final gates = FakeGates();
+    ChainRun run() =>
+        chainRun(f, paths, runner: runner, gates: gates, gh: FakeGitHub());
+
+    expect(await run().run(), ChainRun.restartCode);
+    expect(runner.calls, isEmpty);
+    expect(gates.calls, isEmpty);
+    expect(await f.git(['status', '--porcelain']), isEmpty);
+
+    expect(await run().run(), 0, reason: 'nothing to rebase the second time');
+  });
+
   test('a crash mid-agent resumes the same session on the next run', () async {
     var crashed = false;
     final runner = FakeRunner((spec) {
