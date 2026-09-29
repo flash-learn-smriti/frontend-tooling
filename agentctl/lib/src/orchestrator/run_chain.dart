@@ -681,15 +681,93 @@ class ChainRun {
     );
   }
 
+  /// Check findings only a human may resolve: a fix would commit outside the
+  /// step's packages or touch a golden image outside snap.
+  static const _humanOnlyCheck = ['outside_packages', 'undeclared_images'];
+
   Future<void> phaseCheck(Step s, String goal) async {
-    _markGatePhase('${s.id}/check');
-    final g = await runGate(['check', topic, s.id]);
-    if (!g.ok) {
-      throw Halt(
-        '${s.id} check',
-        g.summary,
-        details: fenced(g.feedback, 'json'),
+    final key = '${s.id}/check';
+    final gate = ['check', topic, s.id];
+    final record = InProgress.load(paths.inProgress);
+    GateOutcome? g;
+    if (record == null || record.key != key || record.role == 'gate') {
+      _markGatePhase(key);
+      g = await runGate(gate);
+      final humanOnly = [
+        for (final k in _humanOnlyCheck)
+          if ((g.json[k] as List?)?.isNotEmpty ?? false) k,
+      ];
+      if (g.broken || humanOnly.isNotEmpty) {
+        throw Halt(
+          '${s.id} check',
+          g.summary,
+          details: fenced(g.feedback, 'json'),
+          step: s.id,
+        );
+      }
+    }
+    if (g == null || !g.ok) {
+      final red = commits
+          .where(
+            (c) => c.step == s.id && (c.phase == 'red' || c.phase == 'red-fix'),
+          )
+          .lastOrNull;
+      final r = await climb(
+        key: key,
+        role: role('fixer'),
+        gate: gate,
+        phase: 'fix',
         step: s.id,
+        prior: [?g],
+        packages: dirsOf(s).join(' '),
+        brief: (rung, failures, notes) => sections([
+          (
+            '',
+            'You are the **fixer** for the check of step ${s.id} of '
+                '**$topic**. Rung $rung of 5.',
+          ),
+          (
+            'Your task',
+            [
+              "The step's check gate is red. Fix exactly what it reports, "
+                  "inside the step's packages:",
+              '- `forbidden`: rewrite the added lines so no `forbid:` pattern '
+                  'matches, keeping the behaviour. Each pattern is a **Don\'t** '
+                  'of the step.',
+              if (red != null)
+                '- `missing_cases` / `test_drift`: the tests changed after the '
+                    'red commit `${red.sha}`. Restore those test files from it '
+                    '(`git show ${red.sha}:<path>`) and make the code pass '
+                    'them. Never change a test to fit the code.'
+              else
+                '- `missing_cases`: add each listed case, named exactly as '
+                    'planned, as one plain string literal.',
+              'Never delete a test, weaken an assertion or add `// ignore:`. '
+                  'Keep the step\'s tests passing.',
+            ].join('\n'),
+          ),
+          (
+            'Ground rules',
+            groundRules(
+              worktree: ws.root,
+              writes: true,
+              selfCheck: 'check $topic ${s.id}',
+            ),
+          ),
+          ('', stepContext(ws, plan, s, role('fixer'))),
+          ('What the gate reports', failuresSection(failures, rung)),
+          ('Diagnosis of earlier failures', notes ?? ''),
+        ]),
+      );
+      await commitPhase(
+        subject: 'fix${scopeOf(s)}: ${s.id} check',
+        trailers: trailersFor(
+          'check-fix',
+          step: s.id,
+          goal: goal,
+          rung: r.rung,
+        ),
+        scope: CommitScope(allowed: inStep(s)),
       );
     }
     await commitPhase(

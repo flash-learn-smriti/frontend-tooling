@@ -8,9 +8,31 @@ const stubMarker = 'tdd-stub';
 
 final _stubThrow = RegExp(r'''UnimplementedError\(\s*['"]tdd-stub['"]\s*\)''');
 
+/// One single-line string literal, raw or not, in either quote style.
+const _literal = r"""r?(?:'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")""";
+
+/// A test call and its name: adjacent literals (`'a ' 'b'`) the formatter
+/// splits a long name into.
 final _testCall = RegExp(
-  r'''\b(group|test|testWidgets|blocTest(?:<[^>(]*>)?)\s*\(\s*r?(['"])((?:\\.|(?!\2).)*)\2''',
+  r'\b(group|test|testWidgets|blocTest(?:<[^>(]*>)?)\s*\(\s*'
+  '((?:$_literal\\s*)+)',
 );
+
+final _piece = RegExp(_literal);
+
+final _escape = RegExp(r"""\\([\\'"$])""");
+
+/// A test name as the runner reports it: pieces joined, quotes, `\` and `$`
+/// unescaped. ponytail: interpolation (`'$n items'`) stays literal.
+String _name(String literals) => [
+  for (final m in _piece.allMatches(literals))
+    if (m[0]!.startsWith('r'))
+      m[0]!.substring(2, m[0]!.length - 1)
+    else
+      m[0]!
+          .substring(1, m[0]!.length - 1)
+          .replaceAllMapped(_escape, (e) => e[1]!),
+].join();
 
 final _assertion = RegExp(
   r'\b(expect|expectLater|verify|verifyNever|verifyInOrder|verifyZeroInteractions|check)\s*\(|\b(expect|verify|errors)\s*:',
@@ -27,7 +49,7 @@ String stripComments(String src) => src
 /// prefixed with the callee so renaming a group counts as a change.
 List<String> testDeclarations(String src) => [
   for (final m in _testCall.allMatches(stripComments(src)))
-    '${m[1]!.startsWith('blocTest') ? 'blocTest' : m[1]}: ${m[3]}',
+    '${m[1]!.startsWith('blocTest') ? 'blocTest' : m[1]}: ${_name(m[2]!)}',
 ];
 
 /// Assertions in a test file: matcher calls plus `blocTest`'s `expect:`,

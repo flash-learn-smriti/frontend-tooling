@@ -23,7 +23,7 @@ Every phase boundary is a commit pushed to the chain branch with trailers:
 Agent-Topic: paginate_browse_page
 Agent-Step: 01-03
 Agent-Goal: G1
-Agent-Phase: red | red-fix | green | snap | polish | done | goal | review | human
+Agent-Phase: red | red-fix | green | snap | polish | check-fix | done | goal | review | human
 Agent-Attempt: 2
 Agent-Rung: 3
 ```

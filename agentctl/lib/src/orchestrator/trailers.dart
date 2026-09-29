@@ -27,6 +27,7 @@ const phases = {
   'green',
   'snap',
   'polish',
+  'check-fix',
   'done',
   'goal',
   'chain-gate',

@@ -58,6 +58,8 @@ stateDiagram-v2
     green --> polish
     snap --> polish
     polish --> check
+    check --> check_fix: forbid match or tests changed since red
+    check_fix --> check
     check --> [*]: Agent-Phase done
     green --> red_fix: arbiter rules the test wrong
     red_fix --> green
@@ -69,7 +71,7 @@ stateDiagram-v2
 | **green** | `implementer` makes them pass. It can't edit tests. A failed gate resumes its session with the result before escalating. | `agentctl green`: planned tests pass, tests unchanged since red (except `red-fix`), no stub left, the step's `verify` passes | `Agent-Phase: green` |
 | **snap** (only steps with `goldens:`) | **none** (deterministic) | `agentctl snap`: renders the declared goldens, compares them once more (a stable render), and runs every other golden in the step's packages (none may have changed). **A failure halts**: whether a visual change is intended is your call. | `Agent-Phase: snap` |
 | **polish** | none first: `agentctl polish` runs format + `dart fix`. Then `lint-fixer` (ladder) only if diagnostics remain. | `polish --verify`: analyze + boundaries clean, formatted, step packages' tests pass, test names and assertion counts unchanged, no new `// ignore:` | `Agent-Phase: polish` |
-| **check** | **none** (deterministic) | `agentctl check`: every planned case exists by name; touched files ⊆ the step's `packages`; the step's `forbid:` patterns absent from the diff; only the declared goldens' PNGs changed; test files unchanged since red except `red-fix` commits | `<commit message from step file>` + `Agent-Phase: done` |
+| **check** | **none** (deterministic); `fixer` (ladder) when it's red on a `forbid:` match, a missing case or tests changed since red. Files outside the step's packages or an undeclared golden PNG **halt**: a fix would commit outside the step or touch a golden. | `agentctl check`: every planned case exists by name (a name split into adjacent literals counts); touched files ⊆ the step's `packages`; the step's `forbid:` patterns absent from the diff; only the declared goldens' PNGs changed; test files unchanged since red except `red-fix` commits | `Agent-Phase: check-fix` for a fix, then `<commit message from step file>` + `Agent-Phase: done` |
 
 Rules for the phases:
 

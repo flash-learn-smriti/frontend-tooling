@@ -28,8 +28,22 @@ void main() {
       'group: SearchCards',
       'test: returns titles',
       'blocTest: emits loaded',
-      "testWidgets: it\\'s shown",
+      "testWidgets: it's shown",
     ]);
+  });
+
+  test('testDeclarations joins a name split into adjacent literals', () {
+    expect(
+      testDeclarations(r"""
+  test('falls back when device '
+      "info throws (A3)", () {});
+  group(r'raw \d ' 'costs \$5', () {});
+"""),
+      [
+        r'test: falls back when device info throws (A3)',
+        r'group: raw \d costs $5',
+      ],
+    );
   });
 
   test('assertionCount counts matcher calls and blocTest arguments', () {

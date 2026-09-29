@@ -27,9 +27,11 @@ class FakeRunner implements AgentRunner {
   }
 }
 
-/// Gates that pass unless [script] queues failures for a gate name.
+/// Gates that pass unless [script] queues failures for a gate name; a failing
+/// gate's report carries [failure] for that name.
 class FakeGates implements Gates {
   final script = <String, List<bool>>{};
+  final failure = <String, Map<String, Object?>>{};
   final calls = <String>[];
 
   @override
@@ -41,6 +43,7 @@ class FakeGates implements Gates {
       'gate': args.first,
       'ok': ok,
       'summary': ok ? '${args.first} ok' : '${args.first} failed',
+      if (!ok) ...?failure[args.first],
     }, '');
   }
 }
@@ -419,6 +422,64 @@ void main() {
       'opus',
     );
     expect(File(paths.inProgress).existsSync(), isFalse);
+  });
+
+  test('a red check gets the fixer and a check-fix commit', () async {
+    final gates = FakeGates()
+      ..script['check'] = [false]
+      ..failure['check'] = {
+        'missing_cases': ['packages/demo/test/a_test.dart: "answers 42"'],
+        'outside_packages': <String>[],
+        'forbidden': <String>[],
+        'undeclared_images': <String>[],
+        'test_drift': <String>[],
+      };
+    final runner = FakeRunner((spec) => defaultAgent(f, spec));
+    final code = await chainRun(
+      f,
+      paths,
+      runner: runner,
+      gates: gates,
+      gh: FakeGitHub(),
+    ).run();
+    expect(code, 0);
+    final fixer = runner.calls.firstWhere(
+      (s) => s.env['AGENT_KEY'] == '01-01/check',
+    );
+    expect(fixer.role, 'fixer');
+    expect(fixer.prompt, contains('answers 42'));
+    final phases = [
+      for (final c in await chainCommits(f))
+        if (c.step == '01-01') c.phase,
+    ];
+    expect(phases, ['red', 'green', 'polish', 'check-fix', 'done']);
+  });
+
+  test('a check failure outside the step halts without an agent', () async {
+    final gates = FakeGates()
+      ..script['check'] = [false]
+      ..failure['check'] = {
+        'missing_cases': <String>[],
+        'outside_packages': ['A apps/smriti/lib/x.dart'],
+        'forbidden': <String>[],
+        'undeclared_images': <String>[],
+        'test_drift': <String>[],
+      };
+    final gh = FakeGitHub();
+    final runner = FakeRunner((spec) => defaultAgent(f, spec));
+    final code = await chainRun(
+      f,
+      paths,
+      runner: runner,
+      gates: gates,
+      gh: gh,
+    ).run();
+    expect(code, 1);
+    expect(gh.events, contains('labels [agent:halted]'));
+    expect(
+      runner.calls.where((s) => s.env['AGENT_KEY'] == '01-01/check'),
+      isEmpty,
+    );
   });
 
   test('a crash mid-agent resumes the same session on the next run', () async {

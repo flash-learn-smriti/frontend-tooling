@@ -46,6 +46,22 @@ void main() {
     expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
   });
 
+  test('finds a case whose name the formatter split in two', () async {
+    f.write(
+      'packages/demo/test/answer_01_01_test.dart',
+      _test.replaceFirst("'answers 42'", "'answers '\n      '42'"),
+    );
+    await f.git(['add', '.']);
+    await f.git([
+      'commit',
+      '-q',
+      '-m',
+      'red\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: red',
+    ]);
+    final r = await check(await ctx());
+    expect(r.data['missing_cases'], isEmpty);
+  });
+
   test(
     'reports a missing case, out-of-scope files, forbid hits and drift',
     () async {
