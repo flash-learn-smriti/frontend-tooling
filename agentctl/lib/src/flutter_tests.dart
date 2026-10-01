@@ -100,6 +100,21 @@ class TestRun {
       tests.every((t) => t.passed || t.result == 'skipped');
   List<TestOutcome> get failing =>
       tests.where((t) => !t.passed && t.result != 'skipped').toList();
+
+  /// The outcomes of planned case [caseName] in [file] (workspace-relative),
+  /// run from the package at [dir]. Names are the runner's, so interpolated
+  /// and group-prefixed names match as they do at red.
+  Iterable<TestOutcome> hits(String file, String dir, String caseName) => tests
+      .where((t) => t.matches(caseName) && file.endsWith(_suffix(t.file, dir)));
+}
+
+/// Package-relative form of a suite path the reporter printed.
+String _suffix(String suitePath, String dir) {
+  final normalized = suitePath.replaceAll(r'\', '/');
+  final i = normalized.indexOf('$dir/');
+  if (i >= 0) return normalized.substring(i);
+  final t = normalized.indexOf('test/');
+  return t >= 0 ? normalized.substring(t) : normalized;
 }
 
 /// Runs [files] (package-relative, empty = the whole package) in [packageDir].

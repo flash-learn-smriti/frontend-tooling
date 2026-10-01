@@ -30,6 +30,8 @@ bool neverStaged(String path) =>
     RegExp(r'(^|/)env/\.env\.[a-z]+$').hasMatch(path) ||
     RegExp(r'(^|/)coverage/').hasMatch(path);
 
+enum MergeOutcome { upToDate, merged, conflict }
+
 /// What one phase commit may contain.
 class CommitScope {
   const CommitScope({
@@ -76,6 +78,26 @@ class Repo {
       '$base..HEAD',
     ]),
   );
+
+  /// Merges [ref] into HEAD with a merge commit. A conflict is aborted, so the
+  /// tree is left as it was.
+  Future<MergeOutcome> merge(String ref, {required String message}) async {
+    final r = await ws.run('git', [
+      'merge',
+      '--no-ff',
+      '--no-edit',
+      '-m',
+      message,
+      ref,
+    ]);
+    if (r.ok) {
+      return r.stdout.contains('Already up to date')
+          ? MergeOutcome.upToDate
+          : MergeOutcome.merged;
+    }
+    await ws.run('git', ['merge', '--abort']);
+    return MergeOutcome.conflict;
+  }
 
   /// Uncommitted changes minus paths that are never staged.
   Future<List<Change>> pending() async => [
@@ -147,7 +169,7 @@ class Repo {
     return git.head();
   }
 
-  /// Pushes HEAD to [branch]; `--force-with-lease` after a rebase or rollback.
+  /// Pushes HEAD to [branch]; `--force-with-lease` after a rollback.
   /// A network failure is retried, then reported without stopping the run —
   /// the next push carries the commits.
   Future<bool> push(String branch, {bool force = false}) async {

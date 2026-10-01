@@ -57,7 +57,9 @@ How to ask:
   a wrong test, and a wrong test becomes a wrong implementation.
 
 Write the confirmed acceptance examples into `requirements.md` (numbered `A1`, `A2`, …) and fill
-the sections the user left empty with what you settled — it is the human-readable record.
+the sections the user left empty with what you settled — it is the human-readable record. Link
+spec notes from the requirement text too (see **Notes** in Phase 3), and keep each acceptance
+example on one bullet (continuation lines are allowed; a blank line ends it).
 
 ## Phase 2 — Explore
 
@@ -84,12 +86,26 @@ planning** so no agent re-derives it.
 - **Chains** — `| Chain | Directory | What | Packages |`, then one line per step file.
 - Any feature-wide rules (performance budgets, shared naming) the steps cite.
 
+**Notes.** Create `docs/specs/<topic>/notes/<snake>.md` (frontmatter `tags: [spec-note]`,
+`topic`, `kind`; template `docs/_templates/spec_note.md`) for every entity, component, rule or
+term used across ≥ 3 of the spec's files. Link it path-qualified —
+`[[specs/<topic>/notes/<snake>|Label]]` — on the first mention in each file that uses it, so the
+step briefs inline it for the agents. **Facts found while planning** keeps only what isn't about
+a note. `plan-check` fails the hand-off when a backticked PascalCase identifier repeats across
+three files without a linked note. Details: [[planning]] (copy the rule from there, not this
+skill).
+
+**Human steps.** A step that changes `tool/`, `.claude/`, `docs/`, `justfile` or the root
+`pubspec.yaml` gets `runner: human` — agents can never write those paths — and so does every
+other step of its chain (chains don't mix runners). Link the procedure from the plan's intro:
+`[[specs/<topic>/notes/human_chain|human chain]]`, a note holding the steps for running one.
+
 `docs/specs/<topic>/chains/NN-slug/CC-SS-slug.md` — one per step, frontmatter exactly as in
 `docs/guides/planning.md`, then `## Goal`, `## Do`, `## Don't`.
 
 The spec is part of the `docs/` Obsidian vault (`docs/guides/documentation.md`). In prose, link
 with wikilinks: `[[specs/<topic>/requirements|requirements]]` from the plan, `[[architecture]]`,
-`[[W17]]`. **Never** in the places `agentctl` parses: step frontmatter (`read:` takes repository
+`[[testing#Goldens|goldens]]`. **Never** in the places `agentctl` parses: step frontmatter (`read:` takes repository
 paths such as `docs/guides/forms.md`), the `D1` cell of a Decisions row, the requirements
 metadata table or Progress block. Diagrams are mermaid; wireframes stay in
 `docs/specs/<topic>/assets/`. Run `just docs-check` with `just plan-check` before hand-off.
@@ -105,6 +121,10 @@ Designing a step:
   Cover error and edge paths, not just the happy path.
 - **`stubs:`** declares every new public symbol those tests touch, with exact signatures —
   it's the contract between the test-writer and the implementer.
+- **`runner`:** omit it (agent) unless the step is under a protected path — see **Human steps**.
+- **Properties:** every new pure function, mapper, converter or DAO round trip gets ≥ 1
+  `fuzzProperty` case (rules: `docs/guides/testing.md`, *Property tests*). Tests that pin
+  behaviour the code already has use `tdd: characterize`: no `stubs:`, no `lib/` change, no green.
 - **`tdd`:** `strict` for logic, `behaviour` for UI (assert states, dispatched intents,
   breakpoint differences — never pixels), `none` only for pure deletion/move.
 - **`goldens:`** on every step that changes how a page or `design` widget looks — pixels are

@@ -16,6 +16,7 @@
    Agent-Phase: human
    ```
 3. Run `just chain TOPIC={{topic}} N={{chain}}` again. The orchestrator re-runs this phase's gate
-   and carries on from there.
+   and carries on from there. On a `review/…` step your commit resolves the finding outright;
+   the chain gate after the review verifies it.
 
 <sub>Ledger: `{{ledger}}` · Gate reports: `.agent/runs/{{topic}}/`</sub>

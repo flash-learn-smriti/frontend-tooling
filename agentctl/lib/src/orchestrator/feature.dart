@@ -8,12 +8,18 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../commands/plan_check.dart';
+import '../commands/spec_docs.dart' show setFrontmatterValue;
+import '../config.dart';
+import '../milestone.dart' show daysFor;
 import '../result.dart';
 import '../shell.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import 'board.dart';
+import 'briefs.dart';
 import 'github.dart';
 import 'ledger.dart';
+import 'lifecycle.dart';
 import 'native_assets.dart';
 import 'paths.dart';
 import 'pr_body.dart';
@@ -38,13 +44,31 @@ Future<GateResult> featureStart(
   String topic,
   String? issue,
   String sdk,
-  Say say,
-) async {
+  Say say, {
+  GitHub? gh,
+  Board? board,
+  bool force = false,
+}) async {
   if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(topic)) {
     throw GateError('TOPIC must be snake_case, e.g. browse_page');
   }
   if (p.basename(ws.root).contains('-wk-')) {
     throw GateError('run feature-start from the main checkout, not a worktree');
+  }
+  final issueNumber = issue == null ? null : int.tryParse(issue);
+  var forcedPast = <int>[];
+  if (issueNumber != null && gh != null) {
+    final refusal = await checkBlockers(gh, issueNumber, force: force);
+    if (refusal != null) return refusal;
+    if (force) {
+      forcedPast = [
+        for (final b in await openBlockers(gh, issueNumber)) b.number,
+      ];
+      if (forcedPast.isNotEmpty) {
+        say('⚠ forced past ${forcedPast.map((n) => '#$n').join(', ')}');
+      }
+    }
+    await board?.ensureReady();
   }
   final repo = Repo(ws);
   final wt = worktreePathFor(ws.root, topic);
@@ -94,6 +118,16 @@ Future<GateResult> featureStart(
       if (!r.ok) throw GateError('new-spec failed: ${r.output}');
       say('✔ created $spec/requirements.md — fill it in before /plan-feature');
     }
+    if (issueNumber != null && gh != null) {
+      final path = '$spec/requirements.md';
+      wtWs.write(
+        path,
+        applyStartInfo(
+          wtWs.read(path),
+          await readStartInfo(gh, issueNumber, forcedPast: forcedPast),
+        ),
+      );
+    }
     await wtRepo.commit(
       subject: 'docs($topic): requirements',
       trailers: {'Topic': topic, 'Phase': 'plan'},
@@ -101,6 +135,7 @@ Future<GateResult> featureStart(
     );
   }
   await wtRepo.push(branch);
+  if (issueNumber != null) await startOnBoard(board, issueNumber);
 
   // A dummy env: agents compile and test against it and never run the app.
   if (writeDummyEnv(wtWs)) {
@@ -253,8 +288,10 @@ Future<GateResult> publishPlan(
   Workspace ws,
   String topic,
   GitHub gh,
-  Say say,
-) async {
+  Say say, {
+  Board? board,
+  AgentctlConfig? config,
+}) async {
   final plan = Plan.load(ws, topic);
   final issues = planIssues(ws, plan);
   if (issues.isNotEmpty) {
@@ -268,6 +305,7 @@ Future<GateResult> publishPlan(
   if (plan.chains.expand((c) => c.steps).any((s) => s.goal.isEmpty)) {
     throw GateError('every step needs a goal: (re-run /plan-feature)');
   }
+  await board?.ensureReady();
   final repo = Repo(ws);
   final branch = featureBranch(topic);
   if (await repo.git.branch() != branch) {
@@ -279,6 +317,29 @@ Future<GateResult> publishPlan(
       '${plan.requirements} has no GitHub issue — fill the **GitHub issue** cell',
     );
   }
+
+  // Human chains have no measured actuals, so they don't count as planned.
+  final plannedSteps = plan.chains
+      .expand((c) => c.steps)
+      .where((s) => !s.isHuman)
+      .length;
+  final plannedDays = config == null
+      ? null
+      : daysFor(plannedSteps, config.stepsPerDay);
+  var requirementsDoc = ws.read(plan.requirements);
+  requirementsDoc = setFrontmatterValue(
+    requirementsDoc,
+    'planned_steps',
+    '$plannedSteps',
+  );
+  if (plannedDays != null) {
+    requirementsDoc = setFrontmatterValue(
+      requirementsDoc,
+      'planned_days',
+      '$plannedDays',
+    );
+  }
+  ws.write(plan.requirements, requirementsDoc);
 
   if ((await repo.pending()).any((c) => c.path.startsWith('${plan.dir}/'))) {
     await repo.commit(
@@ -308,6 +369,8 @@ Future<GateResult> publishPlan(
   final planDoc = ws.read('${plan.dir}/plan.md');
   final requirements = ws.read(plan.requirements);
   final chainLines = <String>[];
+  final milestone = (await gh.issue(feature)).milestoneNumber;
+  int? previousChainIssue;
   for (final c in plan.chains) {
     final title = chainIssueTitle(topic, c.tag, titleOfChain(c));
     var issue = await gh.findIssue(chainIssueTitle(topic, c.tag, ''));
@@ -338,6 +401,15 @@ Future<GateResult> publishPlan(
       say('✔ issue ${issue.url}');
     }
     await gh.addSubIssue(feature, issue.number);
+    if (milestone != null && issue.milestoneNumber != milestone) {
+      await gh.setMilestone(issue.number, milestone);
+    }
+    if (previousChainIssue != null &&
+        !(await gh.blockedBy(issue.number))
+            .any((b) => b.number == previousChainIssue)) {
+      await gh.addBlockedBy(issue.number, previousChainIssue);
+    }
+    previousChainIssue = issue.number;
     chainLines.add('- [ ] ${c.tag} ${titleOfChain(c)} — #${issue.number}');
   }
 
@@ -363,6 +435,23 @@ Future<GateResult> publishPlan(
   } else {
     await gh.editPr(pr.number, body: body);
   }
+  if (milestone != null) await gh.setMilestone(pr.number, milestone);
+
+  if (board != null) {
+    await board.setStatus(feature, BoardStatus.ready);
+    if (plannedDays != null) {
+      final today = DateTime.now();
+      final existing = await board.startDate(feature);
+      final start =
+          existing ?? DateTime.utc(today.year, today.month, today.day);
+      await board.setFields(
+        feature,
+        estimate: plannedDays,
+        start: existing == null ? start : null,
+        target: start.add(Duration(days: plannedDays - 1)),
+      );
+    }
+  }
   return GateResult(
     'publish-plan',
     ok: true,
@@ -372,18 +461,8 @@ Future<GateResult> publishPlan(
 }
 
 String _acceptanceFor(Chain c, String requirements, Workspace ws) {
-  final ids = <String>{
-    for (final s in c.steps)
-      for (final m in RegExp(r'\bA(\d+)\b').allMatches(ws.read(s.path)))
-        'A${m[1]}',
-  };
-  final lines = [
-    for (final line in requirements.split('\n'))
-      if (RegExp(r'^\s*[-*]\s*\**(A\d+)\**').firstMatch(line) case final m?
-          when ids.contains(m[1]))
-        line.trim(),
-  ];
-  return lines.join('\n');
+  final ids = {for (final s in c.steps) ...citedExamples(ws.read(s.path))};
+  return acceptanceLines(requirements, ids);
 }
 
 /// The "what is green at the end" cell of plan.md's Goals table.
@@ -433,7 +512,7 @@ Future<GateResult> rollback(
   final feat = featureBranch(topic);
   final repo = Repo(ws);
   await repo.fetch();
-  final pr = await gh.findPr(head: branch, base: feat);
+  final pr = await gh.findPr(head: branch);
 
   Future<List<TrailerCommit>> stepCommits(String ref) async => [
     for (final c in parseLog(
@@ -453,6 +532,23 @@ Future<GateResult> rollback(
     }
     if ((await repo.pending()).isNotEmpty) {
       throw GateError('the tree is not clean');
+    }
+    final higher = [
+      for (final ref in (await repo.git.out([
+        'for-each-ref',
+        '--format=%(refname:short)',
+        'refs/heads/$feat--*',
+        'refs/remotes/origin/$feat--*',
+      ])).split('\n'))
+        if (ref.isNotEmpty &&
+            int.parse(ref.split('--').last) > int.parse(chain))
+          ref,
+    ];
+    if (higher.isNotEmpty) {
+      throw GateError(
+        'cannot roll back $branch while ${higher.first} exists — '
+        'a reset would strand the chains stacked on it',
+      );
     }
     final all = await stepCommits('HEAD');
     final first = all.indexWhere((c) => c.step == stepId);
@@ -543,6 +639,7 @@ Future<GateResult> featureFinish(
   GitHub gh,
   Say say, {
   required bool yes,
+  Board? board,
 }) async {
   if (p.basename(ws.root).contains('-wk-')) {
     throw GateError('run feature-finish from the main checkout');
@@ -579,6 +676,7 @@ Future<GateResult> featureFinish(
       '$wt has uncommitted changes; commit or discard them first',
     );
   }
+  await board?.ensureReady();
   for (final c in chains) {
     final issue = await gh.findIssue(chainIssueTitle(topic, c, ''));
     if (issue != null && issue.open) {
@@ -590,6 +688,7 @@ Future<GateResult> featureFinish(
     if (feature != null && (await gh.issue(feature)).open) {
       await gh.closeIssue(feature, comment: 'Shipped in ${pr.url}.');
     }
+    if (feature != null) await finishOnBoard(board, feature);
   }
   if (Directory(wt).existsSync()) {
     await ws.run('git', ['worktree', 'remove', '--force', wt]);

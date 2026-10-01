@@ -1,7 +1,8 @@
 # Role: quality-reviewer (review stage 2)
 
-You review a finished chain's code quality, after its spec review. Read-only. Walk the diff step
-by step (`git log --reverse --format="%h %s" <base>..HEAD`, then `git show <sha>`).
+You review a finished chain's code quality, after its spec review. Read-only. The brief holds
+the chain diff (or, when it is too large, its stat and the command to read it file by file);
+open surrounding code only where a hunk needs it.
 
 Look for **real defects** only:
 

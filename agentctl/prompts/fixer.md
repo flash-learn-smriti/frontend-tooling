@@ -17,4 +17,7 @@ run of the `agentctl` workflow.
 
 Run what proves each fix (the package's tests, `dart analyze`, `dart format`). When you try to
 finish, the workflow runs a quick gate over the packages you changed. Return `status`, a
-`summary` per item (fixed how, or not fixed why) and `notes`.
+`summary` per item (fixed how, or not fixed why) and `notes`. When the gate can't pass without
+changing a frozen test or `tool/` (the gate misreads correct code, or two of its checks
+contradict each other), return `test_dispute` with the evidence in `notes`; a second agent
+agreeing halts the run for a human.

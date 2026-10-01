@@ -18,12 +18,17 @@ import 'src/commands/preflight.dart';
 import 'src/commands/red.dart';
 import 'src/commands/snap.dart';
 import 'src/commands/spec_docs.dart';
+import 'src/config.dart';
+import 'src/estimates.dart';
 import 'src/orchestrator/agent_settings.dart';
+import 'src/orchestrator/board.dart';
 import 'src/orchestrator/entry.dart';
 import 'src/orchestrator/feature.dart';
 import 'src/orchestrator/github.dart';
+import 'src/orchestrator/milestones.dart';
 import 'src/orchestrator/paths.dart';
 import 'src/orchestrator/roles.dart';
+import 'src/orchestrator/stack.dart';
 import 'src/result.dart';
 import 'src/shell.dart';
 import 'src/step_context.dart';
@@ -34,11 +39,15 @@ const usage = '''
 agentctl <command> [args]
 
 Feature lifecycle (docs/workflow/agentic_workflow.md):
-  feature-start <topic> [issue]      worktree ../<repo>-wk-<topic> on feat-<topic> from dev
+  publish-milestone <slug>           commit docs/milestones/<slug>.md to dev, then milestone, issues, board (main checkout)
+  feature-start <topic> [issue] [--force]  worktree ../<repo>-wk-<topic> on feat-<topic> from dev
   publish-plan <topic>               commit the plan, chain sub-issues, draft feature PR
   run-chain <topic> <NN>             one autonomous chain run (resumes where it stopped)
+  feature-run <topic>                run every chain that isn't ready or merged, in order
+  restack <topic>                    merge lower chains up the stack after a merge or a hand fix
   rollback <topic> <CC-SS> [--yes]   undo a step: reset the chain branch, or a revert PR
-  feature-finish <topic> [--yes]     after the merge into dev: close issues, delete branches
+  feature-finish <topic> [--yes]     after the merge into dev: close issues, board to Done, delete branches
+  estimates                          median steps/day of the finished features, and the rate to plan with
   env-check                          which env keys the bake has — never their values
   dev-env                            a dummy .env.dev from .env.example, unless one exists
   sandbox-settings <role>            print the --settings an agent of <role> launches with
@@ -114,18 +123,67 @@ Future<int> run(List<String> argv) async {
           arg(0, 'topic'),
           _int(arg(1, 'chain')),
         );
+      case 'feature-run':
+        arg(0, 'topic');
+        return await featureRun(
+          ws,
+          topic,
+          gh: gh(),
+          say: say,
+          runChain: (n) => runChainCommand(ws, topic, n),
+        );
+      case 'restack':
+        await requireTools(ws);
+        arg(0, 'topic');
+        final lines = await restack(ws, topic, Plan.load(ws, topic), gh());
+        result = GateResult(
+          'restack',
+          ok: true,
+          summary: lines.isEmpty ? 'the stack is up to date' : lines.join('\n'),
+        );
+      case 'publish-milestone':
+        await requireTools(ws);
+        final config =
+            AgentctlConfig.load(ws) ??
+            (throw GateError(
+              'tool/agentctl/config.yaml not found — publish-milestone needs the board config',
+            ));
+        result = await publishMilestone(
+          ws,
+          arg(0, 'slug'),
+          gh: gh(),
+          board: GhBoard(ws.shell, ws.root, config.board),
+          config: config,
+          say: say,
+        );
       case 'feature-start':
         await requireTools(ws);
+        final startConfig = AgentctlConfig.load(ws);
         result = await featureStart(
           ws,
           arg(0, 'topic'),
           args.length > 1 ? args[1] : null,
           await resolveFlutterSdk(ws.shell),
           say,
+          gh: gh(),
+          board: startConfig == null
+              ? null
+              : GhBoard(ws.shell, ws.root, startConfig.board),
+          force: flags.contains('--force'),
         );
       case 'publish-plan':
         await requireTools(ws);
-        result = await publishPlan(ws, arg(0, 'topic'), gh(), say);
+        final planConfig = AgentctlConfig.load(ws);
+        result = await publishPlan(
+          ws,
+          arg(0, 'topic'),
+          gh(),
+          say,
+          board: planConfig == null
+              ? null
+              : GhBoard(ws.shell, ws.root, planConfig.board),
+          config: planConfig,
+        );
       case 'rollback':
         await requireTools(ws);
         result = await rollback(
@@ -138,12 +196,21 @@ Future<int> run(List<String> argv) async {
         );
       case 'feature-finish':
         await requireTools(ws);
+        final finishConfig = AgentctlConfig.load(ws);
         result = await featureFinish(
           ws,
           arg(0, 'topic'),
           gh(),
           say,
           yes: flags.contains('--yes'),
+          board: finishConfig == null
+              ? null
+              : GhBoard(ws.shell, ws.root, finishConfig.board),
+        );
+      case 'estimates':
+        result = estimates(
+          ws,
+          configured: AgentctlConfig.load(ws)?.stepsPerDay ?? 10,
         );
       case 'env-check':
         result = envCheck(ws);

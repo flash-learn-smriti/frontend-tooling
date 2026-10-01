@@ -14,7 +14,7 @@ related:
 
 Design of the frontend agent workflow: what it must guarantee, how a feature moves from a spec to a merged PR, and which mechanism enforces each rule. This note is the hub; the detail lives in the notes listed under [[#Where to read next]]. It replaces the `/run-chain` Workflow-tool design, now kept in [[planning_v1]] until `feat/refactor_keyboard_shortcut` is done. The orchestrator is built (see [[#Implementation]]); [[planning]] is the agents' short version of this design, and [[feature_runbook]] is the step-by-step you follow.
 
-Decisions are notes in `docs/decisions/` (W1 …), listed in the [[#Decision log]]. The ones with source **P** came from the design session and were never answered explicitly, so audit them.
+Decisions W1 onward are in [[workflow_decisions]]. The ones with source **P** came from the design session and were never answered explicitly, so audit them.
 
 ## Requirements
 
@@ -62,38 +62,40 @@ flowchart LR
 
 ```mermaid
 flowchart TD
-    start["<b>script</b> · just feature-start TOPIC=#lt;topic#gt; ISSUE=#lt;n#gt;<br/>worktree, feat-#lt;topic#gt; from dev, requirements.md, dummy .env.dev, codegen"]
+    milestone["<b>you + Opus, then script</b> · /plan-milestone, then just publish-milestone SLUG=#lt;slug#gt;<br/>docs/milestones note committed to dev; GitHub milestone, issues, blocked-by links, board cards"]
+    start["<b>script</b> · just feature-start TOPIC=#lt;topic#gt; ISSUE=#lt;n#gt;<br/>board → Draft · worktree, feat-#lt;topic#gt; from dev, requirements.md, dummy .env.dev, codegen<br/>refuses while a blocker is open, unless FORCE=1"]
     spec["<b>you</b> · fill requirements.md<br/>inside the worktree"]
     plan["<b>you + Opus</b> · /plan-feature #lt;topic#gt;<br/>inside the worktree; interactive"]
-    publish["<b>script</b> · just publish-plan TOPIC=#lt;topic#gt;<br/>commit plan, chain sub-issues, draft PR → dev"]
-    chain["<b>script</b> · just chain TOPIC=#lt;topic#gt; N=NN<br/>preflight → goals → chain gate → bench → review → wrap-up"]
-    merge{"<b>you</b> · review and merge<br/>the chain PR (acceptance)"}
-    more{"more chains?"}
+    publish["<b>script</b> · just publish-plan TOPIC=#lt;topic#gt;<br/>board → Ready · commit plan, chain sub-issues, draft PR → dev"]
+    chain["<b>script</b> · just feature-run TOPIC=#lt;topic#gt;<br/>board → In progress, then In review with the last chain (actuals, drift report)<br/>every chain in order, each on the previous chain's PR:<br/>preflight → goals → chain gate → bench → review → wrap-up"]
+    review["<b>you</b> · review the chain PRs while it runs<br/>fix comments by hand on the chain branch"]
+    merge["<b>you</b> · merge the chain PRs, bottom-up<br/>with a merge commit (acceptance)"]
+    restack["<b>script</b> · just restack TOPIC=#lt;topic#gt;<br/>retarget and merge the chains above"]
     dev["<b>you</b> · merge feat-#lt;topic#gt; → dev"]
-    finish["<b>script</b> · just feature-finish TOPIC=#lt;topic#gt;<br/>close issues, delete branches, remove worktree"]
+    finish["<b>script</b> · just feature-finish TOPIC=#lt;topic#gt;<br/>board → Done · close issues, delete branches, remove worktree"]
 
-    start --> spec --> plan --> publish --> chain --> merge --> more
-    more -- yes --> chain
-    more -- no --> dev --> finish
+    milestone --> start --> spec --> plan --> publish --> chain --> review --> merge --> restack --> dev --> finish
 ```
 
-The next chain won't start until the previous chain PR is merged.
+`just feature-run` loops over the chains while you review: chain NN+1 starts as soon as chain NN's PR is ready (open, not draft) or merged, branches from it and targets its PR at it, and the run stops at the first chain that fails or halts. `just chain` runs one chain. Review comments are never acted on by agents; you fix them by hand and `restack` carries the fix up.
 
-A skill is used only where you are present (`/plan-feature`). Everything unattended is driven by the `agentctl` orchestrator (Dart, `tool/agentctl/`). It launches each agent as a separate headless `claude -p` process and runs every gate as a plain subprocess. Every entry point is a `just` recipe:
-- `spec`, `feature-start`, `publish-plan`, `chain`, `rollback`, `feature-finish`
-- `env-check`, `plan-check`, `progress`
+A skill is used only where you are present (`/plan-feature`, `/plan-milestone`). Everything unattended is driven by the `agentctl` orchestrator (Dart, `tool/agentctl/`). It launches each agent as a separate headless `claude -p` process and runs every gate as a plain subprocess. Every entry point is a `just` recipe:
+- `spec`, `publish-milestone`, `feature-start`, `publish-plan`, `feature-run`, `chain`, `restack`, `rollback`, `feature-finish`
+- `env-check`, `plan-check`, `progress`, `estimates`
 
 ### Who acts at each stage
 
 ```mermaid
 flowchart LR
     subgraph you["you"]
+        y0["plan the milestone"]
         y1["fill requirements"]
         y2["plan with Opus"]
         y3["merge chain PRs"]
         y4["merge feature PR"]
     end
     subgraph script["scripts (no model)"]
+        s0["publish-milestone"]
         s1["feature-start · publish-plan"]
         s2["gates · sandbox · git · gh"]
         s3["feature-finish"]
@@ -103,7 +105,7 @@ flowchart LR
         a2["write code"]
         a3["review"]
     end
-    y1 --> s1 --> y2 --> s2
+    y0 --> s0 --> y1 --> s1 --> y2 --> s2
     s2 <--> a1
     s2 <--> a2
     s2 <--> a3
@@ -128,8 +130,8 @@ flowchart LR
 
 | Piece | Where |
 | --- | --- |
-| Entry points | `justfile`: `feature-start`, `publish-plan`, `chain`, `rollback`, `feature-finish`, `env-check` → `agentctl` |
-| Orchestrator | `tool/agentctl/lib/src/orchestrator/run_chain.dart` (the run), `feature.dart` (lifecycle), `entry.dart` (wiring) |
+| Entry points | `justfile`: `publish-milestone`, `feature-start`, `publish-plan`, `feature-run`, `chain`, `restack`, `rollback`, `feature-finish`, `env-check` → `agentctl` |
+| Orchestrator | `tool/agentctl/lib/src/orchestrator/run_chain.dart` (the run), `feature.dart` (lifecycle), `stack.dart` (stacking, `feature-run`, `restack`), `entry.dart` (wiring) |
 | Trailers, ledger, state paths | `trailers.dart`, `ledger.dart`, `paths.dart` |
 | `claude -p` launcher, roles, ladder | `claude.dart`, `roles.dart`; role prompts in `tool/agentctl/prompts/` |
 | Briefs and PR bodies | `briefs.dart`, `pr_body.dart`, templates in `tool/agentctl/templates/` |
@@ -147,9 +149,3 @@ flowchart LR
 - Done: [[planning]] rewritten, `/plan-feature` and `plan-critic` updated for goals, `forbid:` and the worktree.
 - After that feature: retire `.claude/workflows/run-chain.js`, the `runner`, `step-checker`, `reviewer` agents, [[planning_v1]], the old hooks (`guard_paths.sh`, `deny_git_writes.sh`, `runner_only_agentctl.sh`) and the old-only commands (`preflight`, `commit`, `chain`, `coverage`).
 - Before the first run: install and log in to `gh`; add `*-wk-*/` to `smriti-mono/.gitignore`.
-
-## Decision log
-
-One note per decision in `docs/decisions/`, with `id`, `source`, `status` and `date` properties. Source: **U** = your answer in the design session, **P** = proposed by the designer and not explicitly confirmed, **verified** = settled by a probe. Link a decision as `[[W17]]`; add one from the `decision` template.
-
-![[decisions.base]]

@@ -19,7 +19,8 @@ Look for:
    declare everything the tests call; `tdd` mode fits (logic marked `behaviour` or `none` is
    wrong); a `none` step that adds behaviour; a step that changes how a page or `design`
    widget looks without `goldens:`; a performance requirement written as a time instead of a
-   count budget.
+   count budget; a new domain or data function (codec, converter, mapper, DAO, pure maths)
+   without a property case; a `characterize` step that declares stubs or changes `lib/`.
 4. **Order and goals** — a step using something a later step creates; a goal or chain that
    can't end workspace-green; a goal too big to fix when its gate goes red (more than ~5 steps);
    version bumps not in the first step touching a package.
@@ -28,5 +29,10 @@ Look for:
 6. **Implementer traps** — ambiguous Do bullets a Sonnet-class model would guess at; a **Don't**
    that could be a `forbid:` regex but isn't, or a `forbid:` regex that would also match
    legitimate code.
+
+7. **Links** — an entity, component or rule repeated across files without a note in
+   `notes/`; a note nobody links; a note duplicating another; a step whose **Do** needs a note's
+   facts but doesn't link it (agents only receive the notes their step file links); a note or
+   link that breaks the path-qualified form `[[specs/<topic>/notes/<name>]]`.
 
 Return findings: step (or plan.md), problem, concrete fix. Blocking vs. minor. Nothing else.

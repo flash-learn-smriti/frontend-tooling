@@ -65,6 +65,7 @@ Future<GateResult> newSpec(
       'owner': owner.isEmpty ? '_unknown_' : owner,
       'version': version ?? '_unknown_',
       'issue': issueCell,
+      'milestone': '—',
     }),
   );
   return GateResult(
@@ -144,16 +145,29 @@ String applyProgress(
   return setFrontmatterStatus(out, overall);
 }
 
+/// Sets [key] in the leading frontmatter, replacing it or appending it. A doc
+/// without frontmatter is returned as is.
+String setFrontmatterValue(String doc, String key, String value) {
+  final m = RegExp(r'^---\r?\n.*?\r?\n---', dotAll: true).firstMatch(doc);
+  if (m == null) return doc;
+  final existing = RegExp('^${RegExp.escape(key)}:.*\$', multiLine: true);
+  final front = m[0]!;
+  return doc.replaceRange(
+    m.start,
+    m.end,
+    existing.hasMatch(front)
+        ? front.replaceFirst(existing, '$key: $value')
+        : '${front.substring(0, front.length - 3)}$key: $value\n---',
+  );
+}
+
 /// Mirrors the Status cell into the `status:` property that Obsidian Bases
 /// read. Only an existing key in leading frontmatter is rewritten.
 String setFrontmatterStatus(String doc, String status) {
-  final m = RegExp(r'^---\r?\n.*?\r?\n---', dotAll: true).firstMatch(doc);
-  if (m == null) return doc;
-  final front = m[0]!.replaceFirst(
-    RegExp(r'^status:.*$', multiLine: true),
-    'status: $status',
-  );
-  return doc.replaceRange(m.start, m.end, front);
+  final front = RegExp(r'^---\r?\n.*?\r?\n---', dotAll: true).firstMatch(doc);
+  final hasStatus =
+      front != null && RegExp(r'^status:', multiLine: true).hasMatch(front[0]!);
+  return hasStatus ? setFrontmatterValue(doc, 'status', status) : doc;
 }
 
 Future<GateResult> progress(

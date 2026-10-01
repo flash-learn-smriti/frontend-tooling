@@ -165,6 +165,14 @@ class StreamParser {
             rejectedUntil = DateTime.fromMillisecondsSinceEpoch(at * 1000);
           }
         }
+      case 'system' when decoded['subtype'] == 'compact_boundary':
+        final meta = decoded['compact_metadata'];
+        final m = meta is Map<String, Object?>
+            ? meta
+            : const <String, Object?>{};
+        onEvent?.call(
+          'context compacted (${m['trigger'] ?? '?'}, ${m['pre_tokens'] ?? '?'} tokens)',
+        );
       case 'assistant':
         final summary = toolSummary(decoded, root: root);
         if (summary != null) onEvent?.call(summary);
@@ -243,9 +251,19 @@ class ClaudeCli implements AgentRunner {
   final String Function(String session) transcriptPath;
   final void Function(String line)? log;
 
+  /// Auto-compaction stays on: a long run summarizes its context instead of
+  /// overflowing it.
+  static Map<String, String> agentEnv(
+    Map<String, String> base,
+    Map<String, String> spec,
+  ) => {...base, ...spec}
+    ..remove('XDG_RUNTIME_DIR')
+    ..remove('DISABLE_AUTO_COMPACT')
+    ..remove('DISABLE_COMPACT');
+
   @override
   Future<AgentOutcome> run(AgentSpec spec) async {
-    final env = {...baseEnv, ...spec.env}..remove('XDG_RUNTIME_DIR');
+    final env = agentEnv(baseEnv, spec.env);
     final process = await Process.start(
       'claude',
       spec.args(),

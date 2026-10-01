@@ -73,8 +73,10 @@ Map<String, Object?> _enum(List<String> values) => {
   'enum': values,
 };
 
+/// `test_dispute`: the gate can't pass without changing a frozen test or
+/// `tool/` (a wrong test, or a gate misreading correct code).
 final _workResult = _object({
-  'status': _enum(['done', 'blocked']),
+  'status': _enum(['done', 'test_dispute', 'blocked']),
   'summary': _str,
   'notes': _str,
 });
@@ -153,9 +155,9 @@ final roles = <String, Role>{
   'spec-reviewer': Role(
     'spec-reviewer',
     lessons: 'reviewer',
-    model: 'opus',
+    model: 'sonnet',
     effort: 'high',
-    maxTurns: 150,
+    maxTurns: 40,
     schema: _reviewResult,
   ),
   'quality-reviewer': Role(
@@ -163,7 +165,7 @@ final roles = <String, Role>{
     lessons: 'reviewer',
     model: 'sonnet',
     effort: 'high',
-    maxTurns: 150,
+    maxTurns: 60,
     schema: _reviewResult,
   ),
   'skeptic': Role(

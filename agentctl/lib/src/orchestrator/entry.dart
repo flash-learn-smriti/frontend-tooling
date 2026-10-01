@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../result.dart';
+import '../config.dart';
 import '../shell.dart';
 import '../workspace.dart';
 import 'agent_settings.dart';
+import 'board.dart';
 import 'claude.dart';
 import 'gate_runner.dart';
 import 'github.dart';
@@ -195,12 +197,14 @@ Future<int> runChainCommand(Workspace ws, String topic, int chain) async {
     'PATH': '$sdk/bin:${Platform.environment['PATH']}',
     ...common,
   };
+  final config = AgentctlConfig.load(ws);
   final run = ChainRun(
     ws: ws,
     topic: topic,
     chainNumber: chain,
     paths: paths,
     github: GhCli(ws.shell, ws.root),
+    board: config == null ? null : GhBoard(ws.shell, ws.root, config.board),
     runner: ClaudeCli(
       worktree: ws.root,
       baseEnv: env,

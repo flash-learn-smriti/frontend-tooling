@@ -1,5 +1,9 @@
+import 'dart:convert';
+
 import 'package:agentctl/src/commands/orchestrator_gates.dart';
+import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/step_context.dart';
+import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -13,6 +17,45 @@ void main() {
   });
 }
 ''';
+
+/// Real git, and a `flutter test` that reports [names] as passing tests.
+class _FlutterShell implements Shell {
+  _FlutterShell(this.names);
+
+  final List<String> names;
+  final flutterCalls = <List<String>>[];
+
+  @override
+  Future<ProcResult> run(String executable, List<String> args, {String? cwd}) =>
+      runWithEnv(executable, args, cwd: cwd);
+
+  @override
+  Future<ProcResult> runWithEnv(
+    String executable,
+    List<String> args, {
+    String? cwd,
+    Map<String, String> env = const {},
+  }) async {
+    if (executable != 'flutter') {
+      return const IoShell().runWithEnv(executable, args, cwd: cwd, env: env);
+    }
+    flutterCalls.add(args);
+    final events = [
+      {
+        'type': 'suite',
+        'suite': {'id': 0, 'path': 'test/answer_01_01_test.dart'},
+      },
+      for (final (i, n) in names.indexed) ...[
+        {
+          'type': 'testStart',
+          'test': {'id': i + 1, 'name': n, 'suiteID': 0},
+        },
+        {'type': 'testDone', 'testID': i + 1, 'result': 'success'},
+      ],
+    ];
+    return ProcResult(0, events.map(jsonEncode).join('\n'), '');
+  }
+}
 
 void main() {
   late Fixture f;
@@ -77,7 +120,8 @@ void main() {
             .replaceFirst('answers 42', 'answers something')
             .replaceFirst('expect(answer(), 42);', ''),
       );
-      final r = await check(await ctx());
+      final ws = Workspace(f.dir.path, _FlutterShell(['answers something']));
+      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
       expect(r.ok, isFalse);
       expect(r.data['missing_cases'], [contains('"answers 42"')]);
       expect(r.data['outside_packages'], ['A apps/smriti/lib/x.dart']);
@@ -85,6 +129,59 @@ void main() {
       expect(r.data['test_drift'], isNotEmpty);
     },
   );
+
+  group('a case the static scan cannot name', () {
+    const interpolated = '''
+import 'package:test/test.dart';
+
+void main() {
+  for (final n in [42]) {
+    test('answers \$n', () {
+      expect(answer(), n);
+    });
+  }
+}
+''';
+
+    Future<void> commitInterpolatedRed() async {
+      f.write('packages/demo/test/answer_01_01_test.dart', interpolated);
+      await f.git(['add', '.']);
+      await f.git([
+        'commit',
+        '-q',
+        '-m',
+        'red\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: red',
+      ]);
+    }
+
+    test('is found by the test run, as the red gate finds it', () async {
+      await commitInterpolatedRed();
+      final shell = _FlutterShell(['answers 42']);
+      final ws = Workspace(f.dir.path, shell);
+      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(
+        shell.flutterCalls.single,
+        contains('test/answer_01_01_test.dart'),
+      );
+    });
+
+    test('is still missing when the run does not report it', () async {
+      await commitInterpolatedRed();
+      final ws = Workspace(f.dir.path, _FlutterShell(['answers 41']));
+      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
+      expect(r.data['missing_cases'], [contains('"answers 42"')]);
+    });
+
+    test('costs no test run when the scan names every case', () async {
+      await commitRed();
+      final shell = _FlutterShell([]);
+      final ws = Workspace(f.dir.path, shell);
+      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
+      expect(r.data['missing_cases'], isEmpty);
+      expect(shell.flutterCalls, isEmpty);
+    });
+  });
 
   test('only the declared goldens may change their images', () async {
     f.write(

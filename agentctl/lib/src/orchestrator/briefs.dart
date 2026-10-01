@@ -30,13 +30,48 @@ Set<String> citedExamples(String text) => {
   for (final m in RegExp(r'\bA(\d+)\b').allMatches(text)) 'A${m[1]}',
 };
 
-/// The requirements.md lines defining the examples in [ids].
-String acceptanceLines(String requirements, Set<String> ids) => [
-  for (final line in requirements.split('\n'))
-    if (RegExp(r'^\s*[-*]\s*\**(A\d+)\**').firstMatch(line) case final m?
-        when ids.contains(m[1]))
-      line.trim(),
-].join('\n');
+/// Distinct note names linked under `specs/<topic>/notes/` in [text], in order
+/// of first appearance.
+List<String> linkedNotes(String text, String topic) {
+  final link = RegExp(
+    '\\[\\[specs/${RegExp.escape(topic)}/notes/([a-z0-9_-]+)'
+    r'(?:\\?[#|][^\]]*)?\]\]',
+  );
+  return {for (final m in link.allMatches(text)) m[1]!}.toList();
+}
+
+final _frontmatter = RegExp(r'^---\r?\n.*?\r?\n---\r?\n?', dotAll: true);
+
+/// Bodies (frontmatter stripped) of the notes [stepText] links; '' when none.
+/// Depth 1: links inside a note are not followed.
+String linkedNotesSection(Workspace ws, Plan plan, String stepText) => [
+  for (final name in linkedNotes(stepText, plan.topic))
+    if ('${plan.dir}/notes/$name.md' case final path when ws.exists(path))
+      '### $name\n\n${ws.read(path).replaceFirst(_frontmatter, '').trim()}',
+].join('\n\n');
+
+/// The requirements.md lines defining the examples in [ids], each with the
+/// continuation lines up to a blank line, heading or the next list item.
+String acceptanceLines(String requirements, Set<String> ids) {
+  final head = RegExp(r'^\s*[-*]\s*\**(A\d+)\**');
+  final item = RegExp(r'^\s*[-*]\s');
+  final out = <String>[];
+  final lines = requirements.split('\n');
+  for (var i = 0; i < lines.length; i++) {
+    final m = head.firstMatch(lines[i]);
+    if (m == null || !ids.contains(m[1])) continue;
+    final example = [lines[i].trimRight()];
+    for (var j = i + 1; j < lines.length; j++) {
+      final next = lines[j];
+      if (next.trim().isEmpty || next.startsWith('#') || item.hasMatch(next)) {
+        break;
+      }
+      example.add(next.trimRight());
+    }
+    out.add(example.join('\n').trim());
+  }
+  return out.join('\n');
+}
 
 /// Markdown sections, dropping empty ones.
 String sections(List<(String, String)> parts) => [
@@ -77,9 +112,11 @@ String groundRules({
     '- This phase passes when `dart run tool/agentctl/bin/agentctl.dart '
         '$selfCheck` does: run it yourself before you finish (one JSON verdict; '
         'the full report lands under `.agent/runs/`). When you finish, the '
-        'workflow runs it; if it fails you are resumed with the result. If a '
-        'test itself is wrong, return status `test_dispute` instead of working '
-        'around it; if you cannot proceed, return `blocked`.',
+        'workflow runs it; if it fails you are resumed with the result. If it '
+        'cannot pass without changing a frozen test or `tool/` (the test is '
+        'wrong, or the gate misreads correct code), return status '
+        '`test_dispute` with the evidence in `notes` instead of working around '
+        'it; if you cannot proceed, return `blocked`.',
 ].join('\n');
 
 String failuresSection(List<GateOutcome> failures, int rung) {
@@ -115,6 +152,10 @@ String stepContext(Workspace ws, Plan plan, Step step, Role role) {
     (
       'Acceptance examples it cites (requirements.md)',
       acceptanceLines(requirements, citedExamples(stepText)),
+    ),
+    (
+      'Linked notes (${plan.dir}/notes/)',
+      linkedNotesSection(ws, plan, stepText),
     ),
     ('Lessons from earlier chains', lessonsFor(ws, role)),
   ]);

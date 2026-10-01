@@ -27,7 +27,6 @@ Ideas the [[agentic_workflow]] considered and left out, and what it borrowed ins
 | Frame-timing integration tests | Deferred; see [[#Frame timing (deferred)]]. |
 | Parallel chains or features | Out of scope for now. The worktree-per-feature naming already allows it later. |
 | CI on `dev` / `feat-*` | GitHub plan limits. |
-| Milestones / Projects boards | Out of scope for this revision. |
 | tdd-guard | No Dart support, and a model call on every edit. Its idea is covered by phase-aware path guards. |
 
 ## Frame timing (deferred)

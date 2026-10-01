@@ -3,7 +3,7 @@
 # role may not make; exit 2 sends the reason back to the agent.
 #
 #   guard_paths.sh implementer   no test files, no docs/specs/
-#   guard_paths.sh test-writer   only packages|apps/*/{test,lib}/ — tests and stubs
+#   guard_paths.sh test-writer   only packages|apps/*/{test,lib}/ and pubspec.yaml
 #   guard_paths.sh <other>       no docs/specs/
 set -uo pipefail
 
@@ -35,7 +35,8 @@ case "$role" in
   test-writer)
     case "$rel" in
       packages/*/test/*|apps/*/test/*|packages/*/lib/*|apps/*/lib/*) ;;
-      *) deny "the test-writer only writes tests and lib stubs" ;;
+      packages/*/pubspec.yaml|apps/*/pubspec.yaml) ;;
+      *) deny "the test-writer only writes tests, lib stubs and pubspec.yaml" ;;
     esac ;;
 esac
 exit 0

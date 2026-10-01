@@ -14,7 +14,7 @@ const _literal = r"""r?(?:'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")""";
 /// A test call and its name: adjacent literals (`'a ' 'b'`) the formatter
 /// splits a long name into.
 final _testCall = RegExp(
-  r'\b(group|test|testWidgets|blocTest(?:<[^>(]*>)?)\s*\(\s*'
+  r'\b(group|test|testWidgets|fuzzProperty|property|blocTest)(?:<[^(]*>)?\s*\(\s*'
   '((?:$_literal\\s*)+)',
 );
 
@@ -45,11 +45,12 @@ String stripComments(String src) => src
     .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
     .replaceAll(RegExp(r'(^|[^:])//.*$', multiLine: true), r'$1');
 
-/// `group`/`test`/`testWidgets`/`blocTest` names in declaration order,
-/// prefixed with the callee so renaming a group counts as a change.
+/// `group`/`test`/`testWidgets`/`blocTest`/`fuzzProperty`/`property` names in
+/// declaration order, prefixed with the callee so renaming a group counts as a
+/// change.
 List<String> testDeclarations(String src) => [
   for (final m in _testCall.allMatches(stripComments(src)))
-    '${m[1]!.startsWith('blocTest') ? 'blocTest' : m[1]}: ${_name(m[2]!)}',
+    '${m[1]}: ${_name(m[2]!)}',
 ];
 
 /// Assertions in a test file: matcher calls plus `blocTest`'s `expect:`,

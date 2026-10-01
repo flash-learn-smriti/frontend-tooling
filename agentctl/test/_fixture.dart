@@ -9,6 +9,7 @@ String stepFile({
   String tdd = 'strict',
   bool redOk = false,
   String extra = '',
+  String stubs = 'int answer();',
 }) =>
     '''
 ---
@@ -19,9 +20,7 @@ tdd: $tdd
 workspace_red_ok: $redOk
 decisions: [D1]
 read: [packages/demo/pubspec.yaml]
-stubs: |
-  int answer();
-tests:
+${stubs.isEmpty ? '' : 'stubs: |\n  $stubs\n'}tests:
   - file: packages/demo/test/answer_${id.replaceAll('-', '_')}_test.dart
     cases: ["answers 42"]
 verify: ["true"]

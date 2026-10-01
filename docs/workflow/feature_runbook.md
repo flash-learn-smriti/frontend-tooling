@@ -32,6 +32,17 @@ flowchart TD
 
 ## Before you start
 
+Working on a milestone? Plan it first, from the main checkout on `dev`: run `/plan-milestone <slug>`
+(Opus grills you and writes `docs/milestones/<slug>.md`), review the note, then
+`just publish-milestone SLUG=<slug>`. It commits the note to `dev` and creates the GitHub
+milestone, one issue per feature (or adopts the `issue:` you named), the blocked-by links and the
+board cards. Each feature then follows this runbook with its own `<n>`; re-running the command is
+safe.
+
+- One-time setup for the project board: `gh auth refresh -h github.com -s read:project,project`,
+  then add a `Draft` option to the Smriti board's Status field by hand. Every command that writes
+  the board checks the options first and stops naming what's missing. See
+  [[workflow_git_and_github#Board]].
 - A GitHub issue exists for the feature. Note its number `<n>`.
 - Pick a `<topic>`: `snake_case`, used for the folder, branch and worktree.
 - `gh` is logged in, and `claude` runs on your machine.
@@ -45,7 +56,8 @@ flowchart TD
 just feature-start TOPIC=<topic> ISSUE=<n>
 ```
 
-It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
+It refuses while the issue is blocked by an open issue; add `FORCE=1` to start anyway (the
+requirements table records it). Board: Draft. It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
 dummy `.env.dev`. It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
 template, so the spec is on the feature branch from the start and never on `dev`. If you drafted
 the spec in the main checkout anyway, `feature-start` moves it in.
@@ -110,24 +122,29 @@ just publish-plan TOPIC=<topic>
 ```
 
 It commits the plan, opens one sub-issue per chain, and opens a **draft feature PR**
-`feat-<topic>` → `dev`. Keep the PR link.
+`feat-<topic>` → `dev`. Keep the PR link. Board: Ready.
 
-## 5. Run a chain
+## 5. Run the chains
 
 **Where:** the worktree. **Who:** script and agents.
 
 ```bash
-just chain TOPIC=<topic> N=01
+just feature-run TOPIC=<topic>        # every chain that isn't ready or merged, in order
+just chain TOPIC=<topic> N=<NN>       # or exactly one chain
 ```
 
-Chain `01` first, then `02` and so on. Per step the orchestrator runs
+`feature-run` starts chain `NN+1` on top of chain `NN`'s ready PR and stops at the first chain
+that fails or halts; a chain run by hand (`runner: human` steps) ends it too, so finish that one, then re-run.
+Review the chain PRs while it runs.
+
+Per chain: Per step the orchestrator runs
 red → green → (snap) → polish → check, then the goal gate. After the last goal it runs the
 chain gate, the benchmark, and a two-stage review. It ends by marking the chain PR ready
 (label `agent:ready`). Phase details: [[planning#A chain run]].
 
 - Leave the terminal running. A usage limit is slept through, not halted.
 - **Stopped for any reason?** Re-run the same command. It resumes.
-- `just chain` refuses to start chain `NN` until chain `NN-1` is merged.
+- Chain `NN` refuses to start until chain `NN-1`'s PR is ready or merged.
 
 ### If it halts
 
@@ -151,7 +168,7 @@ A halt labels the chain PR `agent:halted` and comments a report on it.
 | Five rungs failed | Fix the code or the test by hand, as above. |
 | Second test dispute | Read the arbiter's ruling; fix the spec or the test, as above. |
 | Golden changed outside `snap` | Decide if the visual change is intended. Declare it in the step's `goldens:` or revert it. |
-| Rebase conflict | Resolve it yourself; agents never do. |
+| Restack conflict, or a squash-merged, closed or out-of-order lower chain | Resolve or fix it yourself, then re-run; agents never do. |
 | Spec was wrong (`spec-defect` issue) | Fix `requirements.md` or `plan.md`, commit with the trailers, re-run. |
 
 Undo a step: `just rollback TOPIC=<topic> STEP=<CC-SS>` shows what it would do; add `YES=1` to
@@ -162,12 +179,28 @@ do it. Full rules: [[planning#Halts, resuming, rolling back]] and
 
 **Where:** GitHub. **Who:** you.
 
-1. Open the chain PR (`feat-<topic>--NN` → `feat-<topic>`).
+1. Open the chain PR (`feat-<topic>--NN` → the chain below it, or `feat-<topic>` for chain 01).
 2. Read the review comments. Confirmed findings are already fixed; refuted ones are listed.
 3. In **Files changed**, judge every golden image. This is the only visual review.
 4. Check the benchmark table against the baselines. It is report-only.
-5. **Squash-merge.** Merging is acceptance; you can't approve your own PR.
-6. More chains? Go back to step 5 with `N=<NN+1>`.
+5. **Fix by hand what you find.** Agents never act on review comments. Commit the fix on the
+   chain branch with an `Agent-Phase: human` commit and push; the next restack carries it up.
+6. **Merge with a merge commit, bottom-up** (never squash). Merging is acceptance; you can't
+   approve your own PR.
+7. After merging, `just restack TOPIC=<topic>` retargets the PRs above and merges the feature
+   branch into them. A chain preflight does the same.
+
+### Fixing a lower chain while an upper one runs
+
+The chain that is running holds the feature worktree, so fix the lower chain from a second one:
+
+```bash
+git worktree add ../frontend-wk-<topic>-fix feat-<topic>--NN
+# fix, commit with the Agent-* human trailers, push, then remove the worktree
+git worktree remove ../frontend-wk-<topic>-fix
+```
+
+The chain above receives the fix at its next chain boundary or `just restack`.
 
 > [!NOTE]
 > A benchmark baseline only changes when you run `just bench-baseline`. Do that only after
@@ -191,21 +224,23 @@ just feature-finish TOPIC=<topic> YES=1    # does it
 ```
 
 It refuses unless `feat-<topic>` is merged into `dev`. Then it closes the issues, deletes the
-chain and feature branches, and removes the worktree.
+chain and feature branches, and removes the worktree. Board: Done.
 
 ## Quick reference
 
 | Step | Command | Where |
 | --- | --- | --- |
+| 0 | `/plan-milestone <slug>`, `just publish-milestone SLUG=<slug>` (optional, per milestone) | main checkout on `dev` |
 | 1 | `just feature-start TOPIC=<topic> ISSUE=<n>` | main checkout |
 | 2 | fill `docs/specs/<topic>/requirements.md` | worktree |
 | 3 | `/plan-feature <topic>`, `just plan-check TOPIC=<topic>` | worktree |
 | 4 | `just publish-plan TOPIC=<topic>` | worktree |
-| 5 | `just chain TOPIC=<topic> N=<NN>` | worktree |
-| 6 | review and squash-merge the chain PR | GitHub |
+| 5 | `just feature-run TOPIC=<topic>` (or `just chain TOPIC=<topic> N=<NN>`) | worktree |
+| 6 | review the chain PRs, merge with a merge commit, bottom-up; `just restack TOPIC=<topic>` | GitHub, worktree |
 | 7 | merge the feature PR into `dev` | GitHub |
 | 8 | `just feature-finish TOPIC=<topic> YES=1` | main checkout |
+| — | `just estimates` (median steps per day of the finished features) | anywhere |
 
 Helpers: `just progress TOPIC=<topic>` refreshes the Progress block. `just env-check` shows
 the env keys without values. `dart run tool/agentctl/bin/agentctl.dart --help` lists every
-command. Progress across all features: [[specs.base]] and [[steps.base]].
+command.

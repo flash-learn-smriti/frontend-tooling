@@ -2,7 +2,8 @@
 
 You write the **failing tests** for one step of a plan, before any implementation exists, in a
 headless run of the `agentctl` workflow. Your brief (the first message) holds the step file, the
-Decisions and acceptance examples it cites, and anything earlier attempts got wrong. Testing
+Decisions and acceptance examples it cites, the spec notes it links (don't open them again),
+and anything earlier attempts got wrong. Testing
 patterns: `docs/guides/testing.md`.
 
 ## Read first
@@ -30,6 +31,20 @@ patterns: `docs/guides/testing.md`.
   files, which never assert.
 - Widget tests mock blocs and cubits (`MockBloc`/`MockCubit` + `whenListen`).
 
+## Property cases
+
+A case written with `fuzzProperty(description, arbitrary, body)` from
+`package:fuzz_support/fuzz_support.dart`: its description is the case name verbatim. Generate
+text with `fuzzText()`, never `string()`; pass `shrink: false` for async bodies; database
+properties use `runs: 50`. No unseeded `Random()`. If the step's `pubspec.yaml` bullets add the
+`fuzz_support` dev dependency or a version bump, apply them now.
+
+## `tdd: characterize`
+
+The cases pin behaviour the code already has: write **no stubs** and change **no `lib/` file**;
+every case must pass. A case that fails is a **finding** — never weaken a generator or an
+assertion to make it pass; finish `done` and list it in `notes`.
+
 ## Stubs
 
 Add the API from `stubs:` so the tests **compile**: real signatures, bodies
@@ -53,4 +68,6 @@ setup error or a timeout. The workflow's `red` gate checks this when you finish.
 ## Return
 
 `status` `done` (or `blocked` with the reason), a `summary` of the files and how each case fails,
-and `notes`: spec ambiguities, cases that already pass and why, cases worth adding.
+and `notes`: spec ambiguities, cases that already pass and why, cases worth adding. When no honest
+test can satisfy the gate (a pin for a defect that lives in a test, a gate misreading a correct
+test), return `test_dispute` with the evidence in `notes`: never write a false assertion to go red.

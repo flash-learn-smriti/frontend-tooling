@@ -37,7 +37,7 @@ Chain **{{chain}}** of **{{topic}}** · tracked in {{chain_issue}} · part of {{
 {{lessons}}
 
 ---
-Merging this PR accepts the chain. Squash-merge it into `{{feature_branch}}`; the branch is kept
-until the feature merges into `dev`, for rollback.
+Merging this PR accepts the chain. Merge it with a merge commit (never squash), bottom-up: the
+chain below it first. The branch is kept until the feature merges into `dev`, for rollback.
 
 <!-- Rendered by agentctl from tool/agentctl/templates/chain-pr.md; edits are overwritten. -->

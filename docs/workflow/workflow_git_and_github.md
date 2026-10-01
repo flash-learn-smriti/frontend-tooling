@@ -16,7 +16,7 @@ What exists in git and on GitHub for one feature, who creates it and who removes
 
 ## Branch flow
 
-Each chain is squash-merged into the feature branch by you; the feature branch is merged into `dev` by you.
+Each chain branches from the previous chain's branch while that chain is unmerged, so chains stack. You merge the chain PRs into the feature branch with a **merge commit**, bottom-up; the feature branch is merged into `dev` by you.
 
 ```mermaid
 %%{init: {'gitGraph': {'mainBranchName': 'dev'}}}%%
@@ -25,17 +25,21 @@ gitGraph
     branch feat-topic
     commit id: "plan.md"
     branch feat-topic--01
-    commit id: "start"
-    commit id: "01-01 done"
+    commit id: "01 start"
     commit id: "G1 goal"
-    commit id: "review fixes"
-    checkout feat-topic
-    merge feat-topic--01 id: "squash: chain 01"
     branch feat-topic--02
-    commit id: "02-01 done"
+    commit id: "02 start"
     commit id: "G2 goal"
+    checkout feat-topic--01
+    commit id: "hand fix"
+    checkout feat-topic--02
+    merge feat-topic--01 id: "restack"
     checkout feat-topic
-    merge feat-topic--02 id: "squash: chain 02"
+    merge feat-topic--01 id: "merge chain 01"
+    checkout feat-topic--02
+    merge feat-topic id: "restack after merge"
+    checkout feat-topic
+    merge feat-topic--02 id: "merge chain 02"
     checkout dev
     merge feat-topic id: "feature PR"
 ```
@@ -46,12 +50,43 @@ gitGraph
 | --- | --- | --- | --- |
 | Worktree | `smriti-mono/frontend-wk-<topic>` (sibling of `frontend`) | `feature-start` | `feature-finish` |
 | Feature branch | `feat-<topic>`, from `dev` | `feature-start` | `feature-finish` (after you merge into `dev`) |
-| Chain branch | `feat-<topic>--NN`, from `feat-<topic>` | chain preflight | `feature-finish`. Kept until then for rollback. |
+| Chain branch | `feat-<topic>--NN`, from `feat-<topic>--(NN-1)` while that chain is unmerged, else from `feat-<topic>` | chain preflight | `feature-finish`. Kept until then for rollback. |
 | Feature issue | existing issue `#<n>` | you | `feature-finish` closes it |
 | Chain sub-issue | one per chain, child of `#<n>` | `publish-plan` | preflight of the next chain, or `feature-finish` |
 | Feature PR | `feat-<topic>` → `dev`, draft at first | `publish-plan` | **you merge it** |
-| Chain PR | `feat-<topic>--NN` → `feat-<topic>`, draft at chain start | chain preflight | **you merge it (squash)**. Merging is acceptance. |
+| Chain PR | `feat-<topic>--NN` → `feat-<topic>--(NN-1)` while that chain is unmerged (chain 01 → `feat-<topic>`), draft at chain start; `restack` retargets it to `feat-<topic>` once the chain below merges | chain preflight | **you merge it, with a merge commit, bottom-up**. Merging is acceptance. |
 | Spec-defect issue | label `spec-defect`, sub-issue of `#<n>`, assigned to you | orchestrator, when the arbiter rules the spec wrong | you |
+
+## Restack
+
+Chain PRs are merged with a **merge commit**, bottom-up. Never squash: a squashed lower chain no longer contains its own commits, so the chains above cannot be carried over it.
+
+`restack` runs at every chain preflight and as `just restack TOPIC=<topic>`. For each consecutive pair, lower → upper:
+
+- lower merged → retarget the upper PR to `feat-<topic>` and merge `origin/feat-<topic>` into the upper branch;
+- lower has commits the upper lacks (a hand fix) → merge the lower branch into the upper one;
+- pushes are fast-forward only, history is never rewritten.
+
+It halts, pushing nothing, when the lower chain was squash-merged, was closed unmerged, or was merged after the chain above it, and when a merge conflicts (resolve it by hand with an `Agent-Phase: human` commit, then re-run). A chain that has already started gets its PR retargeted but no merge mid-run; the merge lands at the next `just restack` or chain boundary.
+
+## Board
+
+The **Smriti** GitHub project (a user project; `tool/agentctl/config.yaml` names it). Its items are **feature issues**, never PRs. Every write adds the issue to the board first if it isn't there. The Status follows the lifecycle, and only the commands below move it; a halt changes nothing.
+
+| When | Status |
+| --- | --- |
+| `publish-milestone` adds a new item | Backlog |
+| `feature-start` | Draft |
+| `publish-plan` | Ready |
+| a chain preflight | In progress |
+| wrap-up, once every chain's PR is ready or merged | In review |
+| `feature-finish` | Done |
+
+- **`Draft` is added by hand**, once: the board's Status field ships without it. Every board-writing command checks the field's options before its first GitHub write and stops naming the missing ones.
+- `gh` needs the `project` scope: `gh auth refresh -h github.com -s read:project,project`. Without `tool/agentctl/config.yaml` no board is written at all.
+- **Milestone:** `feature-start` reads the feature issue's milestone and brief; `publish-plan` sets the milestone on the feature PR and the chain sub-issues; each chain preflight sets it on its chain PR.
+- **Blocked by:** a feature's `depends_on` in the milestone note becomes GitHub "blocked by" links, and `feature-start` refuses while a blocker is open (`FORCE=1` proceeds and records it in the requirements table). `publish-plan` marks each chain sub-issue blocked by the previous one.
+- **Estimates:** `publish-plan` writes the plan's size to the board's Estimate and Target date; the wrap-up that moves the card to In review comments the drift report on the feature issue ([[workflow_reporting_and_docs#Estimates and the drift report]]).
 
 ## Rules
 

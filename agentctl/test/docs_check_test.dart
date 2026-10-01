@@ -5,17 +5,6 @@ import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
-const _decision = '''
----
-id: W1
-source: U
-status: accepted
-tags:
-  - decision
----
-Links to [[a]].
-''';
-
 const _source = '''
 ---
 url: https://example.com
@@ -24,14 +13,27 @@ kind: article
 tags:
   - source
 informs:
-  - "[[W1]]"
+  - "[[a]]"
 ---
 # Example
 ''';
 
+const _milestone = '''
+---
+tags:
+  - milestone
+slug: m
+title: M
+start: 2026-10-01
+features: []
+---
+# M
+''';
+
 /// A small vault that passes every rule.
 const _valid = {
-  'docs/home.md': 'Start at [[a]], [[b#Second heading]] and [[W1]]. Specs: `specs/<topic>/`.\n',
+  'docs/home.md':
+      'Start at [[a]], and [[b#Second heading]]. Specs: `specs/<topic>/`.\n',
   'docs/guides/a.md':
       '# A\n\nSee [[b|the b guide]], [[#A]], [[specs/t/plan|plan]], '
       '![[guides/assets/x.png]], ![[x.excalidraw]], [[m.canvas]] and '
@@ -40,8 +42,8 @@ const _valid = {
   'docs/guides/assets/x.png': 'png',
   'docs/guides/assets/x.excalidraw.md': '# Excalidraw Data\n[[ignored]]\n',
   'docs/guides/assets/x.excalidraw.svg': '<svg/>',
-  'docs/decisions/W1.md': _decision,
   'docs/sources/example.md': _source,
+  'docs/milestones/m.md': _milestone,
   'docs/bases/d.base': 'views: []\n',
   'docs/maps/m.canvas':
       '{"nodes":[{"id":"1","type":"file","file":"guides/a.md"}],"edges":[]}',
@@ -50,7 +52,7 @@ const _valid = {
   'docs/specs/t/requirements.md': 'Plan: [[specs/t/plan|plan]].\n',
   'docs/specs/t/chains/01-a/01-01-x.md': '---\nid: 01-01\n---\n',
   'docs/specs/u/plan.md': 'Other plan.\n',
-  'docs/_templates/decision.md': '[[{{title}}]]\n',
+  'docs/_templates/source.md': '[[{{title}}]]\n',
   'docs/.obsidian/app.json': '{}',
   'README.md':
       'Docs live in docs/specs/ and docs/guides/; history: '
@@ -130,8 +132,8 @@ void main() {
         'docs/guides/loose.pdf: attachments belong in an assets/ folder',
         'docs/notes.md: only home.md may sit at the vault root',
         'docs/misc: unknown top-level folder '
-            '(allowed: _templates, bases, decisions, guides, lessons, maps, '
-            'sources, specs, workflow)',
+            '(allowed: _templates, bases, guides, lessons, maps, '
+            'milestones, sources, specs, workflow)',
         'docs/guides/e.base: .base files belong in bases/',
         'docs/guides/f.canvas: canvases belong in maps/',
         'docs/guides/assets/y.excalidraw.md: drawing has no exported '
@@ -142,22 +144,50 @@ void main() {
     );
   });
 
-  test('decisions and sources need their frontmatter', () async {
+  test('sources need their frontmatter', () async {
     expect(
       await issues({
-        'docs/decisions/W1.md': _decision.replaceFirst('source: U\n', ''),
         'docs/sources/example.md': _source
             .replaceFirst('captured: 2026-09-29\n', '')
             .replaceFirst('kind: article', 'kind: tweet'),
       }),
       unorderedEquals([
-        'docs/decisions/W1.md: frontmatter is missing "source"',
         'docs/sources/example.md: frontmatter is missing "captured"',
         'docs/sources/example.md: kind "tweet" is not one of '
             'article, doc, paper, probe, video',
       ]),
     );
   });
+
+  test('a note in milestones is allowed', () async {
+    expect(
+      await issues({
+        'docs/milestones/other.md': _milestone
+            .replaceAll('slug: m', 'slug: other')
+            .replaceAll('title: M', 'title: Other'),
+      }),
+      isEmpty,
+    );
+  });
+
+  test(
+    'a milestone note without slug, start or the milestone tag is flagged',
+    () async {
+      expect(
+        await issues({
+          'docs/milestones/m.md': _milestone
+              .replaceFirst('slug: m\n', '')
+              .replaceFirst('start: 2026-10-01\n', '')
+              .replaceFirst('  - milestone\n', '  - other\n'),
+        }),
+        unorderedEquals([
+          'docs/milestones/m.md: frontmatter is missing "slug"',
+          'docs/milestones/m.md: frontmatter is missing "start"',
+          'docs/milestones/m.md: tags must include "milestone"',
+        ]),
+      );
+    },
+  );
 
   test('canvas file nodes must exist', () async {
     expect(
@@ -180,6 +210,15 @@ void main() {
         'README.md:1: "agent_docs/" was retired; docs live under docs/',
         'README.md:1: "specs/" was retired; specs live under docs/specs/',
       ],
+    );
+  });
+
+  test('a spec note link path is not a retired folder', () async {
+    expect(
+      await issues({
+        'tool/x.dart': "const link = 'specs/topic/notes/foo_bar';\n",
+      }),
+      isEmpty,
     );
   });
 }

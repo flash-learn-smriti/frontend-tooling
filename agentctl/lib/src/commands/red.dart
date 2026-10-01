@@ -6,6 +6,7 @@ import '../step_context.dart';
 /// Red: the step's tests compile, every planned case exists, and at least one
 /// fails — against stubs, not missing symbols. With [fix] (a test corrected
 /// after a dispute, implementation already in the tree) failing isn't required.
+/// A `characterize` step is the reverse: every case passes ([redProblems]).
 Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final step = ctx.step;
   if (step.tdd == 'none') {
@@ -29,9 +30,7 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
     details['$dir.tests'] = [for (final t in run.tests) t.toJson()];
     for (final spec in step.tests.where((t) => t.file.startsWith('$dir/'))) {
       for (final c in spec.cases) {
-        final hits = run.tests.where(
-          (t) => t.matches(c) && spec.file.endsWith(_suffix(t.file, dir)),
-        );
+        final hits = run.hits(spec.file, dir, c);
         if (hits.isEmpty) {
           missing.add('${spec.file}: "$c"');
         } else if (hits.every((t) => t.passed)) {
@@ -46,13 +45,6 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   for (final g in step.goldens) {
     if (!ctx.ws.exists(g)) missing.add('$g (golden test missing)');
   }
-  if (missing.isNotEmpty) {
-    problems.add('${missing.length} planned case(s) not found');
-  }
-  if (!fix && problems.isEmpty && failing.isEmpty) {
-    problems.add('no planned case fails — nothing is pinned by these tests');
-  }
-
   var stubs = 0;
   final libChanges = <String>[];
   for (final c in await ctx.git.uncommitted()) {
@@ -62,9 +54,17 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
     libChanges.add(c.path);
     stubs += stubCount(ctx.ws.read(c.path));
   }
-  if (!fix && step.stubs.isNotEmpty && stubs == 0) {
-    problems.add(
-      "step declares stubs but no UnimplementedError('$stubMarker') was found",
+  if (problems.isEmpty) {
+    problems.addAll(
+      redProblems(
+        tdd: step.tdd,
+        fix: fix,
+        missing: missing,
+        failing: failing,
+        libChanges: libChanges,
+        stubsDeclared: step.stubs.isNotEmpty,
+        stubs: stubs,
+      ),
     );
   }
 
@@ -80,16 +80,49 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
       'missing_cases': missing,
       'lib_changes': libChanges,
       'stubs': stubs,
+      if (step.tdd == 'characterize') 'characterize_failing': failing,
     },
     details: details,
   );
 }
 
-/// Package-relative form of a suite path the reporter printed.
-String _suffix(String suitePath, String dir) {
-  final normalized = suitePath.replaceAll(r'\', '/');
-  final i = normalized.indexOf('$dir/');
-  if (i >= 0) return normalized.substring(i);
-  final t = normalized.indexOf('test/');
-  return t >= 0 ? normalized.substring(t) : normalized;
+/// What is wrong with a red run, given its findings; empty when red is valid.
+/// Characterize steps pin existing behaviour, so their cases must all pass
+/// and no lib file may change.
+List<String> redProblems({
+  required String tdd,
+  required bool fix,
+  required List<String> missing,
+  required List<String> failing,
+  required List<String> libChanges,
+  required bool stubsDeclared,
+  required int stubs,
+}) {
+  final problems = <String>[];
+  if (missing.isNotEmpty) {
+    problems.add('${missing.length} planned case(s) not found');
+  }
+  if (tdd == 'characterize') {
+    if (failing.isNotEmpty) {
+      problems.add(
+        'characterize: ${failing.length} planned case(s) fail: '
+        '${failing.join(', ')}',
+      );
+    }
+    if (libChanges.isNotEmpty) {
+      problems.add(
+        'characterize: lib file(s) changed: ${libChanges.join(', ')}',
+      );
+    }
+    return problems;
+  }
+  if (!fix && missing.isEmpty && failing.isEmpty) {
+    problems.add('no planned case fails — nothing is pinned by these tests');
+  }
+  if (!fix && stubsDeclared && stubs == 0) {
+    problems.add(
+      "step declares stubs but no UnimplementedError('$stubMarker') was found",
+    );
+  }
+  return problems;
 }

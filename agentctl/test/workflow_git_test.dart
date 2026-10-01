@@ -6,6 +6,7 @@ import 'package:agentctl/src/commands/preflight.dart';
 import 'package:agentctl/src/commands/spec_docs.dart';
 import 'package:agentctl/src/git.dart';
 import 'package:agentctl/src/orchestrator/feature.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
@@ -58,6 +59,148 @@ void main() {
         noTests.replaceFirst('tdd: strict', 'tdd: none'),
       );
       expect(planIssues(f.ws, Plan.load(f.ws, 'topic')), isEmpty);
+    });
+
+    void humanStep(String id, String file, {String runner = 'human'}) =>
+        f.write(
+          'docs/specs/topic/chains/01-first/$file',
+          stepFile(id: id, extra: 'runner: $runner\n'),
+        );
+
+    test('accepts a chain whose steps are all runner human (A8)', () {
+      humanStep('01-01', '01-01-a.md');
+      humanStep('01-02', '01-02-b.md');
+      expect(planIssues(f.ws, Plan.load(f.ws, 'topic')), isEmpty);
+    });
+
+    test('rejects a chain that mixes runner human and agent steps (A8)', () {
+      humanStep('01-01', '01-01-a.md');
+      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      expect(
+        issues,
+        contains(
+          'docs/specs/topic/chains/01-first: mixes runner human and '
+          'agent steps',
+        ),
+      );
+    });
+
+    test('rejects a runner value other than agent or human', () {
+      humanStep('01-01', '01-01-a.md', runner: 'robot');
+      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      expect(issues, contains('runner must be one of agent|human'));
+    });
+
+    void characterizeStep({String stubs = ''}) => f.write(
+      'docs/specs/topic/chains/01-first/01-02-b.md',
+      stepFile(id: '01-02', tdd: 'characterize', stubs: stubs),
+    );
+
+    test('plan-check accepts a characterize step with tests and no stubs '
+        '(A49)', () {
+      characterizeStep();
+      expect(planIssues(f.ws, Plan.load(f.ws, 'topic')), isEmpty);
+    });
+
+    test('plan-check rejects a characterize step that declares stubs '
+        '(A49)', () {
+      characterizeStep(stubs: 'int answer();');
+      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      expect(
+        issues,
+        contains(
+          'docs/specs/topic/chains/01-first/01-02-b.md: '
+          'tdd: characterize cannot declare stubs',
+        ),
+      );
+    });
+  });
+
+  group('identifier rule', () {
+    const req = 'docs/specs/topic/requirements.md';
+    const planDoc = 'docs/specs/topic/plan.md';
+    const step1 = 'docs/specs/topic/chains/01-first/01-01-a.md';
+    const step2 = 'docs/specs/topic/chains/01-first/01-02-b.md';
+
+    /// Appends [text] to each of [paths].
+    void mention(
+      String text, [
+      List<String> paths = const [req, planDoc, step1],
+    ]) {
+      for (final path in paths) {
+        f.write(path, '${f.ws.read(path)}\n$text\n');
+      }
+    }
+
+    List<String> issues() => identifierIssues(f.ws, Plan.load(f.ws, 'topic'));
+
+    void notesFolder() => f.write('docs/specs/topic/notes/other.md', 'x\n');
+
+    test('an identifier backticked in three spec files with no linked note '
+        'fails, naming it and the files (A1)', () {
+      notesFolder();
+      mention('Uses `FooBar` here.');
+      final out = issues().join('\n');
+      expect(out, contains('`FooBar` appears in 3 files'));
+      expect(out, contains(req));
+      expect(out, contains(planDoc));
+      expect(out, contains(step1));
+      expect(out, contains('no note specs/topic/notes/foo_bar is linked'));
+      expect(
+        planIssues(f.ws, Plan.load(f.ws, 'topic')).join(),
+        contains('FooBar'),
+      );
+    });
+
+    test('an identifier with a note linked from one of its files passes '
+        '(A2)', () {
+      f.write('docs/specs/topic/notes/foo_bar.md', 'about FooBar\n');
+      mention('Uses `FooBar` here.');
+      mention('See [[specs/topic/notes/foo_bar|FooBar]].', [planDoc]);
+      expect(issues(), isEmpty);
+    });
+
+    test('a note that exists but is linked from none of the files still fails '
+        '(A1)', () {
+      f.write('docs/specs/topic/notes/foo_bar.md', 'about FooBar\n');
+      mention('Uses `FooBar` here.');
+      expect(issues().join(), contains('`FooBar` appears in 3 files'));
+    });
+
+    test("an identifier in two files' bodies passes even when step "
+        'frontmatter repeats it (A3)', () {
+      notesFolder();
+      f.write(
+        step1,
+        stepFile(id: '01-01')
+            .replaceFirst('int answer();', 'int answer(); // `FooBar`'),
+      );
+      f.write(
+        step2,
+        stepFile(id: '01-02').replaceFirst('int answer();', '`FooBar`'),
+      );
+      mention('Uses `FooBar` here.', [req, planDoc]);
+      expect(issues(), isEmpty);
+    });
+
+    test('single-hump and dotted identifiers are ignored', () {
+      notesFolder();
+      mention('`Failure` `Foo.bar` `FORCE` `fooBar` `Foo Bar` `FooBar()`.');
+      expect(issues(), isEmpty);
+    });
+
+    test('snakeCase maps DeckOptionsModel to deck_options_model and GitHub to '
+        'git_hub', () {
+      expect(snakeCase('DeckOptionsModel'), 'deck_options_model');
+      expect(snakeCase('GitHub'), 'git_hub');
+      expect(snakeCase('FsrsCard'), 'fsrs_card');
+      expect(snakeCase('HTTPServer'), 'http_server');
+      expect(snakeCase('UtcDateTimeConverter'), 'utc_date_time_converter');
+    });
+
+    test('a spec without a notes folder is exempt', () {
+      mention('Uses `FooBar` here.');
+      expect(issues(), isEmpty);
     });
   });
 
@@ -299,6 +442,62 @@ void main() {
       throwsA(isA<GateError>()),
     );
     expect(f.ws.exists('docs/specs/my_feature/requirements.md'), isFalse);
+  });
+
+  group('Repo.merge', () {
+    late Repo repo;
+    setUp(() async {
+      repo = Repo(f.ws);
+      await f.git(['switch', '-q', '-c', 'side']);
+      f.write('side.txt', 'side\n');
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 1;\n');
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'side work']);
+      await f.git(['switch', '-q', 'main']);
+    });
+
+    test('merges a diverged branch with the given message', () async {
+      f.write('main.txt', 'main\n');
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'main work']);
+      expect(
+        await repo.merge('side', message: 'merge side'),
+        MergeOutcome.merged,
+      );
+      expect(await f.lastSubject(), 'merge side');
+      expect(f.ws.exists('side.txt'), isTrue);
+      expect(f.ws.exists('main.txt'), isTrue);
+    });
+
+    test('reports a conflict and leaves no merge in progress', () async {
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 2;\n');
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'conflicting work']);
+      expect(
+        await repo.merge('side', message: 'merge side'),
+        MergeOutcome.conflict,
+      );
+      expect(
+        (await f.ws.run('git', [
+          'rev-parse',
+          '-q',
+          '--verify',
+          'MERGE_HEAD',
+        ])).ok,
+        isFalse,
+      );
+      expect(await f.git(['status', '--porcelain']), isEmpty);
+    });
+
+    test('of an ancestor reports up to date', () async {
+      await f.git(['merge', '-q', 'side']);
+      final head = await f.git(['rev-parse', 'HEAD']);
+      expect(
+        await repo.merge('side', message: 'merge side'),
+        MergeOutcome.upToDate,
+      );
+      expect(await f.git(['rev-parse', 'HEAD']), head);
+    });
   });
 
   group('moveSpec', () {

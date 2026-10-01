@@ -9,7 +9,7 @@ status: current
 related:
   - "[[agentic_workflow]]"
   - "[[workflow_chain_run]]"
-  - "[[W31]]"
+  - "[[workflow_decisions#W31: Rung 5 gets an Opus diagnosis of rungs 1–4|W31]]"
 ---
 # Roles and models
 
@@ -24,8 +24,8 @@ Which agent does what, on which model, and how a failing phase escalates. Part o
 | `lint-fixer` | ladder | same as implementer, plus tests (the `polish --verify` snapshot rejects any change in their meaning) | only runs if `dart fix` leaves diagnostics |
 | `fixer` | ladder | same as implementer, and may add or strengthen tests but never weaken or delete them | red goal/chain gate, convention findings |
 | `arbiter` | Sonnet, high | nothing (read-only) | one per dispute |
-| `spec-reviewer` | Opus, high | nothing | review stage 1 |
-| `quality-reviewer` | Sonnet, high | nothing | review stage 2 |
+| `spec-reviewer` | Sonnet, high | nothing | review stage 1, one per step with its diff in the brief |
+| `quality-reviewer` | Sonnet, high | nothing | review stage 2, once per chain with its diff in the brief |
 | `skeptic` | Sonnet, medium | nothing | one per finding |
 | `scribe` | Haiku, low | nothing (returns text) | PR narrative, lessons entries |
 | `planner` (`/plan-feature`) | Opus, high | `docs/specs/<topic>/**` | interactive, with you; not part of the run |
@@ -45,7 +45,7 @@ flowchart LR
     end
     subgraph read["read-only judgement"]
         ar["arbiter · Sonnet"]
-        sr["spec-reviewer · Opus"]
+        sr["spec-reviewer · Sonnet"]
         qr["quality-reviewer · Sonnet"]
         sk["skeptic · Sonnet"]
     end
@@ -79,12 +79,17 @@ flowchart TD
     r1 & r2 & r3 & r4 & r5 -- "gate passes" --> ok
 ```
 
+Any laddered agent may return `test_dispute` when the gate can't pass without changing a frozen
+test or `tool/`. The implementer's goes to the arbiter. Anyone else's rides on the failed gate
+result to the next rung, and a second dispute in a row halts without climbing further: two agents
+agreeing that the gate is wrong is cheaper to settle by hand than three more rungs and a diagnosis.
+
 | Rung | Model | Effort | Gets |
 | --- | --- | --- | --- |
 | 1 | Sonnet | low | the step context |
 | 2 | Sonnet | medium | plus the previous gate's failure JSON |
 | 3 | Sonnet | high | plus all previous failures |
 | 4 | Opus | medium | plus all previous failures |
-| 5 | Opus | high | plus **reviewer's notes**: a read-only Opus diagnosis of why rungs 1–4 failed ([[W31]]) |
+| 5 | Opus | high | plus **reviewer's notes**: a read-only Opus diagnosis of why rungs 1–4 failed ([[workflow_decisions#W31: Rung 5 gets an Opus diagnosis of rungs 1–4\|W31]]) |
 
 A fifth failure halts. The ledger records which rung passed each phase. After a few chains that data, not guesswork, decides whether rung 1 is the right default and whether more granular step instructions let Sonnet drop to low effort.

@@ -46,6 +46,31 @@ void main() {
     );
   });
 
+  test('testDeclarations finds fuzzProperty and property names', () {
+    expect(
+      testDeclarations('''
+  fuzzProperty('round trips', integer(), (n) {
+    expect(decode(encode(n)), n);
+  });
+  fuzzProperty(
+    'never throws',
+    fuzzText(),
+    (s) => expect(() => parse(s), returnsNormally),
+  );
+  property('bounds hold', () {
+    forAll(integer(), (n) => expect(clamp(n), lessThan(10)));
+  });
+  fuzzProperty<List<int>>('typed', fuzzList(), (xs) => expect(xs, xs));
+'''),
+      [
+        'fuzzProperty: round trips',
+        'fuzzProperty: never throws',
+        'property: bounds hold',
+        'fuzzProperty: typed',
+      ],
+    );
+  });
+
   test('assertionCount counts matcher calls and blocTest arguments', () {
     // expect(, verify(, expect:, verify:, expectLater(
     expect(assertionCount(_src), 5);

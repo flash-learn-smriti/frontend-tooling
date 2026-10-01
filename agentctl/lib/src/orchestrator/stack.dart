@@ -1,0 +1,195 @@
+import '../result.dart';
+import '../spec.dart';
+import '../workspace.dart';
+import 'github.dart';
+import 'paths.dart';
+import 'repo.dart';
+import 'run_chain.dart' show chainIssueTitle;
+
+/// Where chain [tag] branches from and what its PR targets, given the
+/// previous chain's PR. Throws [GateError] naming the previous PR's URL when
+/// it is missing, a draft, or closed unmerged.
+({String baseRef, String prBase}) stackBase(
+  String topic,
+  String tag,
+  PullRequest? previous,
+) {
+  final prev = (int.parse(tag) - 1).toString().padLeft(2, '0');
+  if (previous == null) {
+    throw GateError('chain $prev has no PR yet — run it first');
+  }
+  if (previous.merged) {
+    final feat = featureBranch(topic);
+    return (baseRef: 'origin/$feat', prBase: feat);
+  }
+  if (previous.ready) {
+    final lower = chainBranch(topic, prev);
+    return (baseRef: 'origin/$lower', prBase: lower);
+  }
+  if (previous.state == 'CLOSED') {
+    throw GateError('chain $prev was closed without merging: ${previous.url}');
+  }
+  throw GateError('chain $prev is not ready yet: ${previous.url}');
+}
+
+/// Brings every chain branch of [topic] up to date with what's below it.
+/// Returns one line per action taken. Throws [GateError] on a squash-merged,
+/// closed-unmerged or out-of-order lower chain (before anything is pushed),
+/// or on a conflict (nothing of that chain pushed). Merges and fast-forward
+/// pushes only: history is never rewritten.
+///
+/// [running] is the branch of a chain that has already started: it is never
+/// merged into (a merge mid-step would land lower-chain lines in the step's
+/// diff), only retargeted; the merge waits for the next restack. It also lets
+/// restack run on a dirty tree, where no branch is switched and nothing is
+/// merged at all.
+Future<List<String>> restack(
+  Workspace ws,
+  String topic,
+  Plan plan,
+  GitHub gh, {
+  String? running,
+}) async {
+  final repo = Repo(ws);
+  final dirty = await repo.pending();
+  if (dirty.isNotEmpty && running == null) {
+    throw GateError(
+      'uncommitted changes — commit or discard them before restacking:\n'
+      '${dirty.take(10).map((c) => '  $c').join('\n')}',
+    );
+  }
+  await repo.fetch();
+  final feat = featureBranch(topic);
+  final chains = plan.chains;
+  final prs = [
+    for (final c in chains) await gh.findPr(head: chainBranch(topic, c.tag)),
+  ];
+
+  for (var i = 0; i + 1 < chains.length; i++) {
+    final (lower, upper) = (prs[i], prs[i + 1]);
+    final (lowerTag, upperTag) = (chains[i].tag, chains[i + 1].tag);
+    if (lower == null) continue;
+    if (lower.state == 'CLOSED') {
+      throw GateError(
+        'chain $lowerTag was closed without merging: ${lower.url}',
+      );
+    }
+    if (lower.merged && !await repo.isAncestor(lower.headOid, 'origin/$feat')) {
+      throw GateError(
+        'chain $lowerTag was squash-merged — merge chain PRs with a merge '
+        'commit; see ${lower.url}',
+      );
+    }
+    if (upper != null && upper.merged && !lower.merged) {
+      throw GateError('chain $upperTag was merged before chain $lowerTag');
+    }
+  }
+
+  final lines = <String>[];
+  final original = await repo.git.branch();
+  try {
+    for (var i = 0; i + 1 < chains.length; i++) {
+      final (lower, upper) = (prs[i], prs[i + 1]);
+      if (lower == null || upper == null || upper.merged) continue;
+      final (lowerTag, upperTag) = (chains[i].tag, chains[i + 1].tag);
+      final lowerBranch = chainBranch(topic, lowerTag);
+      final upperBranch = chainBranch(topic, upperTag);
+      if (!await repo.remoteBranchExists(upperBranch)) continue;
+
+      // What the upper chain must contain: the feature branch once the lower
+      // chain is merged, else the lower chain's own branch (hand fixes).
+      final source = lower.merged ? feat : lowerBranch;
+      final retarget = lower.merged && upper.base == lowerBranch;
+      final merge =
+          dirty.isEmpty &&
+          upperBranch != running &&
+          !await repo.isAncestor('origin/$source', 'origin/$upperBranch');
+      if (!merge && !retarget) continue;
+
+      if (merge) {
+        if (await repo.git.branchExists(upperBranch)) {
+          await repo.git.out(['switch', upperBranch]);
+          await repo.git.out(['merge', '--ff-only', 'origin/$upperBranch']);
+        } else {
+          await repo.git.out(['switch', '--track', 'origin/$upperBranch']);
+        }
+        final outcome = await repo.merge(
+          'origin/$source',
+          message: lower.merged
+              ? 'Merge $feat into $upperBranch'
+              : 'chore($topic): restack chain $upperTag on chain $lowerTag',
+        );
+        if (outcome == MergeOutcome.conflict) {
+          final what = lower.merged
+              ? 'origin/$feat into $upperBranch'
+              : 'chain $lowerTag into chain $upperTag';
+          throw GateError(
+            'restack: merging $what conflicts — resolve by hand with an '
+            'Agent-Phase: human commit, then re-run',
+          );
+        }
+        await repo.push(upperBranch);
+      }
+      // After the push, so a failed merge leaves the PR to be found again.
+      if (retarget) await gh.editPr(upper.number, base: feat);
+      lines.add(
+        'chain $upperTag: '
+        '${[if (retarget) 'retargeted to $feat', if (merge) 'merged origin/$source'].join(', ')}',
+      );
+    }
+  } finally {
+    await repo.git.out(['switch', original]);
+  }
+
+  for (var i = 0; i < chains.length; i++) {
+    final pr = prs[i];
+    if (pr == null || !pr.merged) continue;
+    final issue = await gh.findIssue(chainIssueTitle(topic, chains[i].tag, ''));
+    if (issue != null && issue.open) {
+      await gh.closeIssue(
+        issue.number,
+        comment: 'Accepted: ${pr.url} was merged.',
+      );
+    }
+  }
+  return lines;
+}
+
+/// Runs every chain of [topic] whose PR is neither ready nor merged, in order,
+/// via [runChain]; returns the first non-zero exit code (75 included), or 0.
+/// A chain run by hand that is unfinished ends the run: it is yours to finish.
+Future<int> featureRun(
+  Workspace ws,
+  String topic, {
+  required GitHub gh,
+  required Future<int> Function(int chain) runChain,
+  void Function(String line)? say,
+}) async {
+  final plan = Plan.load(ws, topic);
+  for (final chain in plan.chains) {
+    final pr = await gh.findPr(head: chainBranch(topic, chain.tag));
+    if (pr != null && (pr.ready || pr.merged)) continue;
+    if (chain.isHuman) {
+      say?.call('chain ${chain.tag} is run by hand — finish it, then re-run');
+      return 1;
+    }
+    final rc = await runChain(chain.number);
+    if (rc != 0) return rc;
+  }
+  return 0;
+}
+
+/// True when every chain of [plan] other than [except] has a PR that is ready
+/// or merged.
+Future<bool> everyChainReady(
+  GitHub gh,
+  Plan plan, {
+  required int except,
+}) async {
+  for (final c in plan.chains) {
+    if (c.number == except) continue;
+    final pr = await gh.findPr(head: chainBranch(plan.topic, c.tag));
+    if (pr == null || !(pr.ready || pr.merged)) return false;
+  }
+  return true;
+}

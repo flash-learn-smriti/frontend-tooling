@@ -6,7 +6,8 @@ import 'package:yaml/yaml.dart';
 import 'result.dart';
 import 'workspace.dart';
 
-const tddModes = {'strict', 'behaviour', 'none'};
+const tddModes = {'strict', 'behaviour', 'none', 'characterize'};
+const runnerModes = {'agent', 'human'};
 
 final _chainDir = RegExp(r'^(\d\d)-[a-z0-9_-]+$');
 final _stepFile = RegExp(r'^(\d\d)-(\d\d)-[a-z0-9_-]+\.md$');
@@ -59,6 +60,14 @@ class Step {
   String get tdd => _string('tdd');
   String get commit => _string('commit');
   String get stubs => _string('stubs');
+
+  /// Who runs the step: `agent` (default) or `human` (an interactive session).
+  String get runner {
+    final v = _string('runner');
+    return v.isEmpty ? 'agent' : v;
+  }
+
+  bool get isHuman => runner == 'human';
   bool get workspaceRedOk => fields['workspace_red_ok'] == true;
   List<String> get packages => _strings('packages');
   List<String> get decisions => _strings('decisions');
@@ -126,6 +135,9 @@ class Chain {
 
   String get tag => number.toString().padLeft(2, '0');
   String get name => p.posix.basename(dir);
+
+  /// Every step is run by hand.
+  bool get isHuman => steps.isNotEmpty && steps.every((s) => s.isHuman);
 
   /// Goal of [step], `G1` when the plan declares none.
   static String goalOf(Step step) => step.goal.isEmpty ? 'G1' : step.goal;

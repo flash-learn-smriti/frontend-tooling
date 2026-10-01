@@ -77,6 +77,27 @@ void main() {
   });
 
   test(
+    'setFrontmatterValue replaces an existing key and appends a missing one',
+    () {
+      const doc =
+          '---\ntopic: x\nestimate_days: 2\n---\n# T\nestimate_days: 9\n';
+
+      final replaced = setFrontmatterValue(doc, 'estimate_days', '5');
+      expect(
+        replaced,
+        '---\ntopic: x\nestimate_days: 5\n---\n# T\nestimate_days: 9\n',
+      );
+
+      final appended = setFrontmatterValue(doc, 'estimate_steps', '12');
+      expect(
+        appended,
+        '---\ntopic: x\nestimate_days: 2\nestimate_steps: 12\n---\n# T\nestimate_days: 9\n',
+      );
+      expect(setFrontmatterValue('# T\n', 'a', '1'), '# T\n');
+    },
+  );
+
+  test(
     'isoDate pads',
     () => expect(isoDate(DateTime(2026, 3, 4)), '2026-03-04'),
   );

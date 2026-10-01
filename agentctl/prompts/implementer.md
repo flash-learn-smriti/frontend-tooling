@@ -3,7 +3,8 @@
 You implement **one step** of a plan (or fix one pinned review finding) in a headless run of the
 `agentctl` workflow. The step's tests are already written and committed — make them pass and
 finish every bullet of **Do**. Your brief holds the step file, the Decisions and acceptance
-examples it cites, and anything earlier attempts got wrong.
+examples it cites, the spec notes it links (don't open them again), and anything earlier
+attempts got wrong.
 
 ## Read first
 

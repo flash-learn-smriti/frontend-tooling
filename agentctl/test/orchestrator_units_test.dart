@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/commands/bench.dart';
 import 'package:agentctl/src/commands/plan_check.dart';
+import 'package:agentctl/src/commands/red.dart';
 import 'package:agentctl/src/commands/snap.dart';
 import 'package:agentctl/src/diff_coverage.dart';
 import 'package:agentctl/src/orchestrator/agent_settings.dart';
@@ -124,6 +125,22 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         o.rateLimitedUntil,
         DateTime.fromMillisecondsSinceEpoch(1790585400 * 1000),
       );
+    });
+
+    test('a compaction is reported', () {
+      final events = <String>[];
+      StreamParser('sid', onEvent: events.add).add(
+        '{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"auto","pre_tokens":170000}}',
+      );
+      expect(events, ['context compacted (auto, 170000 tokens)']);
+    });
+
+    test('agents never inherit a switch that disables auto-compaction', () {
+      final env = ClaudeCli.agentEnv(
+        {'PATH': '/bin', 'DISABLE_AUTO_COMPACT': '1', 'XDG_RUNTIME_DIR': '/r'},
+        {'DISABLE_COMPACT': '1', 'AGENT_ROLE': 'fixer'},
+      );
+      expect(env, {'PATH': '/bin', 'AGENT_ROLE': 'fixer'});
     });
 
     test(
@@ -337,6 +354,61 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     );
   });
 
+  group('red verdict', () {
+    List<String> verdict({
+      String tdd = 'characterize',
+      List<String> missing = const [],
+      List<String> failing = const [],
+      List<String> libChanges = const [],
+      bool stubsDeclared = false,
+      int stubs = 0,
+    }) => redProblems(
+      tdd: tdd,
+      fix: false,
+      missing: missing,
+      failing: failing,
+      libChanges: libChanges,
+      stubsDeclared: stubsDeclared,
+      stubs: stubs,
+    );
+
+    test('characterize red passes when every case exists and passes (A47)', () {
+      expect(verdict(), isEmpty);
+    });
+
+    test('characterize red fails naming each failing case (A48)', () {
+      final problems = verdict(
+        failing: [
+          'test/a_test.dart: "round trips"',
+          'test/a_test.dart: "bounds"',
+        ],
+      );
+      expect(problems, hasLength(1));
+      expect(
+        problems.single,
+        startsWith('characterize: 2 planned case(s) fail:'),
+      );
+      expect(problems.single, contains('test/a_test.dart: "round trips"'));
+      expect(problems.single, contains('test/a_test.dart: "bounds"'));
+    });
+
+    test('characterize red fails naming a changed lib file (A49)', () {
+      expect(verdict(libChanges: ['packages/core/lib/src/a.dart']), [
+        'characterize: lib file(s) changed: packages/core/lib/src/a.dart',
+      ]);
+    });
+
+    test('strict red still fails when no planned case fails', () {
+      expect(verdict(tdd: 'strict'), [
+        'no planned case fails — nothing is pinned by these tests',
+      ]);
+      expect(
+        verdict(tdd: 'strict', failing: ['test/a_test.dart: "x"']),
+        isEmpty,
+      );
+    });
+  });
+
   group('briefs', () {
     test('pull the cited Decisions and acceptance examples', () {
       const plan =
@@ -347,6 +419,96 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       expect(
         acceptanceLines(req, citedExamples('case "x (A2)"')),
         '- **A2** — Given two',
+      );
+    });
+  });
+
+  group('briefs with linked notes', () {
+    late Fixture f;
+    setUp(() async => f = await Fixture.create());
+    tearDown(() => f.dispose());
+
+    const stepPath = 'docs/specs/topic/chains/01-first/01-01-a.md';
+
+    void note(String name, String body, {bool frontmatter = true}) => f.write(
+      'docs/specs/topic/notes/$name.md',
+      frontmatter ? '---\ntags:\n  - spec-note\n---\n$body\n' : '$body\n',
+    );
+
+    String brief(String stepBody) {
+      f.write(stepPath, '${stepFile(id: '01-01')}\n$stepBody\n');
+      final plan = Plan.load(f.ws, 'topic');
+      return stepContext(f.ws, plan, plan.step('01-01'), role('implementer'));
+    }
+
+    test('the brief inlines each linked note once, in first-appearance '
+        'order (A4)', () {
+      note('alpha', 'ALPHA-BODY');
+      note('beta', 'BETA-BODY');
+      final text = brief(
+        '[[specs/topic/notes/beta|Beta]] [[specs/topic/notes/alpha]] '
+        '[[specs/topic/notes/beta#Heading]] [[specs/topic/notes/alpha\\|x]]',
+      );
+      expect(text, contains('Linked notes'));
+      expect('BETA-BODY'.allMatches(text), hasLength(1));
+      expect('ALPHA-BODY'.allMatches(text), hasLength(1));
+      expect(text.indexOf('BETA-BODY'), lessThan(text.indexOf('ALPHA-BODY')));
+    });
+
+    test('the brief does not inline guide or other vault links (A4)', () {
+      f.write('docs/guides/testing.md', 'GUIDE-BODY\n');
+      note('alpha', 'ALPHA-BODY');
+      final text = brief(
+        '[[testing]] [[guides/testing]] [[specs/other/notes/alpha]] '
+        '[[specs/topic/plan|plan]]',
+      );
+      expect(text, isNot(contains('GUIDE-BODY')));
+      expect(text, isNot(contains('ALPHA-BODY')));
+      expect(text, isNot(contains('Linked notes')));
+    });
+
+    test('a note linked only from another note is not inlined (A5)', () {
+      note('alpha', 'ALPHA-BODY see [[specs/topic/notes/beta]]');
+      note('beta', 'BETA-BODY');
+      final text = brief('[[specs/topic/notes/alpha]]');
+      expect(text, contains('ALPHA-BODY'));
+      expect(text, isNot(contains('BETA-BODY')));
+    });
+
+    test('an inlined note has its frontmatter stripped', () {
+      note('alpha', 'ALPHA-BODY');
+      final text = brief('[[specs/topic/notes/alpha]]');
+      expect(text, contains('### alpha'));
+      expect(text, contains('ALPHA-BODY'));
+      expect(text, isNot(contains('spec-note')));
+    });
+
+    test('a link to a note that does not exist is not inlined', () {
+      final text = brief('[[specs/topic/notes/missing]]');
+      expect(text, isNot(contains('### missing')));
+      expect(text, isNot(contains('Linked notes')));
+    });
+
+    test('an acceptance example keeps its continuation lines and stops '
+        'before the next (A6)', () {
+      const req =
+          '- **A1** — Given one\n'
+          '  and more of one\n'
+          '  - nested is a new item\n'
+          '- **A2** — Given two\n'
+          '  continues here\n'
+          '  and here\n'
+          '\n'
+          'after the blank line\n'
+          '- **A3** — Given three\n'
+          '## Heading\n';
+      expect(
+        acceptanceLines(req, {'A2'}),
+        '- **A2** — Given two\n  continues here\n  and here',
+      );
+      expect(
+        acceptanceLines(req, {'A1', 'A3'}),
+        '- **A1** — Given one\n  and more of one\n- **A3** — Given three',
       );
     });
   });
@@ -502,6 +664,50 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         '[t] Chain 02: Home deck',
       );
       expect(ChainRun.tokenBudget('/nonexistent/history.jsonl'), isNull);
+    });
+
+    test('the token budget is 10 × the median, from two chains on', () {
+      final dir = Directory.systemTemp.createTempSync('budget');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final history = File('${dir.path}/history.jsonl')
+        ..writeAsStringSync('{"tokens":1000}\n');
+      expect(ChainRun.tokenBudget(history.path), isNull);
+      history.writeAsStringSync(
+        '{"tokens":3000}\n{"tokens":9000}\n',
+        mode: FileMode.append,
+      );
+      expect(ChainRun.tokenBudget(history.path), 30000);
+    });
+
+    test('a newer pubspec of any workspace member makes deps stale', () async {
+      final f = await Fixture.create();
+      addTearDown(f.dispose);
+      f.write('pubspec.yaml', 'name: root\nworkspace:\n  - tool/agentctl\n');
+      f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\n');
+      final config = File(f.ws.abs('.dart_tool/package_config.json'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('{}');
+      final lock = File(f.ws.abs('pubspec.lock'))..writeAsStringSync('');
+      final past = DateTime.now().subtract(const Duration(minutes: 1));
+      config.setLastModifiedSync(past);
+      lock.setLastModifiedSync(past);
+      for (final spec in [
+        'pubspec.yaml',
+        'packages/demo/pubspec.yaml',
+        'apps/smriti/pubspec.yaml',
+      ]) {
+        File(f.ws.abs(spec)).setLastModifiedSync(past);
+      }
+      expect(dependenciesStale(f.ws), isTrue);
+      markResolved(f.ws);
+      expect(dependenciesStale(f.ws), isFalse);
+      expect(
+        lock.lastModifiedSync().isBefore(
+          File(f.ws.abs('tool/agentctl/pubspec.yaml')).lastModifiedSync(),
+        ),
+        isFalse,
+        reason: 'dart run re-resolves while a pubspec is newer than the lock',
+      );
     });
   });
 

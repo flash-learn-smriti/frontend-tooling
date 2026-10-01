@@ -9,7 +9,7 @@ status: current
 related:
   - "[[agentic_workflow]]"
   - "[[workflow_chain_run]]"
-  - "[[W30]]"
+  - "[[workflow_decisions#W30: Rollback after merge opens a revert PR|W30]]"
 ---
 # Resumability
 
@@ -54,9 +54,9 @@ flowchart TD
     q -->|"clean tree, transcript gone"| rerun["rebuild from trailers,<br/>rerun the phase from its last commit"]
     q -->|"halt label present"| human["rerun the phase's gate<br/>after your Agent-Phase: human commit"]
     q -->|"usage limit hit"| sleep["sleep until reset + margin,<br/>resume same session"]
-    q -->|"feat-topic moved"| rebase{"rebase conflict?"}
-    rebase -- yes --> stop2["halt before anything runs"]
-    rebase -- no --> rebuild["continue from trailers"]
+    q -->|"a lower chain or feat-topic moved"| restack{"restack conflict?"}
+    restack -- yes --> stop2["halt before anything runs"]
+    restack -- no --> rebuild["continue from trailers"]
 ```
 
 | Interruption | What re-running `just chain` does |
@@ -64,10 +64,10 @@ flowchart TD
 | Ctrl-C or crash **mid-agent** (dirty tree, in-progress record exists) | `claude -p --resume <session-id>` with the same role and rung: "you were interrupted; continue". The agent's partial work and context are kept. |
 | Machine lost (transcript gone) | Clone or fetch, rebuild state from trailers, rerun the interrupted phase from its last commit. At most one phase is lost. |
 | **Usage limit** (Max plan) | The orchestrator detects the limit error, **sleeps until the reset time** plus a small margin, then resumes the same session. No halt. |
-| Halt (5 rungs failed, second dispute, budget exceeded, `check` failed) | Label `agent:halted` and a PR comment with the halt report. The in-progress record is cleared. Fix it by hand, commit with trailers `Agent-Topic`, `Agent-Chain`, `Agent-Step: CC-SS` and `Agent-Phase: human`, and rerun. The orchestrator re-runs that phase's gate and continues. A rebase conflict stops preflight before anything runs. |
+| Halt (5 rungs failed, second dispute, budget exceeded, `check` failed) | Label `agent:halted` and a PR comment with the halt report. The in-progress record is cleared. Fix it by hand, commit with trailers `Agent-Topic`, `Agent-Chain`, `Agent-Step: CC-SS` and `Agent-Phase: human`, and rerun. The orchestrator re-runs that phase's gate and continues. A restack conflict stops preflight before anything runs. |
 | Dirty tree with **no** in-progress record | Your uncommitted edits. Preflight stops and tells you to commit them with an `Agent-Phase: human` trailer or discard them. |
 | Step file edited between runs | Ignored for finished steps. Unfinished steps read the file fresh. |
-| `feat-<topic>` moved | Rebase the chain branch; a conflict halts. |
+| `feat-<topic>` or a lower chain moved | Restack: merge it into the chain branch (a started chain waits for the next restack or chain boundary); a conflict halts. Nothing is rebased or force-pushed. |
 
 ## Rollback
 
@@ -81,4 +81,4 @@ flowchart TD
 ```
 
 - **Before the chain is merged:** it resets the chain branch to the parent of that step's first commit and force-pushes (with lease) the chain branch only.
-- **After the merge** ([[W30]]): it builds a revert of that step's commits from the retained chain branch and opens it as a PR into `feat-<topic>`.
+- **After the merge** ([[workflow_decisions#W30: Rollback after merge opens a revert PR|W30]]): it builds a revert of that step's commits from the retained chain branch and opens it as a PR into `feat-<topic>`.

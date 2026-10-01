@@ -41,8 +41,8 @@ flowchart TD
 ## Preflight
 
 1. `plan-check` the topic.
-2. **Acceptance check.** For `NN > 01`, the chain PR for `NN-1` must be merged. If it isn't, **stop** and print its URL. Close that chain's sub-issue if it's still open.
-3. Fetch. Create `feat-<topic>--NN` from `origin/feat-<topic>`, or, if it exists, rebase it onto `origin/feat-<topic>`. **A rebase conflict halts the run**; agents never resolve conflicts. If the switch or rebase changed agentctl's own code, agentctl exits with code 75 and `just chain` starts it once more, so the new code runs the chain.
+2. **Stack check.** For `NN > 01`, the chain PR for `NN-1` must be ready (open, not draft) or merged. If it isn't, **stop** and print its URL.
+3. Fetch and **restack** ([[workflow_git_and_github#Restack]]): merged chains are merged up, hand fixes on a lower chain are merged into the chains above it, and the PRs above a merged chain are retargeted; nothing is rebased or force-pushed. **A conflict, a squash-merged, closed or out-of-order lower chain halts the run**; agents never resolve conflicts. Then create `feat-<topic>--NN` from `origin/feat-<topic>--(NN-1)` while that chain is unmerged (else from `origin/feat-<topic>`), or switch to it if it exists. A chain that has already started gets no merge mid-run, only its PR retarget. Closes the sub-issue of every merged chain. If the restack changed agentctl's own code, agentctl exits with code 75 and `just chain` and `just feature-run` start it once more, so the new code runs the chain.
 4. Open the draft chain PR if it doesn't exist yet, and label it `agent:running`.
 5. **Reconstruct state from git trailers** (see [[workflow_resumability]]) and pick up at the first unfinished phase.
 
@@ -71,7 +71,7 @@ stateDiagram-v2
 | **green** | `implementer` makes them pass. It can't edit tests. A failed gate resumes its session with the result before escalating. | `agentctl green`: planned tests pass, tests unchanged since red (except `red-fix`), no stub left, the step's `verify` passes | `Agent-Phase: green` |
 | **snap** (only steps with `goldens:`) | **none** (deterministic) | `agentctl snap`: renders the declared goldens, compares them once more (a stable render), and runs every other golden in the step's packages (none may have changed). **A failure halts**: whether a visual change is intended is your call. | `Agent-Phase: snap` |
 | **polish** | none first: `agentctl polish` runs format + `dart fix`. Then `lint-fixer` (ladder) only if diagnostics remain. | `polish --verify`: analyze + boundaries clean, formatted, step packages' tests pass, test names and assertion counts unchanged, no new `// ignore:` | `Agent-Phase: polish` |
-| **check** | **none** (deterministic); `fixer` (ladder) when it's red on a `forbid:` match, a missing case or tests changed since red. Files outside the step's packages or an undeclared golden PNG **halt**: a fix would commit outside the step or touch a golden. | `agentctl check`: every planned case exists by name (a name split into adjacent literals counts); touched files ⊆ the step's `packages`; the step's `forbid:` patterns absent from the diff; only the declared goldens' PNGs changed; test files unchanged since red except `red-fix` commits | `Agent-Phase: check-fix` for a fix, then `<commit message from step file>` + `Agent-Phase: done` |
+| **check** | **none** (deterministic); `fixer` (ladder) when it's red on a `forbid:` match, a missing case or tests changed since red. Files outside the step's packages or an undeclared golden PNG **halt**: a fix would commit outside the step or touch a golden. | `agentctl check`: every planned case exists by name (a name split into adjacent literals counts; a case the scan can't name — interpolated or group-prefixed — counts when a run of its file reports it, as at red); touched files ⊆ the step's `packages`; the step's `forbid:` patterns absent from the diff; only the declared goldens' PNGs changed; test files unchanged since red except `red-fix` commits | `Agent-Phase: check-fix` for a fix, then `<commit message from step file>` + `Agent-Phase: done` |
 
 Rules for the phases:
 
@@ -109,6 +109,9 @@ flowchart TD
 This runs after a goal's last step. `agentctl goal`: `just test` (all packages, about 5+ minutes), `just lint`, format check, and **diff coverage ≥ 90 %** of the goal's changed non-generated `lib/` lines.
 
 - If it's red, the `fixer` works through the ladder, and then the gate runs again.
+- If any gate fails reaching for pub.dev (the gate sandbox is offline, so that means stale
+  dependency resolution, never the code), the orchestrator resolves dependencies and runs it
+  once more before any agent; a second such failure halts.
 - If it passes, the orchestrator ticks the goal in the chain PR and posts the running cost table.
 - The commit carries `Agent-Phase: goal`.
 
@@ -117,7 +120,7 @@ This runs after a goal's last step. `agentctl goal`: `just test` (all packages, 
 ```mermaid
 flowchart LR
     cg["chain gate"] --> bench["bench<br/>(no agent)"]
-    bench --> s1["<b>Stage 1</b> spec compliance<br/>Opus · high"]
+    bench --> s1["<b>Stage 1</b> spec compliance<br/>Sonnet · high · per step"]
     s1 --> s2["<b>Stage 2</b> code quality<br/>Sonnet · high"]
     s2 --> sk["<b>Skeptic</b><br/>Sonnet · one per finding"]
     sk -- "refuted" --> drop(["dropped"])
@@ -131,16 +134,17 @@ flowchart LR
 ```
 
 1. **Chain gate** `agentctl chain`: the goal gate over the whole chain diff. Then **bench** (`agentctl bench`, no agent, report-only): every package's `benchmark/*_benchmark.dart`, one package at a time, median of 7 timed batches against the committed `benchmark/baseline.json`. The table goes into the chain PR and never fails anything. It's kept in the state dir, not committed, because a timing describes this machine, not the code.
-2. **Stage 1, spec compliance (Opus, high effort).** Compares the chain diff with `requirements.md`, the `plan.md` Decisions and the step files. It catches drift and misses: blocking issues only, no style.
-3. **Stage 2, code quality (Sonnet, high effort).** Covers conventions (architecture, DI, l10n, design system, version bumps), test strength (vacuous assertions) and simplicity. It runs after stage 1's fixes. It's told to flag only real defects, not to hunt for gaps.
+2. **Stage 1, spec compliance (Sonnet, high effort, one reviewer per step).** Each reviewer gets its step file and that step's diff in the brief, and checks them against the Decisions and `requirements.md` examples the step cites. It catches drift and misses: blocking issues only, no style. `characterize` steps are skipped: their code predates the chain. A diff over 60,000 characters (generated files and lockfiles left out) goes in as a stat plus the command to read it. Each finished step review is saved, so a halted run resumes at the next step.
+3. **Stage 2, code quality (Sonnet, high effort, once per chain, the chain diff in the brief).** Covers conventions (architecture, DI, l10n, design system, version bumps), test strength (vacuous assertions) and simplicity. It runs after stage 1's fixes. It's told to flag only real defects, not to hunt for gaps.
 4. **Skeptic (Sonnet).** Each finding from either stage is attacked once. Only unrefuted findings survive, and they're posted as inline PR review comments.
 5. **Fixes:**
    - **Correctness findings** get a red/green mini-step: the test-writer pins the bug with a failing test, then the implementer fixes it.
-   - **Convention findings** go to the `fixer` directly.
+   - **Convention findings**, and correctness findings in a test file (a vacuous property, a weak generator: no new test can fail on them), go to the `fixer` directly.
    - Both use the ladder, followed by the chain gate again.
 6. **Wrap-up:**
    - Update the Progress table in `requirements.md`.
    - Haiku appends lessons (see [[workflow_reporting_and_docs#Lessons log]]).
+   - Write the run notes: the chain's cost and one note per failure, under `specs/<topic>/runs/` (see [[workflow_reporting_and_docs#Run notes]]).
    - Render the final chain PR body with the cost report.
    - Mark the PR ready, set label `agent:ready`, and tick the chain in the feature PR.
    - **The run ends. You review and merge.**

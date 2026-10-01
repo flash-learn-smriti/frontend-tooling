@@ -3,6 +3,8 @@
 /// the gates of the review-fix loop.
 library;
 
+import 'package:path/path.dart' as p;
+
 import '../dart_source.dart';
 import '../diff_coverage.dart';
 import '../flutter_tests.dart';
@@ -62,20 +64,7 @@ Future<GateResult> check(StepContext ctx) async {
   final problems = <String>[];
   final base = await ctx.base();
 
-  final missing = <String>[];
-  for (final t in step.tests) {
-    if (!ctx.ws.exists(t.file)) {
-      missing.add('${t.file} (file missing)');
-      continue;
-    }
-    final declared = {
-      for (final d in testDeclarations(ctx.ws.read(t.file)))
-        d.substring(d.indexOf(': ') + 2),
-    };
-    for (final c in t.cases) {
-      if (!declared.contains(c)) missing.add('${t.file}: "$c"');
-    }
-  }
+  final missing = await _missingCases(ctx);
   if (missing.isNotEmpty) {
     problems.add('${missing.length} planned case(s) missing');
   }
@@ -140,6 +129,46 @@ Future<GateResult> check(StepContext ctx) async {
       'test_drift': drift,
     },
   );
+}
+
+/// Planned cases [check] can't find. The static scan names most; a file with
+/// a case it misses (an interpolated or group-prefixed name) is run, and the
+/// case counts when the runner reports it — the red gate's own reading.
+Future<List<String>> _missingCases(StepContext ctx) async {
+  final missing = <String>[];
+  final unscanned = <String, List<(String, String)>>{};
+  for (final t in ctx.step.tests) {
+    if (!ctx.ws.exists(t.file)) {
+      missing.add('${t.file} (file missing)');
+      continue;
+    }
+    final declared = {
+      for (final d in testDeclarations(ctx.ws.read(t.file)))
+        d.substring(d.indexOf(': ') + 2),
+    };
+    for (final c in t.cases) {
+      if (declared.contains(c)) continue;
+      final dir = ctx.packageDirs.firstWhere(
+        (d) => t.file.startsWith('$d/'),
+        orElse: () => '',
+      );
+      if (dir.isEmpty) {
+        missing.add('${t.file}: "$c"');
+      } else {
+        unscanned.putIfAbsent(dir, () => []).add((t.file, c));
+      }
+    }
+  }
+  for (final MapEntry(key: dir, value: cases) in unscanned.entries) {
+    final files = {for (final (f, _) in cases) p.posix.relative(f, from: dir)};
+    final run = await runFlutterTests(ctx.ws, dir, files.toList());
+    for (final (file, c) in cases) {
+      if (!run.compiled || run.hits(file, dir, c).isEmpty) {
+        missing.add('$file: "$c"');
+      }
+    }
+  }
+  return missing;
 }
 
 /// Workspace green since [base]: `just test`, `just lint`, format check, the

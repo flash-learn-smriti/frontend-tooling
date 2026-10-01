@@ -13,10 +13,10 @@ const vaultRoot = 'docs';
 const _topFolders = {
   '_templates',
   'bases',
-  'decisions',
   'guides',
   'lessons',
   'maps',
+  'milestones',
   'sources',
   'specs',
   'workflow',
@@ -30,9 +30,10 @@ const _staleExempt = {
 };
 
 /// Inside the vault `specs/` is vault-relative, and `<sha>:specs/` names a
-/// file in history, so neither is stale.
+/// file in history, so neither is stale. Nor is a spec note's link path
+/// (`specs/<topic>/notes/<name>`), which is vault-relative too.
 final _staleDocs = RegExp(r'(?<![\w/])agent_docs/');
-final _staleSpecs = RegExp(r'(?<![\w/\[:])specs/');
+final _staleSpecs = RegExp(r'(?<![\w/\[:])specs/(?![^\s]*/notes/)');
 
 final _wikilink = RegExp(r'!?\[\[([^\]]+)\]\]');
 final _fence = RegExp(r'^\s*(```|~~~)');
@@ -180,7 +181,7 @@ void _checkFrontmatter(String f, String text, List<String> issues) {
   final parts = p.split(f);
   if (parts.length != 3) return;
   final folder = parts[1];
-  if (folder != 'decisions' && folder != 'sources') return;
+  if (folder != 'sources' && folder != 'milestones') return;
 
   final m = _frontmatter.firstMatch(text);
   Map<Object?, Object?> fields = const {};
@@ -204,11 +205,11 @@ void _checkFrontmatter(String f, String text, List<String> issues) {
     }
   }
 
-  if (folder == 'decisions') {
-    for (final key in ['id', 'source', 'status']) {
+  if (folder == 'milestones') {
+    for (final key in ['slug', 'title', 'start', 'features']) {
       require(key);
     }
-    tagged('decision');
+    tagged('milestone');
   } else {
     if (fields['url'] == null && fields['origin'] == null) {
       issues.add('$f: frontmatter needs "url" or "origin"');
