@@ -1,26 +1,18 @@
+import 'package:agentctl/src/config.dart' show BoardStatus;
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/stack.dart';
 import 'package:test/test.dart';
 
+import '_fake_board.dart';
 import '_fake_github.dart';
 import '_fixture.dart';
 
 void main() {
   late Fixture f;
   late FakeGitHub gh;
+  late FakeBoard board;
   late List<int> ran;
   late List<String> said;
-
-  Future<int> run({Map<int, int> codes = const {}}) => featureRun(
-    f.ws,
-    'topic',
-    gh: gh,
-    say: said.add,
-    runChain: (n) async {
-      ran.add(n);
-      return codes[n] ?? 0;
-    },
-  );
 
   void pr(int chain, String state, {bool draft = false}) {
     final tag = chain.toString().padLeft(2, '0');
@@ -32,9 +24,47 @@ void main() {
     );
   }
 
+  /// With [finishes], a chain that exits 0 leaves its PR ready, as a wrap-up
+  /// does.
+  Future<int> run({Map<int, int> codes = const {}, bool finishes = false}) =>
+      featureRun(
+        f.ws,
+        'topic',
+        gh: gh,
+        board: board,
+        say: said.add,
+        runChain: (n) async {
+          ran.add(n);
+          final rc = codes[n] ?? 0;
+          if (finishes && rc == 0) pr(n, 'OPEN');
+          return rc;
+        },
+      );
+
+  /// requirements.md names feature issue #7, and `publish-plan`'s feature PR
+  /// into dev is open, a draft unless [draft] is false.
+  void feature({bool draft = true, String frontmatter = ''}) {
+    const path = 'docs/specs/topic/requirements.md';
+    f.write(
+      path,
+      f.ws
+          .read(path)
+          .replaceFirst('status: Draft\n', 'status: Draft\n$frontmatter')
+          .replaceFirst('| **PR** |', '| **GitHub issue** | #7 |\n| **PR** |'),
+    );
+    gh.prs['feat-topic'] = PullRequest(
+      20,
+      'https://pr/feat-topic',
+      'OPEN',
+      isDraft: draft,
+      base: 'dev',
+    );
+  }
+
   setUp(() async {
     f = await Fixture.create();
     gh = FakeGitHub();
+    board = FakeBoard();
     ran = [];
     said = [];
     for (final (n, name) in [(2, 'second'), (3, 'third')]) {
@@ -98,5 +128,133 @@ void main() {
   test('passes a restart code through unchanged', () async {
     expect(await run(codes: {1: 75}), 75);
     expect(ran, [1]);
+  });
+
+  group('the feature PR, the bottom of the stack', () {
+    test('turns ready once every chain is ready or merged', () async {
+      feature();
+      pr(1, 'MERGED');
+      pr(2, 'OPEN');
+      pr(3, 'OPEN');
+      expect(await run(), 0);
+      expect(gh.events, contains('ready 20'));
+      expect(gh.prs['feat-topic']!.ready, isTrue);
+      expect(board.statuses[7], BoardStatus.inReview);
+      expect(said, contains('✔ every chain is ready: https://pr/feat-topic'));
+    });
+
+    test('turns ready after the run finishes the last chain', () async {
+      feature();
+      expect(await run(finishes: true), 0);
+      expect(ran, [1, 2, 3]);
+      expect(gh.prs['feat-topic']!.ready, isTrue);
+      expect(board.statuses[7], BoardStatus.inReview);
+    });
+
+    test('turns ready once a hand-run last chain is finished', () async {
+      f.write(
+        'docs/specs/topic/chains/03-third/03-01-c.md',
+        stepFile(id: '03-01', extra: 'runner: human\n'),
+      );
+      feature();
+      pr(1, 'OPEN');
+      pr(2, 'OPEN');
+      expect(await run(), 1);
+      expect(gh.prs['feat-topic']!.isDraft, isTrue);
+
+      pr(3, 'OPEN');
+      expect(await run(), 0);
+      expect(gh.prs['feat-topic']!.ready, isTrue);
+    });
+
+    test('stays a draft when a chain fails', () async {
+      feature();
+      expect(await run(codes: {2: 1}, finishes: true), 1);
+      expect(gh.events, isNot(contains('ready 20')));
+      expect(board.events, isEmpty);
+    });
+
+    test(
+      'stays a draft while a chain run without a wrap-up is not ready',
+      () async {
+        // runChain exits 0 but leaves chain 03's PR a draft.
+        feature();
+        pr(1, 'OPEN');
+        pr(2, 'OPEN');
+        pr(3, 'OPEN', draft: true);
+        expect(await run(), 0);
+        expect(gh.prs['feat-topic']!.isDraft, isTrue);
+        expect(board.events, isEmpty);
+      },
+    );
+
+    test('an already ready one is left alone: no card move, no second drift report', () async {
+      feature(
+        draft: false,
+        frontmatter:
+            'planned_steps: 25\nplanned_days: 3\nactual_days: 2.5\n'
+            'steps_per_day_actual: 10.0\n',
+      );
+      pr(1, 'OPEN');
+      pr(2, 'OPEN');
+      pr(3, 'OPEN');
+      expect(await run(), 0);
+      expect(gh.events, isNot(contains('ready 20')));
+      expect(board.events, isEmpty);
+      expect(gh.issueComments, isEmpty);
+    });
+
+    test('posts the drift report when the actuals are recorded', () async {
+      feature(
+        frontmatter:
+            'estimate_steps: 20\nplanned_steps: 25\nplanned_days: 3\n'
+            'actual_days: 2.5\nsteps_per_day_actual: 10.0\n',
+      );
+      pr(1, 'OPEN');
+      pr(2, 'OPEN');
+      pr(3, 'OPEN');
+      expect(await run(), 0);
+      expect(gh.issueComments[7], hasLength(1));
+      expect(gh.issueComments[7]!.single, contains('Scope: +5 steps'));
+    });
+
+    test('without actuals it posts no drift report', () async {
+      feature();
+      pr(1, 'OPEN');
+      pr(2, 'OPEN');
+      pr(3, 'OPEN');
+      expect(await run(), 0);
+      expect(gh.issueComments, isEmpty);
+    });
+
+    test('a closed feature PR is never marked ready', () async {
+      feature();
+      gh.prs['feat-topic'] = const PullRequest(
+        20,
+        'https://pr/feat-topic',
+        'CLOSED',
+        isDraft: true,
+        base: 'dev',
+      );
+      pr(1, 'OPEN');
+      pr(2, 'OPEN');
+      pr(3, 'OPEN');
+      expect(await run(), 0);
+      expect(gh.events, isNot(contains('ready 20')));
+    });
+
+    test(
+      'without a feature PR or a board, the run still ends cleanly',
+      () async {
+        pr(1, 'OPEN');
+        pr(2, 'OPEN');
+        pr(3, 'OPEN');
+        expect(
+          await featureRun(f.ws, 'topic', gh: gh, runChain: (n) async => 0),
+          0,
+        );
+        expect(gh.events, isEmpty);
+      },
+    );
   });
 }

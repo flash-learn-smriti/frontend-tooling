@@ -20,6 +20,39 @@ class FakeGitHub implements GitHub {
   /// first of [issues] whose title starts with it.
   final issuesByTitle = <String, Issue>{};
 
+  String defaultBranchName = 'main';
+
+  /// Called per issue a PR newly links, like the board's "Pull request
+  /// linked to issue" workflow.
+  void Function(int pr, int issue)? onLink;
+
+  /// Sub-issue links [addSubIssue] made: parent → children.
+  final subIssues = <int, Set<int>>{};
+
+  /// Replaces the PR numbered [number], whatever its head.
+  void _updatePr(int number, PullRequest Function(PullRequest pr) update) {
+    for (final e in prs.entries.toList()) {
+      if (e.value.number == number) prs[e.key] = update(e.value);
+    }
+  }
+
+  PullRequest _copy(
+    PullRequest pr, {
+    bool? isDraft,
+    String? base,
+    String? body,
+    List<int>? linkedIssues,
+  }) => PullRequest(
+    pr.number,
+    pr.url,
+    pr.state,
+    isDraft: isDraft ?? pr.isDraft,
+    base: base ?? pr.base,
+    headOid: pr.headOid,
+    body: body ?? pr.body,
+    linkedIssues: linkedIssues ?? pr.linkedIssues,
+  );
+
   @override
   Future<PullRequest?> findPr({required String head, String? base}) async {
     final pr = prs[head];
@@ -41,6 +74,7 @@ class FakeGitHub implements GitHub {
       'OPEN',
       isDraft: true,
       base: base,
+      body: body,
     );
   }
 
@@ -53,23 +87,34 @@ class FakeGitHub implements GitHub {
     String? base,
   }) async {
     if (addLabels.isNotEmpty) events.add('labels $addLabels');
+    if (body != null) _updatePr(number, (pr) => _copy(pr, body: body));
     if (base != null) {
-      final head = prs.keys.firstWhere((h) => prs[h]!.number == number);
-      final pr = prs[head]!;
-      prs[head] = PullRequest(
-        pr.number,
-        pr.url,
-        pr.state,
-        isDraft: pr.isDraft,
-        base: base,
-        headOid: pr.headOid,
-      );
+      // Like GitHub: a closing keyword links once the PR targets the default
+      // branch, and the link stays.
+      _updatePr(number, (pr) {
+        final linked = {
+          ...pr.linkedIssues,
+          if (base == defaultBranchName)
+            for (final m in RegExp(r'Closes #(\d+)').allMatches(pr.body))
+              int.parse(m[1]!),
+        }.toList();
+        for (final issue in linked) {
+          if (!pr.linkedIssues.contains(issue)) onLink?.call(pr.number, issue);
+        }
+        return _copy(pr, base: base, linkedIssues: linked);
+      });
       events.add('retarget $number $base');
     }
   }
 
   @override
-  Future<void> markReady(int number) async => events.add('ready');
+  Future<void> markReady(int number) async {
+    events.add('ready $number');
+    _updatePr(number, (pr) => _copy(pr, isDraft: false));
+  }
+
+  @override
+  Future<String> defaultBranch() async => defaultBranchName;
 
   @override
   Future<void> commentPr(int number, String body) async =>
@@ -121,6 +166,21 @@ class FakeGitHub implements GitHub {
       issues[number] ?? Issue(number, '', 'OPEN');
 
   @override
+  Future<void> editIssue(int number, {required String body}) async {
+    events.add('editIssue $number');
+    final i = issues[number] ?? Issue(number, '', 'OPEN');
+    issues[number] = Issue(
+      i.number,
+      i.url,
+      i.state,
+      title: i.title,
+      body: body,
+      milestone: i.milestone,
+      milestoneNumber: i.milestoneNumber,
+    );
+  }
+
+  @override
   Future<Milestone?> findMilestone(String title) async {
     for (final m in milestones.values) {
       if (m.title == title) return m;
@@ -167,6 +227,19 @@ class FakeGitHub implements GitHub {
   ];
 
   @override
+  Future<void> closeMilestone(int number) async {
+    events.add('closeMilestone $number');
+    final m = milestones[number]!;
+    milestones[number] = Milestone(
+      number,
+      m.title,
+      description: m.description,
+      dueOn: m.dueOn,
+      open: false,
+    );
+  }
+
+  @override
   Future<void> setMilestone(int issueOrPr, int milestone) async {
     events.add('setMilestone $issueOrPr $milestone');
     final i = issues[issueOrPr];
@@ -196,11 +269,24 @@ class FakeGitHub implements GitHub {
   }
 
   @override
-  Future<void> addSubIssue(int parent, int child) async {}
+  Future<void> addSubIssue(int parent, int child) async =>
+      subIssues.putIfAbsent(parent, () => {}).add(child);
 
   @override
-  Future<void> closeIssue(int number, {String? comment}) async =>
-      events.add('close $number');
+  Future<void> closeIssue(int number, {String? comment}) async {
+    events.add('close $number');
+    final i = issues[number];
+    if (i == null) return;
+    issues[number] = Issue(
+      i.number,
+      i.url,
+      'CLOSED',
+      title: i.title,
+      body: i.body,
+      milestone: i.milestone,
+      milestoneNumber: i.milestoneNumber,
+    );
+  }
 
   @override
   Future<void> ensureLabel(

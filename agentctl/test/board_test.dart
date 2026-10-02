@@ -128,35 +128,41 @@ String _projectJson({Set<String> without = const {}}) => jsonEncode({
   },
 });
 
-String _itemsJson({String? status, String? start}) => jsonEncode({
-  'data': {
-    'node': {
-      'projectItems': {
-        'nodes': [
-          {
-            'id': 'ITEM_1',
-            'project': {'id': 'PVT_1'},
-            'fieldValues': {
-              'nodes': [
-                <String, Object?>{},
-                if (status != null)
-                  {
-                    'name': status,
-                    'field': {'name': 'Status'},
-                  },
-                if (start != null)
-                  {
-                    'date': start,
-                    'field': {'name': 'Start date'},
-                  },
-              ],
-            },
+String _itemsJson({String? status, String? start, String? priority}) =>
+    jsonEncode({
+      'data': {
+        'node': {
+          'projectItems': {
+            'nodes': [
+              {
+                'id': 'ITEM_1',
+                'project': {'id': 'PVT_1'},
+                'fieldValues': {
+                  'nodes': [
+                    <String, Object?>{},
+                    if (status != null)
+                      {
+                        'name': status,
+                        'field': {'name': 'Status'},
+                      },
+                    if (start != null)
+                      {
+                        'date': start,
+                        'field': {'name': 'Start date'},
+                      },
+                    if (priority != null)
+                      {
+                        'name': priority,
+                        'field': {'name': 'Priority'},
+                      },
+                  ],
+                },
+              },
+            ],
           },
-        ],
+        },
       },
-    },
-  },
-});
+    });
 
 const _noItems = '{"data":{"node":{"projectItems":{"nodes":[]}}}}';
 
@@ -166,6 +172,7 @@ _GhShell _shell({
   bool onBoard = true,
   String? status,
   String? start,
+  String? priority,
   Set<String> without = const {},
 }) => _GhShell((c) {
   if (c.args.contains('--jq')) return const ProcResult(0, 'NODE_7\n', '');
@@ -175,7 +182,9 @@ _GhShell _shell({
   if (c.has('projectItems')) {
     return ProcResult(
       0,
-      onBoard ? _itemsJson(status: status, start: start) : _noItems,
+      onBoard
+          ? _itemsJson(status: status, start: start, priority: priority)
+          : _noItems,
       '',
     );
   }
@@ -283,6 +292,26 @@ void main() {
       await GhBoard(_shell(onBoard: false), '/w', _config).status(7),
       isNull,
     );
+  });
+
+  test('priority reads the item Priority and is null off the board', () async {
+    expect(
+      await GhBoard(_shell(priority: 'P1'), '/w', _config).priority(7),
+      'P1',
+    );
+    expect(
+      await GhBoard(_shell(onBoard: false), '/w', _config).priority(7),
+      isNull,
+    );
+  });
+
+  test('the item query reads a PR\'s project items as well as an '
+      'issue\'s', () async {
+    final shell = _shell(status: 'Ready');
+    await GhBoard(shell, '/w', _config).status(7);
+    final query = shell.calls.firstWhere((c) => c.has('projectItems')).query;
+    expect(query, contains('... on Issue'));
+    expect(query, contains('... on PullRequest'));
   });
 
   test('setFields writes priority, size, estimate and both dates', () async {

@@ -1,4 +1,6 @@
-Chain **{{chain}}** of **{{topic}}** · tracked in {{chain_issue}} · part of {{issue}}
+Chain **{{chain}}** of **{{topic}}** · {{closes}} · part of {{issue}}
+
+{{stack}}
 
 **Status:** {{status}}
 

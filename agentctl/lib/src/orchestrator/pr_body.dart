@@ -22,6 +22,7 @@ String renderChainPr({
   required int? featureIssue,
   required String featureBranch,
   required String narrative,
+  String stack = '',
   String lessons = '',
   List<String> goldens = const [],
   Map<String, Object?>? bench,
@@ -114,7 +115,10 @@ String renderChainPr({
   return templates.render('chain-pr', {
     'chain': chain.tag,
     'topic': topic,
-    'chain_issue': chainIssue == null ? 'its sub-issue' : '#$chainIssue',
+    'closes': chainIssue == null
+        ? 'tracked in its sub-issue'
+        : 'Closes #$chainIssue',
+    'stack': stack.isEmpty ? 'Targets `$featureBranch`' : stack,
     'issue': featureIssue == null ? 'the feature issue' : '#$featureIssue',
     'status': status,
     'narrative': narrative,
@@ -215,7 +219,7 @@ String renderFeaturePr(
 ) => templates.render('feature-pr', {
   'title': titleOfTopic(topic),
   'topic': topic,
-  'issue': issue == null ? '' : '$issue',
+  'closes': issue == null ? 'no feature issue' : 'Closes #$issue',
   'requirements_url': '${Plan.dirOf(topic)}/requirements.md',
   'plan_url': '${Plan.dirOf(topic)}/plan.md',
   'branch': 'feat-$topic',

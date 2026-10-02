@@ -29,6 +29,7 @@ import 'src/orchestrator/milestones.dart';
 import 'src/orchestrator/paths.dart';
 import 'src/orchestrator/roles.dart';
 import 'src/orchestrator/stack.dart';
+import 'src/orchestrator/tracking.dart';
 import 'src/result.dart';
 import 'src/shell.dart';
 import 'src/step_context.dart';
@@ -45,6 +46,7 @@ Feature lifecycle (docs/workflow/agentic_workflow.md):
   run-chain <topic> <NN>             one autonomous chain run (resumes where it stopped)
   feature-run <topic>                run every chain that isn't ready or merged, in order
   restack <topic>                    merge lower chains up the stack after a merge or a hand fix
+  gh-sync <topic>                    re-apply issue/PR links, board cards and fields, milestones, checklists
   rollback <topic> <CC-SS> [--yes]   undo a step: reset the chain branch, or a revert PR
   feature-finish <topic> [--yes]     after the merge into dev: close issues, board to Done, delete branches
   estimates                          median steps/day of the finished features, and the rate to plan with
@@ -125,21 +127,47 @@ Future<int> run(List<String> argv) async {
         );
       case 'feature-run':
         arg(0, 'topic');
+        final runConfig = AgentctlConfig.load(ws);
         return await featureRun(
           ws,
           topic,
           gh: gh(),
+          board: runConfig == null
+              ? null
+              : GhBoard(ws.shell, ws.root, runConfig.board),
           say: say,
           runChain: (n) => runChainCommand(ws, topic, n),
         );
       case 'restack':
         await requireTools(ws);
         arg(0, 'topic');
-        final lines = await restack(ws, topic, Plan.load(ws, topic), gh());
+        final restackConfig = AgentctlConfig.load(ws);
+        final lines = await restack(
+          ws,
+          topic,
+          Plan.load(ws, topic),
+          gh(),
+          board: restackConfig == null
+              ? null
+              : GhBoard(ws.shell, ws.root, restackConfig.board),
+        );
         result = GateResult(
           'restack',
           ok: true,
           summary: lines.isEmpty ? 'the stack is up to date' : lines.join('\n'),
+        );
+      case 'gh-sync':
+        await requireTools(ws);
+        final syncConfig = AgentctlConfig.load(ws);
+        result = await ghSync(
+          ws,
+          arg(0, 'topic'),
+          gh(),
+          say,
+          board: syncConfig == null
+              ? null
+              : GhBoard(ws.shell, ws.root, syncConfig.board),
+          config: syncConfig,
         );
       case 'publish-milestone':
         await requireTools(ws);

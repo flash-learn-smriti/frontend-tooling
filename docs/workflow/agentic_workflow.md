@@ -67,7 +67,7 @@ flowchart TD
     spec["<b>you</b> · fill requirements.md<br/>inside the worktree"]
     plan["<b>you + Opus</b> · /plan-feature #lt;topic#gt;<br/>inside the worktree; interactive"]
     publish["<b>script</b> · just publish-plan TOPIC=#lt;topic#gt;<br/>board → Ready · commit plan, chain sub-issues, draft PR → dev"]
-    chain["<b>script</b> · just feature-run TOPIC=#lt;topic#gt;<br/>board → In progress, then In review with the last chain (actuals, drift report)<br/>every chain in order, each on the previous chain's PR:<br/>preflight → goals → chain gate → bench → review → wrap-up"]
+    chain["<b>script</b> · just feature-run TOPIC=#lt;topic#gt;<br/>board → In progress, then In review with the last chain (actuals, drift report, feature PR ready)<br/>every chain in order, each on the previous chain's PR:<br/>preflight → goals → chain gate → bench → review → wrap-up"]
     review["<b>you</b> · review the chain PRs while it runs<br/>fix comments by hand on the chain branch"]
     merge["<b>you</b> · merge the chain PRs, bottom-up<br/>with a merge commit (acceptance)"]
     restack["<b>script</b> · just restack TOPIC=#lt;topic#gt;<br/>retarget and merge the chains above"]

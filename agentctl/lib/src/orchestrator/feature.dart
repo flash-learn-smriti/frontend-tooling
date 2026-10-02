@@ -27,6 +27,7 @@ import 'repo.dart';
 import 'run_chain.dart'
     show chainIssueTitle, featureIssueNumber, markResolved, titleOfChain;
 import 'templates.dart';
+import 'tracking.dart';
 import 'trailers.dart';
 
 typedef Say = void Function(String line);
@@ -366,48 +367,30 @@ Future<GateResult> publishPlan(
     await repo.git.out(['remote', 'get-url', 'origin']),
     branch,
   );
-  final planDoc = ws.read('${plan.dir}/plan.md');
-  final requirements = ws.read(plan.requirements);
   final chainLines = <String>[];
   final milestone = (await gh.issue(feature)).milestoneNumber;
   int? previousChainIssue;
-  for (final c in plan.chains) {
-    final title = chainIssueTitle(topic, c.tag, titleOfChain(c));
+  // Before the feature's own fields move: chains start on its Start date.
+  final (slots, priority) = await chainFields(board, plan, feature, config);
+  for (final (i, c) in plan.chains.indexed) {
     var issue = await gh.findIssue(chainIssueTitle(topic, c.tag, ''));
     if (issue == null) {
-      issue = await gh.createIssue(
-        title: title,
-        body: templates.render('chain-issue', {
-          'chain': c.tag,
-          'topic': topic,
-          'issue': '$feature',
-          'chain_dir': c.dir,
-          'chain_dir_url': links.tree(c.dir),
-          'plan_url': links.blob('${plan.dir}/plan.md'),
-          'requirements_url': links.blob(plan.requirements),
-          'goals': [
-            for (final (goal, steps) in c.goals)
-              '| $goal | ${steps.map((s) => s.id).join(', ')} | '
-                  '${goalGreen(planDoc, goal, c.tag)} |',
-          ].join('\n'),
-          'steps': [
-            for (final s in c.steps)
-              '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title} (${Chain.goalOf(s)})',
-          ].join('\n'),
-          'acceptance': _acceptanceFor(c, requirements, ws),
-        }),
-        assignMe: true,
-      );
+      issue = await createChainIssue(ws, plan, c, gh, feature);
       say('✔ issue ${issue.url}');
     }
-    await gh.addSubIssue(feature, issue.number);
-    if (milestone != null && issue.milestoneNumber != milestone) {
-      await gh.setMilestone(issue.number, milestone);
-    }
-    if (previousChainIssue != null &&
-        !(await gh.blockedBy(issue.number))
-            .any((b) => b.number == previousChainIssue)) {
-      await gh.addBlockedBy(issue.number, previousChainIssue);
+    for (final line in await syncChain(
+      gh,
+      board,
+      tag: c.tag,
+      feature: feature,
+      issue: issue,
+      pr: await gh.findPr(head: chainBranch(topic, c.tag)),
+      milestone: milestone,
+      blocker: previousChainIssue,
+      slot: slots?[i],
+      priority: priority,
+    )) {
+      say('✔ $line');
     }
     previousChainIssue = issue.number;
     chainLines.add('- [ ] ${c.tag} ${titleOfChain(c)} — #${issue.number}');
@@ -436,9 +419,10 @@ Future<GateResult> publishPlan(
     await gh.editPr(pr.number, body: body);
   }
   if (milestone != null) await gh.setMilestone(pr.number, milestone);
+  if (await linkPr(gh, pr, feature)) say('✔ ${pr.url} linked to #$feature');
 
   if (board != null) {
-    await board.setStatus(feature, BoardStatus.ready);
+    await setFeatureStatus(gh, board, topic, feature, BoardStatus.ready);
     if (plannedDays != null) {
       final today = DateTime.now();
       final existing = await board.startDate(feature);
@@ -457,6 +441,45 @@ Future<GateResult> publishPlan(
     ok: true,
     summary: 'plan published: ${pr.url}',
     data: {'pr': pr.url, 'next': 'just chain TOPIC=$topic N=01'},
+  );
+}
+
+/// Opens [chain]'s sub-issue from the `chain-issue` template, assigned to
+/// you; its links point at files on the feature branch.
+Future<Issue> createChainIssue(
+  Workspace ws,
+  Plan plan,
+  Chain chain,
+  GitHub gh,
+  int feature,
+) async {
+  final links = _Links(
+    await Repo(ws).git.out(['remote', 'get-url', 'origin']),
+    featureBranch(plan.topic),
+  );
+  final planDoc = ws.read('${plan.dir}/plan.md');
+  return gh.createIssue(
+    title: chainIssueTitle(plan.topic, chain.tag, titleOfChain(chain)),
+    body: Templates(ws).render('chain-issue', {
+      'chain': chain.tag,
+      'topic': plan.topic,
+      'issue': '$feature',
+      'chain_dir': chain.dir,
+      'chain_dir_url': links.tree(chain.dir),
+      'plan_url': links.blob('${plan.dir}/plan.md'),
+      'requirements_url': links.blob(plan.requirements),
+      'goals': [
+        for (final (goal, steps) in chain.goals)
+          '| $goal | ${steps.map((s) => s.id).join(', ')} | '
+              '${goalGreen(planDoc, goal, chain.tag)} |',
+      ].join('\n'),
+      'steps': [
+        for (final s in chain.steps)
+          '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title} (${Chain.goalOf(s)})',
+      ].join('\n'),
+      'acceptance': _acceptanceFor(chain, ws.read(plan.requirements), ws),
+    }),
+    assignMe: true,
   );
 }
 
@@ -682,13 +705,22 @@ Future<GateResult> featureFinish(
     if (issue != null && issue.open) {
       await gh.closeIssue(issue.number, comment: 'Shipped in ${pr.url}.');
     }
+    if (issue != null) await setCard(board, issue.number, BoardStatus.done);
+    final chainPr = await gh.findPr(head: chainBranch(topic, c));
+    if (chainPr != null) await setCard(board, chainPr.number, BoardStatus.done);
   }
   if (plan != null) {
     final feature = featureIssueNumber(wtWs.read(plan.requirements));
-    if (feature != null && (await gh.issue(feature)).open) {
-      await gh.closeIssue(feature, comment: 'Shipped in ${pr.url}.');
+    if (feature != null) {
+      final issue = await gh.issue(feature);
+      if (issue.open) {
+        await gh.closeIssue(feature, comment: 'Shipped in ${pr.url}.');
+      }
+      await setFeatureStatus(gh, board, topic, feature, BoardStatus.done);
+      if (await closeMilestoneIfDone(gh, issue.milestone)) {
+        say('✔ closed milestone "${issue.milestone}": every issue in it is');
+      }
     }
-    if (feature != null) await finishOnBoard(board, feature);
   }
   if (Directory(wt).existsSync()) {
     await ws.run('git', ['worktree', 'remove', '--force', wt]);

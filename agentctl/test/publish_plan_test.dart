@@ -171,6 +171,41 @@ void main() {
       expect(target.difference(start).inDays, 2);
     });
 
+    test('chain sub-issues start Ready with the feature\'s Priority and '
+        'back-to-back slots in its window', () async {
+      board
+        ..priorities[5] = 'P0'
+        ..startDates[5] = DateTime.utc(2026, 10, 1);
+
+      await publish();
+
+      expect(
+        [
+          for (final n in [99, 100, 101]) board.statuses[n],
+        ],
+        [BoardStatus.ready, BoardStatus.ready, BoardStatus.ready],
+      );
+      expect(board.fields[99], {
+        'priority': 'P0',
+        'size': 'S',
+        'estimate': 1,
+        'start': DateTime.utc(2026, 10, 1),
+        'target': DateTime.utc(2026, 10, 1),
+      });
+      expect(board.fields[101]!['start'], DateTime.utc(2026, 10, 2));
+      expect(board.fields[101]!['target'], DateTime.utc(2026, 10, 3));
+    });
+
+    test('the feature PR is linked to the feature issue and its card is '
+        'Ready', () async {
+      await publish();
+
+      final pr = gh.prs['feat-topic']!;
+      expect(pr.linkedIssues, [5]);
+      expect(pr.base, 'dev');
+      expect(board.statuses[pr.number], BoardStatus.ready);
+    });
+
     test('a board missing Draft stops publish-plan before any GitHub event '
         '(A23)', () async {
       board.options.remove(BoardStatus.draft);

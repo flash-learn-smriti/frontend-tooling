@@ -53,7 +53,7 @@ gitGraph
 | Chain branch | `feat-<topic>--NN`, from `feat-<topic>--(NN-1)` while that chain is unmerged, else from `feat-<topic>` | chain preflight | `feature-finish`. Kept until then for rollback. |
 | Feature issue | existing issue `#<n>` | you | `feature-finish` closes it |
 | Chain sub-issue | one per chain, child of `#<n>` | `publish-plan` | preflight of the next chain, or `feature-finish` |
-| Feature PR | `feat-<topic>` → `dev`, draft at first | `publish-plan` | **you merge it** |
+| Feature PR | `feat-<topic>` → `dev`, draft until every chain's PR is ready, then ready: the bottom of the stack, reviewed first | `publish-plan` | **you merge it, last** |
 | Chain PR | `feat-<topic>--NN` → `feat-<topic>--(NN-1)` while that chain is unmerged (chain 01 → `feat-<topic>`), draft at chain start; `restack` retargets it to `feat-<topic>` once the chain below merges | chain preflight | **you merge it, with a merge commit, bottom-up**. Merging is acceptance. |
 | Spec-defect issue | label `spec-defect`, sub-issue of `#<n>`, assigned to you | orchestrator, when the arbiter rules the spec wrong | you |
 
@@ -71,20 +71,28 @@ It halts, pushing nothing, when the lower chain was squash-merged, was closed un
 
 ## Board
 
-The **Smriti** GitHub project (a user project; `tool/agentctl/config.yaml` names it). Its items are **feature issues**, never PRs. Every write adds the issue to the board first if it isn't there. The Status follows the lifecycle, and only the commands below move it; a halt changes nothing.
+The **Smriti** GitHub project (a user project; `tool/agentctl/config.yaml` names it). Its items are the **feature issue and feature PR**, and every **chain sub-issue and chain PR**. Every write adds the item to the board first if it isn't there. Only the commands below move a Status; a halt changes nothing.
 
-| When | Status |
-| --- | --- |
-| `publish-milestone` adds a new item | Backlog |
-| `feature-start` | Draft |
-| `publish-plan` | Ready |
-| a chain preflight | In progress |
-| wrap-up, once every chain's PR is ready or merged | In review |
-| `feature-finish` | Done |
+| When | Feature issue and feature PR | Chain sub-issue and chain PR |
+| --- | --- | --- |
+| `publish-milestone` adds a new item | Backlog | — |
+| `feature-start` | Draft | — |
+| `publish-plan` | Ready | Ready (status from the chain PR's state on a re-run) |
+| a chain preflight | In progress | In progress |
+| that chain's wrap-up marks its PR ready | — | In review |
+| wrap-up, once every chain's PR is ready or merged (or `feature-run`, when it finds them so and the feature PR still a draft) | In review | — |
+| `restack` finds the chain PR merged | — | Done (and closes the sub-issue) |
+| `feature-finish` | Done | Done |
 
+The board's own workflows (auto-add sub-issues, item closed, PR merged) agree with this table; agentctl doesn't rely on them.
+
+- **Linked PRs:** each PR is linked to its issue in GitHub's Development panel (chain PR to its sub-issue, feature PR to the feature issue). GitHub links a closing keyword only on a PR into the default branch, and the link outlives a retarget. So agentctl keeps `Closes #N` in the body, points the PR at `main` for a moment, then back at its own base. A base edit starts no CI. A merged PR can't be retargeted, so it can only be linked by hand.
+- **Chain fields:** `publish-plan` gives each chain sub-issue the feature's Priority, plus a Size, Estimate, Start and Target date. The dates lay the chains back to back from the feature's Start date at `steps_per_day`, inside the feature's own window. Chains can share a day.
+- **Step checklist:** the chain sub-issue's step checkboxes are ticked as each step's `done` commit lands.
+- **`just gh-sync TOPIC=<t>`** re-applies all of this (links, sub-issues, blocked-by, milestones, cards, fields, checklists) to a feature already in flight. It also opens the issue of a chain planned after `publish-plan` (a human chain added late) and rewrites the feature PR's chain list. A chain whose PR is ready or merged has every step ticked. Safe to re-run; it changes nothing when GitHub already agrees.
 - **`Draft` is added by hand**, once: the board's Status field ships without it. Every board-writing command checks the field's options before its first GitHub write and stops naming the missing ones.
 - `gh` needs the `project` scope: `gh auth refresh -h github.com -s read:project,project`. Without `tool/agentctl/config.yaml` no board is written at all.
-- **Milestone:** `feature-start` reads the feature issue's milestone and brief; `publish-plan` sets the milestone on the feature PR and the chain sub-issues; each chain preflight sets it on its chain PR.
+- **Milestone:** `feature-start` reads the feature issue's milestone and brief; `publish-plan` sets the milestone on the feature PR and the chain sub-issues; each chain preflight sets it on its chain PR. `feature-finish` closes the milestone once every issue in it is closed.
 - **Blocked by:** a feature's `depends_on` in the milestone note becomes GitHub "blocked by" links, and `feature-start` refuses while a blocker is open (`FORCE=1` proceeds and records it in the requirements table). `publish-plan` marks each chain sub-issue blocked by the previous one.
 - **Estimates:** `publish-plan` writes the plan's size to the board's Estimate and Target date; the wrap-up that moves the card to In review comments the drift report on the feature issue ([[workflow_reporting_and_docs#Estimates and the drift report]]).
 
@@ -116,9 +124,10 @@ States are the labels `agent:running`, `agent:halted` and `agent:ready`.
 
 Every body is rendered from a template in `tool/agentctl/templates/`. Structure and facts come from the script. Haiku writes only the narrative placeholders (the "what changed and why" paragraph), from data the script passes in.
 
-- **Feature PR:** references (`requirements.md`, `plan.md` links on `feat-<topic>`), then the chain checklist with each chain's PR link and state. Ticked by the orchestrator.
-- **Chain sub-issue:** chain goal, links to the chain directory and each step file, the goals table and the acceptance examples it covers.
+- **Feature PR:** `Closes #<n>`, references (`requirements.md`, `plan.md` links on `feat-<topic>`), then the chain checklist with each chain's PR link and state. Ticked by the orchestrator.
+- **Chain sub-issue:** chain goal, links to the chain directory and each step file (a checklist, ticked as steps finish), the goals table and the acceptance examples it covers.
 - **Chain PR:**
+  - `Closes #<sub-issue>`, the feature issue, and what it sits on: the chain PR below while that chain is unmerged, and the feature PR
   - goals and steps checklist, ticked as step commits land
   - gate results
   - goldens the chain rendered, linked; you review them in **Files changed**

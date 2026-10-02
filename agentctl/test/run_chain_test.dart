@@ -226,7 +226,7 @@ void main() {
       await f.git(['rev-parse', 'origin/feat-topic--01']),
       reason: 'every boundary is pushed',
     );
-    expect(gh.events, containsAll(['createPr feat-topic--01', 'ready']));
+    expect(gh.events, containsAll(['createPr feat-topic--01', 'ready 1']));
     expect(gates.calls.first, 'red topic 01-01');
     expect(File(paths.inProgress).existsSync(), isFalse);
     expect(
@@ -925,6 +925,71 @@ void main() {
       board: board,
     ).preflight();
 
+    /// Chain 01's sub-issue #11, as `publish-plan` writes it.
+    void chainIssue() => gh.issues[11] = const Issue(
+      11,
+      'https://issue/11',
+      'OPEN',
+      title: '[topic] Chain 01: First',
+      body: '## Steps\n\n- [ ] [`01-01`](u) a (G1)\n',
+    );
+
+    test('preflight links the chain PR to its issue and moves both cards to '
+        'In progress', () async {
+      await planFor();
+      chainIssue();
+      await preflightOnly();
+      final pr = gh.prs['feat-topic--01']!;
+      expect(pr.linkedIssues, [11]);
+      expect(pr.base, 'feat-topic');
+      expect(pr.body, contains('Closes #11'));
+      expect(board.statuses[11], BoardStatus.inProgress);
+      expect(board.statuses[pr.number], BoardStatus.inProgress);
+    });
+
+    test('preflight moves a PR stranded on the default branch back to its '
+        'base', () async {
+      await planFor();
+      gh.prs['feat-topic--01'] = const PullRequest(
+        5,
+        'https://pr/5',
+        'OPEN',
+        isDraft: true,
+        base: 'main',
+      );
+      await preflightOnly();
+      expect(gh.prs['feat-topic--01']!.base, 'feat-topic');
+    });
+
+    test('wrap-up moves the chain issue and PR to In review and ticks every '
+        'step in the issue', () async {
+      await planFor();
+      chainIssue();
+      expect(await runChain01(), 0);
+      expect(board.statuses[11], BoardStatus.inReview);
+      expect(
+        board.statuses[gh.prs['feat-topic--01']!.number],
+        BoardStatus.inReview,
+      );
+      expect(gh.issues[11]!.body, contains('- [x] [`01-01`]'));
+    });
+
+    test('the chain PR names the feature PR it rolls up into', () async {
+      await planFor();
+      gh.prs['feat-topic'] = const PullRequest(
+        20,
+        'https://pr/feat-topic',
+        'OPEN',
+        isDraft: true,
+        base: 'dev',
+      );
+      await preflightOnly();
+      expect(
+        gh.prs['feat-topic--01']!.body,
+        contains('Targets `feat-topic` · feature PR #20'),
+      );
+    });
+
     test(
       "preflight sets the feature's milestone on the chain PR (A28)",
       () async {
@@ -953,6 +1018,34 @@ void main() {
         await planFor(second: true, secondPr: true);
         expect(await runChain01(), 0);
         expect(board.statuses[7], BoardStatus.inReview);
+      },
+    );
+
+    /// The draft feature PR into dev, as `publish-plan` opens it.
+    void featurePr() => gh.prs['feat-topic'] = const PullRequest(
+      20,
+      'https://pr/feat-topic',
+      'OPEN',
+      isDraft: true,
+      base: 'dev',
+    );
+
+    test("the last chain's wrap-up marks the feature PR ready, the bottom of the stack", () async {
+      await planFor(second: true, secondPr: true);
+      featurePr();
+      expect(await runChain01(), 0);
+      expect(gh.events, contains('ready 20'));
+      expect(gh.prs['feat-topic']!.ready, isTrue);
+    });
+
+    test(
+      'wrap-up leaves the feature PR a draft while another chain is not ready',
+      () async {
+        await planFor(second: true);
+        featurePr();
+        expect(await runChain01(), 0);
+        expect(gh.events, isNot(contains('ready 20')));
+        expect(gh.prs['feat-topic']!.isDraft, isTrue);
       },
     );
 

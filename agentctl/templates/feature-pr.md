@@ -1,4 +1,4 @@
-**{{title}}** · part of #{{issue}}
+**{{title}}** · {{closes}}
 
 - Requirements: [`docs/specs/{{topic}}/requirements.md`]({{requirements_url}})
 - Plan: [`docs/specs/{{topic}}/plan.md`]({{plan_url}})

@@ -147,10 +147,3 @@ Future<void> startOnBoard(Board? board, int issue) async {
   await board.ensureReady();
   await board.setStatus(issue, BoardStatus.draft);
 }
-
-/// The feature's card shows Done; a no-op without a board.
-Future<void> finishOnBoard(Board? board, int issue) async {
-  if (board == null) return;
-  await board.ensureReady();
-  await board.setStatus(issue, BoardStatus.done);
-}

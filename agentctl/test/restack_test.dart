@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/orchestrator/board.dart';
 import 'package:agentctl/src/orchestrator/feature.dart' show rollback;
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/stack.dart';
@@ -7,6 +9,7 @@ import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:test/test.dart';
 
+import '_fake_board.dart';
 import '_fake_github.dart';
 import '_fixture.dart';
 import 'run_chain_test.dart' show chainFixture;
@@ -24,8 +27,14 @@ void main() {
   Future<bool> isAncestor(String a, String b) async =>
       (await f.ws.run('git', ['merge-base', '--is-ancestor', a, b])).ok;
 
-  Future<List<String>> restackTopic() async {
-    final lines = await restack(f.ws, 'topic', Plan.load(f.ws, 'topic'), gh);
+  Future<List<String>> restackTopic({Board? board}) async {
+    final lines = await restack(
+      f.ws,
+      'topic',
+      Plan.load(f.ws, 'topic'),
+      gh,
+      board: board,
+    );
     return lines;
   }
 
@@ -115,6 +124,19 @@ void main() {
     expect(await isAncestor(sha02, await remote('feat-topic--02')), isTrue);
     expect(await f.git(['rev-parse', '--abbrev-ref', 'HEAD']), 'feat-topic');
     expect(await f.git(['status', '--porcelain']), isEmpty);
+  });
+
+  test('a merged chain\'s issue and PR cards move to Done', () async {
+    await mergeChain01();
+    prs(lower: 'MERGED');
+    gh.issuesByTitle['[topic] Chain 01'] = const Issue(11, 'u', 'OPEN');
+    final board = FakeBoard();
+
+    await restackTopic(board: board);
+
+    expect(board.statuses[11], BoardStatus.done);
+    expect(board.statuses[1], BoardStatus.done);
+    expect(board.statuses.containsKey(2), isFalse);
   });
 
   test(

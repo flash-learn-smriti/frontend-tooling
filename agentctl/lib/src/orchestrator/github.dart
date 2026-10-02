@@ -12,6 +12,8 @@ class PullRequest {
     this.isDraft = false,
     this.base = '',
     this.headOid = '',
+    this.body = '',
+    this.linkedIssues = const [],
   });
 
   final int number;
@@ -26,6 +28,10 @@ class PullRequest {
 
   /// `headRefOid`: the commit the PR's branch points at.
   final String headOid;
+  final String body;
+
+  /// The issues in the PR's Development panel (`closingIssuesReferences`).
+  final List<int> linkedIssues;
 
   bool get merged => state == 'MERGED';
   bool get ready => state == 'OPEN' && !isDraft;
@@ -58,11 +64,18 @@ class Issue {
 }
 
 class Milestone {
-  const Milestone(this.number, this.title, {this.description = '', this.dueOn});
+  const Milestone(
+    this.number,
+    this.title, {
+    this.description = '',
+    this.dueOn,
+    this.open = true,
+  });
 
   final int number;
   final String title;
   final String description;
+  final bool open;
 
   /// Midnight UTC of the due date; compare by date only.
   final DateTime? dueOn;
@@ -96,6 +109,9 @@ abstract interface class GitHub {
     String? base,
   });
   Future<void> markReady(int number);
+
+  /// The branch keywords like `Closes #N` link a PR from.
+  Future<String> defaultBranch();
   Future<void> commentPr(int number, String body);
   Future<void> commentIssue(int number, String body);
 
@@ -111,6 +127,7 @@ abstract interface class GitHub {
     bool assignMe = false,
   });
   Future<Issue> issue(int number);
+  Future<void> editIssue(int number, {required String body});
   Future<Milestone?> findMilestone(String title);
   Future<Milestone> createMilestone(
     String title, {
@@ -123,6 +140,7 @@ abstract interface class GitHub {
     DateTime? dueOn,
   });
   Future<List<Issue>> milestoneIssues(String title);
+  Future<void> closeMilestone(int number);
 
   /// Works for a PR too; [milestone] is the milestone's number.
   Future<void> setMilestone(int issueOrPr, int milestone);
@@ -178,6 +196,13 @@ class GhCli implements GitHub {
     isDraft: j['isDraft'] == true,
     base: '${j['baseRefName'] ?? ''}',
     headOid: '${j['headRefOid'] ?? ''}',
+    body: '${j['body'] ?? ''}',
+    linkedIssues: [
+      for (final i
+          in ((j['closingIssuesReferences'] as List?) ?? const [])
+              .cast<Map<String, Object?>>())
+        (i['number']! as num).toInt(),
+    ],
   );
 
   @override
@@ -191,7 +216,8 @@ class GhCli implements GitHub {
       '--state',
       'all',
       '--json',
-      'number,url,state,isDraft,baseRefName,headRefOid',
+      'number,url,state,isDraft,baseRefName,headRefOid,body,'
+          'closingIssuesReferences',
     ]);
     final list = (jsonDecode(out) as List).cast<Map<String, Object?>>();
     if (list.isEmpty) return null;
@@ -257,6 +283,18 @@ class GhCli implements GitHub {
   Future<void> markReady(int number) async {
     await _gh(['pr', 'ready', '$number']);
   }
+
+  String? _defaultBranch;
+
+  @override
+  Future<String> defaultBranch() async => _defaultBranch ??= await _gh([
+    'repo',
+    'view',
+    '--json',
+    'defaultBranchRef',
+    '--jq',
+    '.defaultBranchRef.name',
+  ]);
 
   @override
   Future<void> commentPr(int number, String body) async {
@@ -380,6 +418,7 @@ class GhCli implements GitHub {
     '${j['title']}',
     description: '${j['description'] ?? ''}',
     dueOn: j['due_on'] == null ? null : DateTime.parse('${j['due_on']}'),
+    open: j['state'] != 'closed',
   );
 
   /// `YYYY-MM-DDT00:00:00Z`, the only shape GitHub accepts for `due_on`.
@@ -395,6 +434,17 @@ class GhCli implements GitHub {
     jsonDecode(await _gh(['issue', 'view', '$number', '--json', _issueFields]))
         as Map<String, Object?>,
   );
+
+  @override
+  Future<void> editIssue(int number, {required String body}) async {
+    await _gh([
+      'issue',
+      'edit',
+      '$number',
+      '--body-file',
+      '@INPUT',
+    ], input: body);
+  }
 
   @override
   Future<Milestone?> findMilestone(String title) async {
@@ -464,6 +514,18 @@ class GhCli implements GitHub {
       for (final j in (jsonDecode(out) as List).cast<Map<String, Object?>>())
         _issue(j),
     ];
+  }
+
+  @override
+  Future<void> closeMilestone(int number) async {
+    await _gh([
+      'api',
+      '-X',
+      'PATCH',
+      'repos/{owner}/{repo}/milestones/$number',
+      '-f',
+      'state=closed',
+    ]);
   }
 
   @override

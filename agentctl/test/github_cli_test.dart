@@ -65,6 +65,61 @@ void main() {
     });
   });
 
+  test('findPr maps the body and the linked issues', () async {
+    shell.on(
+      (e, a) => a.contains('list'),
+      ProcResult(
+        0,
+        jsonEncode([
+          {
+            ...jsonDecode(_pr(7, 'OPEN')) as Map<String, Object?>,
+            'body': 'Closes #8',
+            'closingIssuesReferences': [
+              {'number': 8},
+            ],
+          },
+        ]),
+        '',
+      ),
+    );
+    final pr = await gh.findPr(head: 'feat-t--01');
+    final args = shell.calls.single.$2;
+    expect(
+      args[args.indexOf('--json') + 1],
+      allOf(contains('body'), contains('closingIssuesReferences')),
+    );
+    expect(pr!.body, 'Closes #8');
+    expect(pr.linkedIssues, [8]);
+  });
+
+  test('defaultBranch asks gh once', () async {
+    shell.on((e, a) => a.contains('view'), const ProcResult(0, 'main\n', ''));
+    expect(await gh.defaultBranch(), 'main');
+    expect(await gh.defaultBranch(), 'main');
+    expect(shell.calls, hasLength(1));
+  });
+
+  test('editIssue passes the body as a file', () async {
+    await gh.editIssue(8, body: 'x');
+    expect(
+      shell.calls.single.$2,
+      containsAllInOrder(['issue', 'edit', '8', '--body-file']),
+    );
+  });
+
+  test('closeMilestone patches its state to closed', () async {
+    await gh.closeMilestone(3);
+    expect(
+      shell.calls.single.$2,
+      containsAllInOrder([
+        'PATCH',
+        'repos/{owner}/{repo}/milestones/3',
+        '-f',
+        'state=closed',
+      ]),
+    );
+  });
+
   test('editPr with a base passes --base', () async {
     await gh.editPr(7, base: 'feat-t');
     expect(

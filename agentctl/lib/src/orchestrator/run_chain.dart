@@ -32,6 +32,7 @@ import 'repo.dart';
 import 'roles.dart';
 import 'run_notes.dart';
 import 'stack.dart';
+import 'tracking.dart';
 import 'trailers.dart';
 
 typedef Log = void Function(String line);
@@ -199,6 +200,9 @@ class ChainRun {
   List<TrailerCommit> commits = [];
   PullRequest? pr;
   Issue? chainIssue;
+
+  /// What the PR sits on and the feature PR, for its body.
+  String stackLine = '';
   int? featureIssue;
   final _started = DateTime.now();
   String lessonsAdded = '';
@@ -383,6 +387,7 @@ class ChainRun {
       plan,
       github,
       running: started ? branch : null,
+      board: board,
     )) {
       log('  $line');
     }
@@ -393,7 +398,15 @@ class ChainRun {
       final stack = stackBase(topic, tag, prev);
       baseRef = stack.baseRef;
       prBase = stack.prBase;
+      if (prev != null && !prev.merged) {
+        stackLine = 'Stacked on chain $prevTag #${prev.number}';
+      }
     }
+    final featurePr = await github.findPr(head: featBranch, base: 'dev');
+    stackLine = [
+      if (stackLine.isEmpty) 'Targets `$prBase`' else stackLine,
+      if (featurePr != null) 'feature PR #${featurePr.number}',
+    ].join(' · ');
 
     if (current != branch) {
       if (await repo.git.branchExists(branch)) {
@@ -451,6 +464,9 @@ class ChainRun {
           title: '$topic · chain $tag: ${titleOfChain(chain)}',
           body: await renderBody('running'),
         );
+    if (pr!.base != prBase && pr!.base == await github.defaultBranch()) {
+      await github.editPr(pr!.number, base: prBase);
+    }
     await github.editPr(
       pr!.number,
       addLabels: ['agent:running'],
@@ -460,8 +476,20 @@ class ChainRun {
     if (feature != null) {
       final milestone = (await github.issue(feature)).milestoneNumber;
       if (milestone != null) await github.setMilestone(pr!.number, milestone);
-      await board?.setStatus(feature, BoardStatus.inProgress);
+      await setFeatureStatus(
+        github,
+        board,
+        topic,
+        feature,
+        BoardStatus.inProgress,
+      );
     }
+    final issue = chainIssue;
+    if (issue != null) {
+      await linkPr(github, pr!, issue.number, base: prBase);
+      await setCard(board, issue.number, BoardStatus.inProgress);
+    }
+    await setCard(board, pr!.number, BoardStatus.inProgress);
     final next = nextUnit();
     if (record != null && record.chain == tag && !record.key.startsWith(next)) {
       throw GateError(
@@ -929,6 +957,22 @@ class ChainRun {
       scope: CommitScope(allowed: inStep(s)),
     );
     await updateBody('running');
+    await _syncChecklist();
+  }
+
+  /// Ticks the chain issue's checklist to the steps done so far; a failed
+  /// write is logged, never fatal.
+  Future<void> _syncChecklist() async {
+    final issue = chainIssue;
+    if (issue == null) return;
+    try {
+      await syncChecklist(github, issue.number, {
+        for (final c in commits)
+          if (c.chain == tag && c.phase == 'done') c.step!,
+      });
+    } on GateError catch (e) {
+      log('  (could not tick the chain issue: ${e.message})');
+    }
   }
 
   // ------------------------------------------------------ goal and chain
@@ -1504,12 +1548,13 @@ class ChainRun {
         removeLabels: ['agent:running', 'agent:halted'],
       );
       await github.markReady(pr!.number);
+      await setCard(board, pr!.number, BoardStatus.inReview);
     }
-    final feature = featureIssue;
-    if (last && feature != null) {
-      await board?.setStatus(feature, BoardStatus.inReview);
-      await _commentDrift(feature);
+    await _syncChecklist();
+    if (chainIssue != null) {
+      await setCard(board, chainIssue!.number, BoardStatus.inReview);
     }
+    if (last) await finishStack(ws, plan, github, board: board);
     await refreshFeaturePr();
     File(historyPath)
       ..parent.createSync(recursive: true)
@@ -1569,25 +1614,6 @@ class ChainRun {
         setFrontmatterValue(doc, 'actual_days', '${actual.days}'),
         'steps_per_day_actual',
         '${actual.stepsPerDay}',
-      ),
-    );
-  }
-
-  /// The drift report on the feature issue, from what wrap-up committed.
-  Future<void> _commentDrift(int feature) async {
-    final doc = ws.read(plan.requirements);
-    final days = frontmatterNumber(doc, 'actual_days');
-    final perDay = frontmatterNumber(doc, 'steps_per_day_actual');
-    final steps = frontmatterNumber(doc, 'planned_steps');
-    if (days == null || perDay == null || steps == null) return;
-    await github.commentIssue(
-      feature,
-      driftReport(
-        estimateSteps: frontmatterNumber(doc, 'estimate_steps')?.round(),
-        estimateDays: frontmatterNumber(doc, 'estimate_days')?.round(),
-        plannedSteps: steps.round(),
-        plannedDays: frontmatterNumber(doc, 'planned_days')?.round() ?? 0,
-        actual: Actuals(days: days, stepsPerDay: perDay),
       ),
     );
   }
@@ -1750,36 +1776,8 @@ class ChainRun {
     return '${o.structured?['text'] ?? ''}'.trim();
   }
 
-  Future<void> refreshFeaturePr() async {
-    final feature = await github.findPr(head: featBranch, base: 'dev');
-    if (feature == null) return;
-    final lines = <String>[];
-    for (final c in plan.chains) {
-      final cp = await github.findPr(head: chainBranch(topic, c.tag));
-      final done = cp?.merged ?? false;
-      final state = cp == null
-          ? 'not started'
-          : cp.merged
-          ? 'merged'
-          : cp.isDraft
-          ? 'running'
-          : 'ready for review';
-      lines.add(
-        '- [${done ? 'x' : ' '}] ${c.tag} ${titleOfChain(c)} — '
-        '${cp == null ? state : '${cp.url} ($state)'}',
-      );
-    }
-    await github.editPr(
-      feature.number,
-      body: renderFeaturePr(
-        ws,
-        repo.templates,
-        topic,
-        featureIssue,
-        lines.join('\n'),
-      ),
-    );
-  }
+  Future<void> refreshFeaturePr() =>
+      refreshFeaturePrChains(ws, plan, github, featureIssue);
 
   // ----------------------------------------------------------------- halt
 
@@ -2473,6 +2471,7 @@ class ChainRun {
         featureIssue: featureIssue,
         featureBranch: featBranch,
         narrative: narrative,
+        stack: stackLine,
         lessons: lessonsAdded,
         goldens: await goldenLinks(),
         bench: File(paths.bench(tag)).existsSync()

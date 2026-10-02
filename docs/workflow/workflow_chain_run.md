@@ -147,4 +147,5 @@ flowchart LR
    - Write the run notes: the chain's cost and one note per failure, under `specs/<topic>/runs/` (see [[workflow_reporting_and_docs#Run notes]]).
    - Render the final chain PR body with the cost report.
    - Mark the PR ready, set label `agent:ready`, and tick the chain in the feature PR.
+   - Once every chain's PR is ready or merged, mark the feature PR ready, move the card to In review and comment the drift report. `feature-run` does the same when it finds every chain ready and the feature PR still a draft (a last chain run by hand).
    - **The run ends. You review and merge.**

@@ -24,7 +24,7 @@ flowchart TD
     B --> C["3 · Plan<br/>/plan-feature"]
     C --> D["4 · Publish<br/>just publish-plan"]
     D --> E["5 · Run chain<br/>just chain"]
-    E --> F{"6 · Review<br/>and merge chain PR"}
+    E --> F{"6 · Review the stack<br/>and merge chain PR"}
     F -- "more chains" --> E
     F -- "last chain" --> G["7 · Merge feature PR → dev"]
     G --> H["8 · Clean up<br/>just feature-finish"]
@@ -122,7 +122,8 @@ just publish-plan TOPIC=<topic>
 ```
 
 It commits the plan, opens one sub-issue per chain, and opens a **draft feature PR**
-`feat-<topic>` → `dev`. Keep the PR link. Board: Ready.
+`feat-<topic>` → `dev`. Keep the PR link. Board: Ready. The feature PR stays a draft until every
+chain's PR is ready (step 5).
 
 ## 5. Run the chains
 
@@ -136,6 +137,10 @@ just chain TOPIC=<topic> N=<NN>       # or exactly one chain
 `feature-run` starts chain `NN+1` on top of chain `NN`'s ready PR and stops at the first chain
 that fails or halts; a chain run by hand (`runner: human` steps) ends it too, so finish that one, then re-run.
 Review the chain PRs while it runs.
+
+Once every chain's PR is ready or merged, the feature PR turns ready too, and the whole stack is
+ready for review. The last chain's wrap-up does this. If the last chain was run by hand,
+re-running `just feature-run` does it instead.
 
 Per chain: Per step the orchestrator runs
 red → green → (snap) → polish → check, then the goal gate. After the last goal it runs the
@@ -179,6 +184,9 @@ do it. Full rules: [[planning#Halts, resuming, rolling back]] and
 
 **Where:** GitHub. **Who:** you.
 
+Review the stack bottom-up. Start at the feature PR (`feat-<topic>` → `dev`), then chain 01,
+chain 02 and so on. The feature PR is reviewed first but merged last (step 7).
+
 1. Open the chain PR (`feat-<topic>--NN` → the chain below it, or `feat-<topic>` for chain 01).
 2. Read the review comments. Confirmed findings are already fixed; refuted ones are listed.
 3. In **Files changed**, judge every golden image. This is the only visual review.
@@ -212,7 +220,7 @@ The chain above receives the fix at its next chain boundary or `just restack`.
 
 1. Open the feature PR (`feat-<topic>` → `dev`) once every chain is merged.
 2. Check its chain checklist is fully ticked.
-3. Mark it ready, then merge it into `dev`.
+3. Merge it into `dev`. It is already ready: it turned ready with the last chain.
 
 ## 8. Clean up
 
@@ -236,7 +244,7 @@ chain and feature branches, and removes the worktree. Board: Done.
 | 3 | `/plan-feature <topic>`, `just plan-check TOPIC=<topic>` | worktree |
 | 4 | `just publish-plan TOPIC=<topic>` | worktree |
 | 5 | `just feature-run TOPIC=<topic>` (or `just chain TOPIC=<topic> N=<NN>`) | worktree |
-| 6 | review the chain PRs, merge with a merge commit, bottom-up; `just restack TOPIC=<topic>` | GitHub, worktree |
+| 6 | review the stack bottom-up from the feature PR; merge the chain PRs with a merge commit, bottom-up; `just restack TOPIC=<topic>` | GitHub, worktree |
 | 7 | merge the feature PR into `dev` | GitHub |
 | 8 | `just feature-finish TOPIC=<topic> YES=1` | main checkout |
 | — | `just estimates` (median steps per day of the finished features) | anywhere |

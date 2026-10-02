@@ -13,6 +13,9 @@ class FakeBoard implements Board {
   /// Status options the board has; drop one to simulate a missing `Draft`.
   final options = <BoardStatus>{...BoardStatus.values};
   final startDates = <int, DateTime>{};
+
+  /// Item → its Priority option.
+  final priorities = <int, String>{};
   final events = <String>[];
 
   @override
@@ -59,4 +62,7 @@ class FakeBoard implements Board {
 
   @override
   Future<DateTime?> startDate(int issue) async => startDates[issue];
+
+  @override
+  Future<String?> priority(int issue) async => priorities[issue];
 }

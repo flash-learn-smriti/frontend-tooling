@@ -189,15 +189,5 @@ status: Draft
       expect(board.events, ['ensureReady', 'setStatus 5 draft']);
       await startOnBoard(null, 5);
     });
-
-    test('finishOnBoard moves the card to Done (A30)', () async {
-      final board = FakeBoard();
-
-      await finishOnBoard(board, 5);
-
-      expect(board.statuses[5], BoardStatus.done);
-      expect(board.events, ['ensureReady', 'setStatus 5 done']);
-      await finishOnBoard(null, 5);
-    });
   });
 }

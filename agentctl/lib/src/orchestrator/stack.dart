@@ -1,10 +1,14 @@
+import '../config.dart' show BoardStatus;
+import '../estimates.dart';
 import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import 'board.dart';
 import 'github.dart';
 import 'paths.dart';
 import 'repo.dart';
-import 'run_chain.dart' show chainIssueTitle;
+import 'run_chain.dart' show chainIssueTitle, featureIssueNumber;
+import 'tracking.dart';
 
 /// Where chain [tag] branches from and what its PR targets, given the
 /// previous chain's PR. Throws [GateError] naming the previous PR's URL when
@@ -49,6 +53,7 @@ Future<List<String>> restack(
   Plan plan,
   GitHub gh, {
   String? running,
+  Board? board,
 }) async {
   final repo = Repo(ws);
   final dirty = await repo.pending();
@@ -151,6 +156,8 @@ Future<List<String>> restack(
         comment: 'Accepted: ${pr.url} was merged.',
       );
     }
+    if (issue != null) await setCard(board, issue.number, BoardStatus.done);
+    await setCard(board, pr.number, BoardStatus.done);
   }
   return lines;
 }
@@ -158,11 +165,14 @@ Future<List<String>> restack(
 /// Runs every chain of [topic] whose PR is neither ready nor merged, in order,
 /// via [runChain]; returns the first non-zero exit code (75 included), or 0.
 /// A chain run by hand that is unfinished ends the run: it is yours to finish.
+/// Once every chain is ready, a feature PR still a draft gets [finishStack]
+/// (a last chain run by hand has no wrap-up to do it).
 Future<int> featureRun(
   Workspace ws,
   String topic, {
   required GitHub gh,
   required Future<int> Function(int chain) runChain,
+  Board? board,
   void Function(String line)? say,
 }) async {
   final plan = Plan.load(ws, topic);
@@ -176,7 +186,60 @@ Future<int> featureRun(
     final rc = await runChain(chain.number);
     if (rc != 0) return rc;
   }
+  final feature = await gh.findPr(head: featureBranch(topic), base: 'dev');
+  if (feature != null &&
+      feature.isDraft &&
+      feature.state == 'OPEN' &&
+      await everyChainReady(gh, plan, except: 0)) {
+    await board?.ensureReady();
+    await finishStack(ws, plan, gh, board: board);
+    say?.call('✔ every chain is ready: ${feature.url}');
+  }
   return 0;
+}
+
+/// Once every chain of [plan] is ready or merged: marks the feature PR into
+/// dev ready — the bottom of the stack, reviewed first and merged last —
+/// moves the feature's card to In review and posts the drift report.
+Future<void> finishStack(
+  Workspace ws,
+  Plan plan,
+  GitHub gh, {
+  Board? board,
+}) async {
+  final pr = await gh.findPr(head: featureBranch(plan.topic), base: 'dev');
+  if (pr != null && pr.isDraft && pr.state == 'OPEN') {
+    await gh.markReady(pr.number);
+  }
+  final feature = featureIssueNumber(ws.read(plan.requirements));
+  if (feature == null) return;
+  await setFeatureStatus(gh, board, plan.topic, feature, BoardStatus.inReview);
+  await commentDrift(ws, plan, gh, feature);
+}
+
+/// The drift report on the [feature] issue, from the actuals requirements.md
+/// records; nothing without them.
+Future<void> commentDrift(
+  Workspace ws,
+  Plan plan,
+  GitHub gh,
+  int feature,
+) async {
+  final doc = ws.read(plan.requirements);
+  final days = frontmatterNumber(doc, 'actual_days');
+  final perDay = frontmatterNumber(doc, 'steps_per_day_actual');
+  final steps = frontmatterNumber(doc, 'planned_steps');
+  if (days == null || perDay == null || steps == null) return;
+  await gh.commentIssue(
+    feature,
+    driftReport(
+      estimateSteps: frontmatterNumber(doc, 'estimate_steps')?.round(),
+      estimateDays: frontmatterNumber(doc, 'estimate_days')?.round(),
+      plannedSteps: steps.round(),
+      plannedDays: frontmatterNumber(doc, 'planned_days')?.round() ?? 0,
+      actual: Actuals(days: days, stepsPerDay: perDay),
+    ),
+  );
 }
 
 /// True when every chain of [plan] other than [except] has a PR that is ready
