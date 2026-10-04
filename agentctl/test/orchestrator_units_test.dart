@@ -407,6 +407,22 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         isEmpty,
       );
     });
+
+    Step stepWithStubs(String stubs) => Step.parse(
+      'docs/specs/t/chains/01-a/01-01-a.md',
+      '---\nid: 01-01\ntdd: behaviour\nstubs: |\n$stubs---\n',
+    );
+
+    test('stubs expect the tdd-stub marker by default', () {
+      expect(stepWithStubs('  int answer();\n').stubsThrow, isTrue);
+    });
+
+    test('a signature-only stubs block skips the tdd-stub marker check', () {
+      final step = stepWithStubs(
+        '  // signature change only; not a tdd-stub\n  void f({required int a});\n',
+      );
+      expect(step.stubsThrow, isFalse);
+    });
   });
 
   group('briefs', () {
@@ -592,6 +608,63 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       expect(issues, contains('tile_test.dart is not *_golden_test.dart'));
       expect(issues, isNot(contains('sort_benchmark.dart')));
       expect(issues, contains('a tdd: none step cannot declare goldens'));
+    });
+
+    test('plan-check keeps declared goldens out of an agent step verify', () {
+      String step(String id, String verify, {String runner = ''}) => stepFile(
+        id: id,
+        extra:
+            '${runner}goldens: [packages/demo/test/goldens/a_golden_test.dart]\n',
+      ).replaceFirst('verify: ["true"]', 'verify: $verify');
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        step('01-01', '["cd packages/demo && flutter test --no-pub"]'),
+      );
+      f.write(
+        'docs/specs/topic/chains/01-first/01-02-b.md',
+        step(
+          '01-02',
+          '["cd packages/demo && flutter test --no-pub --exclude-tags golden", '
+              '"cd packages/demo && flutter test --no-pub -x golden", '
+              '"cd packages/demo && flutter test --no-pub test/src", '
+              '"cd packages/demo && flutter test test/goldens"]',
+        ),
+      );
+      var issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      expect(
+        issues,
+        contains(
+          '01-01-a.md: verify "cd packages/demo && flutter test --no-pub" '
+          'runs the declared goldens',
+        ),
+      );
+      expect(
+        RegExp('01-02-b.md: verify').allMatches(issues).map((m) => m[0]),
+        hasLength(1),
+      );
+      expect(
+        issues,
+        contains('"cd packages/demo && flutter test test/goldens"'),
+      );
+
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        step(
+          '01-01',
+          '["cd packages/demo && flutter test --no-pub"]',
+          runner: 'runner: human\n',
+        ),
+      );
+      f.write(
+        'docs/specs/topic/chains/01-first/01-02-b.md',
+        step(
+          '01-02',
+          '["cd packages/demo && flutter test --no-pub"]',
+          runner: 'runner: human\n',
+        ),
+      );
+      issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      expect(issues, isNot(contains('runs the declared goldens')));
     });
 
     test('a golden test owns one PNG per environment per fileName', () {

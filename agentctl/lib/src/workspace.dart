@@ -53,6 +53,15 @@ class Workspace {
   Future<ProcResult> run(String exe, List<String> args, {String? cwd}) =>
       shell.run(exe, args, cwd: cwd == null ? root : abs(cwd));
 
+  /// [run] with [env] added to (or overriding) the inherited environment.
+  Future<ProcResult> runWithEnv(
+    String exe,
+    List<String> args, {
+    required Map<String, String> env,
+    String? cwd,
+  }) =>
+      shell.runWithEnv(exe, args, cwd: cwd == null ? root : abs(cwd), env: env);
+
   /// Runs [command] through bash from [cwd] (default: the root).
   Future<ProcResult> bash(String command, {String? cwd}) =>
       run('bash', ['-c', command], cwd: cwd);

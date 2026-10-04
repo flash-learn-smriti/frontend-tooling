@@ -934,8 +934,8 @@ void main() {
       body: '## Steps\n\n- [ ] [`01-01`](u) a (G1)\n',
     );
 
-    test('preflight links the chain PR to its issue and moves both cards to '
-        'In progress', () async {
+    test('preflight links the chain PR to its issue and moves the issue\'s '
+        'card to In progress, leaving the PR off the board', () async {
       await planFor();
       chainIssue();
       await preflightOnly();
@@ -944,7 +944,7 @@ void main() {
       expect(pr.base, 'feat-topic');
       expect(pr.body, contains('Closes #11'));
       expect(board.statuses[11], BoardStatus.inProgress);
-      expect(board.statuses[pr.number], BoardStatus.inProgress);
+      expect(board.statuses.containsKey(pr.number), isFalse);
     });
 
     test('preflight moves a PR stranded on the default branch back to its '
@@ -961,15 +961,15 @@ void main() {
       expect(gh.prs['feat-topic--01']!.base, 'feat-topic');
     });
 
-    test('wrap-up moves the chain issue and PR to In review and ticks every '
-        'step in the issue', () async {
+    test('wrap-up moves the chain issue to In review, leaves its PR off the '
+        'board and ticks every step in the issue', () async {
       await planFor();
       chainIssue();
       expect(await runChain01(), 0);
       expect(board.statuses[11], BoardStatus.inReview);
       expect(
-        board.statuses[gh.prs['feat-topic--01']!.number],
-        BoardStatus.inReview,
+        board.statuses.containsKey(gh.prs['feat-topic--01']!.number),
+        isFalse,
       );
       expect(gh.issues[11]!.body, contains('- [x] [`01-01`]'));
     });
@@ -991,11 +991,11 @@ void main() {
     });
 
     test(
-      "preflight sets the feature's milestone on the chain PR (A28)",
+      "preflight leaves the chain PR out of the feature's milestone (A28)",
       () async {
         await planFor();
         await preflightOnly();
-        expect(gh.events, contains('setMilestone 1 3'));
+        expect(gh.events.where((e) => e.startsWith('setMilestone')), isEmpty);
       },
     );
 

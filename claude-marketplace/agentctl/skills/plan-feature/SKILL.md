@@ -128,7 +128,8 @@ Designing a step:
 - **`tdd`:** `strict` for logic, `behaviour` for UI (assert states, dispatched intents,
   breakpoint differences — never pixels), `none` only for pure deletion/move.
 - **`goldens:`** on every step that changes how a page or `design` widget looks — pixels are
-  pinned there, never in `tests:`. **Performance** requirements become count budgets in
+  pinned there, never in `tests:`. That step's `flutter test` verify adds `--exclude-tags golden`
+  (green runs before snap renders the images). **Performance** requirements become count budgets in
   acceptance examples (rows, queries, builds, states), never times; optional `bench:` files
   add report-only timings.
 - **Do** is exhaustive: exports, DI registration, route entries, both `.arb` files, the version

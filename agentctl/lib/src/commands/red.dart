@@ -62,7 +62,7 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
         missing: missing,
         failing: failing,
         libChanges: libChanges,
-        stubsDeclared: step.stubs.isNotEmpty,
+        stubsDeclared: step.stubsThrow,
         stubs: stubs,
       ),
     );

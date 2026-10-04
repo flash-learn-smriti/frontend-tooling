@@ -5,8 +5,8 @@ import '../result.dart';
 import '../shell.dart';
 import 'github.dart';
 
-/// The Smriti GitHub Projects board. Items are issues and PRs, both named by
-/// their number.
+/// The Smriti GitHub Projects board. Items are issues, named by their number;
+/// PRs stay off it — they link to their issue instead.
 abstract interface class Board {
   /// Throws [GateError] naming every option the board lacks; call it before
   /// the first write.
@@ -54,18 +54,18 @@ query($owner: String!, $number: Int!) {
 const _itemsQuery = r'''
 query($node: ID!) {
   node(id: $node) {
-    ... on Issue { projectItems(first: 20) { ...items } }
-    ... on PullRequest { projectItems(first: 20) { ...items } }
-  }
-}
-fragment items on ProjectV2ItemConnection {
-  nodes {
-    id
-    project { id }
-    fieldValues(first: 30) {
-      nodes {
-        ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
-        ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+    ... on Issue {
+      projectItems(first: 20) {
+        nodes {
+          id
+          project { id }
+          fieldValues(first: 30) {
+            nodes {
+              ... on ProjectV2ItemFieldSingleSelectValue { name field { ... on ProjectV2FieldCommon { name } } }
+              ... on ProjectV2ItemFieldDateValue { date field { ... on ProjectV2FieldCommon { name } } }
+            }
+          }
+        }
       }
     }
   }
@@ -207,8 +207,7 @@ class GhBoard implements Board {
 
   final _nodeIds = <int, String>{};
 
-  // GraphQL bodies get no {owner}/{repo} substitution, so REST finds the id;
-  // for a PR number it is the PR's own node.
+  // GraphQL bodies get no {owner}/{repo} substitution, so REST finds the id.
   Future<String> _nodeId(int issue) async => _nodeIds[issue] ??= await runGh(
     shell,
     cwd,

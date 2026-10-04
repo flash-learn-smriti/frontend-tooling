@@ -101,17 +101,12 @@ void main() {
       expect(board.statuses[5], BoardStatus.ready);
     });
 
-    test('the feature PR and every chain sub-issue carry the feature\'s '
-        'milestone (A27)', () async {
+    test('only the feature issue carries the milestone: no chain '
+        'sub-issue or PR gets one (A27)', () async {
       await publish();
 
-      // The PR is #1; the chain issues are the next three the fake numbers.
-      expect(events('setMilestone'), [
-        'setMilestone 99 3',
-        'setMilestone 100 3',
-        'setMilestone 101 3',
-        'setMilestone 1 3',
-      ]);
+      expect(events('setMilestone'), isEmpty);
+      expect(gh.issues[5]!.milestoneNumber, 3);
     });
 
     test('without a milestone nothing gets a milestone (A26)', () async {
@@ -196,14 +191,14 @@ void main() {
       expect(board.fields[101]!['target'], DateTime.utc(2026, 10, 3));
     });
 
-    test('the feature PR is linked to the feature issue and its card is '
-        'Ready', () async {
+    test('the feature PR is linked to the feature issue and stays off the '
+        'board', () async {
       await publish();
 
       final pr = gh.prs['feat-topic']!;
       expect(pr.linkedIssues, [5]);
       expect(pr.base, 'dev');
-      expect(board.statuses[pr.number], BoardStatus.ready);
+      expect(board.statuses.containsKey(pr.number), isFalse);
     });
 
     test('a board missing Draft stops publish-plan before any GitHub event '

@@ -1,3 +1,4 @@
+import '../flutter_tests.dart';
 import '../result.dart';
 import '../shell.dart';
 import '../workspace.dart';
@@ -14,7 +15,7 @@ Future<GateResult> chainGate(Workspace ws, String topic, String chain) async {
     if (!r.ok) details[name] = tail(r.output, name == 'test' ? 120 : 60);
   }
 
-  await check('test', ws.run('just', ['test']));
+  await check('test', ws.runWithEnv('just', ['test'], env: gateTestEnv));
   await check('lint', ws.run('just', ['lint']));
   await check(
     'format',

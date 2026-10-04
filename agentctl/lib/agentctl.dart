@@ -10,6 +10,7 @@ import 'src/commands/chain.dart';
 import 'src/commands/commit.dart';
 import 'src/commands/coverage.dart';
 import 'src/commands/docs_check.dart';
+import 'src/commands/motion_check.dart';
 import 'src/commands/green.dart';
 import 'src/commands/orchestrator_gates.dart';
 import 'src/commands/plan_check.dart';
@@ -70,6 +71,7 @@ Gates (print one JSON object; exit 0 pass, 1 fail, 2 error):
   bench <topic> [--write-baseline]   report-only benchmark medians vs benchmark/baseline.json
   progress <topic> [<chain> <status>] refresh requirements.md Progress block
   docs-check                         vault links, names, placement, frontmatter; no retired paths
+  motion-check                       lib files that animate with no reduce-motion gate
 
 Old /run-chain workflow (kept until feat/refactor_keyboard_shortcut is done):
   preflight <topic> <chain>          branch, clean tree, step states for a chain
@@ -318,6 +320,8 @@ Future<int> run(List<String> argv) async {
         result = await coverage(ws, arg(0, 'topic'), arg(1, 'chain'));
       case 'docs-check':
         result = await docsCheck(ws);
+      case 'motion-check':
+        result = motionCheckGate(ws);
       case 'progress':
         result = await progress(
           ws,

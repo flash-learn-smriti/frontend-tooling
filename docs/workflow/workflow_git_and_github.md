@@ -71,13 +71,13 @@ It halts, pushing nothing, when the lower chain was squash-merged, was closed un
 
 ## Board
 
-The **Smriti** GitHub project (a user project; `tool/agentctl/config.yaml` names it). Its items are the **feature issue and feature PR**, and every **chain sub-issue and chain PR**. Every write adds the item to the board first if it isn't there. Only the commands below move a Status; a halt changes nothing.
+The **Smriti** GitHub project (a user project; `tool/agentctl/config.yaml` names it). Its items are **issues only**: the **feature issue** and every **chain sub-issue**. PRs stay off the board — each links to its issue (below), so the card leads to it. Every write adds the issue to the board first if it isn't there. Only the commands below move a Status; a halt changes nothing.
 
-| When | Feature issue and feature PR | Chain sub-issue and chain PR |
+| When | Feature issue | Chain sub-issue |
 | --- | --- | --- |
 | `publish-milestone` adds a new item | Backlog | — |
 | `feature-start` | Draft | — |
-| `publish-plan` | Ready | Ready (status from the chain PR's state on a re-run) |
+| `publish-plan` | Ready | Ready (status from its chain PR's state on a re-run) |
 | a chain preflight | In progress | In progress |
 | that chain's wrap-up marks its PR ready | — | In review |
 | wrap-up, once every chain's PR is ready or merged (or `feature-run`, when it finds them so and the feature PR still a draft) | In review | — |

@@ -474,22 +474,13 @@ class ChainRun {
     );
     final feature = featureIssue;
     if (feature != null) {
-      final milestone = (await github.issue(feature)).milestoneNumber;
-      if (milestone != null) await github.setMilestone(pr!.number, milestone);
-      await setFeatureStatus(
-        github,
-        board,
-        topic,
-        feature,
-        BoardStatus.inProgress,
-      );
+      await board?.setStatus(feature, BoardStatus.inProgress);
     }
     final issue = chainIssue;
     if (issue != null) {
       await linkPr(github, pr!, issue.number, base: prBase);
       await setCard(board, issue.number, BoardStatus.inProgress);
     }
-    await setCard(board, pr!.number, BoardStatus.inProgress);
     final next = nextUnit();
     if (record != null && record.chain == tag && !record.key.startsWith(next)) {
       throw GateError(
@@ -1548,7 +1539,6 @@ class ChainRun {
         removeLabels: ['agent:running', 'agent:halted'],
       );
       await github.markReady(pr!.number);
-      await setCard(board, pr!.number, BoardStatus.inReview);
     }
     await _syncChecklist();
     if (chainIssue != null) {

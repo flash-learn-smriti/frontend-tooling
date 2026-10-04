@@ -52,8 +52,7 @@ class TestRun {
           final test = decoded['test']! as Map<String, Object?>;
           final name = '${test['name']}';
           final outcome = TestOutcome(name, suites[test['suiteID']] ?? '');
-          (name.startsWith('loading ') ? loading : byId)[test['id']! as int] =
-              outcome;
+          (_isLoadEntry(name) ? loading : byId)[test['id']! as int] = outcome;
         case 'error':
           final id = decoded['testID'] as int?;
           final t = byId[id] ?? loading[id];
@@ -108,6 +107,11 @@ class TestRun {
       .where((t) => t.matches(caseName) && file.endsWith(_suffix(t.file, dir)));
 }
 
+/// The runner's synthetic `loading <file>.dart` entry, not a user case
+/// whose name merely starts with "loading ".
+bool _isLoadEntry(String name) =>
+    name.startsWith('loading ') && name.endsWith('.dart');
+
 /// Package-relative form of a suite path the reporter printed.
 String _suffix(String suitePath, String dir) {
   final normalized = suitePath.replaceAll(r'\', '/');
@@ -117,20 +121,22 @@ String _suffix(String suitePath, String dir) {
   return t >= 0 ? normalized.substring(t) : normalized;
 }
 
+/// The env every gate runs tests with. `CI=false` overrides the gate
+/// sandbox's `CI=true`, which would skip the Linux goldens and let them go
+/// stale; gates check what a developer's `just test` does.
+const gateTestEnv = {'CI': 'false'};
+
 /// Runs [files] (package-relative, empty = the whole package) in [packageDir].
 Future<TestRun> runFlutterTests(
   Workspace ws,
   String packageDir, [
   List<String> files = const [],
 ]) async {
-  final r = await ws.run('flutter', [
-    'test',
-    '--no-pub',
-    '--reporter',
-    'json',
-    '--timeout',
-    '60s',
-    ...files,
-  ], cwd: packageDir);
+  final r = await ws.runWithEnv(
+    'flutter',
+    ['test', '--no-pub', '--reporter', 'json', '--timeout', '60s', ...files],
+    cwd: packageDir,
+    env: gateTestEnv,
+  );
   return TestRun.parse(r);
 }

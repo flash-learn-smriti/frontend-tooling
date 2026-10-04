@@ -141,6 +141,16 @@ List<String> stepIssues(
   if (step.goldens.isNotEmpty && step.tdd == 'none') {
     add('a tdd: none step cannot declare goldens');
   }
+  if (!step.isHuman) {
+    for (final command in step.verify) {
+      if (runsGoldens(command, step.goldens)) {
+        add(
+          'verify "$command" runs the declared goldens, which only snap '
+          're-renders — add --exclude-tags golden or name test paths',
+        );
+      }
+    }
+  }
   if (!RegExp(r'^## Goal', multiLine: true).hasMatch(step.body)) {
     add('body has no "## Goal" section');
   }
@@ -148,6 +158,36 @@ List<String> stepIssues(
     add('body has no "## Do" section');
   }
   return out;
+}
+
+final _cdInto = RegExp(r'\bcd\s+(\S+)');
+final _flutterTest = RegExp(r'\bflutter\s+test\b(.*)');
+const _valueOptions = {'-t', '--tags', '-n', '--name', '--plain-name'};
+
+/// Whether [command] runs `flutter test` over a package's golden tests from
+/// [goldens]. Green runs before snap re-renders them, so it would compare
+/// against stale images.
+bool runsGoldens(String command, List<String> goldens) {
+  final dir = _cdInto.firstMatch(command)?[1];
+  final args = _flutterTest.firstMatch(command)?[1];
+  if (dir == null || args == null) return false;
+  if (!goldens.any((g) => g.startsWith('$dir/test/'))) return false;
+  final words = args.split(RegExp(r'[\s;&|]+')).where((w) => w.isNotEmpty);
+  final paths = <String>[];
+  String? previous;
+  for (final w in words) {
+    final excluded = previous == '-x' || previous == '--exclude-tags';
+    final tags = excluded ? w : w.replaceFirst('--exclude-tags=', '');
+    if ((excluded || tags != w) && tags.split(',').contains('golden')) {
+      return false;
+    }
+    if (!w.startsWith('-') && !_valueOptions.contains(previous) && !excluded) {
+      paths.add(w);
+    }
+    previous = w;
+  }
+  return paths.isEmpty ||
+      paths.any((path) => path == 'test' || path.startsWith('test/goldens'));
 }
 
 /// A chain is run wholly by agents or wholly by hand.

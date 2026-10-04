@@ -126,7 +126,8 @@ void main() {
     expect(await f.git(['status', '--porcelain']), isEmpty);
   });
 
-  test('a merged chain\'s issue and PR cards move to Done', () async {
+  test('a merged chain\'s issue card moves to Done; its PR stays off the '
+      'board', () async {
     await mergeChain01();
     prs(lower: 'MERGED');
     gh.issuesByTitle['[topic] Chain 01'] = const Issue(11, 'u', 'OPEN');
@@ -135,7 +136,7 @@ void main() {
     await restackTopic(board: board);
 
     expect(board.statuses[11], BoardStatus.done);
-    expect(board.statuses[1], BoardStatus.done);
+    expect(board.statuses.containsKey(1), isFalse);
     expect(board.statuses.containsKey(2), isFalse);
   });
 

@@ -58,7 +58,7 @@ Future<bool> linkPr(
   return true;
 }
 
-/// The status a chain's issue and PR show on the board, from the PR: Ready
+/// The status a chain's issue shows on the board, from its PR: Ready
 /// until it runs, In progress while a draft, In review once ready, Done once
 /// merged. A closed issue without a merged PR is Done too.
 BoardStatus chainStatus(PullRequest? pr, {bool issueOpen = true}) {
@@ -74,23 +74,6 @@ Future<bool> setCard(Board? board, int number, BoardStatus status) async {
   if (board == null || await board.status(number) == status) return false;
   await board.setStatus(number, status);
   return true;
-}
-
-/// The feature issue's card and, when it is open or merged, the feature PR's
-/// card show [status].
-Future<void> setFeatureStatus(
-  GitHub gh,
-  Board? board,
-  String topic,
-  int feature,
-  BoardStatus status,
-) async {
-  if (board == null) return;
-  await board.setStatus(feature, status);
-  final pr = await gh.findPr(head: featureBranch(topic), base: 'dev');
-  if (pr != null && pr.state != 'CLOSED') {
-    await setCard(board, pr.number, status);
-  }
 }
 
 /// Closes the milestone titled [title] once every issue in it is closed;
@@ -151,7 +134,7 @@ Future<bool> syncChecklist(GitHub gh, int issue, Set<String> done) async {
 }
 
 /// Brings one chain's issue and PR in line: sub-issue of [feature], blocked
-/// by [blocker], the [milestone], PR linked to the issue, both cards at the
+/// by [blocker], PR linked to the issue, both cards at the
 /// PR's status, the [slot] and [priority] on the issue, the checklist ticked
 /// to [done]. Returns one line per change.
 Future<List<String>> syncChain(
@@ -161,7 +144,6 @@ Future<List<String>> syncChain(
   required int feature,
   required Issue issue,
   required PullRequest? pr,
-  int? milestone,
   int? blocker,
   ChainSlot? slot,
   String? priority,
@@ -170,10 +152,6 @@ Future<List<String>> syncChain(
   final lines = <String>[];
   final n = issue.number;
   await gh.addSubIssue(feature, n);
-  if (milestone != null && issue.milestoneNumber != milestone) {
-    await gh.setMilestone(n, milestone);
-    lines.add('chain $tag: #$n milestoned');
-  }
   if (blocker != null &&
       !(await gh.blockedBy(n)).any((b) => b.number == blocker)) {
     await gh.addBlockedBy(n, blocker);
@@ -191,14 +169,10 @@ Future<List<String>> syncChain(
         'unlinked — link #$n by hand in its Development panel',
       );
     }
-    if (milestone != null) await gh.setMilestone(pr.number, milestone);
   }
   final status = chainStatus(pr, issueOpen: issue.open);
   if (await setCard(board, n, status)) {
     lines.add('chain $tag: #$n → ${status.name}');
-  }
-  if (pr != null && await setCard(board, pr.number, status)) {
-    lines.add('chain $tag: ${pr.url} → ${status.name}');
   }
   if (board != null && (slot != null || priority != null)) {
     await board.setFields(
@@ -312,7 +286,6 @@ Future<GateResult> ghSync(
   await board?.ensureReady();
   final repo = Repo(ws);
   await repo.fetch();
-  final milestone = (await gh.issue(feature)).milestoneNumber;
   final (slots, priority) = await chainFields(board, plan, feature, config);
   final lines = <String>[];
   void report(String line) {
@@ -338,7 +311,6 @@ Future<GateResult> ghSync(
       feature: feature,
       issue: issue,
       pr: pr,
-      milestone: milestone,
       blocker: blocker,
       slot: slots?[i],
       priority: priority,
@@ -355,11 +327,6 @@ Future<GateResult> ghSync(
   final pr = await gh.findPr(head: featureBranch(topic), base: 'dev');
   if (pr != null) {
     if (await linkPr(gh, pr, feature)) report('${pr.url} linked to #$feature');
-    if (milestone != null) await gh.setMilestone(pr.number, milestone);
-    final status = pr.merged ? BoardStatus.done : await board?.status(feature);
-    if (status != null && await setCard(board, pr.number, status)) {
-      report('${pr.url} → ${status.name}');
-    }
   }
   return GateResult(
     'gh-sync',

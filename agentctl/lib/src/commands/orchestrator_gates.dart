@@ -184,7 +184,7 @@ Future<GateResult> workspaceGate(Workspace ws, String name, String base) async {
     if (!r.ok) details[check] = tail(r.output, check == 'test' ? 120 : 60);
   }
 
-  await run('test', ws.run('just', ['test']));
+  await run('test', ws.runWithEnv('just', ['test'], env: gateTestEnv));
   await run('lint', ws.run('just', ['lint']));
   await run(
     'format',

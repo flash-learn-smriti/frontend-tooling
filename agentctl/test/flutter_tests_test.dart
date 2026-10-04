@@ -2,7 +2,10 @@ import 'dart:convert';
 
 import 'package:agentctl/src/flutter_tests.dart';
 import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
+
+import '_recording_shell.dart';
 
 String _events(List<Map<String, Object?>> events) =>
     events.map(jsonEncode).join('\n');
@@ -98,10 +101,48 @@ void main() {
     expect(run.loadErrors.single, contains('searchCards'));
   });
 
+  test('a case named "loading …" is a test, not a load error', () {
+    final run = TestRun.parse(
+      ProcResult(
+        1,
+        _events([
+          {
+            'type': 'testStart',
+            'test': {
+              'id': 1,
+              'name': 'loading swaps to the options in one frame',
+              'suiteID': 0,
+            },
+          },
+          {'type': 'error', 'testID': 1, 'error': 'Expected: false'},
+          {
+            'type': 'testDone',
+            'testID': 1,
+            'result': 'failure',
+            'hidden': false,
+          },
+        ]),
+        '',
+      ),
+    );
+    expect(run.compiled, isTrue);
+    expect(
+      run.failing.single.name,
+      'loading swaps to the options in one frame',
+    );
+  });
+
   test('matches a case by exact name or after its group prefix', () {
     final t = TestOutcome('SearchCards returns titles', 'f');
     expect(t.matches('returns titles'), isTrue);
     expect(t.matches('SearchCards returns titles'), isTrue);
     expect(t.matches('itles'), isFalse);
+  });
+
+  test('runs with CI=false so the Linux goldens are checked too', () async {
+    final shell = RecordingShell();
+    await runFlutterTests(Workspace('/ws', shell), 'packages/x');
+    expect(shell.calls.single.$1, 'flutter');
+    expect(shell.envs.single, {'CI': 'false'});
   });
 }

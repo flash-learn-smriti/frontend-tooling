@@ -157,7 +157,6 @@ Future<List<String>> restack(
       );
     }
     if (issue != null) await setCard(board, issue.number, BoardStatus.done);
-    await setCard(board, pr.number, BoardStatus.done);
   }
   return lines;
 }
@@ -213,7 +212,7 @@ Future<void> finishStack(
   }
   final feature = featureIssueNumber(ws.read(plan.requirements));
   if (feature == null) return;
-  await setFeatureStatus(gh, board, plan.topic, feature, BoardStatus.inReview);
+  await board?.setStatus(feature, BoardStatus.inReview);
   await commentDrift(ws, plan, gh, feature);
 }
 

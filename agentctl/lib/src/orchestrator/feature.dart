@@ -368,7 +368,6 @@ Future<GateResult> publishPlan(
     branch,
   );
   final chainLines = <String>[];
-  final milestone = (await gh.issue(feature)).milestoneNumber;
   int? previousChainIssue;
   // Before the feature's own fields move: chains start on its Start date.
   final (slots, priority) = await chainFields(board, plan, feature, config);
@@ -385,7 +384,6 @@ Future<GateResult> publishPlan(
       feature: feature,
       issue: issue,
       pr: await gh.findPr(head: chainBranch(topic, c.tag)),
-      milestone: milestone,
       blocker: previousChainIssue,
       slot: slots?[i],
       priority: priority,
@@ -418,11 +416,10 @@ Future<GateResult> publishPlan(
   } else {
     await gh.editPr(pr.number, body: body);
   }
-  if (milestone != null) await gh.setMilestone(pr.number, milestone);
   if (await linkPr(gh, pr, feature)) say('✔ ${pr.url} linked to #$feature');
 
   if (board != null) {
-    await setFeatureStatus(gh, board, topic, feature, BoardStatus.ready);
+    await board.setStatus(feature, BoardStatus.ready);
     if (plannedDays != null) {
       final today = DateTime.now();
       final existing = await board.startDate(feature);
@@ -706,8 +703,6 @@ Future<GateResult> featureFinish(
       await gh.closeIssue(issue.number, comment: 'Shipped in ${pr.url}.');
     }
     if (issue != null) await setCard(board, issue.number, BoardStatus.done);
-    final chainPr = await gh.findPr(head: chainBranch(topic, c));
-    if (chainPr != null) await setCard(board, chainPr.number, BoardStatus.done);
   }
   if (plan != null) {
     final feature = featureIssueNumber(wtWs.read(plan.requirements));
@@ -716,7 +711,7 @@ Future<GateResult> featureFinish(
       if (issue.open) {
         await gh.closeIssue(feature, comment: 'Shipped in ${pr.url}.');
       }
-      await setFeatureStatus(gh, board, topic, feature, BoardStatus.done);
+      await board?.setStatus(feature, BoardStatus.done);
       if (await closeMilestoneIfDone(gh, issue.milestone)) {
         say('✔ closed milestone "${issue.milestone}": every issue in it is');
       }

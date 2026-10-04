@@ -243,7 +243,7 @@ void main() {
     Future<GateResult> sync() =>
         ghSync(f.ws, 'topic', gh, (_) {}, board: board, config: _config);
 
-    test('links, nests, blocks and milestones every chain', () async {
+    test('links, nests and blocks every chain', () async {
       final r = await sync();
 
       expect(r.ok, isTrue);
@@ -251,22 +251,27 @@ void main() {
       expect(gh.blockedByLinks, {
         12: {11},
       });
-      expect(gh.issues[11]!.milestoneNumber, 3);
-      expect(gh.issues[12]!.milestoneNumber, 3);
-      expect(gh.events, contains('setMilestone 1 3'));
       expect(gh.prs['feat-topic--01']!.linkedIssues, [11]);
       expect(gh.prs['feat-topic--01']!.base, 'feat-topic');
       expect(gh.prs['feat-topic']!.linkedIssues, [7]);
     });
 
-    test('puts chain issues and PRs on the board at their PR\'s status, and '
-        'the feature PR at the feature issue\'s', () async {
+    test('keeps chain issues and every PR out of the milestone', () async {
+      await sync();
+
+      expect(gh.issues[11]!.milestoneNumber, isNull);
+      expect(gh.issues[12]!.milestoneNumber, isNull);
+      expect(gh.events.where((e) => e.startsWith('setMilestone')), isEmpty);
+    });
+
+    test('puts chain issues on the board at their PR\'s status and leaves '
+        'every PR off it', () async {
       await sync();
 
       expect(board.statuses[11], BoardStatus.inReview);
-      expect(board.statuses[1], BoardStatus.inReview);
       expect(board.statuses[12], BoardStatus.ready);
-      expect(board.statuses[20], BoardStatus.inProgress);
+      expect(board.statuses.containsKey(1), isFalse);
+      expect(board.statuses.containsKey(20), isFalse);
     });
 
     test(
@@ -301,10 +306,7 @@ void main() {
       final r = await sync();
 
       expect(r.summary, 'GitHub is in sync');
-      expect(
-        gh.events.skip(events).where((e) => !e.startsWith('setMilestone')),
-        isEmpty,
-      );
+      expect(gh.events.skip(events), isEmpty);
       expect(
         board.events.where((e) => e.startsWith('setStatus')).length,
         boardEvents,

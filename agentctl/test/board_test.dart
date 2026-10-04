@@ -305,13 +305,13 @@ void main() {
     );
   });
 
-  test('the item query reads a PR\'s project items as well as an '
-      'issue\'s', () async {
+  test('the item query reads only an issue\'s project items: PRs never go '
+      'on the board', () async {
     final shell = _shell(status: 'Ready');
     await GhBoard(shell, '/w', _config).status(7);
     final query = shell.calls.firstWhere((c) => c.has('projectItems')).query;
     expect(query, contains('... on Issue'));
-    expect(query, contains('... on PullRequest'));
+    expect(query, isNot(contains('PullRequest')));
   });
 
   test('setFields writes priority, size, estimate and both dates', () async {

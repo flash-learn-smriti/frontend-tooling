@@ -61,6 +61,10 @@ class Step {
   String get commit => _string('commit');
   String get stubs => _string('stubs');
 
+  /// Whether red expects `tdd-stub` throws: a `stubs:` block that says
+  /// `not a tdd-stub` declares signature-only changes the body keeps working.
+  bool get stubsThrow => stubs.isNotEmpty && !stubs.contains('not a tdd-stub');
+
   /// Who runs the step: `agent` (default) or `human` (an interactive session).
   String get runner {
     final v = _string('runner');

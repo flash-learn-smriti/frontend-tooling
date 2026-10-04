@@ -71,7 +71,7 @@ layers. Three of the four change the workflow's own protected files (`tool/`, `.
    - Tests that pin existing behaviour run as `tdd: characterize`: they must pass at red, and a failing one halts for you.
 3. **Long term planning**: Adopt support for GitHub projects and milestones. Create a separate long term planner which guides the projects long term goals. Basically this long term planner will take in more vague requirements and then help the project owner plan features. The workflow will broaden: 
        - Milestones encompass multiple related features and is more vague about implementation details. For example: app settings page.
-       - Features are specific. For example: import/export mechanism in settings, color scheme editing mechanism in settings, profile section in settings, etc. Each of these get a `feat` branch merge into dev. Each of the PRs are tied to the milestone.
+       - Features are specific. For example: import/export mechanism in settings, color scheme editing mechanism in settings, profile section in settings, etc. Each of these get a `feat` branch merge into dev. Only the feature issues are tied to the milestone.
        - Features are planned through GitHub projects for teams to view. Agents can assign what is a draft (the feature planning started. user is writing requirements), ready (user finalized plan with claude opus), in progress (orchestrator working on feature), review (orchestrator done with feature chain awaiting review), and finally done (PR merged).
    - `/plan-milestone` writes `docs/milestones/<slug>.md`; `just publish-milestone` creates the milestone, feature issues, "blocked by" dependencies and board items with Priority, Size, Estimate and dates.
    - Dependencies between features are enforced by `feature-start`; chain order is mirrored as "blocked by" links between chain sub-issues.
@@ -121,8 +121,8 @@ layers. Three of the four change the workflow's own protected files (`tool/`, `.
 - **A24** — Given #n is blocked by open #m, when `feature-start ISSUE=n` runs, then it refuses, lists #m and creates no worktree; with `FORCE=1` it proceeds and records "forced past #m" in the requirements metadata.
 - **A25** — Given #n has milestone M and a brief, when `feature-start` runs, then Overview holds the brief, the `**Milestone**` row reads M and the card is Draft.
 - **A26** — Given #n has no milestone, when `feature-start` runs, then the `**Milestone**` row reads `—` and no milestone is set anywhere.
-- **A27** — When `publish-plan` runs, then the card is Ready and the feature PR and chain sub-issues carry the milestone.
-- **A28** — When a chain preflight opens its PR, then the PR carries the milestone and the card is In progress.
+- **A27** — When `publish-plan` runs, then the card is Ready; the milestone stays on the feature issue alone — the feature PR and chain sub-issues never get it, so its progress counts features.
+- **A28** — When a chain preflight opens its PR, then the PR gets no milestone and the card is In progress.
 - **A29** — Given another chain is not yet ready, when a chain's wrap-up runs, then the card stays In progress; when the last unready chain wraps up, the card is In review.
 - **A50** — Given the main checkout is not on `dev`, or has uncommitted changes other than the milestone note, when `publish-milestone` runs, then it refuses before any commit or GitHub call.
 - **A30** — When `feature-finish` runs, then the card is Done; if the issue is not on the board, any status write adds it first.
