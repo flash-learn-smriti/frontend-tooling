@@ -5,7 +5,11 @@ library;
 
 const trailerPrefix = 'Agent-';
 
-/// Keys in the order they are written.
+/// The co-author line every orchestrator commit ends with.
+const trailer = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>';
+
+/// Keys in the order they are written. Nothing writes `Goal` any more; it
+/// stays so the history of format-1 chains still parses.
 const trailerKeys = [
   'Topic',
   'Chain',
@@ -16,9 +20,12 @@ const trailerKeys = [
   'Finding',
   'Attempt',
   'Rung',
+  'Override',
 ];
 
-/// Phases a commit can record. `human` is an operator's fix after a halt.
+/// Phases a commit can record. `human` is an operator's fix after a halt;
+/// `goal` and `review-pin` only appear in the history of older chains;
+/// `review-defer` marks a review finding left to the reviewer.
 const phases = {
   'plan',
   'start',
@@ -33,6 +40,7 @@ const phases = {
   'chain-gate',
   'review-pin',
   'review-fix',
+  'review-defer',
   'review',
   'wrapup',
   'human',
@@ -69,7 +77,6 @@ class TrailerCommit {
   String? get topic => trailers['Topic'];
   String? get chain => trailers['Chain'];
   String? get step => trailers['Step'];
-  String? get goal => trailers['Goal'];
   String? get phase => trailers['Phase'];
   String? get review => trailers['Review'];
   String? get finding => trailers['Finding'];

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'dart_source.dart' show stubMarker;
 import 'shell.dart';
 import 'workspace.dart';
 
@@ -53,11 +54,14 @@ class TestRun {
           final name = '${test['name']}';
           final outcome = TestOutcome(name, suites[test['suiteID']] ?? '');
           (_isLoadEntry(name) ? loading : byId)[test['id']! as int] = outcome;
-        case 'error':
+        case 'error' || 'print':
+          final isPrint = decoded['type'] == 'print';
+          final message = '${isPrint ? decoded['message'] : decoded['error']}';
+          // A widget test's `error` only says to see the log above: the cause
+          // is the framework's exception report, printed before it.
+          if (isPrint && !message.startsWith(_exceptionReport)) break;
           final id = decoded['testID'] as int?;
-          final t = byId[id] ?? loading[id];
-          final message = '${decoded['error']}';
-          t?.errors.add(
+          (byId[id] ?? loading[id])?.errors.add(
             message.length > 600 ? '${message.substring(0, 600)}…' : message,
           );
         case 'testDone':
@@ -107,6 +111,108 @@ class TestRun {
       .where((t) => t.matches(caseName) && file.endsWith(_suffix(t.file, dir)));
 }
 
+/// Why a test case failed, judged from its error message alone.
+enum FailureKind {
+  /// The stub the test-writer left threw: the failure red wants.
+  stub,
+
+  /// The test's own setup broke before it reached the behaviour.
+  harness,
+
+  /// An expectation or a mock verification failed.
+  assertion,
+
+  /// None of the above; red accepts it and reports it for tuning.
+  unknown,
+}
+
+/// A message that means the test's setup, not its subject, failed, and what
+/// fixes it. One line here is one pattern.
+final List<({RegExp pattern, String hint})> harnessErrorPatterns = [
+  (
+    pattern: RegExp(r'registerFallbackValue|Bad state: A test tried to use'),
+    hint:
+        "register the fallback in the package's test/flutter_test_config.dart",
+  ),
+  (
+    pattern: RegExp(
+      r"MissingStubError|No stub was found|type 'Null' is not a subtype",
+    ),
+    hint: 'stub the mocked call',
+  ),
+  (
+    pattern: RegExp(r'is not registered inside GetIt'),
+    hint: 'register it in setUp',
+  ),
+  (
+    pattern: RegExp(r'No (Material)?Localizations( widget)? found'),
+    hint: 'add the localization delegates',
+  ),
+  (
+    pattern: RegExp(
+      r'No Material widget found|No Directionality widget|No MediaQuery',
+    ),
+    hint: 'wrap it in the app harness',
+  ),
+  (
+    pattern: RegExp(
+      r'ThemeExtension.*\bnull\b|Null check operator used on a null value',
+      dotAll: true,
+    ),
+    hint: 'add the theme extensions the widget reads',
+  ),
+  (
+    pattern: RegExp(
+      r'ProviderNotFoundException|BlocProvider\.of\(\) called with a context',
+    ),
+    hint: 'provide the bloc',
+  ),
+  (
+    pattern: RegExp(r'pumpAndSettle timed out|Test timed out|TimeoutException'),
+    hint: 'a timer or animation is still pending; pump a fixed duration',
+  ),
+  (
+    pattern: RegExp(r'A Timer is still pending'),
+    hint: 'cancel the timer or pump past it before the test ends',
+  ),
+  (
+    pattern: RegExp(r'LateInitializationError'),
+    hint: 'initialise the late field in setUp',
+  ),
+];
+
+final _assertion = RegExp(
+  r'Expected:|Actual:|Which:|No matching calls|was not called|TestFailure',
+);
+
+/// First match wins: the stub marker, then the setup patterns, then the
+/// assertion phrases.
+FailureKind failureKind(String error) {
+  if (error.contains(stubMarker)) return FailureKind.stub;
+  if (harnessHint(error) != null) return FailureKind.harness;
+  if (_assertion.hasMatch(error)) return FailureKind.assertion;
+  return FailureKind.unknown;
+}
+
+/// The fix for the setup error [error] shows, or null when it is none.
+String? harnessHint(String error) => harnessError(error)?.hint;
+
+/// The setup error [error] shows: the fix, and the line that matched (the
+/// first line, when the pattern spans several); null when it is none.
+({String hint, String line})? harnessError(String error) {
+  for (final (:pattern, :hint) in harnessErrorPatterns) {
+    if (!pattern.hasMatch(error)) continue;
+    final lines = error.split('\n');
+    return (
+      hint: hint,
+      line: lines.firstWhere(pattern.hasMatch, orElse: () => lines.first),
+    );
+  }
+  return null;
+}
+
+const _exceptionReport = '══╡ EXCEPTION CAUGHT';
+
 /// The runner's synthetic `loading <file>.dart` entry, not a user case
 /// whose name merely starts with "loading ".
 bool _isLoadEntry(String name) =>
@@ -131,10 +237,35 @@ Future<TestRun> runFlutterTests(
   Workspace ws,
   String packageDir, [
   List<String> files = const [],
-]) async {
+]) => _flutterTest(ws, packageDir, files, timeout: '60s');
+
+/// Runs every test of the package at [packageDir] as a developer's `flutter
+/// test` does, with the runner's own per-test timeout. With [coverage] the
+/// run also writes the package's `coverage/lcov.info`.
+Future<TestRun> runPackageTests(
+  Workspace ws,
+  String packageDir, {
+  bool coverage = false,
+}) => _flutterTest(ws, packageDir, const [], coverage: coverage);
+
+Future<TestRun> _flutterTest(
+  Workspace ws,
+  String packageDir,
+  List<String> files, {
+  String? timeout,
+  bool coverage = false,
+}) async {
   final r = await ws.runWithEnv(
     'flutter',
-    ['test', '--no-pub', '--reporter', 'json', '--timeout', '60s', ...files],
+    [
+      'test',
+      '--no-pub',
+      '--reporter',
+      'json',
+      if (timeout != null) ...['--timeout', timeout],
+      if (coverage) '--coverage',
+      ...files,
+    ],
     cwd: packageDir,
     env: gateTestEnv,
   );

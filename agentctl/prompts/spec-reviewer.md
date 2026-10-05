@@ -21,5 +21,6 @@ Report only **blocking** problems:
 No style, naming or convention findings — stage 2 covers those. Each finding: `title`, `file`
 and `line` (a line the chain changed, on the new side), `category` (`spec` or `correctness`),
 `package` (e.g. `packages/feature_deck`), `body` (the claim, the evidence quoted from the code,
-and the fix) and `spec_ref` (the Decision, example or step line). An empty list is a valid
-answer; don't hunt for gaps.
+and the fix) and `spec_ref` (the Decision, example or step line). Fill `remove_tests` only when
+the fix is to delete or rename those tests (their names as declared, or their file paths);
+otherwise leave it empty. An empty list is a valid answer; don't hunt for gaps.

@@ -12,7 +12,7 @@ related:
 ---
 # Agentic Workflow
 
-Design of the frontend agent workflow: what it must guarantee, how a feature moves from a spec to a merged PR, and which mechanism enforces each rule. This note is the hub; the detail lives in the notes listed under [[#Where to read next]]. It replaces the `/run-chain` Workflow-tool design, now kept in [[planning_v1]] until `feat/refactor_keyboard_shortcut` is done. The orchestrator is built (see [[#Implementation]]); [[planning]] is the agents' short version of this design, and [[feature_runbook]] is the step-by-step you follow.
+Design of the frontend agent workflow: what it must guarantee, how a feature moves from a spec to a merged PR, and which mechanism enforces each rule. This note is the hub; the detail lives in the notes listed under [[#Where to read next]]. The orchestrator is built (see [[#Implementation]]); [[planning]] is the agents' short version of this design, and [[feature_runbook]] is the step-by-step you follow.
 
 Decisions W1 onward are in [[workflow_decisions]]. The ones with source **P** came from the design session and were never answered explicitly, so audit them.
 
@@ -45,7 +45,7 @@ flowchart LR
     r1 --- m2["hooks + sandbox"]
     r2 --- m3["red → green → polish → check<br/>diff coverage · two-stage review"]
     r2 --- m1
-    r3 --- m4["escalation ladder<br/>same-session retries"]
+    r3 --- m4["escalation ladder<br/>fresh retries · token budgets"]
     r3 --- m5["no agent to run a script"]
     r4 --- m6["templates · docs-check<br/>lessons log"]
     r5 --- m7["git trailers per phase<br/>ledger · session resume"]
@@ -67,7 +67,7 @@ flowchart TD
     spec["<b>you</b> · fill requirements.md<br/>inside the worktree"]
     plan["<b>you + Opus</b> · /plan-feature #lt;topic#gt;<br/>inside the worktree; interactive"]
     publish["<b>script</b> · just publish-plan TOPIC=#lt;topic#gt;<br/>board → Ready · commit plan, chain sub-issues, draft PR → dev"]
-    chain["<b>script</b> · just feature-run TOPIC=#lt;topic#gt;<br/>board → In progress, then In review with the last chain (actuals, drift report, feature PR ready)<br/>every chain in order, each on the previous chain's PR:<br/>preflight → goals → chain gate → bench → review → wrap-up"]
+    chain["<b>script</b> · just feature-run TOPIC=#lt;topic#gt;<br/>board → In progress, then In review with the last chain (actuals, drift report, feature PR ready)<br/>every chain in order, each on the previous chain's PR:<br/>preflight → steps → chain gate → bench → review → wrap-up"]
     review["<b>you</b> · review the chain PRs while it runs<br/>fix comments by hand on the chain branch"]
     merge["<b>you</b> · merge the chain PRs, bottom-up<br/>with a merge commit (acceptance)"]
     restack["<b>script</b> · just restack TOPIC=#lt;topic#gt;<br/>retarget and merge the chains above"]
@@ -116,14 +116,14 @@ flowchart LR
 
 | Note | What it covers |
 | --- | --- |
-| [[workflow_terminology]] | feature, chain, goal, step, phase, gate, rung; a worked example |
+| [[workflow_terminology]] | feature, chain, step, phase, gate, rung; a worked example |
 | [[workflow_git_and_github]] | branches, worktrees, labels, issue and PR bodies |
-| [[workflow_chain_run]] | preflight, the per-step phases, disputes, goal gate, review, wrap-up |
+| [[workflow_chain_run]] | preflight, the per-step phases, disputes, chain gate, review, wrap-up |
 | [[workflow_roles_and_models]] | every agent role, its model, and the escalation ladder |
 | [[workflow_resumability]] | git trailers, the ledger, interruption handling, rollback |
 | [[workflow_enforcement]] | hooks, permissions and the two sandboxes |
 | [[workflow_reporting_and_docs]] | cost reporting, templates, lessons log, plan format |
-| [[workflow_sandbox_findings]] | verified probe results (findings 1–24) and the sandbox baseline |
+| [[workflow_sandbox_findings]] | verified probe results (findings 1–25) and the sandbox baseline |
 | [[workflow_not_included]] | ideas rejected or deferred, and what was adopted from others |
 
 ## Implementation
@@ -135,17 +135,10 @@ flowchart LR
 | Trailers, ledger, state paths | `trailers.dart`, `ledger.dart`, `paths.dart` |
 | `claude -p` launcher, roles, ladder | `claude.dart`, `roles.dart`; role prompts in `tool/agentctl/prompts/` |
 | Briefs and PR bodies | `briefs.dart`, `pr_body.dart`, templates in `tool/agentctl/templates/` |
-| Gates | `tool/agentctl/lib/src/commands/` (`red`, `green`, `polish`, `orchestrator_gates.dart`: `check`, `goal`, `chain-gate`, `pin`, `pkg-green`, `quick`), `diff_coverage.dart` |
-| Agent sandbox and hooks | `agent_settings.dart`; `tool/agentctl/hooks/{session_start,pre_bash,pre_edit,post_edit}.sh` |
-| Gate sandbox | `tool/agentctl/sandbox/run.sh` |
+| Gates | `tool/agentctl/lib/src/commands/` (`red`, `green`, `polish`, `orchestrator_gates.dart`: `check`, `chain-gate`, `quick`), `diff_coverage.dart` |
+| Agent sandbox and hooks | `agent_settings.dart`; `tool/agentctl/hooks/{session_start,pre_bash,pre_edit,pre_read,post_edit}.sh`, run from the `HEAD` snapshot `snapshotTooling` (`entry.dart`) writes |
+| Gate sandbox | `tool/agentctl/sandbox/run.sh`, run from the same snapshot; `Repo.protectedChanges` and `pinGitDir` (`repo.dart`, `entry.dart`) |
 | Goldens and benchmarks | `snap.dart`, `bench.dart` in `tool/agentctl/lib/src/commands/`; helpers in `packages/test_support`; reference goldens in `packages/design/test/goldens/`; `just goldens`, `just bench`, `just bench-baseline` |
 | GitHub | `github.dart` (`gh` CLI) |
-| Docs vault check | `docs_check.dart` in `tool/agentctl/lib/src/commands/`; `just docs-check`; also run by the goal and chain gates |
+| Docs vault check | `docs_check.dart` in `tool/agentctl/lib/src/commands/`; `just docs-check`; also run by the chain gate |
 | Tests | `tool/agentctl/test/` — `just agentctl-test`; the orchestrator runs end to end against fake agents, gates and GitHub |
-
-## Migration
-
-- `feat/refactor_keyboard_shortcut` **finishes on the old workflow** (`/run-chain`, Workflow tool, Haiku runner), documented in [[planning_v1]]. Its gates keep working: red and green find the red commit by trailer or by the old tag.
-- Done: [[planning]] rewritten, `/plan-feature` and `plan-critic` updated for goals, `forbid:` and the worktree.
-- After that feature: retire `.claude/workflows/run-chain.js`, the `runner`, `step-checker`, `reviewer` agents, [[planning_v1]], the old hooks (`guard_paths.sh`, `deny_git_writes.sh`, `runner_only_agentctl.sh`) and the old-only commands (`preflight`, `commit`, `chain`, `coverage`).
-- Before the first run: install and log in to `gh`; add `*-wk-*/` to `smriti-mono/.gitignore`.

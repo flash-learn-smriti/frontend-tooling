@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import '../result.dart';
 import '../shell.dart';
+import 'retry.dart';
+import 'state_file.dart';
 
 class PullRequest {
   const PullRequest(
@@ -11,6 +14,7 @@ class PullRequest {
     this.state, {
     this.isDraft = false,
     this.base = '',
+    this.head = '',
     this.headOid = '',
     this.body = '',
     this.linkedIssues = const [],
@@ -25,6 +29,9 @@ class PullRequest {
 
   /// `baseRefName`: the branch the PR targets.
   final String base;
+
+  /// `headRefName`: the PR's branch; empty when the query did not ask.
+  final String head;
 
   /// `headRefOid`: the commit the PR's branch points at.
   final String headOid;
@@ -94,6 +101,11 @@ class ReviewComment {
 /// GitHub; agents have no `gh` and no network route to it.
 abstract interface class GitHub {
   Future<PullRequest?> findPr({required String head, String? base});
+
+  /// One query for every PR whose head branch starts with [headPrefix], keyed
+  /// by head branch; an open or merged PR wins over a closed one of the same
+  /// branch.
+  Future<Map<String, PullRequest>> findPrs({required String headPrefix});
   Future<PullRequest> createPr({
     required String head,
     required String base,
@@ -118,6 +130,13 @@ abstract interface class GitHub {
   /// A `COMMENT` review; comments GitHub rejects (a line outside the diff)
   /// are folded into the review body instead.
   Future<void> review(int number, String body, List<ReviewComment> comments);
+
+  /// The bodies of the inline comments on PR [number]'s diff.
+  Future<List<String>> reviewComments(int number);
+
+  /// A reply under the inline comment of review finding [id] on PR [number]
+  /// (the one whose body starts `**<id> ·`); a PR comment when none shows.
+  Future<void> replyToFinding(int number, String id, String body);
 
   Future<Issue?> findIssue(String titlePrefix);
   Future<Issue> createIssue({
@@ -152,42 +171,106 @@ abstract interface class GitHub {
 }
 
 /// Runs `gh`; a literal `@INPUT` arg is replaced by a temp file holding
-/// [input]. A failure throws [GateError]; returns trimmed stdout.
+/// [input]. A failure throws [GateError], [GateError.transient] when the
+/// output reads like a network or GitHub outage; with a [retry] such a failure
+/// is tried again until its budget is spent ([InfraFailure]). Returns trimmed
+/// stdout.
 Future<String> runGh(
   Shell shell,
   String cwd,
   List<String> args, {
   String? input,
-}) async {
-  final ProcResult r;
-  if (input == null) {
-    r = await shell.run('gh', args, cwd: cwd);
-  } else {
-    final file = File(
-      '${Directory.systemTemp.createTempSync('agentctl_gh_').path}/in',
-    )..writeAsStringSync(input);
-    try {
-      r = await shell.run('gh', [
-        ...args.map((a) => a == '@INPUT' ? file.path : a),
-      ], cwd: cwd);
-    } finally {
-      file.parent.deleteSync(recursive: true);
+  InfraRetry? retry,
+}) {
+  Future<String> once() async {
+    final ProcResult r;
+    if (input == null) {
+      r = await shell.run('gh', args, cwd: cwd);
+    } else {
+      final inputPath =
+          '${Directory.systemTemp.createTempSync('agentctl_gh_').path}/in';
+      writeAtomic(inputPath, input);
+      final file = File(inputPath);
+      try {
+        r = await shell.run('gh', [
+          ...args.map((a) => a == '@INPUT' ? file.path : a),
+        ], cwd: cwd);
+      } finally {
+        file.parent.deleteSync(recursive: true);
+      }
     }
+    if (!r.ok) {
+      throw GateError(
+        'gh ${args.take(3).join(' ')} failed: ${r.output}',
+        // The output only: an issue number in args may look like a 502.
+        transient: transientText(r.output),
+      );
+    }
+    return r.stdout.trim();
   }
-  if (!r.ok) {
-    throw GateError('gh ${args.take(3).join(' ')} failed: ${r.output}');
-  }
-  return r.stdout.trim();
+
+  return retry == null
+      ? once()
+      : retry.run('gh ${args.take(3).join(' ')}', once);
 }
 
+typedef _Gh = Future<String> Function(List<String> args, {String? input});
+
 class GhCli implements GitHub {
-  GhCli(this.shell, this.cwd);
+  /// Every call retries a transient failure under [retry] (30 minutes, real
+  /// sleeps, unless given).
+  GhCli(this.shell, this.cwd, {InfraRetry? retry})
+    : _retry = retry ?? InfraRetry();
 
   final Shell shell;
   final String cwd;
+  final InfraRetry _retry;
 
   Future<String> _gh(List<String> args, {String? input}) =>
+      runGh(shell, cwd, args, input: input, retry: _retry);
+
+  /// One try, for a call inside a [_retry] of its own.
+  Future<String> _once(List<String> args, {String? input}) =>
       runGh(shell, cwd, args, input: input);
+
+  static final _random = Random.secure();
+
+  /// Ends a body that a retry must not post twice: unique per call, so a
+  /// marker found on GitHub is always this call's own earlier try.
+  static String _newMarker() {
+    final nonce = [
+      for (var i = 0; i < 6; i++)
+        _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
+    ].join();
+    return '<!-- agentctl:$nonce -->';
+  }
+
+  /// The `body` of every item `gh api <path>` lists, oldest first.
+  Future<List<String>> _bodies(String path, _Gh run) async => [
+    for (final line in const LineSplitter().convert(
+      await run(['api', path, '--paginate', '--jq', '.[].body | @json']),
+    ))
+      if (line.trim().isNotEmpty) jsonDecode(line) as String,
+  ];
+
+  /// [post] once, then again after a transient failure, unless GitHub already
+  /// holds [marker] in the bodies at [listPath]: the first try got through.
+  Future<void> _postOnce(
+    String what,
+    String marker,
+    String listPath,
+    Future<void> Function() post,
+  ) {
+    var tried = false;
+    return _retry.run(what, () async {
+      if (tried &&
+          (await _bodies(listPath, _once)).any((b) => b.contains(marker))) {
+        return;
+      }
+      tried = true;
+      await post();
+    });
+  }
 
   PullRequest _pr(Map<String, Object?> j) => PullRequest(
     (j['number']! as num).toInt(),
@@ -195,6 +278,7 @@ class GhCli implements GitHub {
     '${j['state']}',
     isDraft: j['isDraft'] == true,
     base: '${j['baseRefName'] ?? ''}',
+    head: '${j['headRefName'] ?? ''}',
     headOid: '${j['headRefOid'] ?? ''}',
     body: '${j['body'] ?? ''}',
     linkedIssues: [
@@ -206,8 +290,15 @@ class GhCli implements GitHub {
   );
 
   @override
-  Future<PullRequest?> findPr({required String head, String? base}) async {
-    final out = await _gh([
+  Future<PullRequest?> findPr({required String head, String? base}) =>
+      _findPr(_gh, head: head, base: base);
+
+  Future<PullRequest?> _findPr(
+    _Gh run, {
+    required String head,
+    String? base,
+  }) async {
+    final out = await run([
       'pr',
       'list',
       '--head',
@@ -231,27 +322,64 @@ class GhCli implements GitHub {
   }
 
   @override
+  Future<Map<String, PullRequest>> findPrs({required String headPrefix}) async {
+    final out = await _gh([
+      'pr',
+      'list',
+      '--search',
+      'head:$headPrefix',
+      '--state',
+      'all',
+      '--limit',
+      '200',
+      '--json',
+      'number,url,state,isDraft,baseRefName,headRefName,headRefOid,body,'
+          'closingIssuesReferences',
+    ]);
+    final found = <String, PullRequest>{};
+    for (final j in (jsonDecode(out) as List).cast<Map<String, Object?>>()) {
+      final pr = _pr(j);
+      // The search matches loosely; the prefix is the contract.
+      if (!pr.head.startsWith(headPrefix)) continue;
+      final known = found[pr.head];
+      if (known == null || (known.state == 'CLOSED' && pr.state != 'CLOSED')) {
+        found[pr.head] = pr;
+      }
+    }
+    return found;
+  }
+
+  @override
   Future<PullRequest> createPr({
     required String head,
     required String base,
     required String title,
     required String body,
     bool draft = true,
-  }) async {
-    await _gh([
-      'pr',
-      'create',
-      '--head',
-      head,
-      '--base',
-      base,
-      '--title',
-      title,
-      '--body-file',
-      '@INPUT',
-      if (draft) '--draft',
-    ], input: body);
-    return (await findPr(head: head, base: base))!;
+  }) {
+    var tried = false;
+    return _retry.run('gh pr create', () async {
+      if (tried) {
+        // The first try may have got through before the connection dropped.
+        final made = await _findPr(_once, head: head, base: base);
+        if (made != null) return made;
+      }
+      tried = true;
+      await _once([
+        'pr',
+        'create',
+        '--head',
+        head,
+        '--base',
+        base,
+        '--title',
+        title,
+        '--body-file',
+        '@INPUT',
+        if (draft) '--draft',
+      ], input: body);
+      return (await _findPr(_once, head: head, base: base))!;
+    });
   }
 
   @override
@@ -296,27 +424,30 @@ class GhCli implements GitHub {
     '.defaultBranchRef.name',
   ]);
 
-  @override
-  Future<void> commentPr(int number, String body) async {
-    await _gh([
-      'pr',
-      'comment',
-      '$number',
-      '--body-file',
-      '@INPUT',
-    ], input: body);
+  /// A PR's conversation comments are its issue's.
+  Future<void> _comment(String kind, int number, String body) {
+    final marker = _newMarker();
+    return _postOnce(
+      'gh $kind comment',
+      marker,
+      'repos/{owner}/{repo}/issues/$number/comments',
+      () => _once([
+        kind,
+        'comment',
+        '$number',
+        '--body-file',
+        '@INPUT',
+      ], input: '${body.trimRight()}\n\n$marker\n'),
+    );
   }
 
   @override
-  Future<void> commentIssue(int number, String body) async {
-    await _gh([
-      'issue',
-      'comment',
-      '$number',
-      '--body-file',
-      '@INPUT',
-    ], input: body);
-  }
+  Future<void> commentPr(int number, String body) =>
+      _comment('pr', number, body);
+
+  @override
+  Future<void> commentIssue(int number, String body) =>
+      _comment('issue', number, body);
 
   @override
   Future<void> review(
@@ -324,26 +455,44 @@ class GhCli implements GitHub {
     String body,
     List<ReviewComment> comments,
   ) async {
-    Future<void> post(String text, List<ReviewComment> inline) => _gh(
-      [
-        'api',
+    Future<void> post(String text, List<ReviewComment> inline) {
+      final marker = _newMarker();
+      return _postOnce(
+        'gh api reviews',
+        marker,
         'repos/{owner}/{repo}/pulls/$number/reviews',
-        '--method',
-        'POST',
-        '--input',
-        '@INPUT',
-      ],
-      input: jsonEncode({
-        'event': 'COMMENT',
-        'body': text,
-        'comments': [
-          for (final c in inline)
-            {'path': c.path, 'line': c.line, 'side': 'RIGHT', 'body': c.body},
-        ],
-      }),
-    );
+        () => _once(
+          [
+            'api',
+            'repos/{owner}/{repo}/pulls/$number/reviews',
+            '--method',
+            'POST',
+            '--input',
+            '@INPUT',
+          ],
+          input: jsonEncode({
+            'event': 'COMMENT',
+            'body': '${text.trimRight()}\n\n$marker',
+            'comments': [
+              for (final c in inline)
+                {
+                  'path': c.path,
+                  'line': c.line,
+                  'side': 'RIGHT',
+                  'body': c.body,
+                },
+            ],
+          }),
+        ),
+      );
+    }
+
     try {
       await post(body, comments);
+    } on InfraFailure {
+      // GitHub is unreachable, not unhappy with a line: folding would only
+      // send the same post again.
+      rethrow;
     } on GateError {
       final folded = [
         body,
@@ -354,8 +503,54 @@ class GhCli implements GitHub {
   }
 
   @override
-  Future<Issue?> findIssue(String titlePrefix) async {
-    final out = await _gh([
+  Future<List<String>> reviewComments(int number) =>
+      _bodies('repos/{owner}/{repo}/pulls/$number/comments', _gh);
+
+  @override
+  Future<void> replyToFinding(int number, String id, String body) async {
+    final path = 'repos/{owner}/{repo}/pulls/$number/comments';
+    // Top-level comments only: a reply quoting the finding is not it.
+    final lines = const LineSplitter().convert(
+      await _gh([
+        'api',
+        path,
+        '--paginate',
+        '--jq',
+        '.[] | select(.in_reply_to_id == null) | [.id, .body] | @json',
+      ]),
+    );
+    int? target;
+    for (final line in lines) {
+      if (line.trim().isEmpty) continue;
+      final [Object? commentId, Object? text] =
+          jsonDecode(line) as List<Object?>;
+      if ('$text'.startsWith('**$id ·')) {
+        target = (commentId! as num).toInt();
+        break;
+      }
+    }
+    if (target == null) return commentPr(number, body);
+    final marker = _newMarker();
+    await _postOnce(
+      'gh api reply',
+      marker,
+      path,
+      () => _once([
+        'api',
+        '$path/$target/replies',
+        '--method',
+        'POST',
+        '--input',
+        '@INPUT',
+      ], input: jsonEncode({'body': '${body.trimRight()}\n\n$marker'})),
+    );
+  }
+
+  @override
+  Future<Issue?> findIssue(String titlePrefix) => _findIssue(_gh, titlePrefix);
+
+  Future<Issue?> _findIssue(_Gh run, String titlePrefix) async {
+    final out = await run([
       'issue',
       'list',
       '--state',
@@ -385,19 +580,26 @@ class GhCli implements GitHub {
     required String body,
     List<String> labels = const [],
     bool assignMe = false,
-  }) async {
-    final url = await _gh([
-      'issue',
-      'create',
-      '--title',
-      title,
-      '--body-file',
-      '@INPUT',
-      for (final l in labels) ...['--label', l],
-      if (assignMe) ...['--assignee', '@me'],
-    ], input: body);
-    final number = int.parse(url.split('/').last);
-    return Issue(number, url, 'OPEN');
+  }) {
+    var tried = false;
+    return _retry.run('gh issue create', () async {
+      if (tried) {
+        final made = await _findIssue(_once, title);
+        if (made != null) return made;
+      }
+      tried = true;
+      final url = await _once([
+        'issue',
+        'create',
+        '--title',
+        title,
+        '--body-file',
+        '@INPUT',
+        for (final l in labels) ...['--label', l],
+        if (assignMe) ...['--assignee', '@me'],
+      ], input: body);
+      return Issue(int.parse(url.split('/').last), url, 'OPEN');
+    });
   }
 
   Issue _issue(Map<String, Object?> j) {
@@ -629,5 +831,13 @@ const workflowLabels = {
   'agent:running': ('1D76DB', 'An agentctl chain run is in progress'),
   'agent:halted': ('D93F0B', 'The chain run halted and needs a human'),
   'agent:ready': ('0E8A16', 'The chain run finished; ready for review'),
+  'agent:deferred': (
+    'C5DEF5',
+    'The chain run left review findings for the human reviewer',
+  ),
+  'agent:overridden': (
+    'FBCA04',
+    'A human replaced a gate verdict in this chain: review it harder',
+  ),
   'spec-defect': ('B60205', 'The plan or requirements are wrong'),
 };

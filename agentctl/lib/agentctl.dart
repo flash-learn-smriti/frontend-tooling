@@ -5,31 +5,36 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'src/commands/agent_tools.dart';
 import 'src/commands/bench.dart';
-import 'src/commands/chain.dart';
-import 'src/commands/commit.dart';
-import 'src/commands/coverage.dart';
+import 'src/commands/deps.dart';
 import 'src/commands/docs_check.dart';
 import 'src/commands/motion_check.dart';
 import 'src/commands/green.dart';
 import 'src/commands/orchestrator_gates.dart';
 import 'src/commands/plan_check.dart';
 import 'src/commands/polish.dart';
-import 'src/commands/preflight.dart';
+import 'src/commands/probe_context.dart';
 import 'src/commands/red.dart';
 import 'src/commands/snap.dart';
 import 'src/commands/spec_docs.dart';
 import 'src/config.dart';
 import 'src/estimates.dart';
+import 'src/gate_cache.dart';
 import 'src/orchestrator/agent_settings.dart';
+import 'src/orchestrator/gate_override.dart';
 import 'src/orchestrator/board.dart';
 import 'src/orchestrator/entry.dart';
 import 'src/orchestrator/feature.dart';
 import 'src/orchestrator/github.dart';
+import 'src/orchestrator/locks.dart';
 import 'src/orchestrator/milestones.dart';
 import 'src/orchestrator/paths.dart';
+import 'src/orchestrator/retry.dart';
 import 'src/orchestrator/roles.dart';
+import 'src/orchestrator/sdk_manifest.dart';
 import 'src/orchestrator/stack.dart';
+import 'src/orchestrator/status.dart';
 import 'src/orchestrator/tracking.dart';
 import 'src/result.dart';
 import 'src/shell.dart';
@@ -44,8 +49,11 @@ Feature lifecycle (docs/workflow/agentic_workflow.md):
   publish-milestone <slug>           commit docs/milestones/<slug>.md to dev, then milestone, issues, board (main checkout)
   feature-start <topic> [issue] [--force]  worktree ../<repo>-wk-<topic> on feat-<topic> from dev
   publish-plan <topic>               commit the plan, chain sub-issues, draft feature PR
-  run-chain <topic> <NN>             one autonomous chain run (resumes where it stopped)
-  feature-run <topic>                run every chain that isn't ready or merged, in order
+  run-chain <topic> <NN> [--retry] [--override=<CC-SS>/<gate> --reason=<text>]
+                                     one autonomous chain run (resumes where it stopped; --retry: run although nothing
+                                     changed since its halt; --override: replace the halted step gate's verdict once)
+  status <topic>                     what the run is doing: agent, gate, sleeping (until when) or DEAD
+  feature-run <topic> [--retry]      run every chain that isn't ready or merged, in order
   restack <topic>                    merge lower chains up the stack after a merge or a hand fix
   gh-sync <topic>                    re-apply issue/PR links, board cards and fields, milestones, checklists
   rollback <topic> <CC-SS> [--yes]   undo a step: reset the chain branch, or a revert PR
@@ -54,6 +62,8 @@ Feature lifecycle (docs/workflow/agentic_workflow.md):
   env-check                          which env keys the bake has — never their values
   dev-env                            a dummy .env.dev from .env.example, unless one exists
   sandbox-settings <role>            print the --settings an agent of <role> launches with
+  probe-context <topic> <step> [--role=implementer] [--model=haiku]
+                                     real claude -p runs (costs tokens): the starting context of each system-prompt variant
 
 Gates (print one JSON object; exit 0 pass, 1 fail, 2 error):
   new-spec <name> [issue]            scaffold docs/specs/<name>/requirements.md
@@ -61,23 +71,22 @@ Gates (print one JSON object; exit 0 pass, 1 fail, 2 error):
   red <topic> <step> [--fix]         tests compile, planned cases exist, ≥1 fails
   green <topic> <step>               planned tests pass untouched, no stubs, verify ok
   snap <topic> <step>                render the step's declared goldens; stable, none undeclared
-  polish <topic> <step> [--verify]   format + fix + analyze (verify: test invariants)
+  polish <topic> <step> [--verify | --then-verify]
+                                     format + fix + analyze (verify: test invariants; then-verify: both in one run)
   check <topic> <step>               cases present, in scope, no forbid:, goldens declared, tests intact
-  goal <topic> <NN> <G> --base=<sha> workspace green + ≥90 % diff coverage since base
-  chain-gate <topic> <NN> --base=<sha>   the same over the whole chain
-  pin <topic> <package> --base=<sha> new failing tests pin a review finding
-  pkg-green <topic> <package> --since=<sha>  package green, tests untouched since sha
-  quick <topic> --since=<sha>        changed packages analyze clean and pass
+  chain-gate <topic> <NN> --base=<sha> [--no-cache]
+                                     workspace green + ≥90 % diff coverage since base; a package that passed on the same inputs is not re-run (AGENT_CACHE_DIR) unless --no-cache
+  quick <topic> --since=<sha> [--require-new-test=<package dir>] [--allow-removed=<json file>]
+                                     changed packages analyze clean and pass, no test removed
+                                     or weakened (but the ones the file names); the package
+                                     gained a test
   bench <topic> [--write-baseline]   report-only benchmark medians vs benchmark/baseline.json
   progress <topic> [<chain> <status>] refresh requirements.md Progress block
+  t <test files>                     agents: run test files, list only failures (no raw flutter test)
+  gen <package>                      agents: build_runner + gen-l10n in one package, errors only
+  deps                               validate changed pubspecs, then flutter pub get (the post-edit hook; no sandbox)
   docs-check                         vault links, names, placement, frontmatter; no retired paths
-  motion-check                       lib files that animate with no reduce-motion gate
-
-Old /run-chain workflow (kept until feat/refactor_keyboard_shortcut is done):
-  preflight <topic> <chain>          branch, clean tree, step states for a chain
-  commit <topic> <step|chain> <red|red-fix|impl|review>
-  chain <topic> <chain>              just test + lint + format + coverage
-  coverage <topic> <chain|all>       ≥90 % line coverage on changed lib files''';
+  motion-check                       lib files that animate with no reduce-motion gate''';
 
 Future<int> run(List<String> argv) async {
   if (argv.isEmpty || argv.first == '-h' || argv.first == '--help') {
@@ -92,6 +101,13 @@ Future<int> run(List<String> argv) async {
       if (f.startsWith('--$name=')) return f.substring(name.length + 3);
     }
     throw GateError('$command: missing --$name=<value>\n$usage');
+  }
+
+  String? optionalFlag(String name) {
+    for (final f in flags) {
+      if (f.startsWith('--$name=')) return f.substring(name.length + 3);
+    }
+    return null;
   }
 
   void say(String line) => stderr.writeln(line);
@@ -109,7 +125,12 @@ Future<int> run(List<String> argv) async {
     final GateResult result;
     String topic = args.isEmpty ? '_' : args.first;
     String name = command;
-    GitHub gh() => GhCli(ws.shell, ws.root);
+    // Lazy: a bad `budgets:` only matters to a command that talks to GitHub.
+    late final retry = InfraRetry(
+      budget: Budgets.load(ws).infraRetry,
+      log: say,
+    );
+    GitHub gh() => GhCli(ws.shell, ws.root, retry: retry);
     switch (command) {
       case 'sandbox-settings':
         final layout = await sandboxLayout(
@@ -117,15 +138,47 @@ Future<int> run(List<String> argv) async {
           await resolveFlutterSdk(ws.shell),
         );
         stdout.writeln(
-          const JsonEncoder.withIndent('  ')
-              .convert(agentSettings(layout, role(arg(0, 'role')))),
+          const JsonEncoder.withIndent('  ').convert(
+            agentSettings(
+              layout,
+              role(arg(0, 'role')),
+              tooling: '<state dir>/tooling',
+            ),
+          ),
         );
         return 0;
+      case 'probe-context':
+        stdout.writeln(
+          await probeContext(
+            ws,
+            topic: arg(0, 'topic'),
+            stepId: arg(1, 'step'),
+            roleName: optionalFlag('role') ?? 'implementer',
+            model: optionalFlag('model') ?? 'haiku',
+          ),
+        );
+        return 0;
+      case 'status':
+        final file = StatePaths.forTopic(arg(0, 'topic')).status;
+        final record =
+            StatusFile.read(file) ??
+            (throw GateError('no run has written a status yet: $file'));
+        final report = renderStatus(
+          record,
+          now: DateTime.now().toUtc(),
+          alive: processAlive,
+        );
+        stdout.writeln(report.text);
+        return report.dead ? 1 : 0;
       case 'run-chain':
         return await runChainCommand(
           ws,
           arg(0, 'topic'),
           _int(arg(1, 'chain')),
+          retry: flags.contains('--retry'),
+          gateOverride: flags.any((f) => f.startsWith('--override='))
+              ? GateOverride(flag('override'), flag('reason'))
+              : null,
         );
       case 'feature-run':
         arg(0, 'topic');
@@ -136,23 +189,30 @@ Future<int> run(List<String> argv) async {
           gh: gh(),
           board: runConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, runConfig.board),
+              : GhBoard(ws.shell, ws.root, runConfig.board, retry: retry),
           say: say,
-          runChain: (n) => runChainCommand(ws, topic, n),
+          runChain: (n) =>
+              runChainCommand(ws, topic, n, retry: flags.contains('--retry')),
         );
       case 'restack':
         await requireTools(ws);
         arg(0, 'topic');
         final restackConfig = AgentctlConfig.load(ws);
-        final lines = await restack(
-          ws,
-          topic,
-          Plan.load(ws, topic),
-          gh(),
-          board: restackConfig == null
-              ? null
-              : GhBoard(ws.shell, ws.root, restackConfig.board),
-        );
+        final List<String> lines;
+        final restackLock = _lockTopic(topic);
+        try {
+          lines = await restack(
+            ws,
+            topic,
+            Plan.load(ws, topic),
+            gh(),
+            board: restackConfig == null
+                ? null
+                : GhBoard(ws.shell, ws.root, restackConfig.board, retry: retry),
+          );
+        } finally {
+          restackLock.release();
+        }
         result = GateResult(
           'restack',
           ok: true,
@@ -168,7 +228,7 @@ Future<int> run(List<String> argv) async {
           say,
           board: syncConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, syncConfig.board),
+              : GhBoard(ws.shell, ws.root, syncConfig.board, retry: retry),
           config: syncConfig,
         );
       case 'publish-milestone':
@@ -182,23 +242,26 @@ Future<int> run(List<String> argv) async {
           ws,
           arg(0, 'slug'),
           gh: gh(),
-          board: GhBoard(ws.shell, ws.root, config.board),
+          board: GhBoard(ws.shell, ws.root, config.board, retry: retry),
           config: config,
           say: say,
         );
       case 'feature-start':
         await requireTools(ws);
         final startConfig = AgentctlConfig.load(ws);
+        final startSdk = await resolveFlutterSdk(ws.shell);
+        // Records the SDK's manifest the first time this version is seen.
+        await requireSdkUnchanged(ws.shell, startSdk);
         result = await featureStart(
           ws,
           arg(0, 'topic'),
           args.length > 1 ? args[1] : null,
-          await resolveFlutterSdk(ws.shell),
+          startSdk,
           say,
           gh: gh(),
           board: startConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, startConfig.board),
+              : GhBoard(ws.shell, ws.root, startConfig.board, retry: retry),
           force: flags.contains('--force'),
         );
       case 'publish-plan':
@@ -211,32 +274,42 @@ Future<int> run(List<String> argv) async {
           say,
           board: planConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, planConfig.board),
+              : GhBoard(ws.shell, ws.root, planConfig.board, retry: retry),
           config: planConfig,
         );
       case 'rollback':
         await requireTools(ws);
-        result = await rollback(
-          ws,
-          arg(0, 'topic'),
-          arg(1, 'step'),
-          gh(),
-          say,
-          yes: flags.contains('--yes'),
-        );
+        final rollbackLock = _lockTopic(arg(0, 'topic'));
+        try {
+          result = await rollback(
+            ws,
+            arg(0, 'topic'),
+            arg(1, 'step'),
+            gh(),
+            say,
+            yes: flags.contains('--yes'),
+          );
+        } finally {
+          rollbackLock.release();
+        }
       case 'feature-finish':
         await requireTools(ws);
         final finishConfig = AgentctlConfig.load(ws);
-        result = await featureFinish(
-          ws,
-          arg(0, 'topic'),
-          gh(),
-          say,
-          yes: flags.contains('--yes'),
-          board: finishConfig == null
-              ? null
-              : GhBoard(ws.shell, ws.root, finishConfig.board),
-        );
+        final finishLock = _lockTopic(arg(0, 'topic'));
+        try {
+          result = await featureFinish(
+            ws,
+            arg(0, 'topic'),
+            gh(),
+            say,
+            yes: flags.contains('--yes'),
+            board: finishConfig == null
+                ? null
+                : GhBoard(ws.shell, ws.root, finishConfig.board, retry: retry),
+          );
+        } finally {
+          finishLock.release();
+        }
       case 'estimates':
         result = estimates(
           ws,
@@ -256,20 +329,27 @@ Future<int> run(List<String> argv) async {
       case 'check':
         name = '${arg(1, 'step')}-check';
         result = await check(await step());
-      case 'goal':
-        name = 'goal-${arg(1, 'chain')}-${arg(2, 'goal')}';
-        result = await workspaceGate(ws, 'goal', flag('base'));
       case 'chain-gate':
         name = 'chain-gate-${arg(1, 'chain')}';
-        result = await workspaceGate(ws, 'chain-gate', flag('base'));
-      case 'pin':
-        name = 'pin';
-        result = await pin(ws, arg(1, 'package'), flag('base'));
-      case 'pkg-green':
-        name = 'pkg-green';
-        result = await pkgGreen(ws, arg(1, 'package'), flag('since'));
+        final cacheDir = Platform.environment['AGENT_CACHE_DIR'];
+        result = await workspaceGate(
+          ws,
+          'chain-gate',
+          flag('base'),
+          cache: cacheDir == null || cacheDir.isEmpty
+              ? null
+              : GateCache(cacheDir, arg(1, 'chain')),
+          noCache: flags.contains('--no-cache'),
+        );
       case 'quick':
-        result = await quick(ws, flag('since'));
+        final require = optionalFlag('require-new-test');
+        final allow = optionalFlag('allow-removed');
+        result = await quick(
+          ws,
+          flag('since'),
+          requireNewTest: require,
+          allowRemoved: allow == null ? const {} : readAllowRemoved(allow),
+        );
       case 'new-spec':
         topic = arg(0, 'name');
         result = await newSpec(
@@ -280,9 +360,6 @@ Future<int> run(List<String> argv) async {
         );
       case 'plan-check':
         result = planCheck(ws, arg(0, 'topic'));
-      case 'preflight':
-        name = 'preflight-${arg(1, 'chain')}';
-        result = await preflight(ws, arg(0, 'topic'), _int(arg(1, 'chain')));
       case 'red':
         final fix = flags.contains('--fix');
         name = '${arg(1, 'step')}-${fix ? 'red-fix' : 'red'}';
@@ -300,24 +377,19 @@ Future<int> run(List<String> argv) async {
         );
       case 'polish':
         final verify = flags.contains('--verify');
-        name = '${arg(1, 'step')}-${verify ? 'polish-verify' : 'polish'}';
         result = verify
             ? await polishVerify(await step())
-            : await polish(await step());
-      case 'commit':
-        name = '${arg(1, 'target')}-commit-${arg(2, 'phase')}';
-        result = await commitPhase(
-          ws,
-          arg(0, 'topic'),
-          arg(1, 'target'),
-          arg(2, 'phase'),
-        );
-      case 'chain':
-        name = 'chain-${arg(1, 'chain')}';
-        result = await chainGate(ws, arg(0, 'topic'), arg(1, 'chain'));
-      case 'coverage':
-        name = 'coverage-${arg(1, 'chain')}';
-        result = await coverage(ws, arg(0, 'topic'), arg(1, 'chain'));
+            : await polish(
+                await step(),
+                thenVerify: flags.contains('--then-verify'),
+              );
+        name = '${arg(1, 'step')}-${result.gate}';
+      case 't':
+        result = await testFiles(ws, args);
+      case 'gen':
+        result = await generate(ws, arg(0, 'package'));
+      case 'deps':
+        result = await deps(ws);
       case 'docs-check':
         result = await docsCheck(ws);
       case 'motion-check':
@@ -345,6 +417,10 @@ Future<int> run(List<String> argv) async {
     return 2;
   }
 }
+
+/// A chain run on [topic] must not overlap a restack, rollback or finish.
+RunLock _lockTopic(String topic) =>
+    RunLock.acquire(StatePaths.forTopic(topic).runLock);
 
 int _int(String s) =>
     int.tryParse(s) ?? (throw GateError('"$s" is not a chain number'));

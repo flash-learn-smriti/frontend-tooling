@@ -32,21 +32,16 @@ Future<void> seedNativeAssets(Workspace ws) async {
 /// git dir's `core.worktree`.
 Future<List<String>> mainCheckouts(Workspace ws) async {
   final out = <String>[];
-  final list = await ws.run('git', ['worktree', 'list', '--porcelain']);
+  final list = await ws.git(['worktree', 'list', '--porcelain']);
   final first = RegExp(
     r'^worktree (.+)$',
     multiLine: true,
   ).firstMatch(list.stdout)?[1];
   if (first != null) out.add(first);
-  final common = (await ws.run('git', [
-    'rev-parse',
-    '--git-common-dir',
-  ])).stdout.trim();
-  final worktree = (await ws.run('git', [
-    'config',
-    '--get',
-    'core.worktree',
-  ])).stdout.trim();
+  final common = (await ws.git(['rev-parse', '--git-common-dir'])).stdout
+      .trim();
+  final worktree = (await ws.git(['config', '--get', 'core.worktree'])).stdout
+      .trim();
   if (worktree.isNotEmpty) {
     out.add(
       p.normalize(

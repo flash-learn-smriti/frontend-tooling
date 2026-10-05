@@ -145,4 +145,134 @@ void main() {
     expect(shell.calls.single.$1, 'flutter');
     expect(shell.envs.single, {'CI': 'false'});
   });
+
+  test(
+    'a widget test keeps the framework\'s exception report as its error',
+    () {
+      final run = TestRun.parse(
+        ProcResult(
+          1,
+          _events([
+            {
+              'type': 'suite',
+              'suite': {'id': 0, 'path': '/r/p/test/a_test.dart'},
+            },
+            {
+              'type': 'testStart',
+              'test': {'id': 1, 'name': 'opens the sheet', 'suiteID': 0},
+            },
+            {'type': 'print', 'testID': 1, 'message': 'Error while creating X'},
+            {
+              'type': 'print',
+              'testID': 1,
+              'message':
+                  '══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══\n'
+                  'The following StateError was thrown building Dialog:\n'
+                  'Bad state: GetIt: Object/factory with type DeckDao is not '
+                  'registered inside GetIt.',
+            },
+            {
+              'type': 'error',
+              'testID': 1,
+              'error':
+                  'Test failed. See exception logs above.\n'
+                  'The test description was: opens the sheet',
+            },
+            {
+              'type': 'testDone',
+              'testID': 1,
+              'result': 'error',
+              'hidden': false,
+            },
+          ]),
+          '',
+        ),
+      );
+      final errors = run.failing.single.errors;
+      expect(errors, hasLength(2), reason: 'other prints are not errors');
+      expect(errors.first, contains('is not registered inside GetIt'));
+      expect(failureKind(errors.first), FailureKind.harness);
+      expect(errors.last, startsWith('Test failed.'));
+    },
+  );
+
+  group('failureKind', () {
+    // Messages as the runner printed them in halt comments and lessons.
+    const fixtures = <FailureKind, List<String>>{
+      FailureKind.stub: [
+        "UnimplementedError: tdd-stub\npackage:demo/demo.dart 3:3 answer",
+      ],
+      FailureKind.assertion: [
+        "Expected: <42>\n  Actual: <0>\n",
+        'Expected: a list with length <2>\n  Actual: []\n   Which: has length 0',
+        'No matching calls (actual calls: ...)',
+        'The expected call was not called: repo.fetch()',
+        "TestFailure: Expected exactly one match",
+      ],
+      FailureKind.harness: [
+        'Bad state: A test tried to use `any` or `captureAny` on a parameter '
+            'of type `Deck`, but registerFallbackValue was not called to '
+            'register a fallback value for `Deck`.',
+        "MissingStubError: 'fetch'\nNo stub was found which matches the arguments",
+        "type 'Null' is not a subtype of type 'Future<Either<Failure, Deck>>'",
+        'Bad state: GetIt: Object/factory with type FetchDeck is not '
+            'registered inside GetIt.',
+        'No MaterialLocalizations found.\nBadge widgets require '
+            'MaterialLocalizations to be provided by a Localizations widget.',
+        'No Localizations widget found.',
+        'No Material widget found.',
+        'No Directionality widget found.',
+        'MediaQuery.of() called with a context that does not contain a '
+            'MediaQuery. No MediaQuery ancestor could be found',
+        'Null check operator used on a null value\n'
+            'DeckTheme.of  ThemeExtension<DeckTheme> was null',
+        'Null check operator used on a null value',
+        'ProviderNotFoundException: Error: Could not find the correct Provider',
+        'BlocProvider.of() called with a context that does not contain a '
+            'DeckBloc.',
+        'pumpAndSettle timed out',
+        'Test timed out after 60 seconds.',
+        'TimeoutException after 0:00:30.000000: Test timed out',
+        'A Timer is still pending even after the widget tree was disposed.',
+        "LateInitializationError: Local 'bloc' has not been initialized.",
+      ],
+      FailureKind.unknown: [
+        '',
+        'RangeError (index): Invalid value: Only valid value is 0: 3',
+        'FormatException: Unexpected character',
+      ],
+    };
+
+    for (final MapEntry(key: kind, value: messages) in fixtures.entries) {
+      for (final message in messages) {
+        test('${kind.name}: ${message.split('\n').first}', () {
+          expect(failureKind(message), kind);
+        });
+      }
+    }
+
+    test('a stub that also mentions a harness phrase is a stub', () {
+      expect(
+        failureKind(
+          "UnimplementedError: tdd-stub (No MaterialLocalizations found)",
+        ),
+        FailureKind.stub,
+      );
+    });
+
+    test('a harness error beats an assertion phrase', () {
+      expect(
+        failureKind('registerFallbackValue was not called\nExpected: x'),
+        FailureKind.harness,
+      );
+    });
+
+    test('a harness error carries the hint for its fix', () {
+      expect(
+        harnessHint('registerFallbackValue was not called'),
+        contains('flutter_test_config.dart'),
+      );
+      expect(harnessHint('Expected: <1>'), isNull);
+    });
+  });
 }

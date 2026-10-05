@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import '../dart_source.dart';
 import '../flutter_tests.dart';
@@ -60,17 +61,34 @@ Map<String, Map<String, Object>> testSnapshot(Workspace ws, List<String> dirs) {
   return out;
 }
 
+/// Whether an [allowRemoved] entry names the test file [path]: the whole path
+/// or its tail (`test/a_test.dart`).
+bool _allowsFile(Set<String> allowRemoved, String path) => allowRemoved.any(
+  (e) => e.endsWith('.dart') && (path == e || path.endsWith('/$e')),
+);
+
+/// Whether an [allowRemoved] entry names a test declaration (`test: name`):
+/// the declaration as written or its name alone.
+bool _allowsTest(Set<String> allowRemoved, String declaration) {
+  final name = declaration.substring(declaration.indexOf(': ') + 2);
+  return allowRemoved.contains(declaration) || allowRemoved.contains(name);
+}
+
 /// Differences that mean a test's meaning changed between two snapshots.
+/// [allowRemoved] (test names or file paths a confirmed review finding asks to
+/// delete or rename) excuses what it names: a deleted file, a removed or
+/// renamed declaration, and the assertions a file lost with them.
 List<String> snapshotRegressions(
   Map<String, Object?> before,
   Map<String, Object?> after, {
   bool allowAdditions = false,
+  Set<String> allowRemoved = const {},
 }) {
   final out = <String>[];
   for (final MapEntry(key: path, value: old) in before.entries) {
     final now = after[path];
     if (now == null) {
-      out.add('$path was deleted');
+      if (!_allowsFile(allowRemoved, path)) out.add('$path was deleted');
       continue;
     }
     final a = old! as Map<String, Object?>;
@@ -78,16 +96,22 @@ List<String> snapshotRegressions(
     final ta = (a['tests']! as List).cast<String>();
     final tb = (b['tests']! as List).cast<String>();
     final removed = ta.where((t) => !tb.contains(t)).toList();
+    final excused = _allowsFile(allowRemoved, path)
+        ? removed
+        : removed.where((t) => _allowsTest(allowRemoved, t)).toList();
+    final unexcused = removed.where((t) => !excused.contains(t)).toList();
     final added = tb.where((t) => !ta.contains(t)).toList();
-    if (removed.isNotEmpty) {
-      out.add('$path: removed/renamed ${removed.join(', ')}');
+    if (unexcused.isNotEmpty) {
+      out.add('$path: removed/renamed ${unexcused.join(', ')}');
     }
     if (added.isNotEmpty && !allowAdditions) {
       out.add('$path: added ${added.join(', ')}');
     }
     final na = a['assertions']! as int;
     final nb = b['assertions']! as int;
-    if (nb < na) out.add('$path: assertions dropped $na → $nb');
+    if (nb < na && excused.isEmpty && !_allowsFile(allowRemoved, path)) {
+      out.add('$path: assertions dropped $na → $nb');
+    }
   }
   for (final path in after.keys) {
     if (!before.containsKey(path) && !allowAdditions) {
@@ -132,8 +156,11 @@ String _snapshotFile(StepContext ctx) => p.posix.join(
   '${ctx.step.id}-polish-snapshot.json',
 );
 
-/// Snapshot tests, then format + `dart fix` + analyze + boundaries.
-Future<GateResult> polish(StepContext ctx) async {
+/// Snapshot tests, then format + `dart fix` + analyze + boundaries. With
+/// [thenVerify], a clean result goes straight on to the [polishVerify] checks,
+/// reusing the analysis, and returns their verdict; a result with diagnostics
+/// is still the `polish` verdict, for the lint-fixer.
+Future<GateResult> polish(StepContext ctx, {bool thenVerify = false}) async {
   final dirs = ctx.packageDirs;
   ctx.ws.write(
     _snapshotFile(ctx),
@@ -144,13 +171,16 @@ Future<GateResult> polish(StepContext ctx) async {
     await ctx.ws.run('dart', ['fix', '--apply'], cwd: dir);
   }
   await ctx.ws.run('dart', ['format', ...dirs]);
-  return _lintVerdict(ctx, 'polish', const []);
+  final lint = await _lint(ctx);
+  if (thenVerify && lint.clean) return polishVerify(ctx, lint: lint);
+  return _lintVerdict('polish', const [], lint);
 }
 
 /// After a lint fix: format and analysis clean, tests mean the same thing, no
-/// new ignores, and every test in the step's packages passes (only the planned
-/// ones when the step may leave the workspace red).
-Future<GateResult> polishVerify(StepContext ctx) async {
+/// new ignores, every test in the step's packages passes, and the packages
+/// that depend on them still analyze. [lint] is an analysis of the step's
+/// packages just made, so it is not made again.
+Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
   final dirs = ctx.packageDirs;
   final snap = _snapshotFile(ctx);
   if (!ctx.ws.exists(snap)) throw GateError('no snapshot — run polish first');
@@ -178,12 +208,8 @@ Future<GateResult> polishVerify(StepContext ctx) async {
 
   final failing = <String>[];
   final details = <String, Object?>{};
-  // A step allowed to leave the workspace red only has to keep its own tests green.
-  final suites = ctx.step.workspaceRedOk
-      ? ctx.testsByPackage()
-      : {for (final d in dirs) d: const <String>[]};
-  for (final MapEntry(key: dir, value: files) in suites.entries) {
-    final run = await runFlutterTests(ctx.ws, dir, files);
+  for (final dir in dirs) {
+    final run = await runFlutterTests(ctx.ws, dir, const []);
     if (!run.allPassed) {
       failing.addAll(
         run.compiled
@@ -197,32 +223,88 @@ Future<GateResult> polishVerify(StepContext ctx) async {
     problems.add('${failing.length} test(s) fail in the step packages');
   }
 
-  final result = await _lintVerdict(ctx, 'polish-verify', problems);
+  // A step that breaks a package depending on its own is caught here, at the
+  // step that broke it, not at the chain gate.
+  final broken = <String>[];
+  for (final d in await analyze(ctx.ws, directDependents(ctx.ws, dirs))) {
+    if (d.severity == 'error') broken.add('$d');
+  }
+  if (broken.isNotEmpty) {
+    problems.add('${broken.length} error(s) in dependent packages');
+  }
+
+  final result = _lintVerdict(
+    'polish-verify',
+    problems,
+    lint ?? await _lint(ctx),
+  );
   result.data['failing_tests'] = failing.take(20).toList();
+  if (broken.isNotEmpty) {
+    result.data['dependent_errors'] = broken.take(20).toList();
+  }
   result.details.addAll(details);
   return result;
 }
 
-Future<GateResult> _lintVerdict(
-  StepContext ctx,
-  String gate,
-  List<String> prior,
-) async {
-  final diagnostics = await analyze(ctx.ws, ctx.packageDirs);
-  final boundaries = await importBoundaryViolations(ctx.ws, ctx.packageDirs);
+/// Workspace packages (`packages/*`, `apps/*`) outside [dirs] whose pubspec
+/// depends on one of them, sorted.
+List<String> directDependents(Workspace ws, List<String> dirs) {
+  String? nameOf(String dir) {
+    final yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
+    return yaml is YamlMap ? '${yaml['name']}' : null;
+  }
+
+  final names = {for (final d in dirs) ?nameOf(d)};
+  final out = <String>[];
+  for (final root in ['packages', 'apps']) {
+    final parent = Directory(ws.abs(root));
+    if (!parent.existsSync()) continue;
+    for (final d in parent.listSync().whereType<Directory>()) {
+      final dir = '$root/${p.basename(d.path)}';
+      if (dirs.contains(dir) || !ws.exists('$dir/pubspec.yaml')) continue;
+      final yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
+      if (yaml is! YamlMap) continue;
+      final depends = ['dependencies', 'dev_dependencies'].any(
+        (k) =>
+            yaml[k] is YamlMap && names.any((yaml[k] as YamlMap).containsKey),
+      );
+      if (depends) out.add(dir);
+    }
+  }
+  return out..sort();
+}
+
+/// The analyzer's diagnostics and the import-boundary violations of the
+/// step's packages.
+class LintResult {
+  LintResult(this.diagnostics, this.boundaries);
+
+  final List<Diagnostic> diagnostics;
+  final List<String> boundaries;
+
+  bool get clean => diagnostics.isEmpty && boundaries.isEmpty;
+}
+
+Future<LintResult> _lint(StepContext ctx) async => LintResult(
+  await analyze(ctx.ws, ctx.packageDirs),
+  await importBoundaryViolations(ctx.ws, ctx.packageDirs),
+);
+
+GateResult _lintVerdict(String gate, List<String> prior, LintResult lint) {
   final problems = [
     ...prior,
-    if (diagnostics.isNotEmpty) '${diagnostics.length} analyzer diagnostic(s)',
-    if (boundaries.isNotEmpty)
-      '${boundaries.length} import-boundary violation(s)',
+    if (lint.diagnostics.isNotEmpty)
+      '${lint.diagnostics.length} analyzer diagnostic(s)',
+    if (lint.boundaries.isNotEmpty)
+      '${lint.boundaries.length} import-boundary violation(s)',
   ];
   return GateResult(
     gate,
     ok: problems.isEmpty,
     summary: problems.isEmpty ? 'clean' : problems.join('; '),
     data: {
-      'diagnostics': [for (final d in diagnostics.take(40)) '$d'],
-      'boundary_violations': boundaries,
+      'diagnostics': [for (final d in lint.diagnostics.take(40)) '$d'],
+      'boundary_violations': lint.boundaries,
       if (prior.isNotEmpty) 'regressions': prior,
     },
   );

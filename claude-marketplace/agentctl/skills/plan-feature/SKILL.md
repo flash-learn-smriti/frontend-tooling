@@ -1,6 +1,6 @@
 ---
 name: plan-feature
-description: Turn docs/specs/<topic>/requirements.md into a test-first task-chain plan — interrogate the user until nothing is ambiguous, lock every answer in a Decisions table, pin acceptance examples, explore the codebase, then write plan.md (Decisions, Goals, Chains) and the step files `just chain` executes. Planning only; writes no product code. Run inside the feature worktree.
+description: Turn docs/specs/<topic>/requirements.md into a test-first task-chain plan — interrogate the user until nothing is ambiguous, lock every answer in a Decisions table, pin acceptance examples, explore the codebase, then write plan.md (Decisions, Chains) and the step files `just chain` executes. Planning only; writes no product code. Run inside the feature worktree.
 argument-hint: <topic>
 disable-model-invocation: true
 model: opus
@@ -21,7 +21,7 @@ from the main checkout and start `claude` in the worktree it prints, and stop. I
 ISSUE=<n>` in the worktree and fill it in, and stop.
 
 `docs/guides/planning.md` is the canonical description of the spec format, the step
-frontmatter, goals, the `tdd` modes and the chain run. Read it now; don't restate it in the
+frontmatter, step size, the `tdd` modes and the chain run. Read it now; don't restate it in the
 plan. Read `docs/lessons/planner.md` too — earlier chains' planning mistakes.
 
 ## Phase 1 — Grill (do not skip, do not rush)
@@ -74,15 +74,11 @@ planning** so no agent re-derives it.
 
 ## Phase 3 — Write the plan
 
-`docs/specs/<topic>/plan.md`:
+`docs/specs/<topic>/plan.md`, with `format: 2` in its frontmatter:
 
 - **Decisions** — a table `| # | Topic | Decision |`, rows `D1`, `D2`, …, one per answer you
   extracted. Mark decisions *you* made without the user with *(planner)* — they will audit those.
 - **Facts found while planning** — what Phase 2 turned up, with `file:line`.
-- **Goals** — `| Goal | Chain | Steps | What is green at the end |`, rows `G1`, `G2`, … per
-  chain. A goal is a group of steps that ends **workspace-green** (every package's tests, lint,
-  format, ≥ 90 % diff coverage), usually centred on one main file. Its gate runs the full suite
-  (5+ minutes), so a goal is a few steps, not one per step and not the whole chain.
 - **Chains** — `| Chain | Directory | What | Packages |`, then one line per step file.
 - Any feature-wide rules (performance budgets, shared naming) the steps cite.
 
@@ -112,9 +108,19 @@ metadata table or Progress block. Diagrams are mermaid; wireframes stay in
 
 Designing a step:
 
-- **One commit's worth for a Sonnet-class model with nothing but the file.** ≤ 12 **Do**
-  bullets, roughly ≤ 300 changed lines; split otherwise. Prefer vertical slices a test can pin
-  (use case + its repository method) over horizontal ones (all entities, then all DAOs).
+- **One agent run's worth for Sonnet at low effort, with nothing but the brief.** Each run has a
+  hard token budget, so `plan-check` enforces the size: one package, one test file of ≤ 6 cases,
+  ≤ 3 `files:`, ≤ 6 **Do** bullets, and an implementer brief within `budgets.brief_tokens`
+  ([[planning#Step size]]). Split anything larger. Prefer vertical slices a test can pin (use
+  case + its repository method) over horizontal ones (all entities, then all DAOs).
+- **`files:`** lists the hand-written `lib/` files the step creates or changes; the `check` gate
+  fails any other. **`read:`** is inlined into every brief: name the guide *section* the step
+  needs (`"docs/guides/testing.md#Property tests"`) rather than a whole guide, and leave out
+  package `AGENTS.md` files (they load by themselves).
+- **`exemplar:`** on every `strict` and `behaviour` step in a package that already has tests:
+  one short existing test (≤ 200 lines) of the same kind — a bloc test for a bloc step, a widget
+  test for a UI step. The test-writer's brief inlines it, so it copies the harness instead of
+  hunting for one. Pick the shortest that shows the mocks, fallbacks and pumping the step needs.
 - **Tests first, so design them first.** `tests:` lists every case, each named for the
   behaviour it proves and citing its acceptance example: `"emits empty when the deck has no
   cards (A4)"`. A case that can't fail against a stub (`"renders"`, `"works"`) is useless.
@@ -127,6 +133,10 @@ Designing a step:
   behaviour the code already has use `tdd: characterize`: no `stubs:`, no `lib/` change, no green.
 - **`tdd`:** `strict` for logic, `behaviour` for UI (assert states, dispatched intents,
   breakpoint differences — never pixels), `none` only for pure deletion/move.
+- **`passes_at_red:`** only for a case that legitimately passes before the change because it pins
+  behaviour that must not change. Red requires every other case to fail on a stub or a wrong
+  value, so give the test-writer cases that can: never list one to excuse a vacuous test, and
+  leave at least one case off the list.
 - **`goldens:`** on every step that changes how a page or `design` widget looks — pixels are
   pinned there, never in `tests:`. That step's `flutter test` verify adds `--exclude-tags golden`
   (green runs before snap renders the images). **Performance** requirements become count budgets in
@@ -135,13 +145,16 @@ Designing a step:
 - **Do** is exhaustive: exports, DI registration, route entries, both `.arb` files, the version
   bump (first step of the chain touching each package). **Don't** names the specific wrong
   turns an implementer would otherwise take.
-- **`verify:`** runnable commands scoped to the step (package tests, `dart analyze`).
-- **`goal:`** names the step's goal; a goal's steps are contiguous.
-- **`forbid:`** turns the checkable part of **Don't** into regexes no added line may match
-  (`'\bprint\('`, `'Colors\.\w+'`, a deleted symbol's name). Keep them narrow: a pattern that
-  also matches legitimate code halts the run.
-- `workspace_red_ok: true` only when a step genuinely must break another package until a later
-  step of its goal; the **last step of every chain** is `false`. Order chains so each is
+- **`verify:`** runnable commands scoped to the step: `flutter test` of the step's test files
+  (never a whole package or folder), `dart analyze`. No codegen.
+- **`forbid:`** turns the checkable part of **Don't** into regexes no line added to the step's
+  packages' `lib/` may match (`'\bprint\('`, `'Colors\.\w+'`, a deleted symbol's name). Keep
+  them narrow: a pattern that also matches legitimate code halts the run. Test files are not
+  checked; list a pattern that must hold in `test/` too under **`forbid_tests:`**. Both must
+  compile as a `RegExp`.
+- Every step leaves its package green and the packages depending on it compiling. Change a
+  public API additively: add the new API, migrate each dependent package in its own step, then
+  remove the old one. Order chains so each is
   independently reviewable and ends green; removals usually go first.
 
 ## Phase 4 — Check the plan

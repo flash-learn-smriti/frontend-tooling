@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'ledger.dart';
+import 'run_stats.dart';
 
 /// Where a chain's gates failed and why, from its ledger: one entry per gate
 /// and unit that failed at least once, then one per halt, in ledger order.
@@ -87,8 +88,9 @@ List<RunFailure> failuresIn(
 /// Folder of a topic's run notes, beside its plan.
 String runsDir(String planDir) => '$planDir/runs';
 
-/// `runs/chain-NN.md`: the chain's cost in the frontmatter for
-/// `costs.base`, the PR's cost table and the failures in the body.
+/// `runs/chain-NN.md`: the chain's cost, tokens and time in the frontmatter
+/// for `costs.base`; the PR's cost table, every launch and gate, the review,
+/// the disputes and the failures in the body. [now] closes a run still going.
 String chainRunNote({
   required String topic,
   required String chain,
@@ -96,15 +98,19 @@ String chainRunNote({
   required Ledger ledger,
   required String costTable,
   required List<RunFailure> failures,
+  Map<String, ReviewTally> review = const {},
+  DateTime? now,
 }) {
-  final runs = ledger.agentRuns.toList();
-  double cost(bool Function(Map<String, Object?> r) where) => runs
+  final records = ledger.read();
+  final launches = launchesIn(records);
+  final gates = gateStatsIn(records);
+  final times = runTimes(records, now: now);
+  final usage = launches.fold(const Usage(), (s, l) => s + l.usage);
+  double cost(bool Function(Map<String, Object?> r) where) => records
+      .where((r) => r['kind'] == 'agent')
       .where(where)
       .fold(0, (s, r) => s + ((r['cost_usd'] as num?)?.toDouble() ?? 0));
-  final rungs = [
-    for (final r in ledger.read())
-      if (r['kind'] == 'pass') (r['rung'] as num?)?.toInt() ?? 0,
-  ];
+  int count(String kind) => records.where((r) => r['kind'] == kind).length;
   return [
     '---',
     'tags: [chain-run]',
@@ -112,15 +118,27 @@ String chainRunNote({
     'chain: "$chain"',
     'finished: ${_date(finished)}',
     'cost_usd: ${_money(ledger.costUsd)}',
-    'tokens_m: ${(ledger.usage.total / 1e6).toStringAsFixed(2)}',
-    'agent_runs: ${runs.length}',
+    'tokens_m: ${(usage.total / 1e6).toStringAsFixed(2)}',
+    'tokens: ${usage.total}',
+    'tokens_input: ${usage.input}',
+    'tokens_output: ${usage.output}',
+    'tokens_cache_read: ${usage.cacheRead}',
+    'tokens_cache_write: ${usage.cacheWrite}',
+    'agent_runs: ${launches.length}',
     'opus_cost_usd: ${_money(cost((r) => '${r['model']}'.contains('opus')))}',
     'review_cost_usd: '
         '${_money(cost((r) => '${r['key']}'.startsWith('review/')))}',
     'gate_failures: '
         '${failures.where((f) => f.kind == 'gate').fold(0, (s, f) => s + f.count)}',
     'halts: ${failures.where((f) => f.kind == 'halt').length}',
-    'max_rung: ${rungs.fold(0, (a, b) => a > b ? a : b)}',
+    'max_rung: ${maxPassedRung(records)}',
+    'runs: ${times.runs}',
+    'active_minutes: ${_minutes(times.active)}',
+    'halted_minutes: ${_minutes(times.halted)}',
+    'slept_minutes: ${_minutes(times.slept)}',
+    'gate_minutes: ${_minutes(gateTime(gates))}',
+    'deferred_findings: ${count('deferred')}',
+    'overrides: ${count('override')}',
     '---',
     '# Chain $chain run',
     '',
@@ -130,6 +148,22 @@ String chainRunNote({
     '## Cost',
     '',
     costTable,
+    '',
+    '## Launches',
+    '',
+    launchesTable(launches),
+    '',
+    '## Gates',
+    '',
+    gatesTable(gates),
+    '',
+    '## Review',
+    '',
+    reviewTable(review),
+    '',
+    '## Disputes',
+    '',
+    disputesTable(rulingsIn(records)),
     '',
     '## Failures',
     '',
@@ -145,6 +179,67 @@ String chainRunNote({
   ].join('\n');
 }
 
+/// One row per agent launch: two sessions on one rung are two rows.
+String launchesTable(List<Launch> launches) => launches.isEmpty
+    ? '_No agent has run._'
+    : [
+        '| Key | Role | Model | Rung | Attempt | Subtype | Turns | Tokens | '
+            'Peak context | Minutes |',
+        '| --- | --- | --- | ---: | ---: | --- | ---: | ---: | ---: | ---: |',
+        for (final l in launches)
+          '| ${l.key} | ${l.role} | ${l.model} ${l.effort} | ${l.rung} | '
+              '${l.attempt} | ${l.subtype} | ${l.turns} | ${l.usage.total} | '
+              '${_k(l.peakContext)} | ${_minutes(l.time)} |',
+      ].join('\n');
+
+/// One row per gate: how often it ran and failed, and what it cost in time.
+String gatesTable(List<GateStat> gates) => gates.isEmpty
+    ? '_No gate has run._'
+    : [
+        '| Gate | Runs | Failures | Minutes | Longest | Packages run | '
+            'Packages cached |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
+        for (final g in gates)
+          '| ${g.name} | ${g.runs} | ${g.failures} | ${_minutes(g.total)} | '
+              '${_minutes(g.longest)} | ${g.packagesRun ?? ''} | '
+              '${g.packagesCached ?? ''} |',
+      ].join('\n');
+
+String reviewTable(Map<String, ReviewTally> review) => review.isEmpty
+    ? '_Not reviewed._'
+    : [
+        '| Stage | Raised | Refuted | Fixed | Deferred |',
+        '| --- | ---: | ---: | ---: | ---: |',
+        for (final e in review.entries)
+          '| ${e.key} | ${e.value.raised} | ${e.value.refuted} | '
+              '${e.value.fixed} | ${e.value.deferred} |',
+      ].join('\n');
+
+String disputesTable(List<Ruling> rulings) => rulings.isEmpty
+    ? '_No test was disputed._'
+    : [
+        '| Step | Ruling |',
+        '| --- | --- |',
+        for (final r in rulings) '| ${r.step} | ${r.verdict} |',
+      ].join('\n');
+
+/// The launches and gates of an unfinished chain, collapsed for its halt
+/// comment: the wrap-up that would commit them has not run.
+String haltTelemetry(List<Map<String, Object?>> records) => [
+  '<details>',
+  '<summary>Launches and gates so far</summary>',
+  '',
+  '### Launches',
+  '',
+  launchesTable(launchesIn(records)),
+  '',
+  '### Gates',
+  '',
+  gatesTable(gateStatsIn(records)),
+  '',
+  '</details>',
+].join('\n');
+
 /// `runs/chain-NN/<name>.md` for each failure, keyed by file name, for
 /// `failures.base`.
 Map<String, String> failureNotes({
@@ -154,15 +249,18 @@ Map<String, String> failureNotes({
   required List<RunFailure> failures,
 }) {
   final out = <String, String>{};
-  for (final f in failures) {
-    final base = [
-      if (f.kind == 'halt') 'halt',
+  for (final (i, f) in failures.indexed) {
+    final parts = [
       _slug(f.where),
       if (f.gate.isNotEmpty) _slug(f.gate),
-    ].join('-');
-    var name = base;
+    ].where((part) => part.isNotEmpty);
+    final kind = f.kind == 'halt' ? 'halt' : 'failure';
+    final first = parts.isEmpty
+        ? '$kind-${i + 1}'
+        : [if (f.kind == 'halt') 'halt', ...parts].join('-');
+    var name = first;
     for (var n = 2; out.containsKey('$name.md'); n++) {
-      name = '$base-$n';
+      name = '$first-$n';
     }
     out['$name.md'] = [
       '---',
@@ -203,6 +301,10 @@ String _unitOf(String key, String gate) {
 String _date(DateTime d) => d.toUtc().toIso8601String().substring(0, 10);
 
 String _money(double d) => d.toStringAsFixed(2);
+
+String _minutes(Duration d) => (d.inSeconds / 60).toStringAsFixed(1);
+
+String _k(int n) => n == 0 ? '—' : '${(n / 1000).toStringAsFixed(1)}k';
 
 String _slug(String s) =>
     s.replaceAll(RegExp('[^A-Za-z0-9]+'), '-').replaceAll(RegExp(r'^-|-$'), '');

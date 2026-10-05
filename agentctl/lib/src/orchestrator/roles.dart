@@ -2,24 +2,27 @@
 /// ladder), tools, write access and the structured result it must return.
 library;
 
-/// One level of the escalation ladder.
+/// One level of the escalation ladder. Every rung gets the same turn and
+/// token limits (`Budgets`): a higher rung is a smarter model, not a longer
+/// leash.
 class Rung {
-  const Rung(this.number, this.model, this.effort, this.maxTurns);
+  const Rung(this.number, this.model, this.effort);
 
   final int number;
   final String model;
   final String effort;
-  final int maxTurns;
 }
 
-/// Sonnet low → medium → high → Opus medium → Opus high. Each phase starts at
-/// rung 1 and climbs one rung per failed gate; a fifth failure halts.
+/// The default ladder: Sonnet low → medium → high → Opus medium → Opus high.
+/// `ladder:` in `config.yaml` replaces it (`LadderConfig`). A phase starts at
+/// its role's start rung and climbs one rung after `Budgets.attemptsPerRung`
+/// failed gates; failing the role's last rung halts.
 const ladder = [
-  Rung(1, 'sonnet', 'low', 80),
-  Rung(2, 'sonnet', 'medium', 100),
-  Rung(3, 'sonnet', 'high', 120),
-  Rung(4, 'opus', 'medium', 150),
-  Rung(5, 'opus', 'high', 150),
+  Rung(1, 'sonnet', 'low'),
+  Rung(2, 'sonnet', 'medium'),
+  Rung(3, 'sonnet', 'high'),
+  Rung(4, 'opus', 'medium'),
+  Rung(5, 'opus', 'high'),
 ];
 
 const _writeTools = ['Bash', 'Read', 'Edit', 'Write', 'Glob', 'Grep'];
@@ -55,6 +58,9 @@ class Role {
   /// Prompt file under `tool/agentctl/prompts/`.
   String get promptFile => 'tool/agentctl/prompts/$name.md';
 }
+
+/// What every role's prompt sits on when `budgets.system_prompt` is `replace`.
+const basePromptFile = 'tool/agentctl/prompts/_base.md';
 
 Map<String, Object?> _object(
   Map<String, Object?> properties, [
@@ -96,15 +102,21 @@ final _implementerResult = _object(
   ['status', 'summary', 'notes'],
 );
 
-final _finding = _object({
-  'title': _str,
-  'file': _str,
-  'line': {'type': 'integer'},
-  'category': _enum(['correctness', 'spec', 'convention', 'tests']),
-  'package': _str,
-  'body': _str,
-  'spec_ref': _str,
-});
+/// `remove_tests`: test names (as declared) or test file paths the fix must
+/// delete or rename; the quick gate allows exactly those.
+final _finding = _object(
+  {
+    'title': _str,
+    'file': _str,
+    'line': {'type': 'integer'},
+    'category': _enum(['correctness', 'spec', 'convention', 'tests']),
+    'package': _str,
+    'body': _str,
+    'spec_ref': _str,
+    'remove_tests': {'type': 'array', 'items': _str},
+  },
+  ['title', 'file', 'line', 'category', 'package', 'body', 'spec_ref'],
+);
 
 final _reviewResult = _object({
   'findings': {'type': 'array', 'items': _finding},
@@ -175,8 +187,14 @@ final roles = <String, Role>{
     effort: 'medium',
     maxTurns: 40,
     schema: _object({
-      'refuted': {'type': 'boolean'},
-      'reasoning': _str,
+      'verdicts': {
+        'type': 'array',
+        'items': _object({
+          'id': _str,
+          'refuted': {'type': 'boolean'},
+          'reasoning': _str,
+        }),
+      },
     }),
   ),
   'diagnostician': Role(
@@ -213,6 +231,7 @@ final roles = <String, Role>{
             'implementer',
             'reviewer',
           ]),
+          'tag': _enum(lessonTagList),
           'what_went_wrong': _str,
           'rule': _str,
         }),
@@ -223,6 +242,21 @@ final roles = <String, Role>{
 
 Role role(String name) =>
     roles[name] ?? (throw ArgumentError('unknown role $name'));
+
+/// What a lesson is about; a brief carries the newest few of its tags
+/// (`lessonTags` in briefs.dart). An entry with no tag reads as `general`.
+const lessonTagList = [
+  'harness',
+  'assertions',
+  'layout',
+  'scope',
+  'docs',
+  'async',
+  'general',
+];
+
+/// Entries a lessons file keeps; past it the wrap-up merges duplicates.
+const lessonsFileCap = 24;
 
 /// Lessons files, one per audience.
 const lessonAudiences = ['planner', 'test-writer', 'implementer', 'reviewer'];

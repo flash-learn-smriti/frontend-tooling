@@ -26,10 +26,10 @@ gitGraph
     commit id: "plan.md"
     branch feat-topic--01
     commit id: "01 start"
-    commit id: "G1 goal"
+    commit id: "01 chain gate"
     branch feat-topic--02
     commit id: "02 start"
-    commit id: "G2 goal"
+    commit id: "02 chain gate"
     checkout feat-topic--01
     commit id: "hand fix"
     checkout feat-topic--02
@@ -103,7 +103,8 @@ The board's own workflows (auto-add sub-issues, item closed, PR merged) agree wi
 - **Closing keywords don't fire here.** `Closes #x` only auto-closes on merge into the default branch (`main`), and our PRs target `feat-*` and `dev`. The orchestrator closes issues itself.
 - **You can't approve your own PR**, and every PR is opened as you. So acceptance is the merge itself, not a review approval.
 - Review findings are posted as a `COMMENT` review with inline comments on the exact lines.
-- **Labels:** `agent:running`, `agent:halted`, `agent:ready`, `spec-defect`.
+- **Labels:** `agent:running`, `agent:halted`, `agent:ready`, `spec-defect`, and on a chain PR `agent:overridden` and `agent:deferred` (the review left findings for you).
+- **A flaky network never duplicates.** A retried `gh pr create` or `gh issue create` first looks the PR (by head branch) or issue (by title) up; every comment and review ends in a hidden `<!-- agentctl:… -->` marker that a retry looks for before posting again.
 - CI runs only on PRs into `main` because of GitHub plan limits. Green is proven locally by the gates. Extending CI to `dev` waits for a paid plan.
 
 ### Chain label lifecycle
@@ -112,23 +113,23 @@ The board's own workflows (auto-add sub-issues, item closed, PR merged) agree wi
 stateDiagram-v2
     direction LR
     [*] --> running: preflight opens the draft PR
-    running --> halted: rungs exhausted, second dispute, budget or check failed
+    running --> halted: rungs exhausted, dispute past the limit, budget or check failed
     halted --> running: you fix it (Agent-Phase: human) and rerun
     running --> ready: wrap-up marks the PR ready
     ready --> [*]: you merge (acceptance)
 ```
 
-States are the labels `agent:running`, `agent:halted` and `agent:ready`.
+States are the labels `agent:running`, `agent:halted` and `agent:ready`. `agent:deferred` rides beside any of them while the PR's "Deferred findings" table is not empty.
 
 ## Issue and PR bodies
 
 Every body is rendered from a template in `tool/agentctl/templates/`. Structure and facts come from the script. Haiku writes only the narrative placeholders (the "what changed and why" paragraph), from data the script passes in.
 
 - **Feature PR:** `Closes #<n>`, references (`requirements.md`, `plan.md` links on `feat-<topic>`), then the chain checklist with each chain's PR link and state. Ticked by the orchestrator.
-- **Chain sub-issue:** chain goal, links to the chain directory and each step file (a checklist, ticked as steps finish), the goals table and the acceptance examples it covers.
+- **Chain sub-issue:** links to the chain directory and each step file (a checklist, ticked as steps finish) and the acceptance examples it covers.
 - **Chain PR:**
   - `Closes #<sub-issue>`, the feature issue, and what it sits on: the chain PR below while that chain is unmerged, and the feature PR
-  - goals and steps checklist, ticked as step commits land
+  - steps checklist, ticked as step commits land
   - gate results
   - goldens the chain rendered, linked; you review them in **Files changed**
   - benchmark table against the baselines (report-only)

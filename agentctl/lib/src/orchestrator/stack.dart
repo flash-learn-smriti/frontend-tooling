@@ -7,7 +7,7 @@ import 'board.dart';
 import 'github.dart';
 import 'paths.dart';
 import 'repo.dart';
-import 'run_chain.dart' show chainIssueTitle, featureIssueNumber;
+import 'run_chain.dart' show ChainRun, chainIssueTitle, featureIssueNumber;
 import 'tracking.dart';
 
 /// Where chain [tag] branches from and what its PR targets, given the
@@ -42,6 +42,9 @@ import 'tracking.dart';
 /// or on a conflict (nothing of that chain pushed). Merges and fast-forward
 /// pushes only: history is never rewritten.
 ///
+/// [prs] are the stack's PRs by head branch (`GitHub.findPrs`), when the
+/// caller has just asked for them.
+///
 /// [running] is the branch of a chain that has already started: it is never
 /// merged into (a merge mid-step would land lower-chain lines in the step's
 /// diff), only retargeted; the merge waits for the next restack. It also lets
@@ -54,6 +57,7 @@ Future<List<String>> restack(
   GitHub gh, {
   String? running,
   Board? board,
+  Map<String, PullRequest>? prs,
 }) async {
   final repo = Repo(ws);
   final dirty = await repo.pending();
@@ -66,12 +70,12 @@ Future<List<String>> restack(
   await repo.fetch();
   final feat = featureBranch(topic);
   final chains = plan.chains;
-  final prs = [
-    for (final c in chains) await gh.findPr(head: chainBranch(topic, c.tag)),
-  ];
+  // One query for the whole stack, unless the caller already has it.
+  final found = prs ?? await gh.findPrs(headPrefix: feat);
+  final chainPrs = [for (final c in chains) found[chainBranch(topic, c.tag)]];
 
   for (var i = 0; i + 1 < chains.length; i++) {
-    final (lower, upper) = (prs[i], prs[i + 1]);
+    final (lower, upper) = (chainPrs[i], chainPrs[i + 1]);
     final (lowerTag, upperTag) = (chains[i].tag, chains[i + 1].tag);
     if (lower == null) continue;
     if (lower.state == 'CLOSED') {
@@ -94,7 +98,7 @@ Future<List<String>> restack(
   final original = await repo.git.branch();
   try {
     for (var i = 0; i + 1 < chains.length; i++) {
-      final (lower, upper) = (prs[i], prs[i + 1]);
+      final (lower, upper) = (chainPrs[i], chainPrs[i + 1]);
       if (lower == null || upper == null || upper.merged) continue;
       final (lowerTag, upperTag) = (chains[i].tag, chains[i + 1].tag);
       final lowerBranch = chainBranch(topic, lowerTag);
@@ -147,7 +151,7 @@ Future<List<String>> restack(
   }
 
   for (var i = 0; i < chains.length; i++) {
-    final pr = prs[i];
+    final pr = chainPrs[i];
     if (pr == null || !pr.merged) continue;
     final issue = await gh.findIssue(chainIssueTitle(topic, chains[i].tag, ''));
     if (issue != null && issue.open) {
@@ -163,6 +167,7 @@ Future<List<String>> restack(
 
 /// Runs every chain of [topic] whose PR is neither ready nor merged, in order,
 /// via [runChain]; returns the first non-zero exit code (75 included), or 0.
+/// A chain that exits [ChainRun.infraCode] runs once more.
 /// A chain run by hand that is unfinished ends the run: it is yours to finish.
 /// Once every chain is ready, a feature PR still a draft gets [finishStack]
 /// (a last chain run by hand has no wrap-up to do it).
@@ -175,21 +180,32 @@ Future<int> featureRun(
   void Function(String line)? say,
 }) async {
   final plan = Plan.load(ws, topic);
+  final prs = await gh.findPrs(headPrefix: featureBranch(topic));
   for (final chain in plan.chains) {
-    final pr = await gh.findPr(head: chainBranch(topic, chain.tag));
+    final pr = prs[chainBranch(topic, chain.tag)];
     if (pr != null && (pr.ready || pr.merged)) continue;
     if (chain.isHuman) {
       say?.call('chain ${chain.tag} is run by hand — finish it, then re-run');
       return 1;
     }
-    final rc = await runChain(chain.number);
+    var rc = await runChain(chain.number);
+    // Infrastructure stopped it: nothing to fix, so once more unchanged.
+    if (rc == ChainRun.infraCode) {
+      say?.call(
+        'chain ${chain.tag} stopped on infrastructure; running it again',
+      );
+      rc = await runChain(chain.number);
+    }
     if (rc != 0) return rc;
   }
-  final feature = await gh.findPr(head: featureBranch(topic), base: 'dev');
+  // The chains moved while they ran: ask again, once, for them and the feature PR.
+  final now = await gh.findPrs(headPrefix: featureBranch(topic));
+  final feature = now[featureBranch(topic)];
   if (feature != null &&
+      feature.base == 'dev' &&
       feature.isDraft &&
       feature.state == 'OPEN' &&
-      await everyChainReady(gh, plan, except: 0)) {
+      await everyChainReady(gh, plan, except: 0, prs: now)) {
     await board?.ensureReady();
     await finishStack(ws, plan, gh, board: board);
     say?.call('✔ every chain is ready: ${feature.url}');
@@ -247,10 +263,12 @@ Future<bool> everyChainReady(
   GitHub gh,
   Plan plan, {
   required int except,
+  Map<String, PullRequest>? prs,
 }) async {
+  final found = prs ?? await gh.findPrs(headPrefix: featureBranch(plan.topic));
   for (final c in plan.chains) {
     if (c.number == except) continue;
-    final pr = await gh.findPr(head: chainBranch(plan.topic, c.tag));
+    final pr = found[chainBranch(plan.topic, c.tag)];
     if (pr == null || !(pr.ready || pr.merged)) return false;
   }
   return true;

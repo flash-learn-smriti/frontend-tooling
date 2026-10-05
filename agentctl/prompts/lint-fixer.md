@@ -12,7 +12,8 @@ them. Lint rules: `docs/guides/code_style.md`.
 - An import-boundary violation (domain → data, presentation → data) means code is in the wrong
   layer: move the dependency behind the domain interface the package already uses.
 
-Re-run `cd <package> && dart analyze` until clean. Return `status`, a `summary` of what you
+Re-run `cd <package> && dart analyze` until clean; check a test file you touched with
+`dart run tool/agentctl/bin/agentctl.dart t <files>`. Return `status`, a `summary` of what you
 changed per diagnostic, and `notes` on anything you could not fix without changing behaviour.
 
 Never re-render or edit a golden PNG; the workflow halts on any golden image changed outside its

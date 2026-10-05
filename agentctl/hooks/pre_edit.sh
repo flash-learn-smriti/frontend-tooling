@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit) for orchestrator agents: phase-aware
 # path guards. Exit 2 blocks the edit and sends the reason back.
-#   test-writer  red: tests + lib stubs + package pubspec.yaml · red-fix, pin: tests only
+#   test-writer  red: tests + lib stubs + package pubspec.yaml and dart_test.yaml · red-fix: tests only
 #   implementer  never tests (dispute instead)
 #   lint-fixer, fixer  code and tests; their gates reject removed or weakened tests
 set -uo pipefail
@@ -39,7 +39,7 @@ case "$rel" in */test/*|*_test.dart) is_test=1 ;; esac
 case "$role" in
   test-writer)
     if [[ "$phase" == "red" ]]; then
-      case "$rel" in */test/*|*/lib/*|packages/*/pubspec.yaml|apps/*/pubspec.yaml) ;; *) deny "the test-writer writes tests, lib stubs and the step's pubspec.yaml only" ;; esac
+      case "$rel" in */test/*|*/lib/*|packages/*/pubspec.yaml|apps/*/pubspec.yaml|packages/*/dart_test.yaml|apps/*/dart_test.yaml) ;; *) deny "the test-writer writes tests, lib stubs, the step's pubspec.yaml and dart_test.yaml only" ;; esac
     else
       (( is_test )) || deny "only test files in this phase"
     fi ;;

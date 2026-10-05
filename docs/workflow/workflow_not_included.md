@@ -16,7 +16,7 @@ Ideas the [[agentic_workflow]] considered and left out, and what it borrowed ins
 | Idea | Why not |
 | --- | --- |
 | Test-writer that waits for the implementer | Needs agent teams (experimental, can't resume, about 7× the tokens). Fresh agents already give context isolation. |
-| One test per red/green cycle | About 12+ agent spawns per goal instead of 2; not worth the cost. |
+| One test per red/green cycle | About 12+ agent spawns per step instead of 2; not worth the cost. |
 | Per-step LLM reviewer | Replaced by the deterministic check phase and Opus review at chain end. |
 | Haiku `runner` relaying gate output | Pure waste plus a misreporting risk; the orchestrator runs gates itself. |
 | Orchestration by prompt or skill | Unreliable triggering. Skills are used only when you're present. |

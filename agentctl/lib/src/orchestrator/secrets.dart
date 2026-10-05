@@ -1,0 +1,353 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../result.dart';
+import '../workspace.dart';
+import 'feature.dart' show envDir, tlsDir;
+import 'github.dart';
+import 'ledger.dart';
+
+/// Env keys that hold a secret. Other keys (URLs, flags, limits) would halt
+/// ordinary work, so their values are not scanned for.
+final _secretKey = RegExp(
+  'KEY|SECRET|TOKEN|PASSWORD|PASS|DSN|PRIVATE|CREDENTIAL',
+  caseSensitive: false,
+);
+
+/// Shorter values are switches, ports and short words that occur in any text.
+const minSecretLength = 12;
+
+/// A TLS key body line is at least this long; shorter lines are PEM framing.
+const _minPemLine = 40;
+
+/// The dev secret values present in a worktree: the real `.env.dev`, the TLS
+/// private keys and the credentials the orchestrator passes to agents. It
+/// finds them in text verbatim only; an encoded or split value gets through.
+/// A value never leaves this class: [find] returns names, [redact] a marker.
+class SecretSet {
+  SecretSet._(this._ws, this._environment, this._values, this._stamp);
+
+  /// Collects the set from [ws]. [environment] is the orchestrator's own
+  /// (default: the process's).
+  factory SecretSet.load(Workspace ws, {Map<String, String>? environment}) {
+    final env = environment ?? Platform.environment;
+    final values = <(String, String)>{
+      ..._envFileValues(ws),
+      ..._tlsValues(ws),
+      for (final e in env.entries)
+        if ((e.key.startsWith('ANTHROPIC_') || e.key.startsWith('CLAUDE_')) &&
+            _secretKey.hasMatch(e.key) &&
+            e.value.length >= minSecretLength)
+          (e.key, e.value),
+    };
+    return SecretSet._(
+      ws,
+      env,
+      // Longest first, so a value that contains another is redacted whole.
+      values.toList()..sort((a, b) => b.$2.length.compareTo(a.$2.length)),
+      _envStamp(ws),
+    );
+  }
+
+  final Workspace _ws;
+  final Map<String, String> _environment;
+  final List<(String, String)> _values;
+  final String? _stamp;
+
+  bool get isEmpty => _values.isEmpty;
+
+  /// This set, or a fresh load when `.env.dev` changed since.
+  SecretSet refreshed() => _envStamp(_ws) == _stamp
+      ? this
+      : SecretSet.load(_ws, environment: _environment);
+
+  /// The names (env key, TLS file or variable) whose value occurs in [text],
+  /// sorted.
+  List<String> find(String text) => {
+    for (final (name, value) in _values)
+      if (text.contains(value)) name,
+  }.toList()..sort();
+
+  /// [text] with each value replaced by `[redacted:<name>]`.
+  String redact(String text) {
+    var out = text;
+    for (final (name, value) in _values) {
+      out = out.replaceAll(value, '[redacted:$name]');
+    }
+    return out;
+  }
+}
+
+String get _envPath => '$envDir/.env.dev';
+
+String? _envStamp(Workspace ws) {
+  final stat = File(ws.abs(_envPath)).statSync();
+  return stat.type == FileSystemEntityType.notFound
+      ? null
+      : '${stat.modified.microsecondsSinceEpoch}:${stat.size}';
+}
+
+String _readText(File file) {
+  try {
+    return utf8.decode(file.readAsBytesSync(), allowMalformed: true);
+  } on FileSystemException catch (e) {
+    // Fail closed: an unreadable file must not silently empty the set.
+    throw GateError(
+      'cannot read ${file.path} for the secret scan: ${e.message}',
+    );
+  }
+}
+
+Map<String, String> _parseEnv(String text) {
+  final out = <String, String>{};
+  for (final line in const LineSplitter().convert(text)) {
+    final m = RegExp(r'^\s*(?:export\s+)?([A-Za-z0-9_]+)\s*=\s*(.*?)\s*$')
+        .firstMatch(line);
+    if (m == null) continue;
+    var value = m[2]!;
+    final quoted = RegExp(r'''^(["'])(.*)\1$''').firstMatch(value);
+    value = quoted != null
+        ? quoted[2]!
+        : value.replaceFirst(RegExp(r'\s+#.*$'), '');
+    out[m[1]!] = value;
+  }
+  return out;
+}
+
+Iterable<(String, String)> _envFileValues(Workspace ws) sync* {
+  final file = File(ws.abs(_envPath));
+  if (!file.existsSync()) return;
+  final example = File(ws.abs('$envDir/.env.example'));
+  final shipped = example.existsSync()
+      ? _parseEnv(_readText(example))
+      : const <String, String>{};
+  for (final e in _parseEnv(_readText(file)).entries) {
+    if (_secretKey.hasMatch(e.key) &&
+        e.value.length >= minSecretLength &&
+        e.value != shipped[e.key]) {
+      yield (e.key, e.value);
+    }
+  }
+}
+
+Iterable<(String, String)> _tlsValues(Workspace ws) sync* {
+  final dir = Directory(ws.abs(tlsDir));
+  if (!dir.existsSync()) return;
+  for (final e in dir.listSync(recursive: true, followLinks: false)) {
+    if (e is! File) continue;
+    final text = _readText(e);
+    if (!text.contains('PRIVATE KEY')) continue;
+    final name = p.relative(e.path, from: dir.path);
+    for (final line in const LineSplitter().convert(text)) {
+      final body = line.trim();
+      if (body.length >= _minPemLine &&
+          RegExp(r'^[A-Za-z0-9+/=]+$').hasMatch(body)) {
+        yield (name, body);
+      }
+    }
+  }
+}
+
+/// A [GitHub] that redacts every dev secret from the text it sends, and
+/// records each redaction in the ledger (names, never values). Reads and
+/// writes without free text pass through.
+class RedactingGitHub implements GitHub {
+  RedactingGitHub(this._inner, this._secrets, this._ledger);
+
+  final GitHub _inner;
+  final Ledger _ledger;
+  SecretSet _secrets;
+
+  Future<T> _send<T>(
+    String where,
+    Future<T> Function(String Function(String text) clean) send,
+  ) async {
+    _secrets = _secrets.refreshed();
+    final names = <String>{};
+    String clean(String text) {
+      names.addAll(_secrets.find(text));
+      return _secrets.redact(text);
+    }
+
+    try {
+      return await send(clean);
+    } finally {
+      if (names.isNotEmpty) {
+        _ledger.append({
+          'kind': 'redacted',
+          'where': where,
+          'names': names.toList(),
+        });
+      }
+    }
+  }
+
+  @override
+  Future<PullRequest> createPr({
+    required String head,
+    required String base,
+    required String title,
+    required String body,
+    bool draft = true,
+  }) => _send(
+    'createPr',
+    (c) => _inner.createPr(
+      head: head,
+      base: base,
+      title: c(title),
+      body: c(body),
+      draft: draft,
+    ),
+  );
+
+  @override
+  Future<void> editPr(
+    int number, {
+    String? body,
+    List<String> addLabels = const [],
+    List<String> removeLabels = const [],
+    String? base,
+  }) => _send(
+    'editPr',
+    (c) => _inner.editPr(
+      number,
+      body: body == null ? null : c(body),
+      addLabels: addLabels,
+      removeLabels: removeLabels,
+      base: base,
+    ),
+  );
+
+  @override
+  Future<void> commentPr(int number, String body) =>
+      _send('commentPr', (c) => _inner.commentPr(number, c(body)));
+
+  @override
+  Future<void> commentIssue(int number, String body) =>
+      _send('commentIssue', (c) => _inner.commentIssue(number, c(body)));
+
+  @override
+  Future<void> review(int number, String body, List<ReviewComment> comments) =>
+      _send(
+        'review',
+        (c) => _inner.review(number, c(body), [
+          for (final r in comments) ReviewComment(r.path, r.line, c(r.body)),
+        ]),
+      );
+
+  @override
+  Future<List<String>> reviewComments(int number) =>
+      _inner.reviewComments(number);
+
+  @override
+  Future<void> replyToFinding(int number, String id, String body) => _send(
+    'replyToFinding',
+    (c) => _inner.replyToFinding(number, id, c(body)),
+  );
+
+  @override
+  Future<Issue> createIssue({
+    required String title,
+    required String body,
+    List<String> labels = const [],
+    bool assignMe = false,
+  }) => _send(
+    'createIssue',
+    (c) => _inner.createIssue(
+      title: c(title),
+      body: c(body),
+      labels: labels,
+      assignMe: assignMe,
+    ),
+  );
+
+  @override
+  Future<void> editIssue(int number, {required String body}) =>
+      _send('editIssue', (c) => _inner.editIssue(number, body: c(body)));
+
+  @override
+  Future<void> closeIssue(int number, {String? comment}) => _send(
+    'closeIssue',
+    (c) =>
+        _inner.closeIssue(number, comment: comment == null ? null : c(comment)),
+  );
+
+  @override
+  Future<Milestone> createMilestone(
+    String title, {
+    String description = '',
+    DateTime? dueOn,
+  }) => _send(
+    'createMilestone',
+    (c) => _inner.createMilestone(
+      c(title),
+      description: c(description),
+      dueOn: dueOn,
+    ),
+  );
+
+  @override
+  Future<void> updateMilestone(
+    int number, {
+    String? description,
+    DateTime? dueOn,
+  }) => _send(
+    'updateMilestone',
+    (c) => _inner.updateMilestone(
+      number,
+      description: description == null ? null : c(description),
+      dueOn: dueOn,
+    ),
+  );
+
+  @override
+  Future<PullRequest?> findPr({required String head, String? base}) =>
+      _inner.findPr(head: head, base: base);
+
+  @override
+  Future<Map<String, PullRequest>> findPrs({required String headPrefix}) =>
+      _inner.findPrs(headPrefix: headPrefix);
+
+  @override
+  Future<void> markReady(int number) => _inner.markReady(number);
+
+  @override
+  Future<String> defaultBranch() => _inner.defaultBranch();
+
+  @override
+  Future<Issue?> findIssue(String titlePrefix) => _inner.findIssue(titlePrefix);
+
+  @override
+  Future<Issue> issue(int number) => _inner.issue(number);
+
+  @override
+  Future<Milestone?> findMilestone(String title) => _inner.findMilestone(title);
+
+  @override
+  Future<List<Issue>> milestoneIssues(String title) =>
+      _inner.milestoneIssues(title);
+
+  @override
+  Future<void> closeMilestone(int number) => _inner.closeMilestone(number);
+
+  @override
+  Future<void> setMilestone(int issueOrPr, int milestone) =>
+      _inner.setMilestone(issueOrPr, milestone);
+
+  @override
+  Future<List<Issue>> blockedBy(int issue) => _inner.blockedBy(issue);
+
+  @override
+  Future<void> addBlockedBy(int issue, int blocker) =>
+      _inner.addBlockedBy(issue, blocker);
+
+  @override
+  Future<void> addSubIssue(int parent, int child) =>
+      _inner.addSubIssue(parent, child);
+
+  @override
+  Future<void> ensureLabel(String name, String color, String description) =>
+      _inner.ensureLabel(name, color, description);
+}

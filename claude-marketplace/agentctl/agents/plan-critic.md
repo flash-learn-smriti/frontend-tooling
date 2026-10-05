@@ -14,15 +14,20 @@ Look for:
 
 1. **Coverage** — every functional requirement and acceptance example maps to at least one step
    and one test case; every Deletion has a step.
-2. **Sizing** — a step over ~12 Do bullets / ~300 lines, or mixing layers that should be split.
+2. **Sizing** — `plan-check` already enforces the counts (one package, one test file, ≤ 6 cases,
+   ≤ 3 `files:`, ≤ 6 Do bullets, the brief budget). Judge what it can't count: a step whose Do
+   needs code outside its `files:`; Do bullets that hide several changes each; `read:` naming a
+   whole guide where one section would do; a step mixing layers that should be split.
 3. **TDD fitness** — the test cases really pin the behaviour (not "renders", "works"); `stubs`
    declare everything the tests call; `tdd` mode fits (logic marked `behaviour` or `none` is
    wrong); a `none` step that adds behaviour; a step that changes how a page or `design`
    widget looks without `goldens:`; a performance requirement written as a time instead of a
-   count budget; a new domain or data function (codec, converter, mapper, DAO, pure maths)
+   count budget; a `strict` or `behaviour` step in a package that already has tests with no
+   `exemplar:`, or one of a different kind than the step's tests (a bloc test for a UI step), or
+   not the shortest suitable; a new domain or data function (codec, converter, mapper, DAO, pure maths)
    without a property case; a `characterize` step that declares stubs or changes `lib/`.
-4. **Order and goals** — a step using something a later step creates; a goal or chain that
-   can't end workspace-green; a goal too big to fix when its gate goes red (more than ~5 steps);
+4. **Order** — a step using something a later step creates; a step that breaks a package
+   depending on its own (a non-additive API change); a chain that can't end workspace-green;
    version bumps not in the first step touching a package.
 5. **Conflicts** — Decisions contradicting each other, the requirements, or the codebase
    (check the code).

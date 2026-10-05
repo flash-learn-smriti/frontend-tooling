@@ -1,13 +1,18 @@
 /// Gates used by the `run-chain` orchestrator on top of red / green / polish:
-/// the deterministic step check, the workspace-green goal and chain gates, and
+/// the deterministic step check, the workspace-green chain gate, and
 /// the gates of the review-fix loop.
 library;
+
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
 import '../dart_source.dart';
+import '../config.dart';
 import '../diff_coverage.dart';
 import '../flutter_tests.dart';
+import '../gate_cache.dart';
 import '../git.dart';
 import '../result.dart';
 import '../shell.dart';
@@ -56,7 +61,7 @@ Map<String, Object?> _now(Workspace ws, List<String> dirs) =>
     testSnapshot(ws, dirs).map((k, v) => MapEntry(k, v));
 
 /// The last gate of a step, with no model involved: every planned case exists
-/// by name, the step stayed inside its packages, no `forbid:` pattern appears
+/// by name, the step stayed inside its packages, no `forbid:` or `forbid_global:` pattern appears
 /// in an added line, only its declared goldens' images changed, and the tests
 /// mean what they meant at the red commit.
 Future<GateResult> check(StepContext ctx) async {
@@ -69,21 +74,58 @@ Future<GateResult> check(StepContext ctx) async {
     problems.add('${missing.length} planned case(s) missing');
   }
 
+  // What the step's agents did: a human's fix commit to tool/ or docs/, and
+  // the sandbox's placeholder files, are not the step's change.
+  final changes = await ctx.agentChanges();
   final outside = [
-    for (final c in await ctx.git.changesSince(base))
+    for (final c in changes)
       if (!ctx.inStepPackages(c.path) && !alwaysAllowed(c.path)) c.toString(),
   ];
   if (outside.isNotEmpty) {
     problems.add('changes outside ${step.packages.join(', ')}');
   }
 
+  // A step that lists its files (format 2) changes no other hand-written
+  // lib/ file: the barrel and generated or l10n output aside.
+  final outsideFiles = step.files.isEmpty
+      ? const <String>[]
+      : [
+          for (final c in changes)
+            if (_handWrittenLib(ctx, c.path) && !step.files.contains(c.path))
+              c.toString(),
+        ];
+  if (outsideFiles.isNotEmpty) {
+    problems.add('lib/ files outside files: ${outsideFiles.join(', ')}');
+  }
+
+  // `forbid:` holds for the step's lib/ code; `forbid_tests:` for its tests too.
   final forbidden = <String>[];
-  final added = await ctx.git.addedLines(base);
-  for (final pattern in step.forbid) {
-    final re = RegExp(pattern);
-    for (final line in added) {
+  final inLib = await _addedIn(ctx, base, 'lib');
+  final inTests = step.forbidTests.isEmpty
+      ? const <String>[]
+      : await _addedIn(ctx, base, 'test');
+  for (final (patterns, lines) in [
+    (step.forbid, inLib),
+    (step.forbidTests, [...inLib, ...inTests]),
+  ]) {
+    for (final pattern in patterns) {
+      final re = RegExp(pattern);
+      for (final line in lines) {
+        if (re.hasMatch(line)) {
+          forbidden.add('/$pattern/ matches: ${line.trim()}');
+          break;
+        }
+      }
+    }
+  }
+  // `forbid_global:` of config.yaml holds for the lib/ code of every step.
+  for (final rule in ForbidRule.load(ctx.ws)) {
+    final re = rule.regExp;
+    for (final line in inLib) {
       if (re.hasMatch(line)) {
-        forbidden.add('/$pattern/ matches: ${line.trim()}');
+        forbidden.add(
+          '/${rule.pattern}/ matches: ${line.trim()} — ${rule.why}',
+        );
         break;
       }
     }
@@ -124,11 +166,29 @@ Future<GateResult> check(StepContext ctx) async {
     data: {
       'missing_cases': missing,
       'outside_packages': outside,
+      'outside_files': outsideFiles,
       'forbidden': forbidden,
       'undeclared_images': images,
       'test_drift': drift,
     },
   );
+}
+
+/// Lines the working tree adds under the step packages' `lib/` or `test/`.
+Future<List<String>> _addedIn(StepContext ctx, String base, String dir) =>
+    ctx.git.addedLines(
+      base,
+      where: (path) => ctx.packageDirs.any((d) => path.startsWith('$d/$dir/')),
+    );
+
+/// A `lib/` file of the step's packages that isn't generated, l10n output or
+/// the package's barrel (`lib/<name>.dart`).
+bool _handWrittenLib(StepContext ctx, String path) {
+  for (final dir in ctx.packageDirs) {
+    if (!path.startsWith('$dir/lib/') || !path.endsWith('.dart')) continue;
+    return !isGenerated(path) && path != '$dir/lib/${p.basename(dir)}.dart';
+  }
+  return false;
 }
 
 /// Planned cases [check] can't find. The static scan names most; a file with
@@ -171,20 +231,93 @@ Future<List<String>> _missingCases(StepContext ctx) async {
   return missing;
 }
 
-/// Workspace green since [base]: `just test`, `just lint`, format check, the
-/// docs vault check and
-/// ≥ 90 % coverage of the changed non-generated `lib/` lines.
-Future<GateResult> workspaceGate(Workspace ws, String name, String base) async {
+/// The workspace packages the chain gate tests: `packages/*` and `apps/*`
+/// members with a `test/` directory, sorted (what `just test` iterates).
+/// `tool/agentctl` is a member too, tested by `just agentctl-test`.
+List<String> testPackages(Workspace ws) => [
+  for (final dir in ws.members())
+    if ((dir.startsWith('packages/') || dir.startsWith('apps/')) &&
+        ws.exists('$dir/test'))
+      dir,
+]..sort();
+
+/// Workspace green since [base]: every package's tests (once, with coverage
+/// in the same run for the packages the chain touched), `just lint`, format
+/// check, the docs vault check and ≥ 90 % coverage of the changed
+/// non-generated `lib/` lines.
+///
+/// With a [cache], a package whose inputs are what they were when it last
+/// passed is not run again; [noCache] runs everything anyway, and still
+/// records the passes.
+Future<GateResult> workspaceGate(
+  Workspace ws,
+  String name,
+  String base, {
+  GateCache? cache,
+  bool noCache = false,
+}) async {
   final checks = <String, bool>{};
   final details = <String, Object?>{};
 
   Future<void> run(String check, Future<ProcResult> proc) async {
     final r = await proc;
     checks[check] = r.ok;
-    if (!r.ok) details[check] = tail(r.output, check == 'test' ? 120 : 60);
+    if (!r.ok) details[check] = tail(r.output, 60);
   }
 
-  await run('test', ws.runWithEnv('just', ['test'], env: gateTestEnv));
+  final packages = testPackages(ws);
+  if (packages.isEmpty) throw GateError('no packages with a test/ directory');
+  final changed = await changedLines(ws, base);
+  final touched = touchedPackages(changed);
+
+  final entries = cache?.load() ?? <String, CacheEntry>{};
+  final fileHashes = <String, String>{};
+  final lcovs = <String, String>{};
+  final failing = <String, TestRun>{};
+  final cached = <String>[];
+  var ran = 0;
+  for (final dir in packages) {
+    final coverage = touched.contains(dir);
+    final hash = cache == null
+        ? null
+        : await inputHash(ws, dir, fileHashes: fileHashes);
+    final entry = entries[dir];
+    if (!noCache &&
+        entry != null &&
+        entry.hash == hash &&
+        (!coverage || entry.coverage)) {
+      final lcov = coverage ? cache!.readLcov(entry) : '';
+      if (lcov != null) {
+        cached.add(dir);
+        if (coverage) lcovs[dir] = lcov;
+        continue;
+      }
+    }
+    final lcovFile = File(ws.abs('$dir/coverage/lcov.info'));
+    if (coverage && lcovFile.existsSync()) lcovFile.deleteSync();
+    ran++;
+    final tests = await runPackageTests(ws, dir, coverage: coverage);
+    final lcov = coverage && lcovFile.existsSync()
+        ? lcovFile.readAsStringSync()
+        : '';
+    if (coverage) lcovs[dir] = lcov;
+    if (tests.allPassed) {
+      if (cache != null) {
+        entries[dir] = CacheEntry(
+          hash!,
+          coverage: coverage,
+          lcov: coverage ? cache.storeLcov(dir, lcov) : null,
+        );
+      }
+    } else {
+      failing[dir] = tests;
+      entries.remove(dir);
+    }
+  }
+  cache?.save(entries);
+
+  checks['test'] = failing.isEmpty;
+  if (failing.isNotEmpty) details['test'] = _failureReport(failing);
   await run('lint', ws.run('just', ['lint']));
   await run(
     'format',
@@ -195,7 +328,15 @@ Future<GateResult> workspaceGate(Workspace ws, String name, String base) async {
   checks['docs'] = docs.ok;
   if (!docs.ok) details['docs'] = docs.details['issues'];
 
-  final cov = await diffCoverage(ws, base);
+  final cov = coverageFromLcov(
+    ws,
+    changed,
+    lcovs,
+    failures: {
+      for (final dir in touched)
+        if (failing[dir] != null) dir: tail(failing[dir]!.rawTail, 30),
+    },
+  );
   checks['coverage'] = cov.meets(coverageThreshold);
   final uncovered = [
     for (final e in cov.uncovered.entries) '${e.key}: ${lineRanges(e.value)}',
@@ -218,62 +359,43 @@ Future<GateResult> workspaceGate(Workspace ws, String name, String base) async {
       'checks': checks,
       'base': base,
       'diff_coverage': '${cov.percent}% (${cov.hit}/${cov.executable} lines)',
+      'packages_run': ran,
+      'cached': cached,
       if (!checks['coverage']!) 'uncovered': uncovered.take(20).toList(),
+      if (failing.isNotEmpty)
+        'failing_packages': {
+          for (final e in failing.entries)
+            e.key: [for (final t in e.value.failing.take(10)) t.name],
+        },
     },
     details: details,
   );
 }
 
-String _dirOf(Workspace ws, String package) =>
-    ws.packageDir(package) ?? (throw GateError('unknown package $package'));
+/// Each failing package with its failing tests and what they said; a package
+/// that did not build has no tests to name, so its output tail stands in.
+String _failureReport(Map<String, TestRun> failing) {
+  final out = StringBuffer();
+  for (final MapEntry(key: dir, value: run) in failing.entries) {
+    out.writeln(
+      '$dir: ${run.compiled ? '${run.failing.length} failing' : 'does not compile'}',
+    );
+    if (run.failing.isEmpty || !run.compiled) {
+      out.writeln(tail(run.rawTail, 30));
+      continue;
+    }
+    for (final t in run.failing) {
+      out.writeln('  ${t.name}');
+      if (t.errors.isNotEmpty) {
+        out.writeln('    ${t.errors.first.split('\n').first}');
+      }
+    }
+  }
+  return tail(out.toString(), 120);
+}
 
 String _name(String declaration) =>
     declaration.substring(declaration.indexOf(': ') + 2);
-
-/// A review finding is pinned: [package]'s tests compile, at least one fails,
-/// and every failing test was added since [base].
-Future<GateResult> pin(Workspace ws, String package, String base) async {
-  final dir = _dirOf(ws, package);
-  final before = await snapshotAt(ws, base, [dir]);
-  final known = {
-    for (final v in before.values)
-      for (final d
-          in ((v! as Map<String, Object?>)['tests']! as List).cast<String>())
-        _name(d),
-  };
-  final added = <String>{
-    for (final v in _now(ws, [dir]).values)
-      for (final d
-          in ((v! as Map<String, Object?>)['tests']! as List).cast<String>())
-        if (!known.contains(_name(d))) _name(d),
-  };
-  final run = await runFlutterTests(ws, dir);
-  final problems = <String>[];
-  if (!run.compiled) problems.add('$dir: tests do not compile');
-  final failing = run.failing.map((t) => t.name).toList();
-  if (run.compiled && failing.isEmpty) {
-    problems.add('no test fails — the finding is not pinned');
-  }
-  final old = [
-    for (final f in failing)
-      if (!added.any((a) => f == a || f.endsWith(' $a'))) f,
-  ];
-  if (old.isNotEmpty) problems.add('tests that already existed fail');
-  if (added.isEmpty) problems.add('no test was added');
-  return GateResult(
-    'pin',
-    ok: problems.isEmpty,
-    summary: problems.isEmpty
-        ? '${failing.length} new failing test(s) pin the finding'
-        : problems.join('; '),
-    data: {
-      'added': added.toList(),
-      'failing': failing.take(20).toList(),
-      'pre_existing_failing': old.take(20).toList(),
-    },
-    details: {if (!run.compiled) 'load_errors': run.loadErrors},
-  );
-}
 
 Future<List<String>> _analyzeAndTest(
   Workspace ws,
@@ -302,30 +424,49 @@ Future<List<String>> _analyzeAndTest(
   return problems;
 }
 
-/// A finding is fixed without touching its pin: [package]'s tests all pass,
-/// analysis is clean, and no test file changed since [since].
-Future<GateResult> pkgGreen(Workspace ws, String package, String since) async {
-  final dir = _dirOf(ws, package);
-  final details = <String, Object?>{};
-  final drift = snapshotRegressions(
-    await snapshotAt(ws, since, [dir]),
-    _now(ws, [dir]),
-  );
-  final problems = [
-    if (drift.isNotEmpty) 'tests changed since the pin',
-    ...await _analyzeAndTest(ws, [dir], details),
-  ];
-  return GateResult(
-    'pkg-green',
-    ok: problems.isEmpty,
-    summary: problems.isEmpty ? '$dir green' : problems.join('; '),
-    data: {'test_drift': drift, ...details},
-  );
+/// The test declarations of [snapshot] as `(file, declaration)` pairs.
+Iterable<(String, String)> _declarations(Map<String, Object?> snapshot) => [
+  for (final MapEntry(:key, :value) in snapshot.entries)
+    for (final d
+        in ((value! as Map<String, Object?>)['tests']! as List).cast<String>())
+      (key, d),
+];
+
+/// Whether [now] declares a test that [before] does not, by name: a new case
+/// in an old file counts, and so does one in a new file.
+bool _gainedTest(Map<String, Object?> before, Map<String, Object?> now) {
+  final known = {for (final (_, d) in _declarations(before)) _name(d)};
+  return _declarations(now).any((e) => !known.contains(_name(e.$2)));
+}
+
+/// The test names and test file paths a finding's `remove_tests` allows
+/// removing, from the JSON list the orchestrator wrote at [path].
+Set<String> readAllowRemoved(String path) {
+  final file = File(path);
+  if (!file.existsSync()) {
+    throw GateError('--allow-removed: $path does not exist');
+  }
+  try {
+    final json = jsonDecode(file.readAsStringSync());
+    if (json is List && json.every((e) => e is String)) {
+      return json.cast<String>().toSet();
+    }
+  } on FormatException {
+    // Reported below with the other shapes it is not.
+  }
+  throw GateError('--allow-removed: $path is not a JSON list of strings');
 }
 
 /// The fixer's quick check: every package changed since [since] analyzes
-/// clean and passes its tests, and no test was removed or weakened.
-Future<GateResult> quick(Workspace ws, String since) async {
+/// clean and passes its tests, and no test was removed or weakened except the
+/// ones [allowRemoved] names. With [requireNewTest] (a package dir), that
+/// package must also have gained a test since [since].
+Future<GateResult> quick(
+  Workspace ws,
+  String since, {
+  String? requireNewTest,
+  Set<String> allowRemoved = const {},
+}) async {
   final dirs = {
     for (final c in await Git(ws).changesSince(since))
       ?Workspace.owningPackage(c.path),
@@ -335,9 +476,18 @@ Future<GateResult> quick(Workspace ws, String since) async {
     await snapshotAt(ws, since, dirs),
     _now(ws, dirs),
     allowAdditions: true,
+    allowRemoved: allowRemoved,
   );
+  var missingTest = false;
+  if (requireNewTest != null) {
+    missingTest = !_gainedTest(
+      await snapshotAt(ws, since, [requireNewTest]),
+      _now(ws, [requireNewTest]),
+    );
+  }
   final problems = [
     if (drift.isNotEmpty) 'tests removed or weakened',
+    if (missingTest) 'no test was added for the fix',
     ...await _analyzeAndTest(ws, dirs, details),
   ];
   return GateResult(

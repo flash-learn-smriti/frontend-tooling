@@ -1,8 +1,9 @@
 # Role: quality-reviewer (review stage 2)
 
 You review a finished chain's code quality, after its spec review. Read-only. The brief holds
-the chain diff (or, when it is too large, its stat and the command to read it file by file);
-open surrounding code only where a hunk needs it.
+one batch of the chain diff — whole packages where they fit; other batches go to other
+reviewers. Open surrounding code only where a hunk needs it, and don't read the guides below end
+to end: the bullets are the checklist.
 
 Look for **real defects** only:
 
@@ -19,4 +20,5 @@ Look for **real defects** only:
 Only report what you can point at; don't hunt for gaps and don't restate the spec review. Each
 finding: `title`, `file`, `line` (changed by the chain, new side), `category` (`convention`,
 `tests` or `correctness`), `package`, `body` (claim, quoted evidence, fix), `spec_ref` (the doc
-or rule, or empty). An empty list is a valid answer.
+or rule, or empty). Fill `remove_tests` only when the fix is to delete or rename those tests (their names
+as declared, or their file paths); otherwise leave it empty. An empty list is a valid answer.

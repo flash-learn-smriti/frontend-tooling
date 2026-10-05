@@ -4,39 +4,59 @@ import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:path/path.dart' as p;
 
+/// A step of the fixture's format-2 plan; [extra] adds frontmatter lines.
 String stepFile({
   required String id,
   String tdd = 'strict',
-  bool redOk = false,
   String extra = '',
   String stubs = 'int answer();',
-}) =>
-    '''
----
-id: $id
-title: Step $id
-packages: [demo]
-tdd: $tdd
-workspace_red_ok: $redOk
-decisions: [D1]
-read: [packages/demo/pubspec.yaml]
-${stubs.isEmpty ? '' : 'stubs: |\n  $stubs\n'}tests:
-  - file: packages/demo/test/answer_${id.replaceAll('-', '_')}_test.dart
-    cases: ["answers 42"]
-verify: ["true"]
-commit: "feat(demo): step $id"
-$extra---
+}) => stepFile2(
+  id: id,
+  fields: {'tdd': tdd, 'stubs': stubs.isEmpty ? '' : '|\n  $stubs'},
+).replaceFirst('\n---\n', '\n$extra---\n');
 
-## Goal
+/// plan.md of a format-2 plan with Decision D1.
+const plan2 =
+    '---\nformat: 2\n---\n'
+    '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n';
 
-Something.
+/// A format-2 step; [fields] and [body] replace the defaults they name.
+String stepFile2({
+  String id = '01-01',
+  Map<String, String> fields = const {},
+  String? body,
+}) {
+  final all = {
+    'id': id,
+    'title': 'Step $id',
+    'packages': '[demo]',
+    'tdd': 'strict',
+    'decisions': '[D1]',
+    'read': '[packages/demo/pubspec.yaml]',
+    'files': '[packages/demo/lib/demo.dart]',
+    'stubs': '|\n  int answer();',
+    'tests':
+        '\n  - file: packages/demo/test/answer_${id.replaceAll('-', '_')}_test.dart'
+        '\n    cases: ["answers 42"]',
+    'verify':
+        '["cd packages/demo && flutter test --no-pub '
+        'test/answer_${id.replaceAll('-', '_')}_test.dart", '
+        '"cd packages/demo && dart analyze"]',
+    'commit': '"feat(demo): step $id"',
+    ...fields,
+  }..removeWhere((_, v) => v.isEmpty);
+  return [
+    '---',
+    for (final e in all.entries) '${e.key}: ${e.value}',
+    '---',
+    '',
+    body ??
+        '## Goal\n\nSomething.\n\n## Do\n\n- A thing.\n  - A detail.\n\n'
+            "## Don't\n\n- Don't do the other thing.\n",
+  ].join('\n');
+}
 
-## Do
-
-- A thing.
-''';
-
-/// A git repository with one package and a two-step, one-chain plan.
+/// A git repository with one package and a two-step, one-chain format-2 plan.
 class Fixture {
   Fixture._(this.dir, this.ws);
 
@@ -52,10 +72,7 @@ class Fixture {
       '# {{title}} {{version}} {{issue}}\n',
     );
     f.write('docs/specs/topic/requirements.md', _requirements);
-    f.write(
-      'docs/specs/topic/plan.md',
-      '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n',
-    );
+    f.write('docs/specs/topic/plan.md', plan2);
     f.write(
       'docs/specs/topic/chains/01-first/01-01-a.md',
       stepFile(id: '01-01'),

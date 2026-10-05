@@ -1,6 +1,7 @@
 import 'package:agentctl/src/config.dart' show BoardStatus;
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/stack.dart';
+import 'package:agentctl/src/spec.dart';
 import 'package:test/test.dart';
 
 import '_fake_board.dart';
@@ -125,6 +126,42 @@ void main() {
     expect(said, ['chain 02 is run by hand — finish it, then re-run']);
   });
 
+  group('an infrastructure exit (3)', () {
+    Future<int> runWith(List<int> codes) => featureRun(
+      f.ws,
+      'topic',
+      gh: gh,
+      board: board,
+      say: said.add,
+      runChain: (n) async {
+        ran.add(n);
+        final rc = codes.isEmpty ? 0 : codes.removeAt(0);
+        if (rc == 0) pr(n, 'OPEN');
+        return rc;
+      },
+    );
+
+    test('is retried once, and the run goes on when that works', () async {
+      expect(await runWith([3, 0]), 0);
+      expect(ran, [1, 1, 2, 3]);
+    });
+
+    test('stops when the retry ends in 3 as well', () async {
+      expect(await runWith([3, 3]), 3);
+      expect(ran, [1, 1]);
+    });
+
+    test('is not retried when the retry ends in a halt', () async {
+      expect(await runWith([3, 1]), 1);
+      expect(ran, [1, 1]);
+    });
+
+    test('is retried once per chain, not once per run', () async {
+      expect(await runWith([3, 0, 3, 0, 0]), 0);
+      expect(ran, [1, 1, 2, 2, 3]);
+    });
+  });
+
   test('passes a restart code through unchanged', () async {
     expect(await run(codes: {1: 75}), 75);
     expect(ran, [1]);
@@ -242,6 +279,36 @@ void main() {
       expect(await run(), 0);
       expect(gh.events, isNot(contains('ready 20')));
     });
+
+    test(
+      'asks GitHub for the chain PRs once per phase, never one by one',
+      () async {
+        expect(await run(finishes: true), 0);
+
+        expect(ran, [1, 2, 3]);
+        expect(gh.calls.where((c) => c == 'findPrs'), hasLength(2));
+        expect(gh.calls, isNot(contains('findPr')));
+      },
+    );
+
+    test(
+      'everyChainReady is one query however many chains there are',
+      () async {
+        pr(1, 'OPEN');
+        pr(2, 'MERGED');
+        pr(3, 'OPEN', draft: true);
+
+        expect(
+          await everyChainReady(gh, Plan.load(f.ws, 'topic'), except: 3),
+          isTrue,
+        );
+        expect(
+          await everyChainReady(gh, Plan.load(f.ws, 'topic'), except: 0),
+          isFalse,
+        );
+        expect(gh.calls, ['findPrs', 'findPrs']);
+      },
+    );
 
     test(
       'without a feature PR or a board, the run still ends cleanly',

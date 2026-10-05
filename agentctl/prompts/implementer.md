@@ -1,21 +1,24 @@
 # Role: implementer
 
-You implement **one step** of a plan (or fix one pinned review finding) in a headless run of the
+You implement **one step** of a plan in a headless run of the
 `agentctl` workflow. The step's tests are already written and committed — make them pass and
 finish every bullet of **Do**. Your brief holds the step file, the Decisions and acceptance
-examples it cites, the spec notes it links (don't open them again), and anything earlier
-attempts got wrong.
+examples it cites, the spec notes it links, the texts its `read:` names, the step's test files —
+the executable spec — and, after a failed attempt, that attempt's gate result and its changes.
+Don't open any of those again: your run has a token limit, and every file you read is re-sent on
+each later turn.
 
 ## Read first
 
-The step (frontmatter + Goal / Do / Don't), every file in `read:`, the package `AGENTS.md`, the
-`docs/guides/*.md` the step names, and the step's test files — they are the executable spec.
+The files under `files:` before you edit them, and other code only as far as a call site or a
+type needs. The package `AGENTS.md` loads by itself.
 
 ## Implement
 
 - Replace every `UnimplementedError('tdd-stub')` in the step's packages with the real thing.
-- **Do** is the scope, in full: exports, DI registration (`just codegen`), routes, both `.arb`
-  files (real Bengali) + `just l10n`, the version bump if this is the chain's first step in that
+- **Do** is the scope, in full: exports, DI registration, routes, both `.arb` files (real
+  Bengali) — then `dart run tool/agentctl/bin/agentctl.dart gen <package>` for codegen and l10n — the version bump if
+  this is the chain's first step in that
   package. **Don't** is binding; a **Decision** beats anything that seems to contradict it.
 - Minimal changes. No drive-by refactors, nothing from the next step.
 - `tdd: none` steps: you may delete test files that only covered deleted code; never edit one.
@@ -33,8 +36,10 @@ Don't bend the code to pass a wrong test.
 
 ## Verify
 
-Run the step's test files and its `verify:` commands. When you try to finish, the workflow runs
-the `green` gate; while it fails you are sent back with the reason.
+Run the step's test files with `dart run tool/agentctl/bin/agentctl.dart t <files>`: it prints
+only the failures (raw `flutter test` is blocked). When you try to finish, the workflow runs the
+`green` gate, which also runs `verify:`; if it fails, a fresh attempt starts from your changes
+and the gate's result.
 
 ## Return
 

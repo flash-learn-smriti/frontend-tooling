@@ -35,24 +35,19 @@ _Not planned yet._
 ''';
 
 /// Replaces the fixture's plan with one chain per entry: its step count and
-/// runner. Chain NN carries goal GNN.
+/// runner.
 void _writePlan(Fixture f, List<(int, String)> chains) {
   Directory('${f.dir.path}/docs/specs/topic/chains/01-first')
       .deleteSync(recursive: true);
   f.write('docs/specs/topic/requirements.md', _requirements);
-  f.write(
-    'docs/specs/topic/plan.md',
-    '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n\n'
-        '## Goals\n\n| Goal | Chain | Steps | What is green at the end |\n'
-        '| --- | --- | --- | --- |\n',
-  );
+  f.write('docs/specs/topic/plan.md', plan2);
   for (final (i, (steps, runner)) in chains.indexed) {
     final chain = '${i + 1}'.padLeft(2, '0');
     for (var s = 1; s <= steps; s++) {
       final id = '$chain-${'$s'.padLeft(2, '0')}';
       f.write(
         'docs/specs/topic/chains/$chain-c${i + 1}/$id-s.md',
-        stepFile(id: id, extra: 'goal: G${i + 1}\nrunner: $runner\n'),
+        stepFile(id: id, extra: 'runner: $runner\n'),
       );
     }
   }

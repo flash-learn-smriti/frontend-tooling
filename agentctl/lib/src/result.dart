@@ -32,9 +32,12 @@ class GateResult {
 
 /// Raised for bad usage or an environment the gate can't run in (exit 2).
 class GateError implements Exception {
-  GateError(this.message);
+  /// [transient]: the failure looks like a network or GitHub outage, so the
+  /// same call may succeed later. Only the code that saw the raw output knows.
+  GateError(this.message, {this.transient = false});
 
   final String message;
+  final bool transient;
 
   @override
   String toString() => message;

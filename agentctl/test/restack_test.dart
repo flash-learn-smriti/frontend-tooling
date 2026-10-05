@@ -347,6 +347,39 @@ void main() {
     },
   );
 
+  test('restack over three chains makes one PR query', () async {
+    f.write(
+      'docs/specs/topic/chains/03-third/03-01-d.md',
+      stepFile(id: '03-01'),
+    );
+    await f.git(['add', '.']);
+    await f.git(['commit', '-q', '-m', 'plan chain 03']);
+    gh.prs['feat-topic--03'] = const PullRequest(
+      3,
+      'https://pr/3',
+      'OPEN',
+      base: 'feat-topic--02',
+    );
+
+    await restackTopic();
+
+    expect(gh.calls.where((c) => c == 'findPrs'), hasLength(1));
+    expect(gh.calls, isNot(contains('findPr')));
+  });
+
+  test(
+    'restack uses the PRs it is handed instead of asking for them',
+    () async {
+      final seen = await gh.findPrs(headPrefix: 'feat-topic');
+      gh.calls.clear();
+
+      await restack(f.ws, 'topic', Plan.load(f.ws, 'topic'), gh, prs: seen);
+
+      expect(gh.calls, isNot(contains('findPrs')));
+      expect(gh.calls, isNot(contains('findPr')));
+    },
+  );
+
   test('restack refuses to start with a dirty tree', () async {
     f.write('scratch.txt', 'x\n');
     await expectLater(restackTopic(), throwsA(isA<GateError>()));

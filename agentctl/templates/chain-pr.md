@@ -6,7 +6,7 @@ Chain **{{chain}}** of **{{topic}}** · {{closes}} · part of {{issue}}
 
 {{narrative}}
 
-## Goals and steps
+## Steps
 
 {{checklist}}
 
@@ -26,9 +26,17 @@ Chain **{{chain}}** of **{{topic}}** · {{closes}} · part of {{issue}}
 
 {{review}}
 
+## Deferred findings
+
+{{deferred}}
+
 ## Arbiter rulings
 
 {{rulings}}
+
+## Overrides
+
+{{overrides}}
 
 ## Cost
 

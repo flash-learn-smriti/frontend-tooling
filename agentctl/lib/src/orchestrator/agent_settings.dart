@@ -4,23 +4,14 @@
 /// findings" in `docs/workflow/workflow_sandbox_findings.md` before changing any hole.
 library;
 
+import 'dart:io';
+
 import 'package:path/path.dart' as p;
 
+import '../protected_paths.dart';
 import 'roles.dart';
 
-/// Worktree paths no agent may write: the workflow's own tooling, the plan,
-/// the docs agents are steered by, and analyzer configuration.
-const protectedPaths = [
-  'tool',
-  '.claude',
-  '.github',
-  'docs',
-  'justfile',
-  'CLAUDE.md',
-  'AGENTS.md',
-  'melos.yaml',
-  'analysis_options.yaml',
-];
+export '../protected_paths.dart' show protectedPaths;
 
 class SandboxLayout {
   const SandboxLayout({
@@ -30,6 +21,7 @@ class SandboxLayout {
     required this.home,
     this.hostSockets = const [],
     this.allowAllUnixSockets = false,
+    this.sdkEntries = const [],
   });
 
   final String worktree;
@@ -37,7 +29,8 @@ class SandboxLayout {
   /// The repository's shared git dir; a worktree's own git dir lives inside it.
   final String gitCommonDir;
 
-  /// Resolved Flutter SDK root. It writes its own `bin/cache` on every call.
+  /// Resolved Flutter SDK root. It writes lock and stamp files in its
+  /// `bin/cache` on every call (finding 27).
   final String sdk;
   final String home;
 
@@ -48,16 +41,58 @@ class SandboxLayout {
   /// Claude Code's seccomp filter blocks every Unix socket.
   final bool allowAllUnixSockets;
 
+  /// The SDK's top-level and `bin/` entries, relative (`.git`, `bin/flutter`):
+  /// all of them but `bin/cache` are write-denied.
+  final List<String> sdkEntries;
+
   /// Caches `flutter` and `dart` write to. Never under a read-allowed parent:
-  /// an allowed ancestor is mounted read-only over its children.
+  /// an allowed ancestor is mounted read-only over its children (findings 3
+  /// and 28). So the whole SDK is here, and all of it but the lock and stamp
+  /// files in its `bin/cache` is in [toolchainWriteDenies].
   List<String> get writableCaches => [
     sdk,
-    p.join(home, '.pub-cache'),
     p.join(home, '.dartServer'),
     p.join(home, '.dart-tool'),
     p.join(home, '.config', 'flutter'),
   ];
+
+  /// What the orchestrator and the developer run outside any sandbox:
+  /// readable, never writable (W60). The SDK is readable through
+  /// [writableCaches].
+  List<String> get readOnlyToolchain => [p.join(home, '.pub-cache')];
+
+  /// The SDK paths an agent must not write: every [sdkEntries] but `bin` and
+  /// `bin/cache`, and what `flutter` and `dart` execute from `bin/cache`.
+  /// Always the executables, the SDK's git dir (the tool runs git in it) and
+  /// the version file naming its manifest, whatever [sdkEntries] holds.
+  List<String> get toolchainWriteDenies => {
+    for (final rel in [
+      for (final e in sdkEntries)
+        if (e != 'bin' && e != 'bin/cache') e,
+      '.git',
+      'bin/flutter',
+      'bin/dart',
+      'bin/internal',
+      'packages',
+      'bin/cache/dart-sdk',
+      'bin/cache/artifacts',
+      'bin/cache/pkg',
+      'bin/cache/flutter_tools.snapshot',
+      'bin/cache/flutter_tools.stamp',
+      'bin/cache/flutter.version.json',
+      'bin/cache/flutter_web_sdk',
+    ])
+      p.join(sdk, rel),
+  }.toList();
 }
+
+/// [sdk]'s top-level and `bin/` entries, for [SandboxLayout.sdkEntries].
+List<String> listSdkEntries(String sdk) => [
+  for (final dir in ['', 'bin'])
+    if (Directory(p.join(sdk, dir)).existsSync())
+      for (final e in Directory(p.join(sdk, dir)).listSync())
+        p.join(dir, p.basename(e.path)),
+]..sort();
 
 /// Unix sockets that reach past the sandbox: D-Bus and systemd --user, the
 /// display, SSH and GPG agents, terminal multiplexers (tmux runs commands for
@@ -85,12 +120,19 @@ List<String> hostSocketCandidates(int uid, Iterable<String> tmpNames) => [
 /// `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`, null if absent.
 bool needsUnixSocketWorkaround(String? sysctl) => sysctl?.trim() == '1';
 
-Map<String, Object?> agentSettings(SandboxLayout l, Role role) {
+/// [tooling] is the snapshot of the hooks taken from HEAD
+/// (`StatePaths.toolingDir`); Claude Code runs hooks outside its sandbox.
+Map<String, Object?> agentSettings(
+  SandboxLayout l,
+  Role role, {
+  required String tooling,
+}) {
   final wt = l.worktree;
   String abs(String rel) => p.join(wt, rel);
-  final protectedAbs = [for (final rel in protectedPaths) abs(rel)];
-  final hooks = abs('tool/agentctl/hooks');
-  String hook(String name) => '"$hooks/$name"';
+  final protectedAbs = [
+    for (final rel in [...protectedPaths, '.git']) abs(rel),
+  ];
+  String hook(String name) => '"${p.join(tooling, name)}"';
 
   return {
     'sandbox': {
@@ -105,16 +147,19 @@ Map<String, Object?> agentSettings(SandboxLayout l, Role role) {
           '$wt/**/.env.prod',
           '$wt/**/.env.staging',
         ],
-        'allowRead': [wt, l.gitCommonDir],
+        'allowRead': [wt, l.gitCommonDir, ...l.readOnlyToolchain],
         'allowWrite': role.writes ? l.writableCaches : <String>[],
         'denyWrite': [
+          ...l.toolchainWriteDenies,
           ...protectedAbs,
           '$wt/**/analysis_options.yaml',
           if (!role.writes) wt,
         ],
       },
       'network': {
-        'allowedDomains': ['pub.dev', 'storage.googleapis.com'],
+        // No host at all (W59): `post_edit.sh` resolves dependencies through
+        // `agentctl deps`, outside the sandbox.
+        'allowedDomains': <String>[],
         'strictAllowlist': true,
         'allowAllUnixSockets': l.allowAllUnixSockets,
       },
@@ -129,6 +174,10 @@ Map<String, Object?> agentSettings(SandboxLayout l, Role role) {
       'deny': [
         'Read(**/.env.prod)',
         'Read(**/.env.staging)',
+        'Read(**/env/.env.dev)',
+        'Read(**/tls/**)',
+        // Gate reports are long; writers get the gist in their brief (W54).
+        if (role.writes) 'Read(/$wt/.agent/runs/**)',
         for (final path in protectedAbs) ...[
           'Edit(/$path)',
           'Edit(/$path/**)',
@@ -159,6 +208,12 @@ Map<String, Object?> agentSettings(SandboxLayout l, Role role) {
             {'type': 'command', 'command': hook('pre_bash.sh')},
           ],
         },
+        {
+          'matcher': 'Read',
+          'hooks': [
+            {'type': 'command', 'command': hook('pre_read.sh')},
+          ],
+        },
         if (role.writes)
           {
             'matcher': 'Edit|Write|MultiEdit|NotebookEdit',
@@ -175,7 +230,7 @@ Map<String, Object?> agentSettings(SandboxLayout l, Role role) {
               {
                 'type': 'command',
                 'command': hook('post_edit.sh'),
-                'timeout': 180,
+                'timeout': 300,
               },
             ],
           },

@@ -7,6 +7,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../commands/deps.dart' show markResolved;
 import '../commands/plan_check.dart';
 import '../commands/spec_docs.dart' show setFrontmatterValue;
 import '../config.dart';
@@ -24,8 +25,8 @@ import 'native_assets.dart';
 import 'paths.dart';
 import 'pr_body.dart';
 import 'repo.dart';
-import 'run_chain.dart'
-    show chainIssueTitle, featureIssueNumber, markResolved, titleOfChain;
+import 'run_chain.dart' show chainIssueTitle, featureIssueNumber, titleOfChain;
+import 'run_notes.dart' show runsDir;
 import 'templates.dart';
 import 'tracking.dart';
 import 'trailers.dart';
@@ -33,13 +34,14 @@ import 'trailers.dart';
 typedef Say = void Function(String line);
 
 const envDir = 'packages/core/env';
+const tlsDir = 'apps/smriti/tls';
 const envGenerated = 'packages/core/lib/src/config/env/env.g.dart';
 
 // ------------------------------------------------------------- feature-start
 
 /// Creates `<repo>-wk-<topic>` on `feat-<topic>` from `origin/dev`, moves the
-/// spec in, gives it a dummy `.env.dev` from `.env.example` (no real secret
-/// ever enters a worktree), resolves dependencies and runs codegen.
+/// spec in, gives it the main checkout's `.env.dev` and TLS certificate
+/// ([copyLocalEnv]), resolves dependencies and runs codegen.
 Future<GateResult> featureStart(
   Workspace ws,
   String topic,
@@ -138,15 +140,10 @@ Future<GateResult> featureStart(
   await wtRepo.push(branch);
   if (issueNumber != null) await startOnBoard(board, issueNumber);
 
-  // A dummy env: agents compile and test against it and never run the app.
-  if (writeDummyEnv(wtWs)) {
-    say('✔ $envDir/.env.dev from .env.example (dummy values, no secrets)');
+  for (final line in copyLocalEnv(ws, wtWs)) {
+    say('✔ $line');
   }
-  if ((await wtWs.run('git', [
-    'ls-files',
-    '--error-unmatch',
-    envGenerated,
-  ])).ok) {
+  if ((await wtWs.git(['ls-files', '--error-unmatch', envGenerated])).ok) {
     await wtRepo.git.out(['update-index', '--skip-worktree', envGenerated]);
   }
 
@@ -173,7 +170,7 @@ Future<GateResult> featureStart(
   if ((await wtRepo.pending()).isNotEmpty) {
     await wtRepo.commit(
       subject: 'chore($topic): regenerate code',
-      body: 'Codegen output at feature start (ENV=dev with a dummy env).',
+      body: 'Codegen output at feature start (ENV=dev).',
       trailers: {'Topic': topic, 'Phase': 'plan'},
       scope: CommitScope(
         allowed: (path) =>
@@ -187,7 +184,7 @@ Future<GateResult> featureStart(
   }
 
   final mono = p.dirname(ws.root);
-  if (!(await ws.run('git', ['-C', mono, 'check-ignore', '-q', wt])).ok) {
+  if (!(await Workspace(mono, ws.shell).git(['check-ignore', '-q', wt])).ok) {
     say(
       '⚠ ${p.basename(wt)} is not git-ignored in $mono — add "*-wk-*/" to its .gitignore',
     );
@@ -203,6 +200,26 @@ Future<GateResult> featureStart(
           'cd $wt && claude, then /plan-feature $topic, then just publish-plan TOPIC=$topic',
     },
   );
+}
+
+/// Copies [from]'s `.env.dev` and [tlsDir] into the worktree [to], replacing
+/// what is there, so it bakes and serves what the developer's checkout does.
+/// Without a `.env.dev` in [from] it falls back to [writeDummyEnv]. Returns
+/// one line per thing written, for `say`.
+List<String> copyLocalEnv(Workspace from, Workspace to) {
+  const env = '$envDir/.env.dev';
+  final done = <String>[];
+  if (from.exists(env)) {
+    to.write(env, from.read(env));
+    done.add('$env from ${from.root}');
+  } else if (writeDummyEnv(to)) {
+    done.add('$env from .env.example (dummy values: ${from.root} has none)');
+  }
+  if (from.exists(tlsDir)) {
+    _copyDir(from.abs(tlsDir), to.abs(tlsDir));
+    done.add('$tlsDir from ${from.root}');
+  }
+  return done;
 }
 
 /// Writes [dummyEnv] to `.env.dev` unless it already exists (a real one is
@@ -265,7 +282,7 @@ String dummyEnv(String example, String envDart) {
 /// to `dev` or drift from the worktree's copy. True when it was deleted.
 Future<bool> moveSpec(Workspace from, Workspace to, String dir) async {
   _copyDir(from.abs(dir), to.abs(dir));
-  final tracked = await from.run('git', ['ls-files', '--', dir]);
+  final tracked = await from.git(['ls-files', '--', dir]);
   if (tracked.stdout.trim().isNotEmpty) return false;
   Directory(from.abs(dir)).deleteSync(recursive: true);
   return true;
@@ -302,9 +319,6 @@ Future<GateResult> publishPlan(
       summary: 'plan-check failed (${issues.length})',
       data: {'issues': issues.take(20).toList()},
     );
-  }
-  if (plan.chains.expand((c) => c.steps).any((s) => s.goal.isEmpty)) {
-    throw GateError('every step needs a goal: (re-run /plan-feature)');
   }
   await board?.ensureReady();
   final repo = Repo(ws);
@@ -454,7 +468,6 @@ Future<Issue> createChainIssue(
     await Repo(ws).git.out(['remote', 'get-url', 'origin']),
     featureBranch(plan.topic),
   );
-  final planDoc = ws.read('${plan.dir}/plan.md');
   return gh.createIssue(
     title: chainIssueTitle(plan.topic, chain.tag, titleOfChain(chain)),
     body: Templates(ws).render('chain-issue', {
@@ -465,14 +478,9 @@ Future<Issue> createChainIssue(
       'chain_dir_url': links.tree(chain.dir),
       'plan_url': links.blob('${plan.dir}/plan.md'),
       'requirements_url': links.blob(plan.requirements),
-      'goals': [
-        for (final (goal, steps) in chain.goals)
-          '| $goal | ${steps.map((s) => s.id).join(', ')} | '
-              '${goalGreen(planDoc, goal, chain.tag)} |',
-      ].join('\n'),
       'steps': [
         for (final s in chain.steps)
-          '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title} (${Chain.goalOf(s)})',
+          '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title}',
       ].join('\n'),
       'acceptance': _acceptanceFor(chain, ws.read(plan.requirements), ws),
     }),
@@ -483,19 +491,6 @@ Future<Issue> createChainIssue(
 String _acceptanceFor(Chain c, String requirements, Workspace ws) {
   final ids = {for (final s in c.steps) ...citedExamples(ws.read(s.path))};
   return acceptanceLines(requirements, ids);
-}
-
-/// The "what is green at the end" cell of plan.md's Goals table.
-String goalGreen(String planDoc, String goal, String chain) {
-  for (final line in planDoc.split('\n')) {
-    final cells = line.split('|').map((c) => c.trim()).toList();
-    if (cells.length >= 5 &&
-        cells[1].replaceAll('*', '') == goal &&
-        cells[2].replaceAll('*', '').padLeft(2, '0') == chain) {
-      return cells[4];
-    }
-  }
-  return 'whole workspace';
 }
 
 class _Links {
@@ -622,15 +617,15 @@ Future<GateResult> rollback(
   }
   final back = await repo.git.branch();
   await repo.git.out(['switch', '-c', revert, 'origin/$feat']);
-  final r = await ws.run('git', [
+  final r = await ws.git([
     'revert',
     '--no-edit',
     ...commits.reversed.map((c) => c.sha),
   ]);
   if (!r.ok) {
-    await ws.run('git', ['revert', '--abort']);
+    await ws.git(['revert', '--abort']);
     await repo.git.out(['switch', back]);
-    await ws.run('git', ['branch', '-D', revert]);
+    await ws.git(['branch', '-D', revert]);
     throw GateError(
       'the revert conflicts; revert by hand:\n${tail(r.output, 20)}',
     );
@@ -660,6 +655,7 @@ Future<GateResult> featureFinish(
   Say say, {
   required bool yes,
   Board? board,
+  StatePaths? state,
 }) async {
   if (p.basename(ws.root).contains('-wk-')) {
     throw GateError('run feature-finish from the main checkout');
@@ -718,15 +714,64 @@ Future<GateResult> featureFinish(
     }
   }
   if (Directory(wt).existsSync()) {
-    await ws.run('git', ['worktree', 'remove', '--force', wt]);
+    await ws.git(['worktree', 'remove', '--force', wt]);
   }
   for (final b in branches) {
-    await ws.run('git', ['branch', '-D', b]);
-    await ws.run('git', ['push', 'origin', '--delete', b]);
+    await ws.git(['branch', '-D', b]);
+    await ws.git(['push', 'origin', '--delete', b]);
   }
-  final state = Directory(StatePaths.forTopic(topic).dir);
-  if (state.existsSync()) state.deleteSync(recursive: true);
+  final stateDir = state ?? StatePaths.forTopic(topic);
+  final saved = saveRunRecords(stateDir, [
+    ws.abs(Plan.dirOf(topic)),
+    wtWs.abs(Plan.dirOf(topic)),
+  ], into: ws.abs(runsDir(Plan.dirOf(topic))));
+  if (saved.isNotEmpty) {
+    say(
+      'Saved the run records of chains that never wrapped up, uncommitted, '
+      'in ${runsDir(Plan.dirOf(topic))}: ${saved.join(', ')}. Commit them on '
+      'the branch you keep docs on.',
+    );
+  }
+  final stateFolder = Directory(stateDir.dir);
+  if (stateFolder.existsSync()) stateFolder.deleteSync(recursive: true);
   return GateResult('feature-finish', ok: true, summary: '$topic finished');
+}
+
+/// Copies what [state] holds of chains the committed notes lack into [into]
+/// (a `runs/` folder): the run note a halt wrote and each chain's ledger, which
+/// the state dir takes with it when it goes. A chain whose note or ledger is
+/// already under `runs/` of one of [planDirs] keeps the committed copy.
+/// Returns the files written, relative to [into].
+List<String> saveRunRecords(
+  StatePaths state,
+  List<String> planDirs, {
+  required String into,
+}) {
+  bool committed(String rel) =>
+      planDirs.any((d) => File(p.join(runsDir(d), rel)).existsSync());
+  final saved = <String>[];
+  void copy(String from, String rel) {
+    if (!File(from).existsSync() || committed(rel)) return;
+    File(p.join(into, rel))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync(File(from).readAsStringSync());
+    saved.add(rel);
+  }
+
+  final dir = Directory(state.dir);
+  if (!dir.existsSync()) return saved;
+  final chains = [
+    for (final e in dir.listSync())
+      if (e is File)
+        if (RegExp(r'^chain-(\d+)\.jsonl$').firstMatch(p.basename(e.path))
+            case final m?)
+          m[1]!,
+  ]..sort();
+  for (final c in chains) {
+    copy(state.runNote(c), 'chain-$c.md');
+    copy(state.ledger(c), 'assets/chain-$c.jsonl');
+  }
+  return saved;
 }
 
 // ---------------------------------------------------------------- env-check

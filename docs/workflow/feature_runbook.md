@@ -58,7 +58,7 @@ just feature-start TOPIC=<topic> ISSUE=<n>
 
 It refuses while the issue is blocked by an open issue; add `FORCE=1` to start anyway (the
 requirements table records it). Board: Draft. It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
-dummy `.env.dev`. It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
+copy of your `.env.dev` and `apps/smriti/tls/` (a dummy `.env.dev` if you have none). It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
 template, so the spec is on the feature branch from the start and never on `dev`. If you drafted
 the spec in the main checkout anyway, `feature-start` moves it in.
 
@@ -97,7 +97,7 @@ Names and lifetimes of every branch and issue:
 
 1. Answer every question. Opus hunts for contradictions, missing states, breakpoints and
    deletions.
-2. Read what it writes: `plan.md` (**Decisions**, **Goals**, **Chains**) and the step files in
+2. Read what it writes: `plan.md` (**Decisions**, **Chains**) and the step files in
    `chains/NN-slug/`.
 3. Push back on anything wrong. Each answer is locked in as a Decision (`D1` …).
 4. Check the plan is valid:
@@ -136,18 +136,23 @@ just chain TOPIC=<topic> N=<NN>       # or exactly one chain
 
 `feature-run` starts chain `NN+1` on top of chain `NN`'s ready PR and stops at the first chain
 that fails or halts; a chain run by hand (`runner: human` steps) ends it too, so finish that one, then re-run.
-Review the chain PRs while it runs.
+Review the chain PRs while it runs. `just status TOPIC=<topic>` shows what the run is doing, and
+whether it is still alive; Ctrl-C or `kill -TERM` stops the agent and its sandbox cleanly, and
+re-running resumes. Only one run at a time per topic and per machine.
 
 Once every chain's PR is ready or merged, the feature PR turns ready too, and the whole stack is
 ready for review. The last chain's wrap-up does this. If the last chain was run by hand,
 re-running `just feature-run` does it instead.
 
 Per chain: Per step the orchestrator runs
-red → green → (snap) → polish → check, then the goal gate. After the last goal it runs the
-chain gate, the benchmark, and a two-stage review. It ends by marking the chain PR ready
-(label `agent:ready`). Phase details: [[planning#A chain run]].
+red → green → (snap) → polish → check. After the last step it runs the chain gate, the
+benchmark, and a two-stage review. It ends by marking the chain PR ready (label `agent:ready`). Phase details: [[planning#A chain run]].
 
 - Leave the terminal running. A usage limit is slept through, not halted.
+- A halt saying **step too big** means a phase hit its token budget. Undo the step's committed
+  phases (`just rollback`), split it in the plan so each part passes `plan-check`
+  ([[planning#Step size]]) — or raise `budgets:` in `tool/agentctl/config.yaml` — commit, and
+  run the chain again.
 - **Stopped for any reason?** Re-run the same command. It resumes.
 - Chain `NN` refuses to start until chain `NN-1`'s PR is ready or merged.
 
@@ -168,10 +173,21 @@ A halt labels the chain PR `agent:halted` and comments a report on it.
 
 4. Re-run `just chain TOPIC=<topic> N=<NN>`. That phase's gate runs first.
 
+A re-run with nothing changed since the halt (same commit, same uncommitted files, same step file)
+stops at once, prints the report again and costs nothing. If you changed nothing on purpose, say
+so: `just chain TOPIC=<topic> N=<NN> RETRY=1` (also on `feature-run`). After a spent ladder it
+makes one attempt at the last rung.
+
+When the gate is wrong and the work is right (the report and the agent's own notes say so), overrule
+it once instead of patching `agentctl`:
+`just OVERRIDE=<CC-SS>/<red|green|polish|check> REASON="<why>" chain TOPIC=<topic> N=<NN>`. Only the
+unit the halt names, and only after a gate verdict; the commit and the PR record it.
+
 | Halt cause | What to do |
 | --- | --- |
-| Five rungs failed | Fix the code or the test by hand, as above. |
+| The ladder failed, or the phase is **stuck** (the same gate failure again and again) | Fix the code or the test by hand, as above; a stuck halt often means the gate is wrong, so check that before the work (`OVERRIDE=` replaces one verdict). |
 | Second test dispute | Read the arbiter's ruling; fix the spec or the test, as above. |
+| Infrastructure (`⚠️ Chain run stopped: infrastructure`, exit 3) | Nothing to fix. Re-run unchanged once the network or GitHub is back; `just chain` and `just feature-run` already re-run once on their own. A `crash-*.log` named in the report is an orchestrator bug: send it on. |
 | Golden changed outside `snap` | Decide if the visual change is intended. Declare it in the step's `goldens:` or revert it. |
 | Restack conflict, or a squash-merged, closed or out-of-order lower chain | Resolve or fix it yourself, then re-run; agents never do. |
 | Spec was wrong (`spec-defect` issue) | Fix `requirements.md` or `plan.md`, commit with the trailers, re-run. |

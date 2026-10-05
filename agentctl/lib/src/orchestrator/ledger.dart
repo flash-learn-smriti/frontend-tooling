@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'state_file.dart';
+
 /// Token usage of one `claude -p` run.
 class Usage {
   const Usage({
@@ -35,6 +37,9 @@ class Usage {
   /// Every token the run processed, cache reads included.
   int get total => input + output + cacheRead + cacheWrite;
 
+  /// The context one API call sent: everything but its output.
+  int get context => input + cacheRead + cacheWrite;
+
   Usage operator +(Usage o) => Usage(
     input: input + o.input,
     output: output + o.output,
@@ -58,22 +63,31 @@ class Ledger {
 
   final String path;
 
-  void append(Map<String, Object?> record) {
-    final file = File(path)..parent.createSync(recursive: true);
-    file.writeAsStringSync(
-      '${jsonEncode({'ts': DateTime.now().toUtc().toIso8601String(), ...record})}\n',
-      mode: FileMode.append,
-      flush: true,
-    );
-  }
+  /// Lines the last [read] could not decode: a kill mid-append leaves a
+  /// half line, and a ledger is worth reading around it.
+  int skippedLines = 0;
+
+  void append(Map<String, Object?> record) => appendLine(
+    path,
+    jsonEncode({'ts': DateTime.now().toUtc().toIso8601String(), ...record}),
+  );
 
   List<Map<String, Object?>> read() {
+    skippedLines = 0;
     final file = File(path);
     if (!file.existsSync()) return const [];
-    return [
-      for (final line in file.readAsLinesSync())
-        if (line.trim().isNotEmpty) jsonDecode(line) as Map<String, Object?>,
-    ];
+    final records = <Map<String, Object?>>[];
+    for (final line in file.readAsLinesSync()) {
+      if (line.trim().isEmpty) continue;
+      try {
+        records.add(jsonDecode(line) as Map<String, Object?>);
+      } on FormatException {
+        skippedLines++;
+      } on TypeError {
+        skippedLines++;
+      }
+    }
+    return records;
   }
 
   Iterable<Map<String, Object?>> get agentRuns =>
@@ -106,6 +120,7 @@ class InProgress {
     required this.session,
     required this.model,
     required this.effort,
+    this.savedAt,
   });
 
   factory InProgress.fromJson(Map<String, Object?> j) => InProgress(
@@ -117,23 +132,33 @@ class InProgress {
     session: '${j['session']}',
     model: '${j['model']}',
     effort: '${j['effort']}',
+    savedAt: DateTime.tryParse('${j['savedAt']}'),
   );
 
-  static InProgress? load(String path) {
-    final f = File(path);
-    if (!f.existsSync()) return null;
-    try {
-      return InProgress.fromJson(
-        jsonDecode(f.readAsStringSync()) as Map<String, Object?>,
-      );
-    } on FormatException {
-      return null;
-    }
+  /// Null when [path] is missing or damaged (a damaged one is set aside).
+  static InProgress? load(String path) => readJson(path, InProgress.fromJson);
+
+  /// Marks the record at [path] as alive at [now]: the session behind it
+  /// just made an API call, so its prompt cache is warm.
+  static void refresh(String path, DateTime now) {
+    final record = load(path);
+    if (record == null) return;
+    InProgress(
+      chain: record.chain,
+      key: record.key,
+      role: record.role,
+      rung: record.rung,
+      attempt: record.attempt,
+      session: record.session,
+      model: record.model,
+      effort: record.effort,
+      savedAt: now,
+    ).save(path);
   }
 
   final String chain;
 
-  /// The unit of work, e.g. `01-03/green`, `goal/G1`, `review/spec/S2-fix`.
+  /// The unit of work, e.g. `01-03/green`, `chain-gate`, `review/spec/S2-fix`.
   final String key;
   final String role;
   final int rung;
@@ -142,8 +167,11 @@ class InProgress {
   final String model;
   final String effort;
 
-  void save(String path) => (File(path)..parent.createSync(recursive: true))
-      .writeAsStringSync(jsonEncode(toJson()));
+  /// When the session last showed a sign of life; the prompt cache outlives
+  /// that by minutes only. Null in a record written before it existed.
+  final DateTime? savedAt;
+
+  void save(String path) => writeAtomic(path, jsonEncode(toJson()));
 
   static void clear(String path) {
     final f = File(path);
@@ -159,5 +187,6 @@ class InProgress {
     'session': session,
     'model': model,
     'effort': effort,
+    if (savedAt != null) 'savedAt': savedAt!.toUtc().toIso8601String(),
   };
 }

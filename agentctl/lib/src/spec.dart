@@ -72,18 +72,25 @@ class Step {
   }
 
   bool get isHuman => runner == 'human';
-  bool get workspaceRedOk => fields['workspace_red_ok'] == true;
   List<String> get packages => _strings('packages');
   List<String> get decisions => _strings('decisions');
   List<String> get read => _strings('read');
   List<String> get verify => _strings('verify');
 
-  /// The goal this step belongs to (`G1` …). Plans written before goals
-  /// existed have none; the orchestrator then treats the chain as one goal.
-  String get goal => _string('goal');
+  /// The hand-written `lib/` files the step creates or changes.
+  List<String> get files => _strings('files');
+
+  /// One existing test file whose harness the test-writer copies.
+  String get exemplar => _string('exemplar');
+
+  /// Cases that pin behaviour the code already has: red lets them pass.
+  List<String> get passesAtRed => _strings('passes_at_red');
 
   /// Regexes that must not match any line the step adds.
   List<String> get forbid => _strings('forbid');
+
+  /// Regexes that must also not match any test line the step adds.
+  List<String> get forbidTests => _strings('forbid_tests');
 
   /// Golden test files (`<pkg>/test/goldens/**_golden_test.dart`) whose PNGs
   /// this step may create or change. The test-writer writes them in red; the
@@ -142,23 +149,6 @@ class Chain {
 
   /// Every step is run by hand.
   bool get isHuman => steps.isNotEmpty && steps.every((s) => s.isHuman);
-
-  /// Goal of [step], `G1` when the plan declares none.
-  static String goalOf(Step step) => step.goal.isEmpty ? 'G1' : step.goal;
-
-  /// Goals in plan order, each with its steps.
-  List<(String, List<Step>)> get goals {
-    final out = <(String, List<Step>)>[];
-    for (final s in steps) {
-      final g = goalOf(s);
-      if (out.isEmpty || out.last.$1 != g) {
-        out.add((g, [s]));
-      } else {
-        out.last.$2.add(s);
-      }
-    }
-    return out;
-  }
 }
 
 /// Where every feature spec lives, inside the `docs/` Obsidian vault.
@@ -166,7 +156,14 @@ const specsRoot = 'docs/specs';
 
 /// `docs/specs/<topic>/`: requirements, plan and every chain's steps.
 class Plan {
-  Plan(this.topic, this.dir, this.chains, this.decisions, this.issues);
+  Plan(
+    this.topic,
+    this.dir,
+    this.chains,
+    this.decisions,
+    this.issues, {
+    this.format = 1,
+  });
 
   static String dirOf(String topic) => '$specsRoot/$topic';
 
@@ -175,13 +172,22 @@ class Plan {
     if (!ws.exists(dir)) throw GateError('no such spec: $dir');
     final issues = <String>[];
     final decisions = <String>{};
+    var format = 1;
     if (!ws.exists('$dir/requirements.md')) {
       issues.add('$dir/requirements.md is missing');
     }
     if (ws.exists('$dir/plan.md')) {
-      decisions.addAll(
-        _decisionRow.allMatches(ws.read('$dir/plan.md')).map((m) => m[1]!),
-      );
+      final doc = ws.read('$dir/plan.md');
+      decisions.addAll(_decisionRow.allMatches(doc).map((m) => m[1]!));
+      final front = RegExp(
+        r'^---\r?\n(.*?)\r?\n---',
+        dotAll: true,
+      ).firstMatch(doc);
+      final declared = RegExp(
+        r'^format:\s*(\d+)\s*$',
+        multiLine: true,
+      ).firstMatch(front?[1] ?? '');
+      if (declared != null) format = int.parse(declared[1]!);
     } else {
       issues.add('$dir/plan.md is missing');
     }
@@ -216,10 +222,14 @@ class Plan {
         chains.add(Chain(int.parse(m[1]!), '$dir/chains/$name', steps));
       }
     }
-    return Plan(topic, dir, chains, decisions, issues);
+    return Plan(topic, dir, chains, decisions, issues, format: format);
   }
 
   final String topic;
+
+  /// `format:` in plan.md's frontmatter; plans without one are format 1,
+  /// which `plan-check` rejects as retired.
+  final int format;
   final String dir;
   final List<Chain> chains;
   final Set<String> decisions;
@@ -242,10 +252,4 @@ class Plan {
     }
     throw GateError('$topic has no step $id');
   }
-
-  /// Commit tags. The coverage gate and preflight find work by these.
-  String redTag(String id) => '[$topic $id red]';
-  String implTag(String id) => '[$topic $id]';
-  String reviewTag(int chain) =>
-      '[$topic ${chain.toString().padLeft(2, '0')} review]';
 }

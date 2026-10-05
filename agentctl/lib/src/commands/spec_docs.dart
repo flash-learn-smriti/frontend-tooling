@@ -44,7 +44,7 @@ Future<GateResult> newSpec(
   final path = '${Plan.dirOf(name)}/requirements.md';
   if (ws.exists(path)) throw GateError('$path already exists');
 
-  final owner = (await ws.run('git', ['config', 'user.name'])).stdout.trim();
+  final owner = (await ws.git(['config', 'user.name'])).stdout.trim();
   final version = RegExp(
     r'^version:\s*(\S+)',
     multiLine: true,
@@ -188,13 +188,23 @@ Future<GateResult> progress(
 
   final rows = <ChainProgress>[];
   for (final c in plan.chains) {
-    final review = await git.findCommit(plan.reviewTag(c.number));
+    final topicRe = RegExp.escape(topic);
+    final wrapup = await git.findTrailerCommit({
+      'Topic': topicRe,
+      'Chain': c.tag,
+      'Phase': 'wrapup',
+    });
     var steps = 0;
     for (final s in c.steps) {
-      if (await git.findCommit(plan.implTag(s.id)) != null) steps++;
+      final done = await git.findTrailerCommit({
+        'Topic': topicRe,
+        'Step': RegExp.escape(s.id),
+        'Phase': 'done',
+      });
+      if (done != null) steps++;
     }
     final String label;
-    if (review != null) {
+    if (wrapup != null) {
       label = 'Done';
     } else if (chain == c.number && status != null) {
       label = _label(status);
@@ -203,8 +213,8 @@ Future<GateResult> progress(
     } else {
       label = steps > 0 ? 'In progress' : 'Pending';
     }
-    final commits = review != null
-        ? '$steps/${c.steps.length} steps · review `${review.substring(0, 8)}`'
+    final commits = wrapup != null
+        ? '$steps/${c.steps.length} steps · wrap-up `${wrapup.substring(0, 8)}`'
         : '$steps/${c.steps.length} steps';
     final before = previous[c.tag];
     final touched = chain == c.number || label != (before?.$1 ?? 'Pending');

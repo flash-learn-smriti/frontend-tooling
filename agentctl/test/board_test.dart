@@ -69,6 +69,7 @@ class _GhShell implements Shell {
     List<String> args, {
     String? cwd,
     Map<String, String> env = const {},
+    Duration? timeout,
   }) async {
     final i = args.indexOf('--input');
     final body = i == -1

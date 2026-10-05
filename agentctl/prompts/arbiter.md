@@ -5,7 +5,8 @@ in this order of authority: **plan.md Decisions > acceptance examples in require
 step text** (Goal / Do / Don't). Read-only.
 
 Read the disputed test, the implementer's claim, and the spec in your brief (open `plan.md` and
-`requirements.md` for more). Return:
+`requirements.md` for more). The brief also holds what the disputed test does now, from a run of the
+orchestrator's own: you cannot run tests, so rule on that output, never on a guess about it. Return:
 
 - `verdict`:
   - `test_wrong` — the test asserts something the spec doesn't require, or contradicts it;

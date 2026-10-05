@@ -1,0 +1,300 @@
+import 'package:agentctl/src/commands/plan_check.dart';
+import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/spec.dart';
+import 'package:test/test.dart';
+
+import '_fixture.dart';
+
+void main() {
+  late Fixture f;
+
+  setUp(() async {
+    f = await Fixture.create();
+    f.write('docs/specs/topic/plan.md', plan2);
+    f.delete('docs/specs/topic/chains/01-first/01-02-b.md');
+  });
+  tearDown(() => f.dispose());
+
+  List<String> issuesFor(String step, {Budgets budgets = const Budgets()}) {
+    f.write('docs/specs/topic/chains/01-first/01-01-a.md', step);
+    return planIssues(f.ws, Plan.load(f.ws, 'topic'), budgets: budgets);
+  }
+
+  test('a step inside every limit passes', () {
+    expect(Plan.load(f.ws, 'topic').format, 2);
+    expect(issuesFor(stepFile2()), isEmpty);
+  });
+
+  test('a plan without format 2 is retired', () {
+    const decisions =
+        '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n';
+    for (final plan in [decisions, '---\nformat: 1\n---\n$decisions']) {
+      f.write('docs/specs/topic/plan.md', plan);
+      final r = planCheck(f.ws, 'topic');
+      expect(r.ok, isFalse);
+      expect(
+        r.data['issues'],
+        contains(
+          'docs/specs/topic/plan.md: format 1 plans are retired; '
+          'set format: 2',
+        ),
+      );
+    }
+  });
+
+  test('one package per step', () {
+    f.write('packages/other/pubspec.yaml', 'name: other\nversion: 0.1.0\n');
+    expect(
+      issuesFor(stepFile2(fields: {'packages': '[demo, other]'})).join('\n'),
+      contains('exactly one package'),
+    );
+  });
+
+  group('passes_at_red', () {
+    String step(String passes) => stepFile2(
+      fields: {
+        'tests':
+            '\n  - file: packages/demo/test/answer_01_01_test.dart'
+            '\n    cases: ["answers 42", "keeps the order"]',
+        'passes_at_red': passes,
+      },
+    );
+
+    test('names cases of the step, leaving one to fail', () {
+      expect(issuesFor(step('["keeps the order"]')), isEmpty);
+    });
+
+    test('a name that is no case of the step is an issue', () {
+      expect(
+        issuesFor(step('["keeps the ordr"]')).join('\n'),
+        contains('passes_at_red: "keeps the ordr" is not a case of this step'),
+      );
+    });
+
+    test('naming every case leaves nothing to fail', () {
+      expect(
+        issuesFor(step('["answers 42", "keeps the order"]')).join('\n'),
+        contains('passes_at_red names every case'),
+      );
+    });
+
+    test('must be a list', () {
+      expect(
+        issuesFor(step('"keeps the order"')).join('\n'),
+        contains('passes_at_red must be a list of case names'),
+      );
+    });
+  });
+
+  test('one test file of at most six cases', () {
+    final cases = List.generate(7, (i) => '"case $i"').join(', ');
+    final issues = issuesFor(
+      stepFile2(
+        fields: {
+          'tests':
+              '\n  - file: packages/demo/test/a_test.dart\n    cases: [$cases]'
+              '\n  - file: packages/demo/test/b_test.dart\n    cases: ["x"]',
+          'verify':
+              '["cd packages/demo && flutter test --no-pub test/a_test.dart"]',
+        },
+      ),
+    ).join('\n');
+    expect(issues, contains('2 test files'));
+    expect(issues, contains('8 cases'));
+  });
+
+  test('files: lists one to three hand-written lib files of the package', () {
+    expect(
+      issuesFor(stepFile2(fields: {'files': ''})).join('\n'),
+      contains('files: is empty'),
+    );
+    final four = List.generate(4, (i) => 'packages/demo/lib/f$i.dart');
+    expect(
+      issuesFor(stepFile2(fields: {'files': '[${four.join(', ')}]'}))
+          .join('\n'),
+      contains('4 files'),
+    );
+    final wrong = issuesFor(
+      stepFile2(
+        fields: {
+          'files':
+              '[packages/demo/test/x_test.dart, packages/demo/lib/a.g.dart]',
+        },
+      ),
+    ).join('\n');
+    expect(wrong, contains("x_test.dart is not under the package's lib/"));
+    expect(wrong, contains('a.g.dart is generated'));
+  });
+
+  test('verify names test files and never runs codegen', () {
+    final issues = issuesFor(
+      stepFile2(
+        fields: {
+          'verify':
+              '["cd packages/demo && flutter test --no-pub", '
+              '"cd packages/demo && flutter test --no-pub test/", '
+              '"just codegen", "cd packages/demo && dart run build_runner build"]',
+        },
+      ),
+    ).join('\n');
+    expect(
+      RegExp('runs a whole package or folder').allMatches(issues),
+      hasLength(2),
+    );
+    expect(RegExp('runs codegen').allMatches(issues), hasLength(2));
+  });
+
+  test("Do has at most six bullets, one nesting level; Don't is required", () {
+    final bullets = List.generate(7, (i) => '- Thing $i.').join('\n');
+    expect(
+      issuesFor(
+        stepFile2(
+          body: "## Goal\n\nx\n\n## Do\n\n$bullets\n\n## Don't\n\n- y\n",
+        ),
+      ).join('\n'),
+      contains('7 Do bullets'),
+    );
+    expect(
+      issuesFor(
+        stepFile2(
+          body: "## Goal\n\nx\n\n## Do\n\n- a\n  - b\n    - c\n\n## Don't\n\n- y\n",
+        ),
+      ).join('\n'),
+      contains('nested more than one level'),
+    );
+    expect(
+      issuesFor(stepFile2(body: '## Goal\n\nx\n\n## Do\n\n- a\n')).join('\n'),
+      contains("no \"## Don't\" section"),
+    );
+  });
+
+  test('read: whole files only when small; sections must exist', () {
+    f.write('docs/guides/big.md', '# Big\n\n${'x' * 9000}\n\n## Part\n\nok\n');
+    expect(
+      issuesFor(stepFile2(fields: {'read': '[docs/guides/big.md]'})).join('\n'),
+      contains('read: docs/guides/big.md is 9'),
+    );
+    expect(
+      issuesFor(stepFile2(fields: {'read': '["docs/guides/big.md#Part"]'})),
+      isEmpty,
+    );
+    expect(
+      issuesFor(stepFile2(fields: {'read': '["docs/guides/big.md#Nope"]'}))
+          .join('\n'),
+      contains('has no heading "Nope"'),
+    );
+  });
+
+  test('the brief must fit the brief token budget', () {
+    final issues = issuesFor(
+      stepFile2(),
+      budgets: const Budgets(briefTokens: 50),
+    ).join('\n');
+    expect(issues, contains('brief is about'));
+    expect(issues, contains('over the 50-token budget'));
+  });
+
+  group('exemplar', () {
+    const path = 'packages/demo/test/shape_test.dart';
+    String issues(String exemplar) =>
+        issuesFor(stepFile2(fields: {'exemplar': exemplar})).join('\n');
+
+    test('an existing short test file passes; none at all passes', () {
+      f.write(path, 'void main() {}\n');
+      expect(issues(path), isEmpty);
+      expect(issuesFor(stepFile2()), isEmpty);
+    });
+
+    test('a missing file is an issue', () {
+      expect(issues(path), contains('exemplar: $path does not exist'));
+    });
+
+    test('a file that is not a *_test.dart is an issue', () {
+      f.write('packages/demo/test/helper.dart', 'void main() {}\n');
+      expect(
+        issues('packages/demo/test/helper.dart'),
+        contains('is not *_test.dart'),
+      );
+    });
+
+    test('a file over 200 lines is an issue', () {
+      f.write(path, List.filled(201, '// x').join('\n'));
+      expect(issues(path), contains('201 lines: at most 200'));
+      f.write(path, List.filled(200, '// x').join('\n'));
+      expect(issues(path), isEmpty);
+    });
+
+    test('the exemplar counts toward the test-writer brief budget', () {
+      f.write(path, List.filled(200, '// ${'x' * 80}').join('\n'));
+      final step = stepFile2(fields: {'exemplar': path});
+      expect(issuesFor(step), isEmpty);
+      final issues = issuesFor(
+        step,
+        budgets: const Budgets(briefTokens: 3000),
+      ).join('\n');
+      expect(issues, contains('test-writer brief is about'));
+      expect(issues, isNot(contains(': brief is about')));
+    });
+
+    test('must be one path, not a list', () {
+      expect(issues('[a, b]'), contains('exemplar must be one path'));
+    });
+  });
+
+  test('plan-check reports a forbid_global that does not compile', () {
+    f.write(
+      'tool/agentctl/config.yaml',
+      'forbid_global:\n  - {pattern: "(unclosed", why: x}\n',
+    );
+    expect(issuesFor(stepFile2()).join('\n'), contains('forbid_global'));
+    f.write(
+      'tool/agentctl/config.yaml',
+      'forbid_global:\n  - {pattern: "print\\\\(", why: x}\n',
+    );
+    expect(issuesFor(stepFile2()), isEmpty);
+  });
+
+  test('a step that names a goal is told to drop it', () {
+    expect(
+      issuesFor(stepFile2(fields: {'goal': 'G1'})).join('\n'),
+      contains('format 2 has no goals'),
+    );
+  });
+
+  group('briefs', () {
+    test('inline read: sections and, for the implementer, the tests', () {
+      f.write(
+        'docs/guides/g.md',
+        '# G\n\nintro\n\n## Part\n\nthe part\n\n## Next\n\nno\n',
+      );
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(fields: {'read': '["docs/guides/g.md#Part"]'}),
+      );
+      f.write('packages/demo/test/answer_01_01_test.dart', 'void main() {}\n');
+      final plan = Plan.load(f.ws, 'topic');
+      final step = plan.step('01-01');
+      final implementer = stepContext(
+        f.ws,
+        plan,
+        step,
+        role('implementer'),
+      ).text;
+      expect(implementer, contains('the part'));
+      expect(implementer, isNot(contains('no\n')));
+      expect(implementer, contains('void main() {}'));
+      expect(implementer, contains('`packages/demo/lib/demo.dart`'));
+      final writer = stepContext(f.ws, plan, step, role('test-writer')).text;
+      expect(writer, contains('the part'));
+      expect(writer, isNot(contains('void main() {}')));
+    });
+
+    test('a section runs to the next heading of its level or above', () {
+      const doc = '# T\n\n## A\n\na\n\n### A1\n\na1\n\n## B\n\nb\n';
+      expect(markdownSection(doc, 'A'), '## A\n\na\n\n### A1\n\na1');
+      expect(markdownSection(doc, 'Z'), isNull);
+    });
+  });
+}

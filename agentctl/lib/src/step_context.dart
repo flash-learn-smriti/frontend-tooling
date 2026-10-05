@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 
 import 'git.dart';
+import 'protected_paths.dart';
 import 'result.dart';
 import 'spec.dart';
 import 'workspace.dart';
@@ -34,15 +35,13 @@ class StepContext {
   String get topic => plan.topic;
   String get reportName => step.id;
 
-  /// The newest red or red-fix commit: tests are frozen from here on. Found by
-  /// `Agent-*` trailers, or by the `[topic CC-SS red]` tag of the old workflow.
-  Future<String?> redCommit() async =>
-      await git.findTrailerCommit({
-        'Topic': RegExp.escape(topic),
-        'Step': RegExp.escape(step.id),
-        'Phase': 'red|red-fix',
-      }) ??
-      await git.findCommit(plan.redTag(step.id));
+  /// The newest red or red-fix commit, found by its `Agent-*` trailers: tests
+  /// are frozen from here on.
+  Future<String?> redCommit() => git.findTrailerCommit({
+    'Topic': RegExp.escape(topic),
+    'Step': RegExp.escape(step.id),
+    'Phase': 'red|red-fix',
+  });
 
   /// The step's first commit's parent when the orchestrator already committed
   /// part of it, else null.
@@ -82,4 +81,36 @@ class StepContext {
 
   Future<List<Change>> changesSinceBase() async =>
       git.changesSince(await base());
+
+  /// What the step's agents changed, for the scope checks: paths of the
+  /// step's commits that no human made (`Agent-Phase: human`), the tracked
+  /// changes not yet committed, and untracked files under `packages/` or
+  /// `apps/`. Protected paths are out: agents cannot write them, so a change
+  /// there is a human's. Untracked files elsewhere are the sandbox's
+  /// placeholders (`.bashrc`, `.claude/…`) and do not exist on the real disk.
+  Future<List<Change>> agentChanges() async {
+    final key = {'Topic': RegExp.escape(topic), 'Step': RegExp.escape(step.id)};
+    final humans = (await git.trailerCommits({...key, 'Phase': 'human'}))
+        .toSet();
+    final byPath = <String, Change>{};
+    // Oldest first, so a path's status is its latest one.
+    for (final sha in (await git.trailerCommits(key)).reversed) {
+      if (humans.contains(sha)) continue;
+      for (final c in await git.changesIn(sha)) {
+        byPath[c.path] = c;
+      }
+    }
+    for (final c in await git.trackedChanges()) {
+      byPath[c.path] = c;
+    }
+    for (final c in await git.untracked()) {
+      if (c.path.startsWith('packages/') || c.path.startsWith('apps/')) {
+        byPath[c.path] = c;
+      }
+    }
+    return [
+      for (final c in byPath.values)
+        if (!isProtectedPath(c.path) && !isGateIgnored(c.path)) c,
+    ];
+  }
 }

@@ -1,10 +1,19 @@
 import 'package:agentctl/src/orchestrator/github.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/result.dart';
 
 /// The in-memory [GitHub] of the tests: PRs keyed by head branch, every write
 /// logged in [events].
 class FakeGitHub implements GitHub {
   final prs = <String, PullRequest>{};
   final events = <String>[];
+
+  /// Every method called, reads included: a run that must not touch GitHub
+  /// leaves this empty.
+  final calls = <String>[];
+
+  /// Every text a write sent to GitHub (bodies, titles, comments), in order.
+  final posted = <String>[];
 
   /// Issue → the bodies of the comments [commentIssue] posted.
   final issueComments = <int, List<String>>{};
@@ -21,6 +30,24 @@ class FakeGitHub implements GitHub {
   final issuesByTitle = <String, Issue>{};
 
   String defaultBranchName = 'main';
+
+  /// Method name → how many of its next calls throw [failure], as `gh` does
+  /// once its own retries are spent (an [InfraFailure]) or at once (a plain
+  /// [GateError]).
+  final failures = <String, int>{};
+  Object failure = GateError('network down', transient: true);
+
+  /// The methods called under [InfraRetry.display], in order.
+  final displayed = <String>[];
+
+  void _call(String method) {
+    calls.add(method);
+    if (InfraRetry.inDisplay) displayed.add(method);
+    final left = failures[method] ?? 0;
+    if (left <= 0) return;
+    failures[method] = left - 1;
+    throw failure;
+  }
 
   /// Called per issue a PR newly links, like the board's "Pull request
   /// linked to issue" workflow.
@@ -55,8 +82,18 @@ class FakeGitHub implements GitHub {
 
   @override
   Future<PullRequest?> findPr({required String head, String? base}) async {
+    _call('findPr');
     final pr = prs[head];
     return pr != null && (base == null || pr.base == base) ? pr : null;
+  }
+
+  @override
+  Future<Map<String, PullRequest>> findPrs({required String headPrefix}) async {
+    _call('findPrs');
+    return {
+      for (final e in prs.entries)
+        if (e.key.startsWith(headPrefix)) e.key: e.value,
+    };
   }
 
   @override
@@ -67,7 +104,9 @@ class FakeGitHub implements GitHub {
     required String body,
     bool draft = true,
   }) async {
+    _call('createPr');
     events.add('createPr $head');
+    posted.addAll([title, body]);
     return prs[head] = PullRequest(
       prs.length + 1,
       'https://pr/$head',
@@ -86,8 +125,12 @@ class FakeGitHub implements GitHub {
     List<String> removeLabels = const [],
     String? base,
   }) async {
+    _call('editPr');
     if (addLabels.isNotEmpty) events.add('labels $addLabels');
-    if (body != null) _updatePr(number, (pr) => _copy(pr, body: body));
+    if (body != null) {
+      posted.add(body);
+      _updatePr(number, (pr) => _copy(pr, body: body));
+    }
     if (base != null) {
       // Like GitHub: a closing keyword links once the PR targets the default
       // branch, and the link stays.
@@ -109,20 +152,29 @@ class FakeGitHub implements GitHub {
 
   @override
   Future<void> markReady(int number) async {
+    _call('markReady');
     events.add('ready $number');
     _updatePr(number, (pr) => _copy(pr, isDraft: false));
   }
 
   @override
-  Future<String> defaultBranch() async => defaultBranchName;
+  Future<String> defaultBranch() async {
+    calls.add('defaultBranch');
+    return defaultBranchName;
+  }
 
   @override
-  Future<void> commentPr(int number, String body) async =>
-      events.add('comment ${body.split('\n').first}');
+  Future<void> commentPr(int number, String body) async {
+    _call('commentPr');
+    events.add('comment ${body.split('\n').first}');
+    posted.add(body);
+  }
 
   @override
   Future<void> commentIssue(int number, String body) async {
+    _call('commentIssue');
     events.add('commentIssue $number');
+    posted.add(body);
     issueComments.putIfAbsent(number, () => []).add(body);
   }
 
@@ -131,10 +183,46 @@ class FakeGitHub implements GitHub {
     int number,
     String body,
     List<ReviewComment> comments,
-  ) async => events.add('review ${comments.length}');
+  ) async {
+    _call('review');
+    events.add('review ${comments.length}');
+    posted.addAll([body, for (final c in comments) c.body]);
+    for (final c in comments) {
+      if (dropInlineComments > 0) {
+        dropInlineComments--;
+      } else {
+        inlineComments.add(c.body);
+      }
+    }
+  }
+
+  /// Finding id → the replies [replyToFinding] posted under its comment.
+  final replies = <(String, String)>[];
+
+  @override
+  Future<void> replyToFinding(int number, String id, String body) async {
+    _call('replyToFinding');
+    events.add('reply $id');
+    posted.add(body);
+    replies.add((id, body));
+  }
+
+  /// What [reviewComments] answers; by default the bodies [review] posted
+  /// inline, in order.
+  final inlineComments = <String>[];
+
+  /// How many of the next inline comments GitHub accepts but never shows.
+  int dropInlineComments = 0;
+
+  @override
+  Future<List<String>> reviewComments(int number) async {
+    _call('reviewComments');
+    return [...inlineComments];
+  }
 
   @override
   Future<Issue?> findIssue(String titlePrefix) async {
+    calls.add('findIssue');
     final named = issuesByTitle[titlePrefix];
     if (named != null) return named;
     for (final i in issues.values) {
@@ -150,7 +238,9 @@ class FakeGitHub implements GitHub {
     List<String> labels = const [],
     bool assignMe = false,
   }) async {
+    _call('createIssue');
     events.add('issue $title');
+    posted.addAll([title, body]);
     final number = issues.keys.fold(98, (a, b) => a > b ? a : b) + 1;
     return issues[number] = Issue(
       number,
@@ -162,12 +252,16 @@ class FakeGitHub implements GitHub {
   }
 
   @override
-  Future<Issue> issue(int number) async =>
-      issues[number] ?? Issue(number, '', 'OPEN');
+  Future<Issue> issue(int number) async {
+    _call('issue');
+    return issues[number] ?? Issue(number, '', 'OPEN');
+  }
 
   @override
   Future<void> editIssue(int number, {required String body}) async {
+    _call('editIssue');
     events.add('editIssue $number');
+    posted.add(body);
     final i = issues[number] ?? Issue(number, '', 'OPEN');
     issues[number] = Issue(
       i.number,

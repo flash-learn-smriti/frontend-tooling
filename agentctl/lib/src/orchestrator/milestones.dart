@@ -87,11 +87,7 @@ Future<GateResult> publishMilestone(
       scope: CommitScope(allowed: (path) => path == notePath),
     );
     try {
-      if (!await repo.push(_devBranch)) {
-        throw GateError(
-          'push to $_devBranch failed — check the network and re-run',
-        );
-      }
+      await repo.push(_devBranch);
     } on GateError catch (e) {
       if (e.message.contains('rejected')) {
         throw GateError(

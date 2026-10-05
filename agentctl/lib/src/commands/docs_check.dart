@@ -321,7 +321,7 @@ String _norm(String heading) => heading
     .trim();
 
 Future<void> _checkStalePaths(Workspace ws, List<String> issues) async {
-  final r = await ws.run('git', [
+  final r = await ws.git([
     'ls-files',
     '--cached',
     '--others',

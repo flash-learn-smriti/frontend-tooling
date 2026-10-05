@@ -17,6 +17,9 @@ fi
 if grep -qE -- "--update-goldens|--write-baseline" <<<"$cmd"; then
   deny "golden images and benchmark baselines are rendered by the workflow (snap) or a human, never by an agent."
 fi
+if grep -qE "${s}(flutter|dart)[[:space:]]+(pub|packages)[[:space:]]+(get|add|upgrade|downgrade)\b" <<<"$cmd"; then
+  deny "there is no network: dependencies resolve by themselves when you save a pubspec.yaml."
+fi
 if grep -qE "ENV=(prod|staging)|--dart-define=ENV=(prod|staging)|\.env\.(prod|staging)" <<<"$cmd"; then
   deny "the prod and staging environments are off limits."
 fi
@@ -36,6 +39,50 @@ case " arbiter spec-reviewer quality-reviewer skeptic diagnostician scribe lesso
         *) deny "you are read-only: '$first' is not a reading command." ;;
       esac
     done < <(sed -E 's/(\|\||&&|;|\|)/\n/g' <<<"$cmd")
+    ;;
+  *)
+    # Writer roles: every line a command prints is re-sent on each later turn
+    # (W54), so tests and codegen go through agentctl's compact wrappers.
+    ac='dart run tool/agentctl/bin/agentctl.dart'
+    if grep -qE "${s}flutter[[:space:]]+test\b" <<<"$cmd"; then
+      deny "run tests with \`$ac t <test files>\`: it prints only the failures."
+    fi
+    if grep -qE "build_runner|${s}flutter[[:space:]]+gen-l10n|${s}just[[:space:]]+(codegen|l10n)\b|melos[[:space:]]+run[[:space:]]+(codegen|l10n)" <<<"$cmd"; then
+      deny "generate with \`$ac gen <package>\`: one package, errors only. Codegen across the workspace rewrites other packages' generated files."
+    fi
+    if grep -qE "${s}just[[:space:]]+(test|lint|format)\b|${s}melos[[:space:]]+run[[:space:]]+(test|analyze)" <<<"$cmd"; then
+      deny "the workspace suite takes minutes and the workflow runs it (W42); run your step's test files with \`$ac t\`."
+    fi
+    if grep -qE "\.agent/runs/" <<<"$cmd"; then
+      deny "gate reports are long; the gate's JSON line names what fails — run that test file with \`$ac t\` to see why."
+    fi
+    # A file the brief holds in full is not read again (W72); pre_read.sh does the same for Read.
+    list="${AGENT_INLINED_FILE:-}"
+    if [[ -n "$list" && -f "$list" ]]; then
+      while IFS= read -r seg; do
+        read -ra w <<<"${seg//[\"\']/}"
+        name="${w[0]:-}"
+        files=(); sedn=0; script=0
+        case "$name" in cat|head|tail|sed) ;; *) continue ;; esac
+        for tok in "${w[@]:1}"; do
+          if [[ "$tok" == -* ]]; then
+            [[ "$name" == sed && "$tok" == -n ]] && sedn=1
+          elif [[ "$name" == head || "$name" == tail ]] && [[ "$tok" =~ ^\+?[0-9]+$ ]]; then
+            continue
+          elif [[ "$name" == sed && $script == 0 ]]; then
+            script=1
+          else
+            files+=("$tok")
+          fi
+        done
+        [[ "$name" == sed && $sedn == 0 ]] && continue
+        (( ${#files[@]} == 1 )) || continue
+        f="${files[0]}"
+        [[ "$f" == /* || -z "${AGENT_WT:-}" ]] || f="$AGENT_WT/$f"
+        f="$(realpath -m "$f")"
+        grep -qxF -- "$f" "$list" && deny "$f is already in your brief, in full. Use it from there."
+      done < <(sed -E 's/(\|\||&&|;|\|)/\n/g' <<<"$cmd")
+    fi
     ;;
 esac
 exit 0

@@ -6,6 +6,7 @@ import '../spec.dart';
 import '../workspace.dart';
 import 'ledger.dart';
 import 'run_chain.dart' show ReviewState, titleOfChain;
+import 'run_stats.dart';
 import 'templates.dart';
 import 'trailers.dart';
 
@@ -30,12 +31,11 @@ String renderChainPr({
   required DateTime now,
 }) {
   final records = ledger.read();
-  bool done(String phase, {String? step, String? goal}) => commits.any(
+  bool done(String phase, {String? step}) => commits.any(
     (c) =>
         c.chain == chain.tag &&
         c.phase == phase &&
-        (step == null || c.step == step) &&
-        (goal == null || c.goal == goal),
+        (step == null || c.step == step),
   );
   String rungs(String step) {
     final parts = [
@@ -49,32 +49,23 @@ String renderChainPr({
   }
 
   final checklist = [
-    for (final (goal, steps) in chain.goals) ...[
-      '- [${done('goal', goal: goal) ? 'x' : ' '}] **$goal** workspace green',
-      for (final s in steps)
-        '  - [${done('done', step: s.id) ? 'x' : ' '}] ${s.id} ${s.title}'
-            '${rungs(s.id)}',
-    ],
+    for (final s in chain.steps)
+      '- [${done('done', step: s.id) ? 'x' : ' '}] ${s.id} ${s.title}'
+          '${rungs(s.id)}',
     '- [${done('chain-gate') ? 'x' : ' '}] chain gate',
     for (final stage in ['spec', 'quality'])
       '- [${commits.any((c) => c.phase == 'review' && c.review == stage) ? 'x' : ' '}] '
           '$stage review',
   ].join('\n');
 
-  final lastGate = <String, Map<String, Object?>>{};
-  for (final r in records.where((r) => r['kind'] == 'gate')) {
-    final gate = '${r['gate']}';
-    if (gate.startsWith('goal ') || gate.startsWith('chain-gate ')) {
-      final parts = gate.split(' ');
-      lastGate[gate.startsWith('goal ') ? 'goal ${parts[3]}' : 'chain'] = r;
-    }
-  }
-  final gates = lastGate.isEmpty
+  final chainGate = records
+      .where(
+        (r) => r['kind'] == 'gate' && '${r['gate']}'.startsWith('chain-gate '),
+      )
+      .lastOrNull;
+  final gates = chainGate == null
       ? '_No workspace gate has run yet._'
-      : [
-          for (final e in lastGate.entries)
-            '- ${e.key}: ${e.value['ok'] == true ? '✅' : '❌'} ${e.value['summary']}',
-        ].join('\n');
+      : '- chain: ${chainGate['ok'] == true ? '✅' : '❌'} ${chainGate['summary']}';
 
   final review = reviews.isEmpty
       ? '_Not reviewed yet._'
@@ -85,8 +76,25 @@ String renderChainPr({
                 '${e.value.findings.length - e.value.confirmed.length} refuted.',
             for (final f in e.value.findings)
               '- ${f.refuted ? '~~' : ''}${f.id} ${f.category}: ${f.title}'
-                  '${f.refuted ? '~~ (refuted)' : ''}',
+                  '${f.refuted ? '~~ (refuted)' : ''}'
+                  '${f.deferred ? ' (deferred)' : ''}',
           ],
+        ].join('\n');
+
+  final deferred = [
+    for (final e in reviews.values)
+      for (final f in e.deferred) f,
+  ];
+  final deferredText = deferred.isEmpty
+      ? '_None._'
+      : [
+          'The agent could not fix these; they are open comments on this PR.',
+          '',
+          '| Finding | Title | File | Reason |',
+          '| --- | --- | --- | --- |',
+          for (final f in deferred)
+            '| ${f.id} | ${_cell(f.title)} | `${f.file}:${f.line}` | '
+                '${_cell(f.deferReason)} |',
         ].join('\n');
 
   final rulings = disputes.isEmpty
@@ -96,6 +104,18 @@ String renderChainPr({
             for (final d in (e.value! as List).cast<Map<String, Object?>>())
               '- ${e.key}: **${(d['ruling'] as Map?)?['verdict']}** — '
                   '${(d['ruling'] as Map?)?['reasoning']}',
+        ].join('\n');
+
+  final overrides = [
+    for (final r in records)
+      if (r['kind'] == 'override') '- `${r['key']}`: ${r['reason']}',
+  ];
+  final overridesText = overrides.isEmpty
+      ? '_None._'
+      : [
+          '⚠️ A human replaced these gate verdicts. The work behind them was '
+              'not judged by the gate: review it harder.',
+          ...overrides,
         ].join('\n');
 
   final lessonsText = lessons.isNotEmpty
@@ -125,7 +145,9 @@ String renderChainPr({
     'checklist': checklist,
     'gates': gates,
     'review': review,
+    'deferred': deferredText,
     'rulings': rulings,
+    'overrides': overridesText,
     'goldens': goldensText,
     'bench': benchReport(bench),
     'cost': costReport(templates, ledger, started, now),
@@ -133,6 +155,9 @@ String renderChainPr({
     'feature_branch': featureBranch,
   });
 }
+
+/// [text] on one table row.
+String _cell(String text) => text.replaceAll('\n', ' ').replaceAll('|', r'\|');
 
 /// The bench gate's rows as a table. Report-only: nothing here gates.
 String benchReport(Map<String, Object?>? bench) {
@@ -168,6 +193,10 @@ String costReport(
   final runs = ledger.agentRuns.toList();
   if (runs.isEmpty) return '_No agent has run yet._';
   final rows = <String, (int, double)>{};
+  final split = <String, Usage>{};
+  // Runs, API calls and the largest context of one call, per row: whether
+  // the context or the turn count drove its tokens.
+  final shape = <String, (int, int, int)>{};
   final byRole = <String, (int, double)>{};
   for (final r in runs) {
     final tokens = ((r['usage']! as Map)['total'] as num).toInt();
@@ -175,6 +204,13 @@ String costReport(
     final key = '${r['key']}|${r['role']}|${r['rung']}';
     final prev = rows[key] ?? (0, 0.0);
     rows[key] = (prev.$1 + tokens, prev.$2 + cost);
+    split[key] =
+        (split[key] ?? const Usage()) +
+        Usage.fromJson((r['usage']! as Map).cast<String, Object?>());
+    final calls = (r['calls'] as num?)?.toInt() ?? 0;
+    final peak = ((r['context'] as Map?)?['peak'] as num?)?.toInt() ?? 0;
+    final s = shape[key] ?? (0, 0, 0);
+    shape[key] = (s.$1 + 1, s.$2 + calls, peak > s.$3 ? peak : s.$3);
     final role = byRole['${r['role']}'] ?? (0, 0.0);
     byRole['${r['role']}'] = (role.$1 + tokens, role.$2 + cost);
   }
@@ -189,13 +225,18 @@ String costReport(
         final slash = key.indexOf('/');
         final unit = slash < 0 ? key : key.substring(0, slash);
         final phase = slash < 0 ? '' : key.substring(slash + 1);
+        final (n, calls, peak) = shape[e.key]!;
+        final u = split[e.key]!;
         return '| $unit | $phase | $role | ${rung == '0' ? '—' : rung} | '
-            '${k(e.value.$1)} | ${money(e.value.$2)} |';
+            '$n | ${calls == 0 ? '—' : calls} | ${peak == 0 ? '—' : k(peak)} | '
+            '${k(e.value.$1)} | ${k(u.input)} / ${k(u.output)} / '
+            '${k(u.cacheRead + u.cacheWrite)} | ${money(e.value.$2)} |';
       }(),
   ].join('\n');
-  final wall = now.difference(started);
-  final slept = Duration(seconds: ledger.sleptSeconds);
+  final times = runTimes(ledger.read(), now: now);
   String dur(Duration d) => '${d.inHours}h ${d.inMinutes.remainder(60)}m';
+  // A ledger from before run records: the clock of this run is all there is.
+  final active = times.runs == 0 ? now.difference(started) : times.active;
   return templates.render('cost-report', {
     'rows': table,
     'by_role': [
@@ -205,8 +246,9 @@ String costReport(
     'tokens': k(ledger.usage.total),
     'cost': money(ledger.costUsd),
     'agents': '${runs.length}',
-    'wall': '${dur(wall)} (this run)',
-    'slept': dur(slept),
+    'active': times.runs == 0 ? '${dur(active)} (this run)' : dur(active),
+    'halted': dur(times.halted),
+    'slept': dur(times.slept),
   });
 }
 

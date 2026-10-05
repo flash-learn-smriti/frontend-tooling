@@ -4,6 +4,7 @@ import '../config.dart';
 import '../result.dart';
 import '../shell.dart';
 import 'github.dart';
+import 'retry.dart';
 
 /// The Smriti GitHub Projects board. Items are issues, named by their number;
 /// PRs stay off it — they link to their issue instead.
@@ -106,11 +107,14 @@ class _Item {
 }
 
 class GhBoard implements Board {
-  GhBoard(this.shell, this.cwd, this.config);
+  GhBoard(this.shell, this.cwd, this.config, {this.retry});
 
   final Shell shell;
   final String cwd;
   final BoardConfig config;
+
+  /// Retries an outage; none without one.
+  final InfraRetry? retry;
 
   String? _projectId;
   Map<String, _Field>? _fields;
@@ -121,12 +125,13 @@ class GhBoard implements Board {
   ) async {
     final String out;
     try {
-      out = await runGh(shell, cwd, [
-        'api',
-        'graphql',
-        '--input',
-        '@INPUT',
-      ], input: jsonEncode({'query': query, 'variables': variables}));
+      out = await runGh(
+        shell,
+        cwd,
+        ['api', 'graphql', '--input', '@INPUT'],
+        input: jsonEncode({'query': query, 'variables': variables}),
+        retry: retry,
+      );
     } on GateError catch (e) {
       final m = e.message.toLowerCase();
       if (m.contains('project') && m.contains('scope')) {
@@ -212,6 +217,7 @@ class GhBoard implements Board {
     shell,
     cwd,
     ['api', 'repos/{owner}/{repo}/issues/$issue', '--jq', '.node_id'],
+    retry: retry,
   );
 
   /// The issue's item on this board, null when it is not on it.

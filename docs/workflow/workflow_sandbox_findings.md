@@ -23,25 +23,25 @@ Facts verified by probing the real Claude Code sandbox and by building the orche
 **What works inside the sandbox:**
 - `just lint` (37 s) and the **full `just test`**: 22/22 packages in 258 s
 - `flutter test`, `dart analyze`, `dart format`, `dart fix`
-- `flutter pub get`, `build_runner`
+- `build_runner`, and `flutter pub get` while the network was allowed (it now runs outside, finding 16)
 - `git status/log/diff`
 
 **What the sandbox blocks:**
 - reads of prod/staging env files and of anything outside the worktree
 - writes outside the worktree
 - git writes (the git dir is read-only)
-- any network host except `pub.dev` and `storage.googleapis.com`
+- every network host (since [[workflow_decisions#W59: Agents have no network; the orchestrator resolves dependencies|W59]]; until then `pub.dev` and `storage.googleapis.com` were allowed)
 - retrying a command unsandboxed (`allowUnsandboxedCommands: false`)
 
 ## Findings by theme
 
 | Theme | Findings |
 | --- | --- |
-| Escaping the sandbox | 1, 2, 3, 14, 15 |
+| Escaping the sandbox | 1, 2, 3, 14, 15, 25, 26, 28 |
 | Secrets and env | 8, 9, 18 |
-| Toolchain in a sandbox | 4, 5, 6, 7, 16, 17, 21, 23 |
+| Toolchain in a sandbox | 4, 5, 6, 7, 16, 17, 21, 23, 27 |
 | Headless control and cost | 10, 11, 12, 13 |
-| Machine setup | 19, 20, 22, 24 |
+| Machine setup | 19, 20, 22, 24, 29 |
 
 ## Findings that shape the design
 
@@ -53,7 +53,7 @@ Facts verified by probing the real Claude Code sandbox and by building the orche
 
    Read-denying `/run/user/1000`, `/tmp/.X11-unix`, `/tmp/.ICE-unix` and `/run/dbus` closes every one of these (re-probed). These denies are **mandatory** while the AppArmor workaround is in place. The list is generated per host (`hostSocketCandidates`: also container engines, tmux, screen and `ssh-agent` directories), and the workaround is only switched on where `kernel.apparmor_restrict_unprivileged_userns` is 1 (finding 24).
 3. **An allowed ancestor path shadows a write hole.** An `allowRead` of a parent directory is mounted read-only *over* an `allowWrite` child. So write holes must never sit under a read-allowed directory.
-4. **The Flutter SDK writes to its own `bin/cache` on every `flutter` or `dart` call.** The SDK directory therefore has to be writable. The orchestrator asks `flutter --version --machine` for its root, so a shim or wrapper on `PATH` can't mislead it, and refuses an SDK without a writable `bin/cache` (`AGENT_FLUTTER_SDK` overrides). mise's `flutter/latest` symlink isn't followed, so the orchestrator launches agents with the resolved SDK `bin` first on `PATH`.
+4. **The Flutter SDK writes to its own `bin/cache` on every `flutter` or `dart` call.** The SDK directory therefore has to be writable; since [[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]] only that part of it is (finding 27). The orchestrator asks `flutter --version --machine` for its root, so a shim or wrapper on `PATH` can't mislead it, and refuses an SDK without a writable `bin/cache` (`AGENT_FLUTTER_SDK` overrides). mise's `flutter/latest` symlink isn't followed, so the orchestrator launches agents with the resolved SDK `bin` first on `PATH`.
 5. **`just` writes temporary recipe scripts to `$XDG_RUNTIME_DIR/just`.** Agents are launched with `XDG_RUNTIME_DIR` unset, so `just` uses the sandbox temp dir instead.
 6. **A read-denied home directory becomes an empty scratch mount.** Writes into it "succeed" but never reach the disk. That's safe, but it can mislead an agent.
 7. **`git status` inside the sandbox shows placeholders** (`.bashrc`, `.bash_profile`, `.claude/commands`, …) that Claude Code mounts to protect shell config. They aren't on disk. Every brief tells the agent to ignore them (an `info/exclude` entry would be shared with the main checkout, where `.claude/commands` may be real).
@@ -68,7 +68,7 @@ Facts verified by probing the real Claude Code sandbox and by building the orche
 13. **Cost fields.** The result carries `usage` (`input_tokens`, `output_tokens`, `cache_read_input_tokens`, `cache_creation_input_tokens`), `total_cost_usd` (list price, notional on Max), `num_turns`, `duration_ms` and `modelUsage` per model. The budget counts all four token kinds.
 14. **MCP servers run outside the sandbox.** The official Dart MCP server works and its tool schemas cost almost nothing (they load lazily), but its `lsp` and `analyze_files` tools could read paths the sandbox denies. Agents get no MCP server and no LSP plugin; the post-edit hook gives them diagnostics. `dart-lsp` stays for interactive sessions.
 15. **Plain bubblewrap works where Claude Code's helper doesn't.** The AppArmor problem is the seccomp helper, not bubblewrap, so the gate sandbox can use `--unshare-net` (no network at all) with no socket workaround. The full `just lint` and `just test` pass inside it.
-16. **`dart run` resolves dependencies online when `pubspec.lock` is newer than `.dart_tool/package_config.json`,** which fails with no network. Every version bump makes a pubspec newer (the live run's goal gate failed exactly this way), so before **each** gate the orchestrator runs `flutter pub get` outside the sandbox when any pubspec or the lock is newer than the package config. pub get runs no package code. pub rewrites the lock on every get but the package config only when it changes, so after a successful get the orchestrator touches the package config; otherwise `dart run` keeps seeing a stale resolution.
+16. **`dart run` resolves dependencies online when `pubspec.lock` is newer than `.dart_tool/package_config.json`,** which fails with no network. Every version bump makes a pubspec newer (the live run's goal gate failed exactly this way), so before **each** gate the orchestrator runs `flutter pub get` outside the sandbox when any pubspec or the lock is newer than the package config, after checking the pubspecs ([[workflow_decisions#W59: Agents have no network; the orchestrator resolves dependencies|W59]]). pub get runs no package code. pub rewrites the lock on every get but the package config only when it changes, so after a successful get the orchestrator touches the package config; otherwise `dart run` keeps seeing a stale resolution.
 17. **Codegen emits unformatted code** over the committed, formatted `*.module.dart` files, and a full `just codegen` takes about 14 minutes. `feature-start` runs `just format` after codegen and commits whatever still differs, so no agent's commit carries generator drift.
 18. **`env.g.dart` is tracked in git** with the dev bake (an API URL; the PostHog key is empty). The committed values are visible to anyone with the repo, agents included, whatever the sandbox does. Consider untracking it (the `.gitignore` pattern `**/lib/config/env/env.g.dart` misses its real path, `lib/src/config/env/`).
 19. **Project settings are untrusted in a new worktree:** `-p` ignores the project's `permissions.allow` until the directory is trusted interactively. The agent settings carry their own allowlist, so nothing depends on it; CLAUDE.md still loads.
@@ -77,6 +77,11 @@ Facts verified by probing the real Claude Code sandbox and by building the orche
 22. **`gh` isn't installed on this machine.** Every GitHub step needs it; the orchestrator stops at preflight with the install and `gh auth login` instructions. Sub-issues use the REST `sub_issues` endpoint; that call is unverified until `gh` is set up.
 23. **`bwrap --die-with-parent` killed gates at random under the Dart orchestrator.** It is `PR_SET_PDEATHSIG`, which fires when the parent *thread* exits, and Dart launches processes from pool threads that retire: gates died with SIGKILL after 0–200 s, while the same gate run from a shell passed. `run.sh` no longer `exec`s bubblewrap; a single-threaded bash stays its parent and forwards interrupts. Separately, a workspace gate peaks around 15 GB of RAM (30 GB machine, no swap), so agents are told never to run `just test` or the workspace gates themselves, and one chain at a time is the limit on this machine. A gate killed by a signal is retried once.
 24. **Arch (Omarchy) verified 2026-09-29** (Claude Code 2.1.283, bubblewrap 0.12.0, no AppArmor). Claude Code's seccomp helper works (`Seccomp: 2` inside an agent's Bash), so Unix sockets stay blocked and `allowAllUnixSockets` is off; `flutter test` passes in both sandboxes, drift packages included. The AUR `flutter-bin` package is unusable here: without the `flutter` group it runs the SDK from a FUSE unionfs under `~/.cache`. Use mise. Preflight now also requires `socat` (the agent sandbox needs it), `bash`, `git` and `just` installed system-wide (the sandboxes hide `$HOME`), and a gate sandbox that starts.
+25. **The gate sandbox keeps the workflow's own files read-only (verified 2026-10-04,** Ubuntu 26.04, bubblewrap 0.11.1, [[workflow_decisions#W58: The orchestrator runs only tooling from HEAD|W58]]). Run from a `HEAD` copy of `run.sh` in a fresh linked worktree: `echo x >>` into `tool/agentctl/sandbox/run.sh`, `.git`, `justfile`, `docs/home.md`, `CLAUDE.md` and the root `pubspec.yaml` each failed with "Read-only file system", and so did creating a file under `tool/`; `packages/` and `tool/agentctl/.dart_tool` stayed writable and `git status` stayed clean. `ls -A /home/<user>` showed only the bind skeleton (the caches, `.local/share/mise` and the path to the worktree); the main checkout beside the worktree was gone, and `/mnt`, `/media` and `/srv` were empty. In the main checkout, `just lint` (34 s) and the full `just test` (24/24 packages, 8.5 min) passed inside it. The one failure on the way was finding 16 again (a pubspec newer than the package config), cleared the way the orchestrator clears it.
+26. **The gate sandbox overlays the SDK and mounts the pub cache read-only (verified 2026-10-04,** Ubuntu 26.04, bubblewrap 0.11.1, [[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]). `--overlay-src "$SDK" --tmp-overlay "$SDK"` needs bubblewrap 0.11 or newer and mounts the SDK as an overlay whose upper layer is a tmpfs. Inside it, `echo x >> "$SDK/bin/flutter"` succeeds and the real file's hash is unchanged afterwards; `echo x >> ~/.pub-cache/README.md` fails with "Read-only file system". In the main checkout the full `just lint` (69 s: `~/.dartServer` is now an empty tmpfs, so the analyzer starts cold; it was 34 s) and the full `just test` (24/24 packages, 6 min) pass inside it, and so do `flutter test --no-pub`, `dart analyze`, `dart format` and `dart run build_runner build` in one package. A bare `flutter test` (no `--no-pub`) reaches for pub.dev's advisories and fails offline, with the old writable bind as well; gates never run it.
+27. **What `flutter` and `dart` write in the SDK.** After `flutter test --no-pub`, `dart analyze`, `dart format`, `flutter --version` and `dart --version`, `find "$SDK" -newer <marker>` lists only `bin/cache/` itself and five files in it: `lockfile`, `engine.stamp`, `engine.realm`, `libusbmuxd.stamp` and `libimobiledevice.stamp`. `bin/cache` itself changes, so files are created or replaced there, and the directory has to be writable, not just those files. Nothing under `~/.pub-cache` changes. The SDK is a git checkout (`$SDK/.git`) and the tool runs git in it (`bin/internal/update_engine_version.sh`), so its git dir is as sensitive as its executables.
+28. **In the agent sandbox a `denyWrite` under an `allowWrite` holds, an `allowWrite` under an `allowRead` does not** (Claude Code 2.1.284, a Haiku agent running a probe script). With the SDK in `allowRead` and `bin/cache` in `allowWrite`, every write under the SDK failed, `engine.realm` included, and `flutter` failed with "Read-only file system": finding 3 still holds. With the SDK in `allowWrite` and its entries in `denyWrite` ([[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]), appending to `bin/flutter`, `bin/dart`, `bin/internal/`, `.git/config`, `packages/`, `dev/`, `bin/cache/dart-sdk`, `artifacts`, `pkg`, `flutter_web_sdk`, `flutter_tools.snapshot`, `flutter_tools.stamp` and `flutter.version.json` was denied, and so was `echo x >>` into `bin/flutter` and into the pub cache, which stayed readable. The lock and stamp files of finding 27 stayed writable, and `flutter test --no-pub`, `dart analyze` and `dart format` passed. A *new* file at the SDK root or in `bin/cache` can still be created: nothing runs one.
+29. **The AppArmor profile can bite while its sysctl reads 0 (seen 2026-10-04,** Ubuntu 26.04). `kernel.apparmor_restrict_unprivileged_userns` was 0, so finding 24's check left `allowAllUnixSockets` off, but the `bwrap-userns-restrict` profile was loaded and Claude Code's seccomp helper failed as in finding 1 (`apply-seccomp: write /proc/self/setgroups … Permission denied`), with the settings at `HEAD` too. Agents could not run Bash on this host until the workaround was set by hand; the probes for finding 28 ran with it. `needsUnixSocketWorkaround` should also consider whether that profile is loaded. Not fixed yet.
 
 ## Verified agent sandbox baseline
 
@@ -91,11 +96,14 @@ In this, `<WT>` is the worktree and `<SDK>` is the resolved Flutter SDK (`~/.loc
     "filesystem": {
       "denyRead": ["~/", "/run/user/1000", "/tmp/.X11-unix", "/tmp/.ICE-unix", "/run/dbus",
                    "<WT>/**/.env.prod", "<WT>/**/.env.staging"],
-      "allowRead": ["<WT>", "<git dir of the worktree>"],
-      "allowWrite": ["<SDK>", "~/.pub-cache", "~/.dartServer", "~/.dart-tool", "~/.config/flutter"]
+      "allowRead": ["<WT>", "<git dir of the worktree>", "~/.pub-cache"],
+      "allowWrite": ["<SDK>", "~/.dartServer", "~/.dart-tool", "~/.config/flutter"],
+      // Every SDK entry but bin/ and bin/cache/, plus bin/cache's executables (finding 28)
+      "denyWrite": ["<SDK>/.git", "<SDK>/packages", "<SDK>/bin/flutter", "<SDK>/bin/internal",
+                    "<SDK>/bin/cache/dart-sdk", "<SDK>/bin/cache/flutter_tools.snapshot", "…"]
     },
     "network": {
-      "allowedDomains": ["pub.dev", "storage.googleapis.com"],
+      "allowedDomains": [],
       "strictAllowlist": true,
       "allowAllUnixSockets": true   // only under Ubuntu's AppArmor restriction (finding 24)
     }
@@ -108,4 +116,4 @@ The git-dir entry has to cover the worktree's own git directory **and** the shar
 
 ## Verify before building
 
-All checked; the results are findings 10–23 above. Still open: the GitHub calls, which need `gh` (finding 22).
+All checked; the results are findings 10–23 above, and 26–28 for [[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]. Still open: the GitHub calls, which need `gh` (finding 22).

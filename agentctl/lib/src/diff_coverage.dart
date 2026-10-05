@@ -1,17 +1,25 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
-import 'commands/coverage.dart' show hasCode;
 import 'dart_source.dart';
 import 'git.dart';
-import 'shell.dart';
 import 'workspace.dart';
 
 final _libDart = RegExp(r'^(packages|apps)/[^/]+/lib/.*\.dart$');
 final _hunk = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
 
 bool _coverable(String path) => _libDart.hasMatch(path) && !isGenerated(path);
+
+/// True when a Dart file holds executable code (after dropping comments and
+/// string contents): an `=>`, a function body, or a getter body.
+bool hasCode(String src) {
+  final code = stripComments(src)
+      .replaceAll(RegExp(r"'([^'\\]|\\.)*'"), "''")
+      .replaceAll(RegExp(r'"([^"\\]|\\.)*"'), '""')
+      .replaceAll('\n', ' ');
+  return RegExp(
+    r'=>|\)\s*(async\*?|sync\*)?\s*\{|\sget\s+[A-Za-z_$][\w$]*\s*\{',
+  ).hasMatch(code);
+}
 
 /// Line numbers of [diff] (`git diff -U0`) that exist after the change, per
 /// new-side path.
@@ -84,10 +92,9 @@ class DiffCoverage {
   bool meets(int threshold) => failures.isEmpty && percent >= threshold;
 }
 
-/// Coverage of the non-generated `lib/` lines changed since [base] (working
-/// tree and untracked files included), from one `flutter test --coverage` run
-/// per touched package.
-Future<DiffCoverage> diffCoverage(Workspace ws, String base) async {
+/// The non-generated `lib/` lines changed since [base] (working tree and
+/// untracked files included), per file.
+Future<Map<String, Set<int>>> changedLines(Workspace ws, String base) async {
   final git = Git(ws);
   final changed = addedLineNumbers(
     await git.out([
@@ -106,7 +113,24 @@ Future<DiffCoverage> diffCoverage(Workspace ws, String base) async {
       changed[c.path] = {for (var i = 1; i <= lines; i++) i};
     }
   }
+  return changed;
+}
 
+/// The package directories owning the files of [changed].
+Set<String> touchedPackages(Map<String, Set<int>> changed) => {
+  for (final f in changed.keys) Workspace.owningPackage(f)!,
+};
+
+/// Coverage of the [changed] lines from each package's `lcov.info`
+/// ([lcovByPackage], package dir → its text; a touched package without one
+/// had no test load its files). A package in [failures] (dir → what its run
+/// said) ran no usable coverage: it fails the check and is not measured.
+DiffCoverage coverageFromLcov(
+  Workspace ws,
+  Map<String, Set<int>> changed,
+  Map<String, String> lcovByPackage, {
+  Map<String, String> failures = const {},
+}) {
   final byPackage = <String, List<String>>{};
   for (final f in changed.keys.toList()..sort()) {
     byPackage.putIfAbsent(Workspace.owningPackage(f)!, () => []).add(f);
@@ -114,21 +138,14 @@ Future<DiffCoverage> diffCoverage(Workspace ws, String base) async {
 
   var hit = 0, executable = 0;
   final uncovered = <String, List<int>>{};
-  final failures = <String>[];
+  final failed = <String>[];
   for (final MapEntry(key: pkg, value: files) in byPackage.entries) {
-    final r = await ws.run('flutter', [
-      'test',
-      '--coverage',
-      '--no-pub',
-    ], cwd: pkg);
-    if (!r.ok) {
-      failures.add('$pkg: tests failed\n${tail(r.output, 30)}');
+    final failure = failures[pkg];
+    if (failure != null) {
+      failed.add('$pkg: tests failed\n$failure');
       continue;
     }
-    final lcovFile = File(ws.abs('$pkg/coverage/lcov.info'));
-    final lcov = parseLcov(
-      lcovFile.existsSync() ? lcovFile.readAsStringSync() : '',
-    );
+    final lcov = parseLcov(lcovByPackage[pkg] ?? '');
     for (final f in files) {
       final rel = p.posix.relative(f, from: pkg);
       final hits = lcov.entries
@@ -161,7 +178,7 @@ Future<DiffCoverage> diffCoverage(Workspace ws, String base) async {
       if (missed.isNotEmpty) uncovered[f] = missed..sort();
     }
   }
-  return DiffCoverage(hit, executable, uncovered, failures);
+  return DiffCoverage(hit, executable, uncovered, failed);
 }
 
 /// `12-15, 20` for `[12, 13, 14, 15, 20]`.

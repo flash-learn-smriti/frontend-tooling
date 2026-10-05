@@ -1,0 +1,147 @@
+import 'dart:io';
+
+import 'package:agentctl/src/commands/orchestrator_gates.dart';
+import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/workspace.dart';
+import 'package:test/test.dart';
+
+import '_fixture.dart';
+import '_flutter_shell.dart';
+
+const _a = '''
+// Stand-ins for package:test: the fixture package has no dependencies, and
+// quick analyzes it for real.
+void test(String name, void Function() body) => body();
+void expect(Object? actual, Object? matcher) {}
+
+void main() {
+  test('adds', () {
+    expect(1 + 1, 2);
+  });
+  test('subtracts', () {
+    expect(2 - 1, 1);
+  });
+}
+''';
+
+const _b = '''
+void test(String name, void Function() body) => body();
+void expect(Object? actual, Object? matcher) {}
+
+void main() {
+  test('multiplies', () {
+    expect(2 * 3, 6);
+    expect(0 * 3, 0);
+  });
+}
+''';
+
+const _aPath = 'packages/demo/test/a_test.dart';
+const _bPath = 'packages/demo/test/b_test.dart';
+
+void main() {
+  late Fixture f;
+  late String since;
+  late Workspace ws;
+
+  setUp(() async {
+    f = await Fixture.create();
+    f.write(_aPath, _a);
+    f.write(_bPath, _b);
+    await f.git(['add', '.']);
+    await f.git(['commit', '-q', '-m', 'tests']);
+    since = await f.git(['rev-parse', 'HEAD']);
+    ws = Workspace(f.dir.path, FlutterShell(['adds', 'subtracts']));
+  });
+  tearDown(() => f.dispose());
+
+  group('quick --require-new-test', () {
+    test('fails when the package gained no test declaration', () async {
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+      final r = await quick(ws, since, requireNewTest: 'packages/demo');
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('no test was added for the fix'));
+    });
+
+    test('passes when the package gained one', () async {
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+      f.write(
+        _aPath,
+        _a.replaceFirst(
+          '  test(\'subtracts\'',
+          "  test('divides', () {\n    expect(4 / 2, 2);\n  });\n"
+              "  test('subtracts'",
+        ),
+      );
+      final r = await quick(ws, since, requireNewTest: 'packages/demo');
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+    });
+
+    test('is not asked of a fix without the option', () async {
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+      final r = await quick(ws, since);
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+    });
+  });
+
+  group('quick --allow-removed', () {
+    test('deleting an allowed test file passes', () async {
+      f.delete(_bPath);
+      final r = await quick(ws, since, allowRemoved: {_bPath});
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+    });
+
+    test('deleting a file that is not allowed still fails', () async {
+      f.delete(_bPath);
+      final r = await quick(ws, since, allowRemoved: {_aPath});
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('tests removed or weakened'));
+    });
+
+    test('renaming an allowed test passes', () async {
+      f.write(_aPath, _a.replaceFirst("'adds'", "'adds two numbers'"));
+      final r = await quick(ws, since, allowRemoved: {'adds'});
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+    });
+
+    test('renaming a test that is not allowed still fails', () async {
+      f.write(_aPath, _a.replaceFirst("'adds'", "'adds two numbers'"));
+      final r = await quick(ws, since, allowRemoved: {'subtracts'});
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('tests removed or weakened'));
+    });
+
+    test('an assertion drop in an unrelated file still fails', () async {
+      f.write(_aPath, _a.replaceFirst("'adds'", "'adds two numbers'"));
+      f.write(_bPath, _b.replaceFirst('    expect(0 * 3, 0);\n', ''));
+      final r = await quick(ws, since, allowRemoved: {'adds'});
+      expect(r.ok, isFalse);
+      expect(
+        '${r.data['test_drift']}',
+        allOf(contains('b_test.dart'), isNot(contains('a_test.dart'))),
+      );
+    });
+  });
+
+  group('readAllowRemoved', () {
+    late File file;
+    setUp(() => file = File('${f.dir.path}/allow.json'));
+
+    test('reads the list of names and paths', () {
+      file.writeAsStringSync('["adds", "packages/demo/test/b_test.dart"]');
+      expect(readAllowRemoved(file.path), {'adds', _bPath});
+    });
+
+    test('a file that is not a list of strings is an error', () {
+      file.writeAsStringSync('{"adds": true}');
+      expect(() => readAllowRemoved(file.path), throwsA(isA<GateError>()));
+    });
+
+    test('a missing file is an error, not an empty list', () {
+      expect(
+        () => readAllowRemoved('${f.dir.path}/nope.json'),
+        throwsA(isA<GateError>()),
+      );
+    });
+  });
+}

@@ -3,12 +3,14 @@
 /// record each phase boundary, so re-running the same command resumes.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:yaml/yaml.dart';
+import 'package:path/path.dart' as p;
 
+import '../commands/deps.dart';
 import '../commands/plan_check.dart';
 import '../commands/snap.dart' show isGoldenImage;
 import '../commands/spec_docs.dart'
@@ -18,20 +20,28 @@ import '../result.dart';
 import '../shell.dart';
 import '../spec.dart';
 import '../workspace.dart';
-import '../config.dart' show BoardStatus;
+import '../config.dart' show BoardStatus, Budgets, LadderConfig;
 import 'board.dart';
 import 'briefs.dart';
 import 'claude.dart';
+import 'gate_override.dart';
 import 'gate_runner.dart';
 import 'github.dart';
+import 'halt_memory.dart';
 import 'ledger.dart';
-import 'native_assets.dart';
 import 'paths.dart';
 import 'pr_body.dart';
 import 'repo.dart';
+import 'retry.dart';
 import 'roles.dart';
 import 'run_notes.dart';
+import 'run_stats.dart';
+import 'sdk_manifest.dart';
+import 'secrets.dart' show SecretSet;
 import 'stack.dart';
+import 'state_file.dart';
+import 'status.dart';
+import 'supervisor.dart' show Interrupted, Supervisor;
 import 'tracking.dart';
 import 'trailers.dart';
 
@@ -45,6 +55,10 @@ class Finding {
     this.refuted = false,
     this.skeptic = '',
     this.challenged = false,
+    this.source = '',
+    this.deferred = false,
+    this.deferReason = '',
+    this.replied = false,
   });
 
   factory Finding.fromJson(Map<String, Object?> j) => Finding(
@@ -53,6 +67,10 @@ class Finding {
     refuted: j['refuted'] == true,
     skeptic: '${j['skeptic'] ?? ''}',
     challenged: j['challenged'] != false,
+    source: '${j['source'] ?? ''}',
+    deferred: j['deferred'] == true,
+    deferReason: '${j['defer_reason'] ?? ''}',
+    replied: j['replied'] == true,
   );
 
   final String id;
@@ -64,6 +82,18 @@ class Finding {
   /// halt mid-review loses nothing already paid for.
   bool challenged;
 
+  /// The reviewer run it came from: the step id (spec) or `B1`… (quality). A
+  /// finding saved without one is challenged alone.
+  final String source;
+
+  /// The fixer could not fix it by the review's last rung: it stays on the PR
+  /// for the human reviewer, with [deferReason].
+  bool deferred;
+  String deferReason;
+
+  /// Whether the "not fixed" reply is on the PR.
+  bool replied;
+
   String get title => '${data['title']}';
   String get file => '${data['file']}';
   int get line => (data['line'] as num?)?.toInt() ?? 1;
@@ -72,8 +102,17 @@ class Finding {
   bool get isCorrectness => category == 'correctness' || category == 'spec';
 
   /// A defect in a test (a vacuous property, a weak generator): no new test
-  /// can fail on it, so it can't be pinned.
+  /// can fail on it.
   bool get inTest => file.contains('/test/') || file.startsWith('test/');
+
+  /// A hand-written `lib/` file: its fix must come with a test.
+  bool get inLib => file.contains('/lib/') || file.startsWith('lib/');
+
+  /// The test names and file paths whose deletion or renaming is the fix.
+  List<String> get removeTests => [
+    for (final t in (data['remove_tests'] as List?) ?? const [])
+      if ('$t'.trim().isNotEmpty) '$t'.trim(),
+  ];
 
   Map<String, Object?> toJson() => {
     'id': id,
@@ -81,6 +120,10 @@ class Finding {
     'refuted': refuted,
     'skeptic': skeptic,
     'challenged': challenged,
+    'source': source,
+    'deferred': deferred,
+    'defer_reason': deferReason,
+    'replied': replied,
   };
 }
 
@@ -110,15 +153,18 @@ class ReviewState {
   bool complete;
   final List<String> reviewed;
 
-  void addFindings(String prefix, AgentOutcome o) {
+  void addFindings(String prefix, AgentOutcome o, String source) {
     for (final f
         in ((o.structured?['findings'] as List?) ?? const [])
             .cast<Map<String, Object?>>()) {
-      findings.add(Finding('$prefix${findings.length + 1}', f));
+      findings.add(Finding('$prefix${findings.length + 1}', f, source: source));
     }
   }
 
   Iterable<Finding> get confirmed => findings.where((f) => !f.refuted);
+
+  /// Confirmed findings left to the human reviewer.
+  Iterable<Finding> get deferred => confirmed.where((f) => f.deferred);
 
   Map<String, Object?> toJson() => {
     'posted': posted,
@@ -126,6 +172,42 @@ class ReviewState {
     'reviewed': reviewed,
     'findings': [for (final f in findings) f.toJson()],
   };
+}
+
+/// [sizes] (file → diff characters) in review batches of at most [limit]
+/// characters: files grouped by package, a package kept whole when it fits
+/// the current batch, split by file when it is larger than a batch.
+List<List<String>> reviewBatches(Map<String, int> sizes, {required int limit}) {
+  final byPackage = <String, List<String>>{};
+  for (final f in sizes.keys) {
+    byPackage.putIfAbsent(Workspace.owningPackage(f) ?? '', () => []).add(f);
+  }
+  final batches = <List<String>>[];
+  var current = <String>[];
+  var size = 0;
+  void add(List<String> files, int n) {
+    if (current.isNotEmpty && size + n > limit) {
+      batches.add(current);
+      current = [];
+      size = 0;
+    }
+    current.addAll(files);
+    size += n;
+  }
+
+  for (final package in byPackage.keys.toList()..sort()) {
+    final files = byPackage[package]!..sort();
+    final total = files.fold(0, (n, f) => n + sizes[f]!);
+    if (total <= limit) {
+      add(files, total);
+    } else {
+      for (final f in files) {
+        add([f], sizes[f]!);
+      }
+    }
+  }
+  if (current.isNotEmpty) batches.add(current);
+  return batches;
 }
 
 class LadderResult {
@@ -155,12 +237,27 @@ class ChainRun {
     Future<void> Function(Duration)? sleep,
     DateTime Function()? now,
     Future<void> Function()? resolveDependencies,
+    Future<List<String>> Function()? checkSdk,
     String? historyPath,
-  }) : repo = Repo(ws),
-       sleep = sleep ?? Future<void>.delayed,
+    this.budgets = const Budgets(),
+    this.ladderConfig = const LadderConfig(),
+    this._secrets,
+    StatusFile? status,
+    this.supervisor,
+    this.retry = false,
+    this.gateOverride,
+  }) : sleep = sleep ?? Future<void>.delayed,
        now = now ?? DateTime.now,
-       historyPath = historyPath ?? StatePaths.history() {
+       historyPath = historyPath ?? StatePaths.history(),
+       status =
+           status ??
+           StatusFile(
+             paths.status,
+             onWrite: () =>
+                 InProgress.refresh(paths.inProgress, (now ?? DateTime.now)()),
+           ) {
     this.resolveDependencies = resolveDependencies ?? _pubGet;
+    this.checkSdk = checkSdk ?? () => verifySdk(ws.shell, sdk);
   }
 
   final Workspace ws;
@@ -175,15 +272,76 @@ class ChainRun {
   final Gates gates;
   final String sdk;
   final Log log;
-  final Repo repo;
+  final SecretSet? _secrets;
   final Future<void> Function(Duration) sleep;
   final DateTime Function() now;
+
+  /// Set when an interrupt ends the run: what then fails is the interrupt's
+  /// doing, not a halt to report.
+  final Supervisor? supervisor;
+
+  /// `gh`, `git fetch`, `git push` and `pub get` retry an outage under this.
+  late final InfraRetry infra = InfraRetry(
+    sleep: sleep,
+    now: now,
+    budget: budgets.infraRetry,
+    log: log,
+    record: ledger.append,
+  );
+  late final Repo repo = Repo(
+    ws,
+    secrets: _secrets,
+    retry: infra,
+    log: log,
+    record: ledger.append,
+  );
+
+  /// What `agentctl status` shows; the agent's stream keeps it fresh.
+  final StatusFile status;
+
+  /// `--retry`: run again although the halt memory says nothing changed.
+  final bool retry;
+
+  /// `--override`: the one gate verdict a human replaces, checked against the
+  /// halt on record in [preflight] and spent by [runGate].
+  final GateOverride? gateOverride;
+  GateOverride? _override;
+
+  /// The reason of an override [runGate] spent, until the phase commit
+  /// carries it as `Agent-Override`.
+  String? _overrideReason;
+
+  /// The last agent run of the ladder in progress, for a halt report.
+  AgentOutcome? _lastAgent;
+
+  /// The unit a retried halt was about, until its ladder takes it up.
+  String? _retryUnit;
+
+  /// Whether that halt had spent the whole ladder.
+  bool _retryExhausted = false;
+
+  /// A halt memory was found and no longer applies: preflight deletes it
+  /// once the run is going.
+  bool _haltStale = false;
+
+  /// The unit of work last started, for the interrupt record.
+  String _key = '';
+  bool _interruptRecorded = false;
 
   /// `flutter pub get` outside the sandbox, so sandboxed gates resolve offline.
   late final Future<void> Function() resolveDependencies;
 
+  /// The SDK executables that differ from their manifest ([verifySdk]).
+  late final Future<List<String>> Function() checkSdk;
+
   /// Finished chains' token totals, for the budget.
   final String historyPath;
+
+  /// Per-run and per-phase limits.
+  final Budgets budgets;
+
+  /// The rungs, and where each ladder role starts and stops.
+  final LadderConfig ladderConfig;
 
   late final Plan plan;
   late final Chain chain;
@@ -209,21 +367,15 @@ class ChainRun {
 
   // ---------------------------------------------------------------- state
 
-  bool has(
-    String phase, {
-    String? step,
-    String? goal,
-    String? review,
-    String? finding,
-  }) => commits.any(
-    (c) =>
-        c.chain == tag &&
-        c.phase == phase &&
-        (step == null || c.step == step) &&
-        (goal == null || c.goal == goal) &&
-        (review == null || c.review == review) &&
-        (finding == null || c.finding == finding),
-  );
+  bool has(String phase, {String? step, String? review, String? finding}) =>
+      commits.any(
+        (c) =>
+            c.chain == tag &&
+            c.phase == phase &&
+            (step == null || c.step == step) &&
+            (review == null || c.review == review) &&
+            (finding == null || c.finding == finding),
+      );
 
   TrailerCommit? lastFor(String step) =>
       commits.where((c) => c.step == step).lastOrNull;
@@ -237,20 +389,17 @@ class ChainRun {
 
   /// The first unit of work not yet recorded by a commit.
   String nextUnit() {
-    for (final (goal, steps) in chain.goals) {
-      for (final s in steps) {
-        if (has('done', step: s.id)) continue;
-        if (s.tdd != 'none' && !has('red', step: s.id)) return '${s.id}/red';
-        if (s.tdd != 'characterize' && !has('green', step: s.id)) {
-          return '${s.id}/green';
-        }
-        if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
-          return '${s.id}/snap';
-        }
-        if (!has('polish', step: s.id)) return '${s.id}/polish';
-        return '${s.id}/check';
+    for (final s in chain.steps) {
+      if (has('done', step: s.id)) continue;
+      if (s.tdd != 'none' && !has('red', step: s.id)) return '${s.id}/red';
+      if (s.tdd != 'characterize' && !has('green', step: s.id)) {
+        return '${s.id}/green';
       }
-      if (!has('goal', goal: goal)) return 'goal/$goal';
+      if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
+        return '${s.id}/snap';
+      }
+      if (!has('polish', step: s.id)) return '${s.id}/polish';
+      return '${s.id}/check';
     }
     if (!has('chain-gate')) return 'chain-gate';
     for (final stage in ['spec', 'quality']) {
@@ -263,7 +412,6 @@ class ChainRun {
   Map<String, String> trailersFor(
     String phase, {
     String step = '',
-    String goal = '',
     String review = '',
     String finding = '',
     int rung = 0,
@@ -271,7 +419,6 @@ class ChainRun {
     'Topic': topic,
     'Chain': tag,
     'Step': step,
-    'Goal': goal,
     'Phase': phase,
     'Review': review,
     'Finding': finding,
@@ -284,25 +431,106 @@ class ChainRun {
   /// or restack changed the agentctl code this process already runs.
   static const restartCode = 75;
 
+  /// Exit code of a run that stopped on the network, GitHub or an orchestrator
+  /// error, not on the work: re-running it unchanged is right.
+  static const infraCode = 3;
+
+  /// Brackets the run on the ledger, so active time is the sum of the spans
+  /// and halted time the gaps between them. A kill leaves no `run_end`.
   Future<int> run() async {
-    if (!await preflight()) return restartCode;
+    await _quiet('the run record', () => ledger.append({'kind': 'run_start'}));
+    int? exit;
     try {
-      for (final (goal, steps) in chain.goals) {
-        for (final s in steps) {
-          await runStep(s, goal);
-        }
-        await runGoal(goal);
+      return exit = await _run();
+    } finally {
+      await _quiet(
+        'the run record',
+        () => ledger.append({'kind': 'run_end', 'exit': ?exit}),
+      );
+    }
+  }
+
+  Future<int> _run() async {
+    var preflighted = false;
+    try {
+      reconcileLedger();
+      if (!await preflight()) return restartCode;
+      preflighted = true;
+      if (File(paths.needsSync).existsSync()) await syncGitHub('running');
+      for (final s in chain.steps) {
+        await runStep(s);
       }
       await runChainGate();
       await runBench();
       await runReview('spec');
       await runReview('quality');
       await wrapUp();
+      status.update(chain: tag, state: 'finished');
       return 0;
     } on Halt catch (h) {
       await reportHalt(h);
       return 1;
+    } on _HaltRepeated {
+      return 1;
+    } on Interrupted {
+      rethrow;
+    } on InfraFailure catch (e) {
+      if (_interrupted) rethrow;
+      await reportHalt(_infraHalt(e));
+      return infraCode;
+    } on GateError catch (e) {
+      // Before the PR exists there is nothing to report on: the caller says
+      // what to fix.
+      if (_interrupted || !preflighted) rethrow;
+      await reportHalt(Halt(_where, e.message));
+      return 1;
+    } on Object catch (e, st) {
+      if (_interrupted) rethrow;
+      await reportHalt(_crashHalt(e, st));
+      return infraCode;
     }
+  }
+
+  bool get _interrupted => supervisor?.stopping ?? false;
+
+  /// The unit of work last started, for a halt no code named a place for.
+  String get _where => _key.isEmpty ? 'preflight' : _key;
+
+  Halt _infraHalt(InfraFailure e) => Halt(
+    _where,
+    e.what.startsWith('gh ') ? 'GitHub unreachable' : 'network unreachable',
+    details:
+        '`${e.what}` kept failing for ${budgets.infraRetryMinutes} minutes: '
+        '${e.lastError}',
+    infra: true,
+  );
+
+  /// An exception no code expected: the stack trace goes to a file beside the
+  /// ledger, and the run reports it like an infrastructure halt.
+  Halt _crashHalt(Object error, StackTrace stack) {
+    String? where;
+    try {
+      final stamp = now().toUtc().toIso8601String().replaceAll(':', '-');
+      where = '${paths.dir}/crash-$stamp.log';
+      writeAtomic(where, '${error.runtimeType}: $error\n\n$stack\n');
+    } on FileSystemException {
+      // The report still carries the error.
+    }
+    return Halt(
+      _where,
+      'orchestrator error: ${error.runtimeType}: $error',
+      details: where == null ? '' : 'Stack trace: `$where`',
+      infra: true,
+    );
+  }
+
+  /// An interrupt ended the run: leaves `current.json` for the resume and
+  /// writes the ledger and status records, once.
+  void recordInterrupt() {
+    if (_interruptRecorded) return;
+    _interruptRecorded = true;
+    ledger.append({'kind': 'interrupted', 'key': _key});
+    status.update(chain: tag, state: 'interrupted');
   }
 
   // ------------------------------------------------------------ preflight
@@ -310,12 +538,7 @@ class ChainRun {
   /// Whether [branch] already carries step commits of this chain.
   Future<bool> _hasStepCommits() async {
     for (final ref in [branch, 'origin/$branch']) {
-      final exists = await ws.run('git', [
-        'rev-parse',
-        '--verify',
-        '--quiet',
-        ref,
-      ]);
+      final exists = await ws.git(['rev-parse', '--verify', '--quiet', ref]);
       if (!exists.ok) continue;
       final commits = parseLog(
         await repo.git.out([
@@ -344,6 +567,7 @@ class ChainRun {
     if (chain.isHuman) {
       throw GateError('chain $tag is run by hand — follow its step files');
     }
+    await _checkHaltMemory();
     await board?.ensureReady();
     paths.ensure();
 
@@ -361,7 +585,10 @@ class ChainRun {
         '$featBranch or $branch',
       );
     }
-    if (dirty.isNotEmpty && (record == null || record.chain != tag)) {
+    if (dirty.isNotEmpty &&
+        (record == null || record.chain != tag) &&
+        _retryUnit == null &&
+        _override == null) {
       throw GateError(
         'uncommitted changes and no interrupted phase to resume:\n'
         '${dirty.take(15).map((c) => '  $c').join('\n')}\n'
@@ -381,11 +608,15 @@ class ChainRun {
         (record != null && record.chain == tag) ||
         dirty.isNotEmpty ||
         await _hasStepCommits();
+    // The stack's PRs, asked for once: restack, the previous chain, the
+    // feature PR and this chain's own PR are all read from it.
+    final stackPrs = await github.findPrs(headPrefix: featBranch);
     for (final line in await restack(
       ws,
       topic,
       plan,
       github,
+      prs: stackPrs,
       running: started ? branch : null,
       board: board,
     )) {
@@ -394,7 +625,7 @@ class ChainRun {
 
     if (chainNumber > 1) {
       final prevTag = (chainNumber - 1).toString().padLeft(2, '0');
-      final prev = await github.findPr(head: chainBranch(topic, prevTag));
+      final prev = stackPrs[chainBranch(topic, prevTag)];
       final stack = stackBase(topic, tag, prev);
       baseRef = stack.baseRef;
       prBase = stack.prBase;
@@ -402,7 +633,10 @@ class ChainRun {
         stackLine = 'Stacked on chain $prevTag #${prev.number}';
       }
     }
-    final featurePr = await github.findPr(head: featBranch, base: 'dev');
+    final featurePr = switch (stackPrs[featBranch]) {
+      final pr? when pr.base == 'dev' => pr,
+      _ => null,
+    };
     stackLine = [
       if (stackLine.isEmpty) 'Targets `$prBase`' else stackLine,
       if (featurePr != null) 'feature PR #${featurePr.number}',
@@ -440,9 +674,7 @@ class ChainRun {
       // GitHub won't open a PR without a commit between the branches.
       await repo.commit(
         subject: 'chore($topic): start chain $tag',
-        body:
-            '${titleOfChain(chain)}: ${chain.steps.length} steps in '
-            '${chain.goals.length} goal(s).',
+        body: '${titleOfChain(chain)}: ${chain.steps.length} steps.',
         trailers: trailersFor('start'),
         scope: CommitScope(allowed: (_) => false),
       );
@@ -454,10 +686,15 @@ class ChainRun {
       return false;
     }
 
-    await resolveDependencies();
+    try {
+      await _resolve('preflight');
+    } on Halt catch (h) {
+      // No PR to report on yet.
+      throw GateError('${h.reason}:\n${h.details}');
+    }
     chainIssue = await github.findIssue(chainIssueTitle(topic, tag, ''));
     pr =
-        await github.findPr(head: branch) ??
+        stackPrs[branch] ??
         await github.createPr(
           head: branch,
           base: prBase,
@@ -465,21 +702,35 @@ class ChainRun {
           body: await renderBody('running'),
         );
     if (pr!.base != prBase && pr!.base == await github.defaultBranch()) {
-      await github.editPr(pr!.number, base: prBase);
+      await _display(
+        'the PR base',
+        () => github.editPr(pr!.number, base: prBase),
+      );
     }
-    await github.editPr(
-      pr!.number,
-      addLabels: ['agent:running'],
-      removeLabels: ['agent:halted', 'agent:ready'],
+    await _display(
+      'the PR labels',
+      () => github.editPr(
+        pr!.number,
+        addLabels: ['agent:running'],
+        removeLabels: ['agent:halted', 'agent:ready'],
+      ),
     );
     final feature = featureIssue;
     if (feature != null) {
-      await board?.setStatus(feature, BoardStatus.inProgress);
+      await _display('the feature card', () async {
+        await board?.setStatus(feature, BoardStatus.inProgress);
+      });
     }
     final issue = chainIssue;
     if (issue != null) {
-      await linkPr(github, pr!, issue.number, base: prBase);
-      await setCard(board, issue.number, BoardStatus.inProgress);
+      await _display('the chain issue', () async {
+        await linkPr(github, pr!, issue.number, base: prBase);
+        await setCard(board, issue.number, BoardStatus.inProgress);
+      });
+    }
+    if (_haltStale || _retryUnit != null || _override != null) {
+      final remembered = File(paths.halt(tag));
+      if (remembered.existsSync()) remembered.deleteSync();
     }
     final next = nextUnit();
     if (record != null && record.chain == tag && !record.key.startsWith(next)) {
@@ -495,6 +746,96 @@ class ChainRun {
     return true;
   }
 
+  /// Stops the run, before any network call, when it would repeat a halt: the
+  /// head, the uncommitted tree and the plan are what the halt left. `--retry`
+  /// runs on, and a halt over a spent ladder is then retried at its last rung.
+  Future<void> _checkHaltMemory() async {
+    final halt = HaltRecord.load(paths.halt(tag), log: log);
+    final wanted = gateOverride;
+    if (wanted != null) {
+      // The override is the change: it replaces the verdict the halt keeps
+      // repeating, so the unchanged-halt stop does not apply.
+      wanted.require(halt);
+      _override = wanted;
+      log('  overriding the ${wanted.key} gate once: ${wanted.reason}');
+      return;
+    }
+    if (halt == null) return;
+    final state = await HaltState.read(ws, repo, chain, halt.key);
+    if (!halt.matches(state)) {
+      _haltStale = true;
+      return;
+    }
+    if (!retry) {
+      log(halt.report);
+      log(
+        'nothing changed since this halt; fix it, or re-run with RETRY=1 '
+        '(the halt is in ${paths.halt(tag)})',
+      );
+      throw const _HaltRepeated();
+    }
+    log('  retrying ${halt.where}: nothing changed since its halt');
+    _retryUnit = halt.where;
+    _retryExhausted = halt.exhausted;
+  }
+
+  /// Counts what a killed run spent. A launch with no agent record and a
+  /// transcript is given one, `interrupted`, with the usage the transcript
+  /// shows. Several launches of one session share a transcript, so each is
+  /// charged what the session's earlier records did not cover.
+  void reconcileLedger() {
+    final records = ledger.read();
+    final launched = {
+      for (final r in records)
+        if (r['kind'] == 'agent' && r['launch'] != null) '${r['launch']}',
+    };
+    final recorded = <String, Usage>{};
+    for (final r in records) {
+      final usage = r['usage'];
+      if (r['kind'] == 'agent' && usage is Map<String, Object?>) {
+        final session = '${r['session']}';
+        recorded[session] =
+            (recorded[session] ?? const Usage()) + Usage.fromJson(usage);
+      }
+    }
+    for (final r in records) {
+      if (r['kind'] != 'launch' || launched.contains('${r['launch']}')) {
+        continue;
+      }
+      final session = '${r['session']}';
+      final transcript = File(paths.log(session));
+      if (!transcript.existsSync()) continue;
+      final parser = StreamParser(session);
+      transcript.readAsLinesSync().forEach(parser.add);
+      final seen = recorded[session] ?? const Usage();
+      final streamed = parser.streamed;
+      int over(int total, int counted) => total > counted ? total - counted : 0;
+      final usage = Usage(
+        input: over(streamed.input, seen.input),
+        output: over(streamed.output, seen.output),
+        cacheRead: over(streamed.cacheRead, seen.cacheRead),
+        cacheWrite: over(streamed.cacheWrite, seen.cacheWrite),
+      );
+      ledger.append({
+        'kind': 'agent',
+        'key': r['key'],
+        'role': r['role'],
+        'rung': r['rung'],
+        'attempt': r['attempt'],
+        'model': r['model'],
+        'effort': r['effort'],
+        'session': session,
+        'launch': r['launch'],
+        'subtype': 'interrupted',
+        'usage': usage.toJson(),
+        'cost_usd': 0,
+        'calls': parser.calls,
+      });
+      launched.add('${r['launch']}');
+      recorded[session] = seen + usage;
+    }
+  }
+
   /// The committed agentctl code, as git tree entries.
   Future<String> _agentctlCode() => repo.git.out([
     'ls-tree',
@@ -504,19 +845,38 @@ class ChainRun {
     'tool/agentctl/pubspec.yaml',
   ]);
 
-  Future<void> _pubGet() async {
-    final r = await ws.shell.runWithEnv(
-      'flutter',
-      ['pub', 'get'],
-      cwd: ws.root,
-      env: {'PATH': '$sdk/bin:${Platform.environment['PATH']}'},
-    );
-    if (!r.ok) {
-      throw GateError('flutter pub get failed:\n${tail(r.output, 20)}');
+  /// [resolveDependencies] runs the SDK outside any sandbox: only one that
+  /// matches its manifest.
+  Future<void> _resolve(String where) async {
+    final changed = await checkSdk();
+    if (changed.isNotEmpty) {
+      throw Halt(
+        where,
+        sdkChangedReason,
+        details: sdkChangedDetails(sdk, changed),
+      );
     }
-    markResolved(ws);
-    await seedNativeAssets(ws);
+    await resolveDependencies();
   }
+
+  Future<void> _pubGet() => infra.run('flutter pub get', () async {
+    final r = await deps(ws, sdk: sdk);
+    if (r.ok) return;
+    final problems = r.data['problems'];
+    if (problems is List) throw _dependencyHalt('dependencies', problems);
+    throw GateError(
+      'flutter pub get failed:\n${r.data['tail']}',
+      transient: r.data['transient'] == true,
+    );
+  });
+
+  /// A pubspec names a source agents may not add: a human decides, nothing
+  /// fetches it.
+  Halt _dependencyHalt(String where, List<Object?> problems) => Halt(
+    where,
+    'a pubspec declares a dependency source agents may not add',
+    details: [for (final problem in problems) '- $problem'].join('\n'),
+  );
 
   // ---------------------------------------------------------------- steps
 
@@ -541,33 +901,35 @@ class ChainRun {
     return m == null ? '' : '(${m[1]})';
   }
 
-  Future<void> runStep(Step s, String goal) async {
+  Future<void> runStep(Step s) async {
     if (has('done', step: s.id)) return;
     log('▶ ${s.id}  ${s.title}');
     var human = lastFor(s.id)?.phase == 'human';
     if (s.tdd != 'none' && !has('red', step: s.id)) {
-      await phaseRed(s, goal, gateFirst: human);
+      await phaseRed(s, gateFirst: human);
       human = false;
     }
     if (s.tdd != 'characterize' && !has('green', step: s.id)) {
-      await phaseGreen(s, goal, gateFirst: human);
+      await phaseGreen(s, gateFirst: human);
       human = false;
     }
     if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
-      await phaseSnap(s, goal);
+      await phaseSnap(s);
       human = false;
     }
     if (!has('polish', step: s.id)) {
-      await phasePolish(s, goal, gateFirst: human);
+      await phasePolish(s, gateFirst: human);
     }
-    await phaseCheck(s, goal);
+    await phaseCheck(s);
   }
 
-  Future<void> phaseRed(Step s, String goal, {bool gateFirst = false}) async {
+  Future<void> phaseRed(Step s, {bool gateFirst = false}) async {
     final characterize = s.tdd == 'characterize';
+    final ctx = stepContext(ws, plan, s, role('test-writer'), budgets: budgets);
     final r = await climb(
       key: '${s.id}/red',
       role: role('test-writer'),
+      inlined: ctx.inlined,
       gate: ['red', topic, s.id],
       phase: 'red',
       step: s.id,
@@ -578,7 +940,7 @@ class ChainRun {
         (
           '',
           'You are the **test-writer** for step ${s.id} (red phase) of '
-              '**$topic**, chain $tag, goal $goal. Rung $rung of 5.',
+              '**$topic**, chain $tag.',
         ),
         (
           'Your task',
@@ -605,14 +967,14 @@ class ChainRun {
             selfCheck: characterize ? null : 'red $topic ${s.id}',
           ),
         ),
-        ('', stepContext(ws, plan, s, role('test-writer'))),
-        ('Previous attempts', failuresSection(failures, rung)),
+        ('', ctx.text),
+        ('Previous attempts', failuresSection(failures)),
         ('Diagnosis of earlier failures', notes ?? ''),
       ]),
     );
     await commitPhase(
       subject: 'test${scopeOf(s)}: ${s.id} pin ${_lower(s.title)}',
-      trailers: trailersFor('red', step: s.id, goal: goal, rung: r.rung),
+      trailers: trailersFor('red', step: s.id, rung: r.rung),
       scope: CommitScope(allowed: inStep(s), allowDeletes: false),
     );
   }
@@ -632,14 +994,22 @@ class ChainRun {
     );
   }
 
-  Future<void> phaseGreen(Step s, String goal, {bool gateFirst = false}) async {
+  Future<void> phaseGreen(Step s, {bool gateFirst = false}) async {
     String? ruling;
-    var startRung = 1;
+    int? startRung;
     var first = gateFirst;
     while (true) {
+      final ctx = stepContext(
+        ws,
+        plan,
+        s,
+        role('implementer'),
+        budgets: budgets,
+      );
       final r = await climb(
         key: '${s.id}/green',
         role: role('implementer'),
+        inlined: ctx.inlined,
         gate: ['green', topic, s.id],
         arbitrated: true,
         phase: 'green',
@@ -651,7 +1021,7 @@ class ChainRun {
           (
             '',
             'You are the **implementer** for step ${s.id} (green phase) of '
-                '**$topic**, chain $tag, goal $goal. Rung $rung of 5.',
+                '**$topic**, chain $tag.',
           ),
           (
             'Your task',
@@ -672,15 +1042,15 @@ class ChainRun {
             ),
           ),
           ('Arbiter ruling on your test dispute', ruling ?? ''),
-          ('', stepContext(ws, plan, s, role('implementer'))),
-          ('Previous attempts', failuresSection(failures, rung)),
+          ('', ctx.text),
+          ('Previous attempts', failuresSection(failures)),
           ('Diagnosis of earlier failures', notes ?? ''),
         ]),
       );
       if (r.passed) {
         await commitPhase(
           subject: '${_type(s)}${scopeOf(s)}: ${s.id} green',
-          trailers: trailersFor('green', step: s.id, goal: goal, rung: r.rung),
+          trailers: trailersFor('green', step: s.id, rung: r.rung),
           scope: CommitScope(allowed: inStep(s)),
         );
         return;
@@ -691,18 +1061,24 @@ class ChainRun {
           (r.dispute!.structured?['dispute'] as Map?)
               ?.cast<String, Object?>() ??
           {'claim': r.dispute!.text};
-      if (count > 1) {
+      if (count > budgets.disputesPerStep) {
         throw Halt(
           '${s.id} green',
-          'a second test dispute in one step',
-          details: fenced(
-            const JsonEncoder.withIndent('  ').convert(dispute),
-            'json',
-          ),
+          'test dispute $count in one step '
+              '(`disputes_per_step: ${budgets.disputesPerStep}`)',
+          details: [
+            fenced(const JsonEncoder.withIndent('  ').convert(dispute), 'json'),
+            agentReport(r.dispute),
+          ].where((t) => t.isNotEmpty).join('\n\n'),
           step: s.id,
         );
       }
       final verdict = await arbitrate(s, dispute);
+      ledger.append({
+        'kind': 'ruling',
+        'step': s.id,
+        'verdict': '${verdict['verdict']}',
+      });
       disputes[s.id] = [
         ...((disputes[s.id] as List?) ?? const []),
         {'dispute': dispute, 'ruling': verdict},
@@ -721,22 +1097,22 @@ class ChainRun {
             step: s.id,
           );
         case 'test_wrong':
-          await redFix(s, goal, text);
+          await redFix(s, text);
           ruling = '$text\n\nThe test has been corrected accordingly.';
         default:
           ruling = text;
       }
-      startRung = _rungOf(r);
+      startRung = r.rung < 1 ? null : r.rung;
       first = false;
     }
   }
 
-  int _rungOf(LadderResult r) => r.rung < 1 ? 1 : r.rung;
-
-  Future<void> redFix(Step s, String goal, String ruling) async {
+  Future<void> redFix(Step s, String ruling) async {
+    final ctx = stepContext(ws, plan, s, role('test-writer'), budgets: budgets);
     final r = await climb(
       key: '${s.id}/green/red-fix',
       role: role('test-writer'),
+      inlined: ctx.inlined,
       gate: ['red', topic, s.id, '--fix'],
       phase: 'red-fix',
       step: s.id,
@@ -745,7 +1121,7 @@ class ChainRun {
         (
           '',
           'You are the **test-writer** for step ${s.id} of **$topic**. The '
-              'arbiter ruled one of your pinned tests wrong. Rung $rung of 5.',
+              'arbiter ruled one of your pinned tests wrong.',
         ),
         (
           'Your task',
@@ -761,47 +1137,51 @@ class ChainRun {
             selfCheck: 'red $topic ${s.id} --fix',
           ),
         ),
-        ('', stepContext(ws, plan, s, role('test-writer'))),
-        ('Previous attempts', failuresSection(failures, rung)),
+        ('', ctx.text),
+        ('Previous attempts', failuresSection(failures)),
       ]),
     );
     await commitPhase(
       subject: 'test${scopeOf(s)}: ${s.id} correct a pinned test',
-      trailers: trailersFor('red-fix', step: s.id, goal: goal, rung: r.rung),
+      trailers: trailersFor('red-fix', step: s.id, rung: r.rung),
       scope: CommitScope(allowed: inStep(s), include: (c) => c.isTest),
     );
   }
 
-  Future<void> phasePolish(
-    Step s,
-    String goal, {
-    bool gateFirst = false,
-  }) async {
+  Future<void> phasePolish(Step s, {bool gateFirst = false}) async {
     final key = '${s.id}/polish';
     final record = InProgress.load(paths.inProgress);
+    final verify = ['polish', topic, s.id, '--verify'];
     // Re-snapshot the tests only if the lint-fixer hasn't started editing.
+    // Polish verifies in the same invocation when it leaves nothing to fix;
+    // otherwise the verify gate runs after the lint-fixer.
+    final GateOutcome v;
     if (record == null || record.key != key || record.role == 'gate') {
       _markGatePhase(key);
-      await runGate(['polish', topic, s.id]);
+      v = await runGate(['polish', topic, s.id, '--then-verify'], key: key);
+    } else {
+      v = await runGate(verify, key: key);
     }
-    final verify = ['polish', topic, s.id, '--verify'];
-    final v = await runGate(verify);
     var rung = 0;
     if (!v.ok) {
+      final ctx = stepContext(
+        ws,
+        plan,
+        s,
+        role('lint-fixer'),
+        budgets: budgets,
+      );
       final r = await climb(
         key: key,
         role: role('lint-fixer'),
+        inlined: ctx.inlined,
         gate: verify,
         phase: 'polish',
         step: s.id,
         prior: [v],
         packages: dirsOf(s).join(' '),
         brief: (rung, failures, notes) => sections([
-          (
-            '',
-            'You are the **lint-fixer** for step ${s.id} of **$topic**. '
-                'Rung $rung of 5.',
-          ),
+          ('', 'You are the **lint-fixer** for step ${s.id} of **$topic**.'),
           (
             'Your task',
             '`dart format` and `dart fix` already ran. Clear the '
@@ -817,8 +1197,8 @@ class ChainRun {
               selfCheck: 'polish $topic ${s.id} --verify',
             ),
           ),
-          ('What the gate reports', failuresSection(failures, 3)),
-          ('', stepContext(ws, plan, s, role('lint-fixer'))),
+          ('What the gate reports', failuresSection(failures)),
+          ('', ctx.text),
           ('Diagnosis of earlier failures', notes ?? ''),
         ]),
       );
@@ -826,7 +1206,7 @@ class ChainRun {
     }
     await commitPhase(
       subject: 'style${scopeOf(s)}: ${s.id} polish',
-      trailers: trailersFor('polish', step: s.id, goal: goal, rung: rung),
+      trailers: trailersFor('polish', step: s.id, rung: rung),
       scope: CommitScope(allowed: inStep(s)),
     );
   }
@@ -834,7 +1214,7 @@ class ChainRun {
   /// Renders the step's declared goldens. No agent: whether the pixels are
   /// right is for the human merging the chain PR, and an unstable or
   /// undeclared golden needs a human's call, so a failure halts.
-  Future<void> phaseSnap(Step s, String goal) async {
+  Future<void> phaseSnap(Step s) async {
     _markGatePhase('${s.id}/snap');
     final g = await runGate(['snap', topic, s.id]);
     if (!g.ok) {
@@ -847,7 +1227,7 @@ class ChainRun {
     }
     await commitPhase(
       subject: 'test${scopeOf(s)}: ${s.id} goldens',
-      trailers: trailersFor('snap', step: s.id, goal: goal),
+      trailers: trailersFor('snap', step: s.id),
       scope: CommitScope(allowed: inStep(s)),
     );
   }
@@ -856,7 +1236,7 @@ class ChainRun {
   /// step's packages or touch a golden image outside snap.
   static const _humanOnlyCheck = ['outside_packages', 'undeclared_images'];
 
-  Future<void> phaseCheck(Step s, String goal) async {
+  Future<void> phaseCheck(Step s) async {
     final key = '${s.id}/check';
     final gate = ['check', topic, s.id];
     final record = InProgress.load(paths.inProgress);
@@ -883,9 +1263,11 @@ class ChainRun {
             (c) => c.step == s.id && (c.phase == 'red' || c.phase == 'red-fix'),
           )
           .lastOrNull;
+      final ctx = stepContext(ws, plan, s, role('fixer'), budgets: budgets);
       final r = await climb(
         key: key,
         role: role('fixer'),
+        inlined: ctx.inlined,
         gate: gate,
         phase: 'fix',
         step: s.id,
@@ -895,16 +1277,17 @@ class ChainRun {
           (
             '',
             'You are the **fixer** for the check of step ${s.id} of '
-                '**$topic**. Rung $rung of 5.',
+                '**$topic**.',
           ),
           (
             'Your task',
             [
               "The step's check gate is red. Fix exactly what it reports, "
                   "inside the step's packages:",
-              '- `forbidden`: rewrite the added lines so no `forbid:` pattern '
-                  'matches, keeping the behaviour. Each pattern is a **Don\'t** '
-                  'of the step.',
+              '- `forbidden`: rewrite the added lines so no `forbid:` or '
+                  '`forbid_global:` pattern matches, keeping the behaviour. '
+                  'Each pattern is a **Don\'t** of the step or of the project, '
+                  'with its reason.',
               if (red != null)
                 '- `missing_cases` / `test_drift`: the tests changed after the '
                     'red commit `${red.sha}`. Restore those test files from it '
@@ -925,69 +1308,27 @@ class ChainRun {
               selfCheck: 'check $topic ${s.id}',
             ),
           ),
-          ('', stepContext(ws, plan, s, role('fixer'))),
-          ('What the gate reports', failuresSection(failures, rung)),
+          ('', ctx.text),
+          ('What the gate reports', failuresSection(failures)),
           ('Diagnosis of earlier failures', notes ?? ''),
         ]),
       );
       await commitPhase(
         subject: 'fix${scopeOf(s)}: ${s.id} check',
-        trailers: trailersFor(
-          'check-fix',
-          step: s.id,
-          goal: goal,
-          rung: r.rung,
-        ),
+        trailers: trailersFor('check-fix', step: s.id, rung: r.rung),
         scope: CommitScope(allowed: inStep(s)),
       );
     }
     await commitPhase(
       subject: s.commit,
       body: 'Step ${s.id}: ${s.title}',
-      trailers: trailersFor('done', step: s.id, goal: goal),
+      trailers: trailersFor('done', step: s.id),
       scope: CommitScope(allowed: inStep(s)),
     );
-    await updateBody('running');
-    await _syncChecklist();
+    await syncGitHub('running');
   }
 
-  /// Ticks the chain issue's checklist to the steps done so far; a failed
-  /// write is logged, never fatal.
-  Future<void> _syncChecklist() async {
-    final issue = chainIssue;
-    if (issue == null) return;
-    try {
-      await syncChecklist(github, issue.number, {
-        for (final c in commits)
-          if (c.chain == tag && c.phase == 'done') c.step!,
-      });
-    } on GateError catch (e) {
-      log('  (could not tick the chain issue: ${e.message})');
-    }
-  }
-
-  // ------------------------------------------------------ goal and chain
-
-  Future<void> runGoal(String goal) async {
-    if (has('goal', goal: goal)) return;
-    final first = commits.firstWhere((c) => c.chain == tag && c.goal == goal);
-    final base = await repo.git.out(['rev-parse', '${first.sha}^']);
-    log(
-      '▶ goal $goal  workspace gate (just test, lint, format, diff coverage)',
-    );
-    final gate = ['goal', topic, tag, goal, '--base=$base'];
-    final rung = await _greenOrFix(
-      'goal/$goal',
-      gate,
-      'goal $goal of chain $tag',
-    );
-    await commitPhase(
-      subject: 'chore($topic): chain $tag goal $goal green',
-      trailers: trailersFor('goal', goal: goal, rung: rung),
-      scope: const CommitScope(allowed: inAnyPackage),
-    );
-    await updateBody('running');
-  }
+  // ----------------------------------------------------------- chain gate
 
   Future<void> runChainGate() async {
     if (has('chain-gate')) return;
@@ -1004,27 +1345,26 @@ class ChainRun {
   /// Report-only benchmark medians for the PR body. Kept in the state dir, not
   /// committed: a timing is a fact about this machine, not about the code.
   Future<void> runBench() async {
-    final file = File(paths.bench(tag));
-    if (file.existsSync()) return;
+    if (File(paths.bench(tag)).existsSync()) return;
     log('▶ bench  report-only timings');
     final g = await runGate(['bench', topic]);
     if (g.broken) return;
-    file
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(jsonEncode(g.json));
+    writeAtomic(paths.bench(tag), jsonEncode(g.json));
   }
 
   /// PNGs the chain's snap commits wrote, as links for the PR body.
   Future<List<String>> goldenLinks() async => [
-    for (final c in commits.where((c) => c.phase == 'snap'))
-      for (final path in (await repo.git.out([
-        'diff-tree',
-        '--no-commit-id',
-        '--name-only',
-        '-r',
-        c.sha,
-      ])).split('\n'))
-        if (path.endsWith('.png')) '[$path](${await blobUrl(path)})',
+    for (final path in {
+      for (final c in commits.where((c) => c.phase == 'snap'))
+        ...(await repo.git.out([
+          'diff-tree',
+          '--no-commit-id',
+          '--name-only',
+          '-r',
+          c.sha,
+        ])).split('\n'),
+    })
+      if (path.endsWith('.png')) '[$path](${await blobUrl(path)})',
   ];
 
   /// Runs [gate]; while it's red, the fixer climbs the ladder. Returns the
@@ -1037,7 +1377,13 @@ class ChainRun {
       g = await runGate(gate, key: key);
       if (g.ok) return 0;
     }
-    final head = await repo.git.head();
+    var head = await repo.git.head();
+    if (g != null && _onlyTestsFail(g)) {
+      final rung = await _fixPackages(key, g, what);
+      g = await runGate(gate, key: key);
+      if (g.ok) return rung;
+      head = await repo.git.head();
+    }
     final r = await climb(
       key: key,
       role: role('fixer'),
@@ -1046,7 +1392,7 @@ class ChainRun {
       step: key,
       prior: [?g],
       brief: (rung, failures, notes) => sections([
-        ('', 'You are the **fixer** for $what of **$topic**. Rung $rung of 5.'),
+        ('', 'You are the **fixer** for $what of **$topic**.'),
         (
           'Your task',
           'The workspace gate is red. Fix exactly what it reports '
@@ -1065,13 +1411,79 @@ class ChainRun {
             selfCheck: 'quick $topic --since=$head',
           ),
         ),
-        ('What the gate reports', failuresSection(failures, 3)),
+        ('What the gate reports', failuresSection(failures)),
         ('Chain', 'Steps: `${chain.dir}/`. Plan: `${plan.dir}/plan.md`.'),
-        ('Lessons from earlier chains', lessonsFor(ws, role('fixer'))),
+        ('Lessons from earlier chains', _lessons(role('fixer'))),
         ('Diagnosis of earlier failures', notes ?? ''),
       ]),
     );
     return r.rung;
+  }
+
+  /// Whether [g], a workspace gate, failed only on tests it could pin to
+  /// packages.
+  static bool _onlyTestsFail(GateOutcome g) {
+    final checks = g.json['checks'];
+    final failing = g.json['failing_packages'];
+    return checks is Map &&
+        failing is Map &&
+        failing.isNotEmpty &&
+        checks.entries.every((e) => e.value == true || e.key == 'test');
+  }
+
+  /// One fixer per package [g] names, each told only that package's failing
+  /// tests: a scoped brief instead of one fixer facing the whole workspace.
+  /// Returns the highest rung used.
+  Future<int> _fixPackages(String key, GateOutcome g, String what) async {
+    var top = 0;
+    final failing = (g.json['failing_packages']! as Map)
+        .cast<String, Object?>();
+    for (final MapEntry(key: dir, value: tests) in failing.entries) {
+      final head = await repo.git.head();
+      final names = [...?(tests as List?)?.map((t) => '- $t')];
+      final r = await climb(
+        key: '$key/${dir.split('/').last}',
+        role: role('fixer'),
+        gate: ['quick', topic, '--since=$head'],
+        phase: 'fix',
+        step: key,
+        packages: dir,
+        brief: (rung, failures, notes) => sections([
+          (
+            '',
+            'You are the **fixer** for $what of **$topic**: package `$dir`.',
+          ),
+          (
+            'Your task',
+            'The workspace gate is red in `$dir` only. Make its tests pass. '
+                'The cause may be a change this chain made to a package `$dir` '
+                'depends on: fix it where it is wrong. Minimal changes; never '
+                'delete a test, weaken an assertion or add `// ignore:`. A '
+                'failure this chain did not cause: say so in `notes` and leave '
+                'it.',
+          ),
+          (
+            'Failing tests',
+            names.isEmpty
+                ? 'None named: `$dir` failed to build. Run its tests to see why.'
+                : names.join('\n'),
+          ),
+          (
+            'Ground rules',
+            groundRules(
+              worktree: ws.root,
+              writes: true,
+              selfCheck: 'quick $topic --since=$head',
+            ),
+          ),
+          ('Previous attempts', failuresSection(failures)),
+          ('Lessons from earlier chains', _lessons(role('fixer'))),
+          ('Diagnosis of earlier failures', notes ?? ''),
+        ]),
+      );
+      top = max(top, r.rung);
+    }
+    return top;
   }
 
   // --------------------------------------------------------------- review
@@ -1079,14 +1491,9 @@ class ChainRun {
   Future<void> runReview(String stage) async {
     if (has('review', review: stage)) return;
     log('▶ review  $stage');
-    final file = File(paths.review(tag, stage));
     void save(ReviewState state) =>
-        file.writeAsStringSync(jsonEncode(state.toJson()));
-    final state = file.existsSync()
-        ? ReviewState.fromJson(
-            jsonDecode(file.readAsStringSync()) as Map<String, Object?>,
-          )
-        : ReviewState([]);
+        writeAtomic(paths.review(tag, stage), jsonEncode(state.toJson()));
+    final state = _reviewState(stage) ?? ReviewState([]);
     if (!state.complete) await conductReview(stage, state, save);
     await challengeFindings(stage, state, save);
     if (!state.posted) {
@@ -1095,11 +1502,15 @@ class ChainRun {
       save(state);
     }
     for (final f in state.confirmed) {
-      if (has('review-fix', review: stage, finding: f.id)) continue;
-      await fixFinding(stage, f);
+      if (_settled(stage, f)) {
+        // A halt between the deferral's commit and its reply left the reply.
+        if (f.deferred && !f.replied) await _replyDeferred(f, state, save);
+        continue;
+      }
+      await fixFinding(stage, f, state, save);
     }
     var rung = 0;
-    if (state.confirmed.isNotEmpty) {
+    if (_fixedByCommit(stage)) {
       rung = await _greenOrFix('review/$stage/gate', [
         'chain-gate',
         topic,
@@ -1111,12 +1522,37 @@ class ChainRun {
       subject: 'chore($topic): chain $tag $stage review',
       body:
           '${state.confirmed.length} confirmed, '
-          '${state.findings.length - state.confirmed.length} refuted.',
+          '${state.findings.length - state.confirmed.length} refuted'
+          '${state.deferred.isEmpty ? '' : ', ${state.deferred.length} deferred'}.',
       trailers: trailersFor('review', review: stage, rung: rung),
       scope: const CommitScope(allowed: inAnyPackage),
     );
-    await updateBody('running');
+    await syncGitHub('running');
   }
+
+  /// Whether a commit already answers [f]: its fix, its deferral, or an
+  /// operator's fix after a halt on it (the chain gate after the review
+  /// verifies that one).
+  bool _settled(String stage, Finding f) {
+    if (has('review-fix', review: stage, finding: f.id) ||
+        has('review-defer', review: stage, finding: f.id)) {
+      return true;
+    }
+    if (lastFor('review/$stage/${f.id}')?.phase != 'human') return false;
+    log('  finding ${f.id}: resolved by hand');
+    return true;
+  }
+
+  /// Whether the review's fixes changed anything: a fix or a hand fix is on
+  /// the branch. A review that only deferred has nothing for the chain gate
+  /// to check.
+  bool _fixedByCommit(String stage) => commits.any(
+    (c) =>
+        c.chain == tag &&
+        ((c.phase == 'review-fix' && c.review == stage) ||
+            (c.phase == 'human' &&
+                (c.step ?? '').startsWith('review/$stage/'))),
+  );
 
   /// The spec review runs once per step against that step's file and diff,
   /// skipping `characterize` steps (their code predates the chain); the
@@ -1132,7 +1568,7 @@ class ChainRun {
         if (s.tdd == 'characterize' || state.reviewed.contains(s.id)) continue;
         final own = commits.where((c) => c.chain == tag && c.step == s.id);
         if (own.isNotEmpty) {
-          state.addFindings('S', await _reviewStep(s, steps, own));
+          state.addFindings('S', await _reviewStep(s, steps, own), s.id);
         }
         state.reviewed.add(s.id);
         save(state);
@@ -1140,25 +1576,39 @@ class ChainRun {
     } else {
       final reviewer = role('quality-reviewer');
       final base = await chainBase();
-      final o = await runFixed(
-        key: 'review/$stage',
-        role: reviewer,
-        brief: sections([
-          (
-            '',
-            'You are the **${reviewer.name}** for chain $tag of **$topic**.',
-          ),
-          (
-            'What to review',
-            'The chain diff, below. Steps: `${chain.dir}/`. Plan: '
-                '`${plan.dir}/plan.md`. Requirements: `${plan.requirements}`.',
-          ),
-          ('The chain diff', await _inlineDiff(base, 'HEAD')),
-          ('Ground rules', groundRules(worktree: ws.root, writes: false)),
-          ('Lessons from earlier chains', lessonsFor(ws, reviewer)),
-        ]),
-      );
-      state.addFindings('Q', o);
+      final batches = await _qualityBatches(base);
+      for (final (i, files) in batches.indexed) {
+        final id = 'B${i + 1}';
+        if (state.reviewed.contains(id)) continue;
+        final packages = {
+          for (final f in files)
+            Workspace.owningPackage(f) ?? p.posix.dirname(f),
+        };
+        final o = await runFixed(
+          key: 'review/$stage/$id',
+          role: reviewer,
+          brief: sections([
+            (
+              '',
+              'You are the **${reviewer.name}** for chain $tag of **$topic**, '
+                  'batch ${i + 1} of ${batches.length}.',
+            ),
+            (
+              'What to review',
+              'This batch of the chain diff, below: ${packages.join(', ')}. '
+                  'Other batches go to other reviewers; open code outside it '
+                  'only where a hunk needs it. Steps: `${chain.dir}/`. Plan: '
+                  '`${plan.dir}/plan.md`.',
+            ),
+            ('The diff', await _diffOf(base, files)),
+            ('Ground rules', groundRules(worktree: ws.root, writes: false)),
+            ('Lessons from earlier chains', _lessons(reviewer)),
+          ]),
+        );
+        state.addFindings('Q', o, id);
+        state.reviewed.add(id);
+        save(state);
+      }
     }
     state.complete = true;
     save(state);
@@ -1201,7 +1651,7 @@ class ChainRun {
           ].join('\n\n'),
         ),
         ('Ground rules', groundRules(worktree: ws.root, writes: false)),
-        ('Lessons from earlier chains', lessonsFor(ws, reviewer)),
+        ('Lessons from earlier chains', _lessons(reviewer)),
       ]),
     );
   }
@@ -1224,6 +1674,41 @@ class ChainRun {
     'pubspec.lock',
   ];
 
+  /// Largest diff one quality reviewer gets inlined.
+  static const _batchLimit = 40000;
+
+  /// The chain's reviewed files since [base], in [reviewBatches].
+  Future<List<List<String>>> _qualityBatches(String base) async {
+    final excludes = [for (final g in _notReviewed) ':(exclude,glob)$g'];
+    final names = await repo.git.out([
+      'diff',
+      '--name-only',
+      base,
+      'HEAD',
+      '--',
+      '.',
+      ...excludes,
+    ]);
+    final sizes = <String, int>{};
+    for (final f in names.split('\n')) {
+      if (f.trim().isEmpty) continue;
+      sizes[f] = (await repo.git.out(['diff', base, 'HEAD', '--', f])).length;
+    }
+    return reviewBatches(sizes, limit: _batchLimit);
+  }
+
+  /// `git diff [base] HEAD` of [files], fenced; cut at twice the batch limit
+  /// (a single file larger than a batch).
+  Future<String> _diffOf(String base, List<String> files) async {
+    var diff = await repo.git.out(['diff', base, 'HEAD', '--', ...files]);
+    if (diff.length > 2 * _batchLimit) {
+      diff =
+          '${diff.substring(0, 2 * _batchLimit)}\n… (cut; `git diff $base HEAD '
+          '-- <file>` has the rest)';
+    }
+    return fenced(diff, 'diff');
+  }
+
   /// `git diff [from] [to]` without [_notReviewed], fenced.
   Future<String> _inlineDiff(String from, String to) async {
     final args = [
@@ -1240,7 +1725,9 @@ class ChainRun {
         '`git diff $from $to`, file by file.\n\n${fenced(stat)}';
   }
 
-  /// A skeptic for each finding not yet challenged, saving after each.
+  /// One skeptic per reviewer run for its findings not yet challenged (at most
+  /// `Budgets.skepticBatch` each), saving after every launch. A finding saved
+  /// without a [Finding.source] is challenged alone.
   Future<void> challengeFindings(
     String stage,
     ReviewState state,
@@ -1249,34 +1736,110 @@ class ChainRun {
     final pending = state.findings.where((f) => !f.challenged).toList();
     if (pending.isEmpty) return;
     final base = await chainBase();
+    final groups = <String, List<Finding>>{};
     for (final f in pending) {
-      final v = await runFixed(
-        key: 'review/$stage/${f.id}-skeptic',
-        role: role('skeptic'),
-        brief: sections([
-          (
-            '',
-            'You are the **skeptic** for finding ${f.id} of the $stage '
-                'review of chain $tag of **$topic**.',
-          ),
-          (
-            'The finding',
-            fenced(const JsonEncoder.withIndent('  ').convert(f.data), 'json'),
-          ),
-          (
-            'Context',
-            'Chain diff: `git diff $base..HEAD`. Plan Decisions: '
-                '`${plan.dir}/plan.md`. Requirements: `${plan.requirements}`.',
-          ),
-          ('Ground rules', groundRules(worktree: ws.root, writes: false)),
-        ]),
-      );
-      f
-        ..refuted = v.structured?['refuted'] != false
-        ..skeptic = '${v.structured?['reasoning'] ?? v.text}'
-        ..challenged = true;
-      save(state);
+      groups.putIfAbsent(f.source.isEmpty ? f.id : f.source, () => []).add(f);
     }
+    for (final MapEntry(key: unit, value: group) in groups.entries) {
+      final source = group.first.source;
+      final all = state.findings.where((f) => f.source == source).toList();
+      final diff = source.isEmpty ? '' : await _unitDiff(stage, source, base);
+      for (var i = 0; i < group.length; i += budgets.skepticBatch) {
+        final chunk = group.skip(i).take(budgets.skepticBatch).toList();
+        final n = source.isEmpty
+            ? 0
+            : all.indexOf(chunk.first) ~/ budgets.skepticBatch;
+        final key = 'review/$stage/$unit-skeptic${n == 0 ? '' : '-${n + 1}'}';
+        Future<void> ask(String key, List<Finding> findings) async {
+          final o = await runFixed(
+            key: key,
+            role: role('skeptic'),
+            brief: _skepticBrief(stage, findings, diff, base),
+          );
+          final byId = {for (final f in findings) f.id: f};
+          for (final v
+              in ((o.structured?['verdicts'] as List?) ?? const [])
+                  .whereType<Map<String, Object?>>()) {
+            final f = byId['${v['id']}'];
+            if (f == null) {
+              log('  $key: verdict for unknown finding ${v['id']} ignored');
+            } else if (!f.challenged && v['refuted'] is bool) {
+              _rule(stage, f, v['refuted']! as bool, '${v['reasoning'] ?? ''}');
+            }
+          }
+          save(state);
+        }
+
+        await ask(key, chunk);
+        var left = chunk.where((f) => !f.challenged).toList();
+        if (left.isNotEmpty) {
+          await ask('$key-retry', left);
+          left = left.where((f) => !f.challenged).toList();
+        }
+        for (final f in left) {
+          _rule(stage, f, false, 'no verdict returned');
+        }
+        save(state);
+      }
+    }
+  }
+
+  void _rule(String stage, Finding f, bool refuted, String reasoning) {
+    f
+      ..refuted = refuted
+      ..skeptic = reasoning
+      ..challenged = true;
+    ledger.append({
+      'kind': 'verdict',
+      'stage': stage,
+      'id': f.id,
+      'refuted': refuted,
+      'source': f.source,
+    });
+  }
+
+  String _skepticBrief(
+    String stage,
+    List<Finding> findings,
+    String diff,
+    String base,
+  ) => sections([
+    (
+      '',
+      'You are the **skeptic** for the ${findings.length == 1 ? 'finding' : 'findings'} '
+          '${findings.map((f) => f.id).join(', ')} of the $stage review of '
+          'chain $tag of **$topic**. Return one verdict per finding id.',
+    ),
+    (
+      'The findings',
+      fenced(
+        const JsonEncoder.withIndent('  ').convert([
+          for (final f in findings) {'id': f.id, ...f.data},
+        ]),
+        'json',
+      ),
+    ),
+    (stage == 'spec' ? "The step's diff" : 'The diff', diff),
+    (
+      'Context',
+      'Chain diff: `git diff $base..HEAD`. Plan Decisions: '
+          '`${plan.dir}/plan.md`. Requirements: `${plan.requirements}`.',
+    ),
+    ('Ground rules', groundRules(worktree: ws.root, writes: false)),
+  ]);
+
+  /// The diff the reviewer of [source] got: a step's (spec) or a batch's
+  /// (quality). Empty when it can't be told, the brief names the chain diff.
+  Future<String> _unitDiff(String stage, String source, String base) async {
+    if (stage == 'spec') {
+      final own = commits.where((c) => c.chain == tag && c.step == source);
+      if (own.isEmpty) return '';
+      return _inlineDiff('${own.first.sha}^', own.last.sha);
+    }
+    final i = int.tryParse(source.substring(1));
+    final batches = await _qualityBatches(base);
+    if (i == null || i < 1 || i > batches.length) return '';
+    return _diffOf(base, batches[i - 1]);
   }
 
   Future<void> postReview(String stage, ReviewState state) async {
@@ -1299,32 +1862,76 @@ class ChainRun {
           '${f.id} (${f.skeptic.split('\n').first})',
       ].join('; '),
     });
+    final confirmed = state.confirmed.toList();
     await github.review(pr!.number, body, [
-      for (final f in state.confirmed)
-        ReviewComment(
-          f.file,
-          f.line,
-          repo.templates.render('review-finding', {
-            'id': f.id,
-            'category': f.category,
-            'title': f.title,
-            'body': '${f.data['body']}',
-            'spec_ref': '${f.data['spec_ref'] ?? ''}',
-            'skeptic': f.skeptic,
-          }),
-        ),
+      for (final f in confirmed) _findingComment(f),
     ]);
+    var missing = await _missingInline(confirmed);
+    if (missing.isEmpty) return;
+    log(
+      '  ${missing.length} of ${confirmed.length} finding comments did not '
+      'show on the PR; posting them again',
+    );
+    await github.review(
+      pr!.number,
+      'Finding comments that did not show up in the review above.',
+      [for (final f in missing) _findingComment(f)],
+    );
+    missing = await _missingInline(missing);
+    if (missing.isEmpty) return;
+    await github.review(
+      pr!.number,
+      [
+        'GitHub did not show these findings inline; they are listed here.',
+        for (final f in missing)
+          '---\n**`${f.file}:${f.line}`**\n\n${_findingComment(f).body}',
+      ].join('\n\n'),
+      const [],
+    );
   }
 
-  Future<void> fixFinding(String stage, Finding f) async {
+  ReviewComment _findingComment(Finding f) => ReviewComment(
+    f.file,
+    f.line,
+    repo.templates.render('review-finding', {
+      'id': f.id,
+      'category': f.category,
+      'title': f.title,
+      'body': '${f.data['body']}',
+      'spec_ref': '${f.data['spec_ref'] ?? ''}',
+      'skeptic': f.skeptic,
+    }),
+  );
+
+  /// The [findings] whose comment is not among the PR's inline comments (each
+  /// starts with `**<id> ·`). Empty when they can't be read: nothing is
+  /// posted twice on a guess.
+  Future<List<Finding>> _missingInline(List<Finding> findings) async {
+    if (findings.isEmpty) return const [];
+    List<String>? shown;
+    await _display('the review comments', () async {
+      shown = await github.reviewComments(pr!.number);
+    });
+    final seen = shown;
+    if (seen == null) return const [];
+    return [
+      for (final f in findings)
+        if (!seen.any((c) => c.startsWith('**${f.id} ·'))) f,
+    ];
+  }
+
+  /// One `fixer` run per confirmed finding, on the ladder up to
+  /// `Budgets.reviewMaxRung`. A fix that is not there by then is deferred
+  /// ([_defer]); only the ladder's own halts are, never a guard of the run.
+  /// A correctness fix in `lib/` must come with a new test, and a finding
+  /// that asks to delete or rename tests gets the gate to allow exactly those.
+  Future<void> fixFinding(
+    String stage,
+    Finding f,
+    ReviewState state,
+    void Function(ReviewState) save,
+  ) async {
     log('  finding ${f.id}: ${f.title}');
-    // An operator's commit after a halt on this finding resolves it, whichever
-    // phase halted; the chain gate after the review verifies it.
-    final hand = lastFor('review/$stage/${f.id}');
-    if (hand?.phase == 'human') {
-      log('  finding ${f.id}: resolved by hand in $hand');
-      return;
-    }
     final findingText = fenced(
       const JsonEncoder.withIndent('  ').convert(f.data),
       'json',
@@ -1333,158 +1940,70 @@ class ChainRun {
         ? f.package
         : (Workspace.owningPackage(f.file) ?? '');
     final dir = pkg.isEmpty ? null : ws.packageDir(pkg);
-    if (f.isCorrectness && !f.inTest && dir != null) {
-      var pinSha = commits
-          .where(
-            (c) =>
-                c.phase == 'review-pin' &&
-                c.finding == f.id &&
-                c.review == stage,
-          )
-          .map((c) => c.sha)
-          .lastOrNull;
-      if (pinSha == null) {
-        final before = await repo.git.head();
-        final r = await climb(
-          key: 'review/$stage/${f.id}-pin',
-          role: role('test-writer'),
-          gate: ['pin', topic, dir, '--base=$before'],
-          phase: 'pin',
-          step: 'review/$stage/${f.id}',
-          packages: dir,
-          brief: (rung, failures, notes) => sections([
-            (
-              '',
-              'You are the **test-writer** pinning review finding ${f.id} '
-                  'of chain $tag of **$topic**. Rung $rung of 5.',
-            ),
-            (
-              'Your task',
-              'Add test(s) in `$dir/test/` that fail because of '
-                  'this defect and will pass once it is fixed. Only test files; '
-                  'no production code.',
-            ),
-            ('The finding', findingText),
-            (
-              'Ground rules',
-              groundRules(
-                worktree: ws.root,
-                writes: true,
-                selfCheck: 'pin $topic $dir --base=$before',
-              ),
-            ),
-            ('Previous attempts', failuresSection(failures, rung)),
-            (
-              'Lessons from earlier chains',
-              lessonsFor(ws, role('test-writer')),
-            ),
-          ]),
-        );
-        pinSha = await commitPhase(
-          subject: 'test($topic): pin review finding ${f.id}',
-          body: f.title,
-          trailers: trailersFor(
-            'review-pin',
-            review: stage,
-            finding: f.id,
-            rung: r.rung,
-          ),
-          scope: CommitScope(
-            allowed: (path) => path.startsWith('$dir/test/'),
-            include: (c) => c.isTest,
-            allowDeletes: false,
-          ),
-        );
-      }
-      final r = await climb(
+    final needsTest = f.isCorrectness && f.inLib && dir != null;
+    final removable = f.removeTests;
+    final head = await repo.git.head();
+    // Not a gate argument, so a fixer can't name its own exceptions.
+    final allowFile = removable.isEmpty ? null : paths.allowRemoved(tag, f.id);
+    if (allowFile != null) writeAtomic(allowFile, jsonEncode(removable));
+    final check = [
+      'quick',
+      topic,
+      '--since=$head',
+      if (needsTest) '--require-new-test=$dir',
+    ];
+    final selfCheck = check.join(' ');
+    final LadderResult r;
+    try {
+      r = await climb(
         key: 'review/$stage/${f.id}-fix',
-        role: role('implementer'),
-        gate: ['pkg-green', topic, dir, '--since=$pinSha'],
-        arbitrated: true,
-        phase: 'green',
+        role: role('fixer'),
+        gate: [...check, if (allowFile != null) '--allow-removed=$allowFile'],
+        phase: 'fix',
         step: 'review/$stage/${f.id}',
-        packages: dir,
+        maxRung: budgets.reviewMaxRung,
+        diagnoseLast: false,
         brief: (rung, failures, notes) => sections([
           (
             '',
-            'You are the **implementer** fixing review finding ${f.id} of '
-                'chain $tag of **$topic**. Rung $rung of 5.',
+            'You are the **fixer** for review finding ${f.id} of chain $tag '
+                'of **$topic**.',
           ),
           (
             'Your task',
-            'A failing test now pins this defect (commit '
-                '`${pinSha!.substring(0, 8)}`). Fix the code so every test in '
-                '`$dir` passes. Tests are frozen.',
+            [
+              "Fix exactly this finding, in the repository's conventions. "
+                  'You may add tests or strengthen assertions; never delete or '
+                  'weaken one',
+              if (removable.isEmpty) '.' else ', except the ones named below.',
+              if (needsTest)
+                '\n\nAdd or strengthen a test that fails without your fix and '
+                    'passes with it: the gate fails a fix that adds no test.',
+            ].join(),
           ),
+          if (removable.isNotEmpty)
+            (
+              'Tests to remove or rename',
+              'The gate allows removing exactly these tests: '
+                  '${removable.map((t) => '`$t`').join(', ')}. Your own `quick` '
+                  'run cannot see that list and reports them as removed; that '
+                  'is expected, nothing else may go.',
+            ),
           ('The finding', findingText),
           (
             'Ground rules',
-            groundRules(
-              worktree: ws.root,
-              writes: true,
-              selfCheck: 'pkg-green $topic $dir --since=$pinSha',
-            ),
+            groundRules(worktree: ws.root, writes: true, selfCheck: selfCheck),
           ),
-          ('Previous attempts', failuresSection(failures, rung)),
-          ('Lessons from earlier chains', lessonsFor(ws, role('implementer'))),
+          ('Previous attempts', failuresSection(failures)),
+          ('Lessons from earlier chains', _lessons(role('fixer'))),
           ('Diagnosis of earlier failures', notes ?? ''),
         ]),
       );
-      if (!r.passed) {
-        throw Halt(
-          'finding ${f.id}',
-          'the implementer disputed a review pin',
-          details: r.dispute!.text,
-        );
-      }
-      await commitPhase(
-        subject: 'fix($topic): review finding ${f.id}',
-        body: f.title,
-        trailers: trailersFor(
-          'review-fix',
-          review: stage,
-          finding: f.id,
-          rung: r.rung,
-        ),
-        scope: CommitScope(
-          allowed: (path) => path.startsWith('$dir/') || path == 'pubspec.lock',
-        ),
-      );
+    } on Halt catch (h) {
+      if (!h.deferrable) rethrow;
+      await _defer(stage, f, h, state, save);
       return;
     }
-    final head = await repo.git.head();
-    final r = await climb(
-      key: 'review/$stage/${f.id}-fix',
-      role: role('fixer'),
-      gate: ['quick', topic, '--since=$head'],
-      phase: 'fix',
-      step: 'review/$stage/${f.id}',
-      brief: (rung, failures, notes) => sections([
-        (
-          '',
-          'You are the **fixer** for review finding ${f.id} of chain $tag '
-              'of **$topic**. Rung $rung of 5.',
-        ),
-        (
-          'Your task',
-          'Fix exactly this finding, in the repository\'s '
-              'conventions. You may add tests or strengthen assertions; never '
-              'delete or weaken one.',
-        ),
-        ('The finding', findingText),
-        (
-          'Ground rules',
-          groundRules(
-            worktree: ws.root,
-            writes: true,
-            selfCheck: 'quick $topic --since=$head',
-          ),
-        ),
-        ('Previous attempts', failuresSection(failures, rung)),
-        ('Lessons from earlier chains', lessonsFor(ws, role('fixer'))),
-        ('Diagnosis of earlier failures', notes ?? ''),
-      ]),
-    );
     await commitPhase(
       subject: 'fix($topic): review finding ${f.id}',
       body: f.title,
@@ -1498,6 +2017,99 @@ class ChainRun {
     );
   }
 
+  /// Leaves [f] to the human reviewer: the attempt's work is discarded (only
+  /// under `packages`, `apps` and `pubspec.lock`; ignored build output and the
+  /// env files stay), an empty commit records it so a re-run on any machine
+  /// does not try again, and the finding's PR comment says so.
+  Future<void> _defer(
+    String stage,
+    Finding f,
+    Halt h,
+    ReviewState state,
+    void Function(ReviewState) save,
+  ) async {
+    log('  finding ${f.id}: deferred to the reviewer — ${h.reason}');
+    await _discardAttempt();
+    await commitPhase(
+      subject: 'chore($topic): defer review finding ${f.id}',
+      body: '${f.title}\n\n${h.reason}',
+      trailers: trailersFor('review-defer', review: stage, finding: f.id),
+      scope: const CommitScope(allowed: inAnyPackage),
+    );
+    ledger.append({
+      'kind': 'deferred',
+      'stage': stage,
+      'id': f.id,
+      'reason': h.reason,
+    });
+    f
+      ..deferred = true
+      ..deferReason = h.reason;
+    save(state);
+    await _ensureLabel('agent:deferred');
+    await _replyDeferred(f, state, save);
+  }
+
+  /// Puts the tree back at the last commit, where an agent could have
+  /// written: tracked files restored, untracked ones removed.
+  Future<void> _discardAttempt() async {
+    final tracked = (await repo.git.out([
+      'ls-tree',
+      '--name-only',
+      'HEAD',
+      '--',
+      'packages',
+      'apps',
+      'pubspec.lock',
+    ])).split('\n').where((l) => l.trim().isNotEmpty).toList();
+    if (tracked.isNotEmpty) {
+      await repo.git.out([
+        'restore',
+        '--staged',
+        '--worktree',
+        '--source=HEAD',
+        '--',
+        ...tracked,
+      ]);
+    }
+    await repo.git.out(['clean', '-fd', '--', 'packages', 'apps']);
+  }
+
+  /// The finding's inline comment gets a reply; a PR comment when it shows
+  /// none. A GitHub that cannot be reached is the run's infrastructure halt,
+  /// and the next run sends the reply; anything else is only logged, and the
+  /// PR body's table still lists the finding.
+  Future<void> _replyDeferred(
+    Finding f,
+    ReviewState state,
+    void Function(ReviewState) save,
+  ) async {
+    final pr = this.pr;
+    if (pr == null) return;
+    try {
+      await github.replyToFinding(
+        pr.number,
+        f.id,
+        '**Not fixed by the agent** — ${f.deferReason}. Left for the reviewer.',
+      );
+    } on InfraFailure {
+      rethrow;
+    } on GateError catch (e) {
+      log('  (could not reply on finding ${f.id}: ${e.message})');
+      return;
+    }
+    f.replied = true;
+    save(state);
+  }
+
+  Future<void> _ensureLabel(String label) async {
+    final (color, description) = workflowLabels[label]!;
+    await _display(
+      'the $label label',
+      () => github.ensureLabel(label, color, description),
+    );
+  }
+
   // --------------------------------------------------------------- wrap-up
 
   Future<void> wrapUp() async {
@@ -1508,10 +2120,11 @@ class ChainRun {
     }
     log('▶ wrap-up');
     _markGatePhase('wrapup');
-    ws.write(plan.requirements, progressFor(ws.read(plan.requirements)));
-    if (last) await _recordActuals();
+    // Lessons first: their agents run while docs/ still matches HEAD.
     final added = await appendLessons();
     lessonsAdded = added;
+    ws.write(plan.requirements, progressFor(ws.read(plan.requirements)));
+    if (last) await _recordActuals();
     _writeRunNotes();
     await commitPhase(
       subject: 'docs($topic): chain $tag wrap-up',
@@ -1528,30 +2141,25 @@ class ChainRun {
   }
 
   Future<void> _finishOnGitHub({required bool last}) async {
+    status.update(chain: tag, state: 'github');
     if (pr != null) {
-      await github.editPr(
-        pr!.number,
-        body: await renderBody(
-          'ready for review',
-          narrative: await narrative(),
-        ),
-        addLabels: ['agent:ready'],
-        removeLabels: ['agent:running', 'agent:halted'],
-      );
+      await syncGitHub('ready for review', narrative: await narrative());
       await github.markReady(pr!.number);
     }
-    await _syncChecklist();
-    if (chainIssue != null) {
-      await setCard(board, chainIssue!.number, BoardStatus.inReview);
-    }
-    if (last) await finishStack(ws, plan, github, board: board);
-    await refreshFeaturePr();
-    File(historyPath)
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(
-        '${jsonEncode({'topic': topic, 'chain': tag, 'tokens': ledger.usage.total, 'cost_usd': ledger.costUsd})}\n',
-        mode: FileMode.append,
-      );
+    // After markReady: the feature PR's chain list shows this PR as ready.
+    await _display('the feature PR', () async {
+      if (last) await finishStack(ws, plan, github, board: board);
+      await refreshFeaturePr();
+    });
+    appendLine(
+      historyPath,
+      jsonEncode({
+        'topic': topic,
+        'chain': tag,
+        'tokens': ledger.usage.total,
+        'cost_usd': ledger.costUsd,
+      }),
+    );
     log('✔ chain $tag ready for review: ${pr?.url ?? branch}');
     log(
       '  tokens ${ledger.usage.total} · list cost \$${ledger.costUsd.toStringAsFixed(2)}',
@@ -1573,6 +2181,8 @@ class ChainRun {
         ledger: ledger,
         costTable: costReport(repo.templates, ledger, _started, finished),
         failures: failures,
+        review: _reviewTallies(),
+        now: finished,
       ),
     );
     final notes = Directory(ws.abs('$dir/chain-$tag'));
@@ -1583,7 +2193,25 @@ class ChainRun {
       finished: finished,
       failures: failures,
     ).forEach((name, text) => ws.write('$dir/chain-$tag/$name', text));
+    // The raw ledger outlives the state dir `feature-finish` deletes: per-run
+    // context and tool counts are what budget tuning reads.
+    ws.write(
+      '$dir/assets/chain-$tag.jsonl',
+      File(ledger.path).readAsStringSync(),
+    );
   }
+
+  /// What each review stage raised and what became of it.
+  Map<String, ReviewTally> _reviewTallies() => {
+    for (final stage in ['spec', 'quality'])
+      if (_reviewState(stage) case final r?)
+        stage: ReviewTally(
+          raised: r.findings.length,
+          refuted: r.findings.where((f) => f.refuted).length,
+          fixed: r.confirmed.length - r.deferred.length,
+          deferred: r.deferred.length,
+        ),
+  };
 
   /// `actual_days` and `steps_per_day_actual` into requirements.md, measured
   /// from the feature's first start commit to now. Nothing without a start
@@ -1642,8 +2270,14 @@ class ChainRun {
 
   String _date() => now().toIso8601String().substring(0, 10);
 
+  /// The lessons a brief for [r] carries: the newest that match its tags.
+  String _lessons(Role r) =>
+      lessonsFor(ws, r, tags: lessonTags(r), max: budgets.lessonsMax);
+
   /// Lessons from this chain's disputes, hard phases and confirmed findings,
-  /// appended per audience. Returns the entries added.
+  /// appended per audience. Returns the entries added. The files are written
+  /// after the last agent ran: an agent launched over a modified `docs/`
+  /// would halt the run as a protected-path change.
   Future<String> appendLessons() async {
     final disputes = _disputes();
     final hard = [
@@ -1653,12 +2287,8 @@ class ChainRun {
     ];
     final findings = [
       for (final stage in ['spec', 'quality'])
-        if (File(paths.review(tag, stage)).existsSync())
-          for (final f in ReviewState.fromJson(
-            jsonDecode(File(paths.review(tag, stage)).readAsStringSync())
-                as Map<String, Object?>,
-          ).confirmed)
-            '${f.id} ${f.category}: ${f.title} — ${f.data['body']}',
+        for (final f in _reviewState(stage)?.confirmed ?? const <Finding>[])
+          '${f.id} ${f.category}: ${f.title} — ${f.data['body']}',
     ];
     if (disputes.isEmpty && hard.isEmpty && findings.isEmpty) return '';
     final o = await runFixed(
@@ -1671,7 +2301,8 @@ class ChainRun {
               'reusable lessons. One entry per distinct problem; skip anything '
               'specific to this feature that no future chain could reuse. '
               'Audience: `planner` (plan and step design), `test-writer`, '
-              '`implementer` (also lint-fixer and fixer), `reviewer`.',
+              '`implementer` (also lint-fixer and fixer), `reviewer`. Tag '
+              'each entry (see your prompt).',
         ),
         (
           'Test disputes and arbiter rulings',
@@ -1684,11 +2315,19 @@ class ChainRun {
     final entries = ((o.structured?['entries'] as List?) ?? const [])
         .cast<Map<String, Object?>>();
     final added = StringBuffer();
+    final docs = <String, String>{};
     for (final e in entries) {
       final audience = '${e['audience']}';
-      if (!lessonAudiences.contains(audience)) continue;
+      if (!lessonAudiences.contains(audience)) {
+        final reason = 'unknown audience `$audience`';
+        log('  lesson dropped: $reason — ${e['rule']}');
+        ledger.append({'kind': 'lesson_dropped', 'reason': reason, 'entry': e});
+        continue;
+      }
+      final tag = '${e['tag']}';
       final line = repo.templates.render('lesson', {
         'date': _date(),
+        'tag': lessonTagList.contains(tag) ? tag : 'general',
         'what': '${e['what_went_wrong']}',
         'rule': '${e['rule']}',
         'topic': topic,
@@ -1696,25 +2335,29 @@ class ChainRun {
         'pr_url': pr?.url ?? '',
       }).trim();
       final path = lessonsPath(audience);
-      final doc = ws.exists(path) ? ws.read(path) : '# Lessons: $audience\n';
-      ws.write(path, '${doc.trimRight()}\n$line\n');
+      final doc =
+          docs[path] ??
+          (ws.exists(path) ? ws.read(path) : '# Lessons: $audience\n');
+      docs[path] = '${doc.trimRight()}\n$line\n';
       added.writeln('- $audience: ${e['rule']}');
     }
     for (final audience in lessonAudiences) {
-      await capLessons(lessonsPath(audience));
+      final path = lessonsPath(audience);
+      final doc = docs[path] ?? (ws.exists(path) ? ws.read(path) : null);
+      if (doc == null) continue;
+      final capped = await capLessons(doc);
+      if (capped != doc || docs.containsKey(path)) ws.write(path, capped);
     }
     return added.toString().trim();
   }
 
-  /// Keeps a lessons file near [cap] entries by merging duplicates.
-  Future<void> capLessons(String path, {int cap = 40}) async {
-    if (!ws.exists(path)) return;
-    final doc = ws.read(path);
+  /// [doc], a lessons file, kept near [cap] entries by merging duplicates.
+  Future<String> capLessons(String doc, {int cap = lessonsFileCap}) async {
     final entries = [
       for (final l in doc.split('\n'))
         if (l.startsWith('- ')) l,
     ];
-    if (entries.length <= cap) return;
+    if (entries.length <= cap) return doc;
     final o = await runFixed(
       key: 'wrapup/lessons-merge',
       role: role('scribe'),
@@ -1724,8 +2367,9 @@ class ChainRun {
           'This lessons file has ${entries.length} entries; the cap is '
               '$cap. Merge duplicates and near-duplicates, keep the most general '
               'wording and every distinct rule, and return the new list as '
-              'markdown bullet lines in `text` (keep the `- **date** · … '
-              '**Rule:** …` format, newest date of a merged group).',
+              'markdown bullet lines in `text` (keep the `- **date** · [tag] … '
+              '**Rule:** …` format, newest date of a merged group; a merged '
+              'group keeps one tag, the one most of its entries had).',
         ),
         ('Entries', entries.join('\n')),
       ]),
@@ -1734,12 +2378,12 @@ class ChainRun {
       for (final l in '${o.structured?['text'] ?? ''}'.split('\n'))
         if (l.startsWith('- ')) l,
     ];
-    if (merged.isEmpty || merged.length >= entries.length) return;
+    if (merged.isEmpty || merged.length >= entries.length) return doc;
     final head = doc
         .split('\n')
         .takeWhile((l) => !l.startsWith('- '))
         .join('\n');
-    ws.write(path, '${head.trimRight()}\n${merged.join('\n')}\n');
+    return '${head.trimRight()}\n${merged.join('\n')}\n';
   }
 
   Future<String> narrative() async {
@@ -1771,42 +2415,105 @@ class ChainRun {
 
   // ----------------------------------------------------------------- halt
 
+  /// Never throws: the report reaches stdout and the ledger first, and every
+  /// GitHub write after them has its own try.
   Future<void> reportHalt(Halt h) async {
-    final report = repo.templates.render('halt-report', {
-      'where': h.where,
-      'reason': h.reason,
-      'details': h.details,
-      'branch': branch,
-      'worktree': ws.root,
-      'topic': topic,
-      'chain': tag,
-      'step': h.step.isEmpty ? '<CC-SS or goal/…>' : h.step,
-      'ledger': paths.ledger(tag),
-    });
-    log('⛔ halted at ${h.where}: ${h.reason}');
-    ledger.append({
-      'kind': 'halt',
-      'where': h.where,
-      'reason': h.reason,
-      'step': h.step,
-    });
-    // A halt ends the phase: a re-run after a human fix starts from its gate,
-    // not by resuming the agent that failed.
-    InProgress.clear(paths.inProgress);
-    if (pr != null) {
-      try {
-        await github.commentPr(pr!.number, report);
-        await github.editPr(
-          pr!.number,
-          body: await renderBody('halted at ${h.where}'),
-          addLabels: ['agent:halted'],
-          removeLabels: ['agent:running'],
-        );
-      } on GateError catch (e) {
-        log('  (could not update the PR: ${e.message})');
-      }
+    String report;
+    try {
+      report = repo.templates.render(
+        h.infra ? 'halt-report-infra' : 'halt-report',
+        {
+          'where': h.where,
+          'reason': h.reason,
+          'details': h.details,
+          'branch': branch,
+          'worktree': ws.root,
+          'topic': topic,
+          'chain': tag,
+          'step': h.step.isEmpty ? '<CC-SS>' : h.step,
+          'ledger': paths.ledger(tag),
+        },
+      );
+    } on Object catch (_) {
+      report =
+          '## ⛔ Chain run halted\n\n**Where:** ${h.where}\n'
+          '**Why:** ${h.reason}\n\n${h.details}\n';
     }
+    log('⛔ halted at ${h.where}: ${h.reason}');
     stdout.writeln(report);
+    await _quiet('the halt record', () {
+      ledger.append({
+        'kind': 'halt',
+        'where': h.where,
+        'reason': h.reason,
+        'step': h.step,
+        if (h.infra) 'infra': true,
+      });
+    });
+    // A halt a human fixes ends the phase: a re-run after the fix starts from
+    // its gate, not by resuming the agent that failed. An infrastructure halt
+    // keeps the record, so the re-run resumes where it stopped.
+    if (!h.infra) {
+      await _quiet('the in-progress record', () {
+        InProgress.clear(paths.inProgress);
+      });
+      await _quiet('the halt memory', () async {
+        final state = await HaltState.read(ws, repo, chain, _where);
+        HaltRecord(
+          key: _where,
+          where: h.where,
+          reason: h.reason,
+          head: state.head,
+          tree: state.tree,
+          plan: state.plan,
+          report: report,
+          exhausted: h.exhausted,
+          overridable: h.overridable,
+        ).save(paths.halt(tag));
+      });
+    }
+    await _quiet('the status file', () {
+      status.update(chain: tag, state: 'github');
+    });
+    final records = ledger.read();
+    await _quiet('the run note', () {
+      final now = this.now();
+      writeAtomic(
+        paths.runNote(tag),
+        chainRunNote(
+          topic: topic,
+          chain: tag,
+          finished: now,
+          ledger: ledger,
+          costTable: costReport(repo.templates, ledger, _started, now),
+          failures: failuresIn(records, topic: topic, chain: tag),
+          review: _reviewTallies(),
+          now: now,
+        ),
+      );
+    });
+    if (pr != null) {
+      await _display(
+        'the halt report',
+        () => github.commentPr(
+          pr!.number,
+          '$report\n\n${haltTelemetry(records)}',
+        ),
+      );
+      await _quiet('the PR', () => syncGitHub('halted at ${h.where}'));
+    }
+    await _quiet('the status file', () {
+      status.update(chain: tag, state: 'halted');
+    });
+  }
+
+  /// [body], with any failure only logged.
+  Future<void> _quiet(String what, FutureOr<void> Function() body) async {
+    try {
+      await body();
+    } on Object catch (e) {
+      log('  (could not write $what: $e)');
+    }
   }
 
   Future<void> openSpecDefect(
@@ -1855,16 +2562,19 @@ class ChainRun {
   /// Where a non-arbitrated agent's dispute rides on its failed gate result.
   static const _disputeKey = 'agent_dispute';
 
-  /// Same-session retries per rung: after a failed gate the agent is resumed
-  /// with the result, keeping its context, before the ladder escalates.
-  static const sessionRetries = 2;
-
-  /// Runs [role] up the ladder until [gate] passes. Resumes an interrupted
-  /// session for [key] first. [prior] failures are fed to rung 1.
+  /// Runs [role] up the ladder until [gate] passes: `Budgets.attemptsPerRung`
+  /// fresh sessions per rung, each told the latest failure and shown the work
+  /// so far. Resumes an interrupted session for [key] first. [prior] failures
+  /// are fed to rung 1.
   ///
   /// A `test_dispute` goes back to the caller when [arbitrated]; otherwise it
   /// is fed to the next rung, and a second dispute in a row halts: two agents
   /// agreeing the gate can't pass beats three more rungs and a diagnosis.
+  ///
+  /// [maxRung] stops this ladder earlier than its role's own last rung, and
+  /// [diagnoseLast] false skips the Opus diagnosis before that last rung. A
+  /// halt that is the ladder giving up is [Halt.deferrable]. [inlined] lists
+  /// the files [brief] holds whole (see [StatePaths.writeBrief]).
   Future<LadderResult> climb({
     required String key,
     required Role role,
@@ -1879,14 +2589,29 @@ class ChainRun {
     brief,
     List<GateOutcome> prior = const [],
     bool gateFirst = false,
-    int startRung = 1,
+    int? startRung,
     String packages = '',
     bool arbitrated = false,
     Halt? Function(GateOutcome g)? haltIf,
+    int? maxRung,
+    bool diagnoseLast = true,
+    List<String> inlined = const [],
   }) async {
     final failures = [...prior];
     var disputed = false;
-    void disputeOrClimb() {
+    _lastAgent = null;
+    final rungs = ladderConfig.rungs;
+    // [maxRung] caps the role's own last rung for this ladder only. A ladder
+    // that gives up is `deferrable`: its caller may leave the work undone.
+    final lastRung = min(
+      ladderConfig.maxRung(role.name),
+      maxRung ?? rungs.length,
+    );
+    final firstRung = startRung ?? ladderConfig.startRung(role.name);
+
+    /// Whether the next attempt moves up a rung: after a dispute or a
+    /// blocked agent, more of the same model won't help.
+    bool disputeOrClimb() {
       final dispute = failures.last.json[_disputeKey];
       if (dispute != null && disputed) {
         throw Halt(
@@ -1896,44 +2621,144 @@ class ChainRun {
             '$dispute',
             'Last gate result:',
             fenced(failures.last.feedback, 'json'),
-          ].join('\n\n'),
+            agentReport(_lastAgent),
+          ].where((t) => t.isNotEmpty).join('\n\n'),
           step: step,
+          overridable: true,
+          deferrable: true,
         );
       }
       disputed = dispute != null;
+      return disputed || failures.last.json['agent_blocked'] != null;
     }
 
+    /// The rung to continue at when the last failure is no news: identical
+    /// to the previous attempt's, the rest of this model is skipped. A
+    /// failure seen `Budgets.stuckAfter` times, or with no other model left
+    /// to try, halts. Null when the attempt got somewhere else.
+    int? noProgress(Rung rung) {
+      final fingerprint = failures.last.fingerprint;
+      final seen = failures.where((g) => g.fingerprint == fingerprint).length;
+      final repeated =
+          failures.length > 1 &&
+          failures[failures.length - 2].fingerprint == fingerprint;
+      if (!repeated && seen < budgets.stuckAfter) return null;
+      final other = rungs
+          .where(
+            (r) =>
+                r.number > rung.number &&
+                r.number <= lastRung &&
+                r.model != rung.model,
+          )
+          .firstOrNull;
+      final halting = seen >= budgets.stuckAfter || other == null;
+      ledger.append({
+        'kind': 'no_progress',
+        'key': key,
+        'rung': rung.number,
+        'fingerprint': fingerprint,
+        'action': halting ? 'halt' : 'skip',
+      });
+      if (halting) {
+        throw Halt(
+          key,
+          'stuck: the gate failed the same way $seen times',
+          details: [
+            'Last gate result:',
+            fenced(failures.last.feedback, 'json'),
+            if (failures.last.report != null)
+              'Full report: `${failures.last.report}`',
+            agentReport(_lastAgent),
+          ].where((t) => t.isNotEmpty).join('\n\n'),
+          step: step,
+          overridable: true,
+          deferrable: true,
+        );
+      }
+      log(
+        '  $key: the gate failed the same way again; skipping to rung '
+        '${other.number} (${other.model} ${other.effort})',
+      );
+      return other.number;
+    }
+
+    // A retried halt starts from the gate, for the failure and the work its
+    // attempts left; a spent ladder goes straight to its last rung, once.
+    final retried = _retryUnit == key;
+    final lastRungOnly = retried && _retryExhausted;
+    final overriding = _override?.key == key;
+    if (retried) {
+      _retryUnit = null;
+      _retryExhausted = false;
+    }
+    gateFirst = gateFirst || retried || overriding;
     if (gateFirst) {
-      log('  $key: re-running the gate after a human fix');
+      log(
+        retried
+            ? '  $key: re-running the gate to retry the halt'
+            : overriding
+            ? '  $key: running the gate, which is overridden'
+            : '  $key: re-running the gate after a human fix',
+      );
       final g = await runGate(gate, key: key);
       if (g.ok) return LadderResult(0);
       final halt = haltIf?.call(g);
       if (halt != null) throw halt;
       failures.add(g);
     }
-    var from = startRung;
+    var from = lastRungOnly ? lastRung : firstRung;
+    final attemptsPerRung = lastRungOnly ? 1 : budgets.attemptsPerRung;
     var attempt = 0;
     final record = InProgress.load(paths.inProgress);
     if (record != null && record.key == key && record.role == role.name) {
-      final rung = ladder[record.rung - 1];
-      log(
-        '  $key: resuming ${role.name} (rung ${rung.number}) session ${record.session}',
-      );
+      final rung = rungs[min(record.rung, rungs.length) - 1];
       attempt = record.attempt;
-      final spec = _spec(
-        role,
-        rung,
-        key,
-        phase,
-        step,
-        record.session,
-        packages,
-        '',
-      );
+      final AgentSpec resumed;
+      if (_warm(record)) {
+        log(
+          '  $key: resuming ${role.name} (rung ${rung.number}) session ${record.session}',
+        );
+        resumed =
+            _spec(
+              role,
+              rung,
+              key,
+              phase,
+              step,
+              record.session,
+              packages,
+              '',
+            ).resumed(
+              'You were interrupted. Continue your task exactly where you left off.',
+            );
+      } else {
+        log(
+          '  $key: session ${record.session} went quiet more than '
+          '${budgets.resumeWithinMinutes} minutes ago; ${role.name} (rung '
+          '${rung.number}) starts a fresh one',
+        );
+        final session = uuid();
+        final text = [
+          brief(rung.number, failures, null),
+          await workSoFar(key),
+        ].join('\n\n');
+        paths.writeBrief(session, text, inlined);
+        resumed = _freshSession(
+          _spec(
+            role,
+            rung,
+            key,
+            phase,
+            step,
+            session,
+            packages,
+            '$text\n\n---\nWhen you are done, return your structured result.',
+          ),
+          'when the previous run ended',
+        );
+      }
       final r = await _attempt(
-        spec.resumed(
-          'You were interrupted. Continue your task exactly where you left off.',
-        ),
+        resumed,
         key: key,
         rung: rung,
         attempt: attempt,
@@ -1945,59 +2770,133 @@ class ChainRun {
       );
       if (r != null) return r;
       disputeOrClimb();
-      from = record.rung + 1;
+      from = noProgress(rung) ?? record.rung + 1;
     }
-    for (final rung in ladder.skip(from - 1)) {
-      attempt++;
-      final notes = rung.number == 5 ? await diagnose(key, failures) : null;
-      final session = _uuid();
-      final text = brief(rung.number, failures, notes);
-      File(paths.brief(session))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(text);
-      final spec = _spec(
-        role,
-        rung,
-        key,
-        phase,
-        step,
-        session,
-        packages,
-        '$text\n\n---\nWhen you are done, return your structured result.',
-      );
-      log(
-        '  $key: ${role.name} rung ${rung.number} (${rung.model} ${rung.effort})',
-      );
-      final r = await _attempt(
-        spec,
-        key: key,
-        rung: rung,
-        attempt: attempt,
-        gate: gate,
-        step: step,
-        failures: failures,
-        arbitrated: arbitrated,
-        haltIf: haltIf,
-      );
-      if (r != null) return r;
-      disputeOrClimb();
+    var number = from;
+    while (number <= lastRung) {
+      final rung = rungs[number - 1];
+      // Only a ladder that got past its first rung has failures to diagnose.
+      final notes =
+          diagnoseLast &&
+              rung.number == lastRung &&
+              rung.number > firstRung &&
+              failures.isNotEmpty &&
+              !lastRungOnly
+          ? await diagnose(key, failures)
+          : null;
+      var next = number + 1;
+      for (var i = 0; i < attemptsPerRung; i++) {
+        attempt++;
+        final session = uuid();
+        final text = [
+          brief(rung.number, failures, notes),
+          if (failures.isNotEmpty) await workSoFar(key),
+        ].join('\n\n');
+        paths.writeBrief(session, text, inlined);
+        final spec = _spec(
+          role,
+          rung,
+          key,
+          phase,
+          step,
+          session,
+          packages,
+          '$text\n\n---\nWhen you are done, return your structured result.',
+        );
+        log(
+          '  $key: ${role.name} rung ${rung.number} (${rung.model} '
+          '${rung.effort}), attempt ${i + 1}/$attemptsPerRung',
+        );
+        final r = await _attempt(
+          spec,
+          key: key,
+          rung: rung,
+          attempt: attempt,
+          gate: gate,
+          step: step,
+          failures: failures,
+          arbitrated: arbitrated,
+          haltIf: haltIf,
+        );
+        if (r != null) return r;
+        final climbs = disputeOrClimb();
+        final skipTo = noProgress(rung);
+        if (skipTo != null) {
+          next = skipTo;
+          break;
+        }
+        if (climbs) break;
+      }
+      number = next;
     }
     throw Halt(
       key,
-      'the gate still fails after all 5 rungs',
+      'the gate still fails after the last rung (rung $lastRung)',
+      exhausted: true,
+      overridable: true,
+      deferrable: true,
       details: [
         'Last gate result:',
         fenced(failures.last.feedback, 'json'),
         if (failures.last.report != null)
           'Full report: `${failures.last.report}`',
-      ].join('\n\n'),
+        agentReport(_lastAgent),
+      ].where((t) => t.isNotEmpty).join('\n\n'),
       step: step,
     );
   }
 
-  /// One rung: the agent's run, the gate, and up to [sessionRetries] resumes
-  /// of the same session with the failure. Null when the gate still fails
-  /// (its last result is added to [failures]).
+  /// What an agent said it did and found, for a halt report: the gate's JSON
+  /// shows what failed, and the agent often says why in plain words.
+  static String agentReport(AgentOutcome? o) {
+    final said = [
+      for (final (label, key) in [('Summary', 'summary'), ('Notes', 'notes')])
+        if (o?.structured?[key] case final String text when text.isNotEmpty)
+          '**$label:** $text',
+    ];
+    return said.isEmpty
+        ? ''
+        : '### What the last agent reported\n\n${said.join('\n\n')}';
+  }
+
+  /// The step's uncommitted changes, for an attempt after a failed one: the
+  /// diff against the last phase commit and the new files, capped.
+  Future<String> workSoFar(String key, {int cap = 12000}) async {
+    final stat = await repo.git.out(['diff', '--stat', 'HEAD']);
+    final untracked = [
+      for (final f in (await repo.git.out([
+        'ls-files',
+        '--others',
+        '--exclude-standard',
+      ])).split('\n'))
+        if (f.trim().isNotEmpty && !f.startsWith('.agent/')) f.trim(),
+    ];
+    if (stat.trim().isEmpty && untracked.isEmpty) {
+      return '## Work so far\n\nNothing: earlier attempts at `$key` left no '
+          'uncommitted change.';
+    }
+    final capped = capDiff(await repo.git.out(['diff', 'HEAD']), cap);
+    return sections([
+      (
+        'Work so far',
+        'Earlier attempts at `$key` left these changes, uncommitted. Start '
+            'from them.',
+      ),
+      ('Changed files', fenced(stat)),
+      ('New files', untracked.map((f) => '- `$f`').join('\n')),
+      ('Diff', fenced(capped.text, 'diff')),
+      if (capped.cut.isNotEmpty)
+        (
+          '',
+          'The diff is cut at $cap characters. Not shown:\n'
+              '${capped.cut.map((f) => '- `$f`').join('\n')}\n'
+              'Read only those, with `git diff HEAD -- <file>`.',
+        ),
+    ]);
+  }
+
+  /// One fresh run and its gate. Null when the gate still fails (its result
+  /// is added to [failures]).
   Future<LadderResult?> _attempt(
     AgentSpec spec, {
     required String key,
@@ -2009,66 +2908,82 @@ class ChainRun {
     bool arbitrated = false,
     Halt? Function(GateOutcome g)? haltIf,
   }) async {
-    var current = spec;
-    for (var retry = 0; ; retry++) {
-      final o = await runAgent(
-        current,
-        key: key,
-        rung: rung.number,
-        attempt: attempt,
-      );
-      final disputes = o.status == 'test_dispute';
-      if (disputes && arbitrated) {
-        return LadderResult(rung.number, dispute: o);
-      }
-      final g = await runGate(gate, key: key);
-      if (g.ok) return _passed(key, rung.number, failures);
-      final halt = haltIf?.call(g);
-      if (halt != null) throw halt;
-      if (g.broken) {
-        throw Halt(
-          key,
-          'the gate could not run: ${g.summary}',
-          details: tail(g.raw, 30),
-          step: step,
-        );
-      }
-      if (o.status == 'blocked') {
-        g.json['agent_blocked'] = o.structured?['notes'] ?? o.text;
-      }
-      if (disputes) {
-        g.json[_disputeKey] = [
-          o.structured?['summary'],
-          o.structured?['notes'],
-        ].whereType<String>().join('\n\n');
-      }
-      final canResume =
-          retry < sessionRetries &&
-          !disputes &&
-          o.status != 'blocked' &&
-          o.subtype != 'error_max_turns';
-      if (!canResume) {
-        failures.add(g);
-        return null;
-      }
-      log(
-        '  $key: gate failed — resuming the same session (${retry + 1}/$sessionRetries)',
-      );
-      current = spec.resumed(
-        [
-          'The workflow ran `agentctl ${gate.join(' ')}` and it fails:',
-          fenced(g.feedback, 'json'),
-          if (g.report != null) 'Full report: `${g.report}` — read it.',
-          if (gate.first == 'goal' || gate.first == 'chain-gate')
-            'Don\'t re-run this gate yourself (it takes minutes); check the '
-                'affected packages\' tests instead.',
-          'Keep working until it passes, then return your structured result. '
-              'If a test itself is wrong, return status `test_dispute`; if you '
-              'cannot proceed, return `blocked` and say why.',
-        ].join('\n\n'),
+    final o = await runAgent(
+      spec,
+      key: key,
+      rung: rung.number,
+      attempt: attempt,
+    );
+    _lastAgent = o;
+    final disputes = o.status == 'test_dispute';
+    if (disputes && arbitrated) {
+      return LadderResult(rung.number, dispute: o);
+    }
+    // A run stopped at its token limit may still have finished the work.
+    final g = await runGate(gate, key: key);
+    if (g.ok) return _passed(key, rung.number, failures);
+    final halt = haltIf?.call(g);
+    if (halt != null) throw halt;
+    if (g.broken) {
+      throw Halt(
+        key,
+        'the gate could not run: ${g.summary}',
+        details: tail(g.raw, 30),
+        step: step,
       );
     }
+    if (o.subtype == 'budget_exceeded') {
+      final overruns = _runs(key)
+          .where((r) => r['subtype'] == 'budget_exceeded');
+      if (overruns.length >= budgets.overruns) {
+        throw _tooBig(
+          key,
+          step,
+          '${overruns.length} runs went over the ${budgets.runTokens}-token '
+          'run limit',
+          g,
+        );
+      }
+      g.json['agent_budget'] =
+          'The previous attempt was stopped at its ${budgets.runTokens}-token '
+          'limit before it finished.';
+    }
+    if (o.status == 'blocked') {
+      g.json['agent_blocked'] = o.structured?['notes'] ?? o.text;
+    }
+    if (disputes) {
+      g.json[_disputeKey] = [
+        o.structured?['summary'],
+        o.structured?['notes'],
+      ].whereType<String>().join('\n\n');
+    }
+    failures.add(g);
+    return null;
   }
+
+  /// Ledger records of the agent runs for [key].
+  Iterable<Map<String, Object?>> _runs(String key) =>
+      ledger.agentRuns.where((r) => r['key'] == key);
+
+  /// Tokens the runs for [key] processed so far.
+  int _spent(String key) => _runs(key).fold(
+    0,
+    (sum, r) => sum + Usage.fromJson(r['usage']! as Map<String, Object?>).total,
+  );
+
+  /// A step whose phase can't finish inside its budget: a bigger model
+  /// doesn't shrink it, a re-plan does.
+  Halt _tooBig(String key, String step, String why, [GateOutcome? g]) => Halt(
+    key,
+    'step too big: $why',
+    details: [
+      'Split the step in its plan so each part fits the budget '
+          '(`budgets:` in `tool/agentctl/config.yaml`), or raise the budget.',
+      if (g != null) ...['Last gate result:', fenced(g.feedback, 'json')],
+    ].join('\n\n'),
+    step: step,
+    deferrable: true,
+  );
 
   LadderResult _passed(String key, int rung, List<GateOutcome> failures) {
     ledger.append({
@@ -2094,10 +3009,14 @@ class ChainRun {
     role: role.name,
     model: role.model ?? rung.model,
     effort: role.effort ?? rung.effort,
-    maxTurns: role.onLadder ? rung.maxTurns : role.maxTurns,
+    maxTurns: role.onLadder ? budgets.maxTurns : role.maxTurns,
+    tokenLimit: budgets.runTokens,
     sessionId: session,
     prompt: prompt,
-    systemPrompt: ws.read(role.promptFile),
+    systemPrompt: budgets.systemPrompt == 'replace'
+        ? '${ws.read(basePromptFile)}\n\n${ws.read(role.promptFile)}'
+        : ws.read(role.promptFile),
+    replaceSystemPrompt: budgets.systemPrompt == 'replace',
     settingsFile: paths.settings(role.name),
     schema: role.schema,
     tools: role.tools,
@@ -2109,6 +3028,7 @@ class ChainRun {
       'AGENT_KEY': key,
       'AGENT_PACKAGES': packages,
       'AGENT_CONTEXT_FILE': paths.brief(session),
+      'AGENT_INLINED_FILE': paths.inlined(session),
     },
   );
 
@@ -2117,20 +3037,18 @@ class ChainRun {
     required String key,
     required Role role,
     required String brief,
+    List<String> inlined = const [],
   }) async {
     final record = InProgress.load(paths.inProgress);
-    final resume =
+    final interrupted =
         record != null && record.key == key && record.role == role.name;
-    final session = resume ? record.session : _uuid();
-    if (!resume) {
-      File(paths.brief(session))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(brief);
-    }
+    final resume = interrupted && _warm(record);
+    final session = resume ? record.session : uuid();
+    if (!resume) paths.writeBrief(session, brief, inlined);
     log('  $key: ${role.name} (${role.model} ${role.effort})');
-    final spec = _spec(
+    final launch = _spec(
       role,
-      ladder.first,
+      ladderConfig.rungs.first,
       key,
       role.name,
       key,
@@ -2141,6 +3059,10 @@ class ChainRun {
           : '$brief\n\n---\nWhen you are done, return your structured result.',
       resume: resume,
     );
+    // The roles run here only read, so there is no work to hand over.
+    final spec = interrupted && !resume
+        ? _freshSession(launch, 'when the previous run ended')
+        : launch;
     final o = await runAgent(spec, key: key, rung: 0, attempt: 1);
     InProgress.clear(paths.inProgress);
     if (o.structured == null) {
@@ -2158,9 +3080,19 @@ class ChainRun {
     Step s,
     Map<String, Object?> dispute,
   ) async {
+    // The arbiter cannot run tests: what the disputed one does now comes
+    // from the orchestrator's own run.
+    final owned = [for (final t in s.tests) t.file];
+    final named = '${dispute['test_file'] ?? ''}';
+    final run = await runGate([
+      't',
+      ...owned.contains(named) ? [named] : owned,
+    ], key: '${s.id}/green/arbiter');
+    final ctx = stepContext(ws, plan, s, role('arbiter'), budgets: budgets);
     final o = await runFixed(
       key: '${s.id}/green/arbiter',
       role: role('arbiter'),
+      inlined: ctx.inlined,
       brief: sections([
         (
           '',
@@ -2171,15 +3103,24 @@ class ChainRun {
           'The dispute',
           fenced(const JsonEncoder.withIndent('  ').convert(dispute), 'json'),
         ),
+        (
+          'What the disputed test does now',
+          fenced(
+            const JsonEncoder.withIndent('  ')
+                .convert(run.json..remove('gate')),
+            'json',
+          ),
+        ),
         ('Ground rules', groundRules(worktree: ws.root, writes: false)),
-        ('', stepContext(ws, plan, s, role('arbiter'))),
+        ('', ctx.text),
       ]),
     );
     log('  arbiter: ${o.structured!['verdict']}');
     return o.structured!;
   }
 
-  /// Rung 5's reviewer notes: a read-only Opus diagnosis of rungs 1–4.
+  /// The last rung's reviewer notes: a read-only Opus diagnosis of the
+  /// rungs before it.
   Future<String> diagnose(String key, List<GateOutcome> failures) async {
     final o = await runFixed(
       key: '$key/diagnosis',
@@ -2193,7 +3134,7 @@ class ChainRun {
               'concrete notes for the final attempt: the root cause, what to '
               'change where, and what earlier attempts got wrong.',
         ),
-        ('Gate failures', failuresSection(failures, 5)),
+        ('Gate failures', failuresSection(failures)),
         ('Ground rules', groundRules(worktree: ws.root, writes: false)),
       ]),
     );
@@ -2203,29 +3144,59 @@ class ChainRun {
   // ------------------------------------------------ agents, gates, commits
 
   Future<AgentOutcome> runAgent(
-    AgentSpec spec, {
+    AgentSpec launch, {
     required String key,
     required int rung,
     required int attempt,
   }) async {
+    final spec = launch;
     // Before the launch, not after: a finished agent's work is always used.
     _checkBudget(key);
-    InProgress(
-      chain: tag,
-      key: key,
-      role: spec.role,
-      rung: rung < 1 ? 1 : rung,
-      attempt: attempt,
-      session: spec.sessionId,
-      model: spec.model,
-      effort: spec.effort,
-    ).save(paths.inProgress);
+    _saveInProgress(spec, key: key, rung: rung, attempt: attempt);
     var current = spec;
     var transientRetries = 0;
+    var timeouts = 0;
+    // Whether any launch of this call reached the API: if so, a session exists.
+    var worked = spec.resume;
     while (true) {
+      // Every launch, retries included, gets what is left of the phase's
+      // budget at most.
+      final left = budgets.phaseTokens - _spent(key);
+      if (left <= 0) {
+        throw _tooBig(
+          key,
+          spec.env['AGENT_STEP'] ?? key,
+          'its runs spent the ${budgets.phaseTokens}-token phase budget',
+        );
+      }
+      current = current.copyWith(
+        resume: current.resume,
+        tokenLimit: min(spec.tokenLimit ?? budgets.runTokens, left),
+      );
+      status.update(
+        chain: tag,
+        key: key,
+        role: spec.role,
+        model: spec.model,
+        state: 'agent',
+      );
+      // Before the run, so a kill still leaves what it spent to be counted.
+      final launchId = uuid();
+      ledger.append({
+        'kind': 'launch',
+        'key': key,
+        'role': spec.role,
+        'rung': rung,
+        'attempt': attempt,
+        'model': spec.model,
+        'effort': spec.effort,
+        'session': current.sessionId,
+        'launch': launchId,
+      });
       final o = await runner.run(current);
       ledger.append({
         'kind': 'agent',
+        'launch': launchId,
         'key': key,
         'role': spec.role,
         'rung': rung,
@@ -2239,12 +3210,37 @@ class ChainRun {
         'duration_ms': o.durationMs,
         'usage': o.usage.toJson(),
         'cost_usd': o.costUsd,
+        'calls': o.calls,
+        'context': {'first': o.firstContext, 'peak': o.peakContext},
+        if (o.tools.isNotEmpty) 'tools': o.tools,
         if (o.denials.isNotEmpty) 'denials': o.denials.take(10).toList(),
       });
+      if (o.subtype == 'timeout') {
+        ledger.append({
+          'kind': 'watchdog',
+          'key': key,
+          'role': spec.role,
+          'limit': o.watchdog ?? '',
+          'session': o.sessionId,
+        });
+      }
+      await _requireProtected(key, step: spec.env['AGENT_STEP'] ?? key);
       log(
-        '    ${o.subtype} · ${o.turns} turns · ${o.usage.total} tokens'
+        '    ${o.subtype} · ${o.turns} turns · ${o.usage.total} tokens · '
+        'context ${o.firstContext} → ${o.peakContext}'
         '${o.status == null ? '' : ' · ${o.status}'}',
       );
+      if (o.subtype == 'tool_leak') {
+        throw Halt(
+          key,
+          'the agent session loaded MCP tools despite --strict-mcp-config',
+          details:
+              'MCP schemas are re-sent on every turn and MCP servers run '
+              'outside the sandbox (W19). Find what still loads them: '
+              '`.mcp.json`, claude.ai connectors, a plugin.',
+          step: spec.env['AGENT_STEP'] ?? key,
+        );
+      }
       final limited = o.rateLimitedUntil;
       final limitText = RegExp(
         r"hit your .*limit|usage limit",
@@ -2259,12 +3255,39 @@ class ChainRun {
         }
         log('  ⏸ usage limit — sleeping until ${now().add(wait).toLocal()}');
         ledger.append({'kind': 'sleep', 'key': key, 'seconds': wait.inSeconds});
-        await sleep(wait);
-        current = spec.resumed(
-          'You were paused by a usage limit. Continue exactly where you left off.',
+        await _sleep(wait, key: key);
+        // The prompt cache is long gone: resuming would pay for the whole
+        // conversation again. A fresh session starts from the brief.
+        current = current.resume
+            ? current.resumed(
+                'You were paused by a usage limit. Continue exactly where you '
+                'left off.',
+              )
+            : _freshSession(spec, 'by a usage limit');
+        _saveInProgress(
+          current,
+          key: key,
+          rung: rung,
+          attempt: attempt,
+          role: spec.role,
         );
         continue;
       }
+      // A hung session resumed hangs again: the retry starts fresh, at once.
+      if (o.subtype == 'timeout' && timeouts < _timeoutRetries) {
+        timeouts++;
+        log(
+          '  ↻ the agent timed out (${o.watchdog ?? 'watchdog'}) — starting a '
+          'fresh session',
+        );
+        current = _freshSession(
+          spec,
+          'by the watchdog (it ${o.watchdog == 'max' ? 'ran too long' : 'went quiet'})',
+        );
+        _saveInProgress(current, key: key, rung: rung, attempt: attempt);
+        continue;
+      }
+      if (o.calls > 0) worked = true;
       if ((o.transient || o.subtype == 'crash') && transientRetries < 4) {
         transientRetries++;
         final wait = Duration(
@@ -2273,14 +3296,90 @@ class ChainRun {
         log(
           '  ↻ ${o.apiErrorStatus ?? o.subtype} — retrying in ${wait.inSeconds}s',
         );
-        await sleep(wait);
-        current = spec.resumed(
-          'The previous request failed. Continue exactly where you left off.',
-        );
+        await _sleep(wait, key: key);
+        // A launch that never reached the API may have left no session to
+        // resume: the same prompt starts again under a new id.
+        current = o.calls == 0 && !worked
+            ? spec.copyWith(sessionId: uuid())
+            : current.resumed(
+                'The previous request failed. Continue exactly where you left '
+                'off.',
+              );
+        if (o.calls == 0 && !worked) {
+          _saveInProgress(current, key: key, rung: rung, attempt: attempt);
+        }
         continue;
       }
       return o;
     }
+  }
+
+  /// Whether [record]'s session was alive recently enough for its prompt cache
+  /// to still hold: resuming it then is cheap, later it re-pays the whole
+  /// conversation (W52). A record without a time is of unknown age.
+  bool _warm(InProgress record) {
+    final at = record.savedAt;
+    return at != null && now().difference(at) <= budgets.resumeWithin;
+  }
+
+  /// Fresh launches the watchdog gets per `runAgent` call.
+  static const _timeoutRetries = 2;
+
+  /// [spec] as a new session told that an earlier one was stopped [why] and
+  /// left its work in the worktree.
+  AgentSpec _freshSession(AgentSpec spec, String why) => spec.copyWith(
+    sessionId: uuid(),
+    prompt:
+        'An earlier session at this task was stopped $why; whatever it '
+        'changed is still in the worktree (`git status`, `git diff`). Pick up '
+        'from there.\n\n${spec.prompt}',
+  );
+
+  void _saveInProgress(
+    AgentSpec spec, {
+    required String key,
+    required int rung,
+    required int attempt,
+    String? role,
+  }) {
+    _key = key;
+    InProgress(
+      chain: tag,
+      key: key,
+      role: role ?? spec.role,
+      rung: rung < 1 ? 1 : rung,
+      attempt: attempt,
+      session: spec.sessionId,
+      model: spec.model,
+      effort: spec.effort,
+      savedAt: now(),
+    ).save(paths.inProgress);
+  }
+
+  /// A sleep the status file explains, so nobody takes it for a hang.
+  Future<void> _sleep(Duration d, {required String key}) {
+    status.update(chain: tag, key: key, state: 'sleeping', until: now().add(d));
+    return sleep(d);
+  }
+
+  /// Halts when an agent or a gate left a protected path differing from
+  /// HEAD: the next hook, gate or compile would run it outside any sandbox.
+  /// Never reverted: a human needs to see it.
+  Future<void> _requireProtected(String key, {String step = ''}) async {
+    final changed = await repo.protectedChanges();
+    if (changed.isEmpty) return;
+    throw Halt(
+      key,
+      'a protected path was modified',
+      details: [
+        for (final c in changed.take(20)) '- `$c`',
+        '',
+        'No agent or gate may write these. Find out what wrote them before '
+            'anything runs again; then discard the change or commit it with an '
+            '"Agent-Phase: human" trailer.',
+      ].join('\n'),
+      step: step,
+    );
   }
 
   void _checkBudget(String key) {
@@ -2304,11 +3403,20 @@ class ChainRun {
   static int? tokenBudget(String historyPath) {
     final f = File(historyPath);
     if (!f.existsSync()) return null;
-    final totals = [
-      for (final l in f.readAsLinesSync())
-        if (l.trim().isNotEmpty)
+    final totals = <int>[];
+    for (final l in f.readAsLinesSync()) {
+      if (l.trim().isEmpty) continue;
+      try {
+        totals.add(
           ((jsonDecode(l) as Map<String, Object?>)['tokens']! as num).toInt(),
-    ]..sort();
+        );
+      } on FormatException {
+        // A half-written line is no chain's total.
+      } on TypeError {
+        // Nor is one of the wrong shape.
+      }
+    }
+    totals.sort();
     if (totals.length < 2) return null;
     final mid = totals.length ~/ 2;
     final median = totals.length.isOdd
@@ -2319,9 +3427,17 @@ class ChainRun {
 
   /// Runs gate [args], recording [key], the unit of work, in the ledger.
   Future<GateOutcome> runGate(List<String> args, {String key = ''}) async {
+    // Checked before every gate, stale or not: a pubspec the orchestrator
+    // commits after this gate must hold no source agents may not add.
+    final problems = await pubspecProblems(ws);
+    if (problems.isNotEmpty) {
+      throw _dependencyHalt(key.isEmpty ? 'gate ${args.first}' : key, problems);
+    }
+    final overridden = _spendOverride(args, key);
+    if (overridden != null) return overridden;
     if (dependenciesStale(ws)) {
       log('    (a pubspec changed: resolving dependencies before the gate)');
-      await resolveDependencies();
+      await _resolve(key.isEmpty ? 'gate ${args.first}' : key);
     }
     var g = await _gateOnce(args, key);
     if (!g.ok && offlineFailure(g)) {
@@ -2329,8 +3445,8 @@ class ChainRun {
         '    gate ${args.first} hit an infrastructure failure (pub.dev '
         'unreachable); resolving dependencies and running it again',
       );
-      await resolveDependencies();
-      await sleep(const Duration(seconds: 30));
+      await _resolve(key.isEmpty ? 'gate ${args.first}' : key);
+      await _sleep(const Duration(seconds: 30), key: key);
       g = await _gateOnce(args, key);
       if (!g.ok && offlineFailure(g)) {
         throw Halt(
@@ -2341,6 +3457,23 @@ class ChainRun {
       }
     }
     return g;
+  }
+
+  /// The passing verdict that replaces gate [args] of unit [key] when a human
+  /// overrode it, once; null for every other gate run.
+  GateOutcome? _spendOverride(List<String> args, String key) {
+    final o = _override;
+    if (o == null || o.key != key) return null;
+    _override = null;
+    _overrideReason = o.reason;
+    ledger.append({'kind': 'override', 'key': key, 'reason': o.reason});
+    log('    gate ${args.first}: overridden by a human — ${o.reason}');
+    _key = key;
+    return GateOutcome(0, {
+      'gate': args.first,
+      'ok': true,
+      'summary': 'overridden: ${o.reason}',
+    }, '');
   }
 
   /// A gate that failed resolving packages rather than on the code: the
@@ -2355,12 +3488,28 @@ class ChainRun {
 
   Future<GateOutcome> _gateOnce(List<String> args, String key) async {
     final started = DateTime.now();
-    var g = await gates.run(args);
-    if (g.exitCode < 0 || g.exitCode == 137) {
+    final where = key.isEmpty ? 'gate ${args.first}' : key;
+    var g = await _launchGate(args, key, where);
+    if (g.timedOut || g.exitCode < 0 || g.exitCode == 137) {
       log(
-        '    gate ${args.first} was killed (exit ${g.exitCode}); running it again',
+        g.timedOut
+            ? '    gate ${args.first} timed out; running it again'
+            : '    gate ${args.first} was killed (exit ${g.exitCode}); running it again',
       );
-      g = await gates.run(args);
+      g = await _launchGate(args, key, where);
+      if (g.timedOut) {
+        throw Halt(
+          'gate ${args.first}',
+          'the gate timed out twice',
+          details:
+              'Past ${budgets.gateTimeout(args.first).inMinutes} minutes both '
+              'times (`budgets:` in `tool/agentctl/config.yaml`). A hang is a '
+              'defect of the code under test or of the machine, not something '
+              'another agent attempt fixes.\n\n'
+              '${fenced(tail(g.raw, 30), 'text')}',
+          step: key.contains('/') ? key.split('/').first : '',
+        );
+      }
     }
     ledger.append({
       'kind': 'gate',
@@ -2370,9 +3519,68 @@ class ChainRun {
       'exit': g.exitCode,
       'summary': g.summary,
       'seconds': DateTime.now().difference(started).inSeconds,
+      if (g.json['packages_run'] is int) 'packages_run': g.json['packages_run'],
+      if (g.json['cached'] is List)
+        'packages_cached': (g.json['cached']! as List).length,
     });
     log('    gate ${args.first}: ${g.ok ? '✔' : '✘'} ${g.summary}');
+    if (!g.ok) g.evidence = _evidence(g);
     return g;
+  }
+
+  /// `--no-cache` for the first chain gate of this chain: the end of a chain
+  /// is every test, run in full (W71). Once a chain-gate run is on the
+  /// ledger, re-runs may skip the packages that passed on the same inputs.
+  List<String> _cacheFlag(List<String> args) {
+    if (args.first != 'chain-gate') return const [];
+    final ran = ledger.read().any(
+      (r) => r['kind'] == 'gate' && '${r['gate']}'.startsWith('chain-gate '),
+    );
+    return ran ? const [] : const ['--no-cache'];
+  }
+
+  /// One run of gate [args]: marks the status, runs it under the watchdog,
+  /// checks nothing protected changed, and records a kill.
+  Future<GateOutcome> _launchGate(
+    List<String> args,
+    String key,
+    String where,
+  ) async {
+    _key = key;
+    status.update(
+      chain: tag,
+      key: where,
+      role: 'gate',
+      model: '',
+      state: 'gate',
+    );
+    final started = DateTime.now();
+    final g = await gates.run([...args, ..._cacheFlag(args)]);
+    if (g.timedOut) {
+      ledger.append({
+        'kind': 'watchdog',
+        'key': key,
+        'limit': 'gate',
+        'gate': args.join(' '),
+        'seconds': DateTime.now().difference(started).inSeconds,
+      });
+    }
+    await _requireProtected(where);
+    return g;
+  }
+
+  /// The failing output in [g]'s report, cut down for the next brief.
+  String _evidence(GateOutcome g) {
+    final report = g.report;
+    if (report == null || !ws.exists(report)) return '';
+    try {
+      final details = (jsonDecode(ws.read(report)) as Map)['details'];
+      return details is Map
+          ? reportEvidence(details.cast<String, Object?>())
+          : '';
+    } on FormatException {
+      return '';
+    }
   }
 
   void _markGatePhase(String key) => InProgress(
@@ -2408,34 +3616,36 @@ class ChainRun {
         );
       }
     }
+    final reason = _overrideReason;
     final sha = await repo.commit(
       subject: subject,
       body: body,
-      trailers: trailers,
+      trailers: {...trailers, 'Override': ?reason},
       scope: scope,
     );
+    _overrideReason = null;
     InProgress.clear(paths.inProgress);
     await refreshCommits();
-    if (!await repo.push(branch)) {
-      log('  (push failed; the next push carries it)');
-    }
+    await repo.push(branch);
     return sha;
   }
 
-  Map<String, Object?> _disputes() {
-    final f = File(paths.disputes);
-    if (!f.existsSync()) return {};
-    final all = jsonDecode(f.readAsStringSync()) as Map<String, Object?>;
-    return ((all[tag] as Map?) ?? {}).cast<String, Object?>();
-  }
+  /// The saved review of [stage], or null: a damaged file is set aside and
+  /// that review runs again.
+  ReviewState? _reviewState(String stage) =>
+      readJson(paths.review(tag, stage), ReviewState.fromJson, log: log);
+
+  /// Every chain's disputes, as one file keeps them.
+  Map<String, Object?> _allDisputes() =>
+      readJson(paths.disputes, (j) => j, log: log) ?? {};
+
+  Map<String, Object?> _disputes() =>
+      ((_allDisputes()[tag] as Map?) ?? {}).cast<String, Object?>();
 
   void _saveDisputes(Map<String, Object?> chainDisputes) {
-    final f = File(paths.disputes);
-    final all = f.existsSync()
-        ? (jsonDecode(f.readAsStringSync()) as Map<String, Object?>)
-        : <String, Object?>{};
+    final all = _allDisputes();
     all[tag] = chainDisputes;
-    f.writeAsStringSync(jsonEncode(all));
+    writeAtomic(paths.disputes, jsonEncode(all));
   }
 
   // ---------------------------------------------------------------- PR body
@@ -2450,12 +3660,7 @@ class ChainRun {
         ledger: ledger,
         disputes: _disputes(),
         reviews: {
-          for (final stage in ['spec', 'quality'])
-            if (File(paths.review(tag, stage)).existsSync())
-              stage: ReviewState.fromJson(
-                jsonDecode(File(paths.review(tag, stage)).readAsStringSync())
-                    as Map<String, Object?>,
-              ),
+          for (final stage in ['spec', 'quality']) stage: ?_reviewState(stage),
         },
         chainIssue: chainIssue?.number,
         featureIssue: featureIssue,
@@ -2464,71 +3669,92 @@ class ChainRun {
         stack: stackLine,
         lessons: lessonsAdded,
         goldens: await goldenLinks(),
-        bench: File(paths.bench(tag)).existsSync()
-            ? jsonDecode(File(paths.bench(tag)).readAsStringSync())
-                  as Map<String, Object?>
-            : null,
+        bench: readJson(paths.bench(tag), (j) => j, log: log),
         started: _started,
         now: now(),
       );
 
-  Future<void> updateBody(String status) async {
+  /// Everything GitHub only shows, recomputed from current state: the PR
+  /// body and labels, the chain issue's checklist and card. Each part has its
+  /// own try and the short budget; one that fails is logged, never fatal, and
+  /// the next run starts with a sync again. [status] is `running`,
+  /// `halted at …` or `ready for review`.
+  Future<void> syncGitHub(String status, {String narrative = ''}) async {
+    final pr = this.pr;
     if (pr == null) return;
-    try {
-      await github.editPr(pr!.number, body: await renderBody(status));
-    } on GateError catch (e) {
-      log('  (could not update the PR body: ${e.message})');
+    this.status.update(chain: tag, state: 'github');
+    final halted = status.startsWith('halted');
+    final ready = status == 'ready for review';
+    final overridden =
+        commits.any((c) => c.trailers.containsKey('Override')) ||
+        ledger.read().any((r) => r['kind'] == 'override');
+    final deferred = [
+      for (final stage in ['spec', 'quality']) ?_reviewState(stage),
+    ].any((r) => r.deferred.isNotEmpty);
+    final shown = await _display(
+      'the PR',
+      () async => github.editPr(
+        pr.number,
+        body: await renderBody(status, narrative: narrative),
+        addLabels: [
+          if (halted)
+            'agent:halted'
+          else if (ready)
+            'agent:ready'
+          else
+            'agent:running',
+          if (overridden) 'agent:overridden',
+          if (deferred) 'agent:deferred',
+        ],
+        removeLabels: [
+          if (!halted) 'agent:halted',
+          if (!ready) 'agent:ready',
+          if (halted || ready) 'agent:running',
+        ],
+      ),
+    );
+    final issue = chainIssue;
+    final tracked = issue == null
+        ? true
+        : await _display('the chain issue', () async {
+            await syncChecklist(github, issue.number, {
+              for (final c in commits)
+                if (c.chain == tag && c.phase == 'done') c.step!,
+            });
+            if (!halted) {
+              await setCard(
+                board,
+                issue.number,
+                ready ? BoardStatus.inReview : BoardStatus.inProgress,
+              );
+            }
+          });
+    if (shown && tracked) {
+      final flag = File(paths.needsSync);
+      if (flag.existsSync()) flag.deleteSync();
     }
   }
-}
 
-/// pub leaves `pubspec.lock` and the package config untouched when the
-/// resolution didn't change, and `dart run` re-resolves (online) while a
-/// pubspec is newer than the lock or the lock newer than the config. After a
-/// successful get the resolution is current, so say so.
-void markResolved(Workspace ws) {
-  final now = DateTime.now();
-  for (final f in [
-    'pubspec.lock',
-    '.dart_tool/package_config.json',
-    '.dart_tool/package_graph.json',
-  ]) {
-    final file = File(ws.abs(f));
-    if (file.existsSync()) file.setLastModifiedSync(now);
+  /// Runs a GitHub write that is only for show, with the short budget. A
+  /// failure is logged and flagged for the next [syncGitHub]; true when the
+  /// write went through.
+  Future<bool> _display(String what, Future<void> Function() write) async {
+    try {
+      await InfraRetry.display(write);
+      return true;
+    } on GateError catch (e) {
+      log('  (could not update $what: ${e.message})');
+    } on FormatException catch (e) {
+      log('  (could not update $what: ${e.message})');
+    }
+    writeAtomic(paths.needsSync, '');
+    return false;
   }
 }
 
-/// True when a pubspec or the lock is newer than the resolved package config
-/// — pub's own rule for re-resolving, which a gate sandbox without network
-/// can't do.
-bool dependenciesStale(Workspace ws) {
-  final config = File(ws.abs('.dart_tool/package_config.json'));
-  if (!config.existsSync()) return true;
-  final resolved = config.lastModifiedSync();
-  final specs = [
-    File(ws.abs('pubspec.yaml')),
-    File(ws.abs('pubspec.lock')),
-    for (final dir in ['packages', 'apps'])
-      if (Directory(ws.abs(dir)).existsSync())
-        for (final pkg in Directory(
-          ws.abs(dir),
-        ).listSync().whereType<Directory>())
-          File('${pkg.path}/pubspec.yaml'),
-    for (final member in _workspaceMembers(ws))
-      File(ws.abs('$member/pubspec.yaml')),
-  ];
-  return specs.any(
-    (f) => f.existsSync() && f.lastModifiedSync().isAfter(resolved),
-  );
-}
-
-/// The root pubspec's `workspace:` entries — `tool/agentctl` is one, outside
-/// `packages/` and `apps/`.
-List<String> _workspaceMembers(Workspace ws) {
-  if (!ws.exists('pubspec.yaml')) return const [];
-  final root = loadYaml(ws.read('pubspec.yaml'));
-  final members = root is YamlMap ? root['workspace'] : null;
-  return members is YamlList ? [for (final m in members) '$m'] : const [];
+/// A re-run found its halt unchanged and stopped before doing anything.
+class _HaltRepeated implements Exception {
+  const _HaltRepeated();
 }
 
 String _lower(String s) => s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
@@ -2536,18 +3762,6 @@ String _lower(String s) => s.isEmpty ? s : s[0].toLowerCase() + s.substring(1);
 String _type(Step s) {
   final m = RegExp(r'^(\w+)').firstMatch(s.commit);
   return m?[1] ?? 'feat';
-}
-
-String _uuid() {
-  final r = Random.secure();
-  final b = List<int>.generate(16, (_) => r.nextInt(256));
-  b[6] = (b[6] & 0x0f) | 0x40;
-  b[8] = (b[8] & 0x3f) | 0x80;
-  String hex(int from, int to) => b
-      .sublist(from, to)
-      .map((x) => x.toRadixString(16).padLeft(2, '0'))
-      .join();
-  return '${hex(0, 4)}-${hex(4, 6)}-${hex(6, 8)}-${hex(8, 10)}-${hex(10, 16)}';
 }
 
 /// `[topic] Chain NN: name` — the prefix alone finds it.

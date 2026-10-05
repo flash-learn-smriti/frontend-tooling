@@ -28,7 +28,7 @@ Future<GateResult> green(StepContext ctx) async {
       return GateResult(
         'green',
         ok: false,
-        summary: 'no red commit ${ctx.plan.redTag(step.id)} — run red first',
+        summary: 'no red commit for ${step.id} — run red first',
       );
     }
     testEdits = [
