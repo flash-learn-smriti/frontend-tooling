@@ -6,6 +6,7 @@ import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
+import '_fixture.dart';
 import '_recording_shell.dart';
 
 String _events(List<(String, bool, String)> tests) => [
@@ -32,8 +33,11 @@ void main() {
     dir = Directory.systemTemp.createTempSync('agent_tools_');
     shell = RecordingShell();
     ws = Workspace(dir.path, shell)
-      ..write('packages/demo/pubspec.yaml', 'name: demo\n')
-      ..write('packages/other/pubspec.yaml', 'name: other\n');
+      ..write('packages/demo/pubspec.yaml', 'name: demo\n$flutterPackageDeps')
+      ..write(
+        'packages/other/pubspec.yaml',
+        'name: other\n$flutterPackageDeps',
+      );
   });
   tearDown(() => dir.deleteSync(recursive: true));
 

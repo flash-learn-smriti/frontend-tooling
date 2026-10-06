@@ -120,17 +120,33 @@ List<String> hostSocketCandidates(int uid, Iterable<String> tmpNames) => [
 /// `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`, null if absent.
 bool needsUnixSocketWorkaround(String? sysctl) => sysctl?.trim() == '1';
 
+/// What stays denied of `tool/` under self hosting: every child of it but
+/// `agentctl`, read from disk, and agentctl's analyzer config. A child created
+/// later is not denied here; `Repo.protectedChanges` halts on it.
+List<String> _toolDenies(String wt) {
+  final tool = Directory(p.join(wt, 'tool'));
+  return [
+    if (tool.existsSync())
+      for (final e in tool.listSync()..sort((a, b) => a.path.compareTo(b.path)))
+        if (p.basename(e.path) != 'agentctl') e.path,
+    p.join(wt, 'tool/agentctl/analysis_options.yaml'),
+  ];
+}
+
 /// [tooling] is the snapshot of the hooks taken from HEAD
 /// (`StatePaths.toolingDir`); Claude Code runs hooks outside its sandbox.
+/// With [selfHosting], `tool/agentctl` is writable (see [protectedPaths]).
 Map<String, Object?> agentSettings(
   SandboxLayout l,
   Role role, {
   required String tooling,
+  bool selfHosting = false,
 }) {
   final wt = l.worktree;
   String abs(String rel) => p.join(wt, rel);
   final protectedAbs = [
-    for (final rel in [...protectedPaths, '.git']) abs(rel),
+    for (final rel in [...protectedPaths, '.git'])
+      if (selfHosting && rel == 'tool') ..._toolDenies(wt) else abs(rel),
   ];
   String hook(String name) => '"${p.join(tooling, name)}"';
 

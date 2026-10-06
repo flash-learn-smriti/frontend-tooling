@@ -21,6 +21,10 @@ Agents run as `claude -p --settings ~/.local/state/agentctl/<topic>/settings/<ro
 
 **The orchestrator never executes a script an agent could have written** ([[workflow_decisions#W58: The orchestrator runs only tooling from HEAD|W58]]). At start, `run-chain` checks that no protected path differs from `HEAD` (`Repo.protectedChanges`), then copies `run.sh` and the hooks *as committed at `HEAD`* (`git show`) into `<state dir>/tooling/`; gates, hooks and `post_edit.sh` run that copy. After every agent and every gate it checks the protected paths again and halts on any difference, never reverting it. The worktree's `.git` pointer is read once: a target inside the worktree is refused, and every orchestrator git call is pinned to the resolved git dir with `core.fsmonitor` and `core.hooksPath` switched off (`Workspace.git`).
 
+**Self hosting changes where that tooling comes from.** For a feature with `self_hosting: true` in its committed requirements.md ([[planning#Self hosting]]), `tool/agentctl` is writable by its agents and `HEAD` is no longer trusted for it. The run executes the *trusted root* instead: a detached worktree at `git merge-base HEAD origin/dev` under the state dir, prepared by `tool/agentctl_trusted.sh` (protected, outside `tool/agentctl`), which compiles the orchestrator there and execs it with `AGENT_TRUSTED_ROOT`. The orchestrator, gate binary, `run.sh`, hooks, `prompts/`, `templates/` (so phase commit messages cannot forge `Agent-Phase: human`) and `config.yaml` (including `forbid_global`) all come from it; a root at an older merge-base makes the run exit 75 so the launcher moves it. Only `tool/agentctl` opens: the rest of `tool/` and `analysis_options.yaml` under it stay read-only and checked. Without the flag nothing changes.
+
+Recipes that take `TOPIC` and run a chain (`chain`, `feature-run`, `restack`, `gh-sync`, `publish-plan`, `progress`, `status`, `rollback`) go through the launcher and re-run on exit 75 and 3. `feature-start`, `feature-finish` (which removes the trusted root), `plan-check` and `agentctl-test` run the worktree's own code on purpose.
+
 ## Trust boundaries
 
 ```mermaid

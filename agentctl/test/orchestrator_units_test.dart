@@ -19,6 +19,7 @@ import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/orchestrator/run_chain.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/step_context.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -317,6 +318,117 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       );
     });
 
+    group('under self hosting', () {
+      late Directory wt;
+      late SandboxLayout self;
+
+      setUp(() {
+        wt = Directory.systemTemp.createTempSync('agent_settings_');
+        for (final d in ['agentctl', 'setup', 'ci']) {
+          Directory('${wt.path}/tool/$d').createSync(recursive: true);
+        }
+        self = SandboxLayout(
+          worktree: wt.path,
+          gitCommonDir: '/w/.git/modules/frontend',
+          sdk: '/sdk',
+          home: '/h',
+        );
+      });
+      tearDown(() => wt.deleteSync(recursive: true));
+
+      List<Object?> denyWrite({required bool selfHosting}) =>
+          (((agentSettings(
+                        self,
+                        role('implementer'),
+                        tooling: '/state/tooling',
+                        selfHosting: selfHosting,
+                      )['sandbox']!
+                      as Map)['filesystem']!
+                  as Map)['denyWrite']!
+              as List);
+
+      List<Object?> permissionDenies({required bool selfHosting}) =>
+          ((agentSettings(
+                    self,
+                    role('implementer'),
+                    tooling: '/state/tooling',
+                    selfHosting: selfHosting,
+                  )['permissions']!
+                  as Map)['deny']!
+              as List);
+
+      test('denies writes to every tool entry but agentctl (A10)', () {
+        final write = denyWrite(selfHosting: true);
+        expect(
+          write,
+          containsAll(['${wt.path}/tool/setup', '${wt.path}/tool/ci']),
+        );
+        expect(write, isNot(contains('${wt.path}/tool')));
+        expect(write, isNot(contains('${wt.path}/tool/agentctl')));
+        final deny = permissionDenies(selfHosting: true);
+        expect(
+          deny,
+          containsAll([
+            'Edit(/${wt.path}/tool/setup/**)',
+            'Write(/${wt.path}/tool/ci)',
+          ]),
+        );
+        expect(deny, isNot(contains('Edit(/${wt.path}/tool/**)')));
+        expect(deny, isNot(contains('Write(/${wt.path}/tool/agentctl/**)')));
+      });
+
+      test('denies tool/agentctl/analysis_options.yaml, docs, justfile and '
+          '.git (A10)', () {
+        final write = denyWrite(selfHosting: true);
+        expect(
+          write,
+          containsAll([
+            '${wt.path}/tool/agentctl/analysis_options.yaml',
+            '${wt.path}/docs',
+            '${wt.path}/justfile',
+            '${wt.path}/.git',
+            '${wt.path}/**/analysis_options.yaml',
+          ]),
+        );
+        expect(
+          permissionDenies(selfHosting: true),
+          containsAll([
+            'Edit(/${wt.path}/tool/agentctl/analysis_options.yaml)',
+            'Write(/${wt.path}/tool/agentctl/analysis_options.yaml)',
+            'Edit(/${wt.path}/docs/**)',
+            'Edit(/${wt.path}/**/analysis_options.yaml)',
+          ]),
+        );
+      });
+
+      test('(guard) without the flag denies tool whole (A10, A28)', () {
+        expect(denyWrite(selfHosting: false), contains('${wt.path}/tool'));
+        expect(
+          denyWrite(selfHosting: false),
+          isNot(contains('${wt.path}/tool/setup')),
+        );
+        expect(
+          permissionDenies(selfHosting: false),
+          contains('Edit(/${wt.path}/tool/**)'),
+        );
+      });
+    });
+
+    test('commonEnv carries AGENT_SELF_HOSTING=1 only under the flag', () {
+      Map<String, String> env({required bool selfHosting}) => commonEnv(
+        topic: 't',
+        chain: 3,
+        worktree: '/w/t',
+        sdk: '/sdk',
+        paths: StatePaths('/state/t'),
+        selfHosting: selfHosting,
+      );
+      expect(env(selfHosting: true)['AGENT_SELF_HOSTING'], '1');
+      expect(env(selfHosting: false), isNot(contains('AGENT_SELF_HOSTING')));
+      expect(env(selfHosting: false), containsPair('AGENT_CHAIN', '03'));
+      expect(env(selfHosting: false), containsPair('AGENT_BIN', isA<String>()));
+    });
+
     test('only the SDK\'s bin/cache and none of the pub cache is writable', () {
       const sdkLayout = SandboxLayout(
         worktree: '/w/frontend-wk-t',
@@ -376,6 +488,25 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       expect(binds, isNot(contains('"\$SDK"')));
       expect(binds.where((b) => b!.contains('pub-cache')), isEmpty);
       expect(script, isNot(contains(r'for d in "$HOME/.pub-cache"')));
+    });
+
+    test('the gate sandbox hides only the top-level trees that exist: bwrap '
+        'cannot create a mountpoint under the read-only root', () {
+      final script = File('sandbox/run.sh').readAsStringSync();
+      for (final d in ['/home', '/mnt', '/media', '/srv']) {
+        expect(script, isNot(contains('--tmpfs $d ')), reason: d);
+      }
+      expect(script, contains('for d in /home /mnt /media /srv; do'));
+      expect(script, contains(r'[[ -d "$d" ]] && args+=(--tmpfs "$d")'));
+    });
+
+    test('the gate sandbox binds no protected symlink (CLAUDE.md): bwrap '
+        'cannot mount on one', () {
+      final script = File('sandbox/run.sh').readAsStringSync();
+      expect(
+        script,
+        contains(r'if [[ -e "$WT/$rel" && ! -L "$WT/$rel" ]]; then'),
+      );
     });
 
     test('agents get no network host', () {
@@ -443,6 +574,55 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         '.git',
       });
       expect(script, contains('--ro-bind "\$WT/\$rel" "\$WT/\$rel"'));
+    });
+
+    group('the gate sandbox under self hosting', () {
+      const rwBind = '--bind "\$WT/tool/agentctl" "\$WT/tool/agentctl"';
+      const roOptions =
+          '--ro-bind "\$WT/tool/agentctl/analysis_options.yaml" '
+          '"\$WT/tool/agentctl/analysis_options.yaml"';
+      late String script;
+      setUp(() => script = File('sandbox/run.sh').readAsStringSync());
+
+      test('run.sh binds tool/agentctl read-write after the tool ro-bind when '
+          'AGENT_SELF_HOSTING is 1 (A12)', () {
+        final protectedLoop = script.indexOf(r'for rel in "${protected[@]}"');
+        final bind = script.indexOf(rwBind);
+        expect(protectedLoop, isNonNegative);
+        expect(bind, greaterThan(protectedLoop));
+        final guard = script.lastIndexOf('if [[', bind);
+        expect(script.substring(guard, bind), contains('AGENT_SELF_HOSTING'));
+        expect(script.substring(guard, bind), isNot(contains('\nfi\n')));
+      });
+
+      test('run.sh ro-binds tool/agentctl/analysis_options.yaml after that '
+          'read-write bind (A12)', () {
+        final bind = script.indexOf(rwBind);
+        expect(bind, isNonNegative);
+        expect(script.indexOf(roOptions), greaterThan(bind));
+      });
+
+      test('run.sh passes AGENT_SELF_HOSTING through clearenv', () {
+        final loop = RegExp(
+          r'^for v in ([^;]*); do',
+          multiLine: true,
+        ).firstMatch(script);
+        expect(loop, isNotNull);
+        expect(loop![1]!.split(' '), contains('AGENT_SELF_HOSTING'));
+      });
+
+      test('(guard) run.sh has no read-write bind of tool/agentctl without '
+          'the flag (A12, A28)', () {
+        final withoutFlag = script.replaceAll(
+          RegExp(
+            r'if \[\[ "\$\{AGENT_SELF_HOSTING:-\}" == 1[^\n]*\n.*?\nfi\n',
+            dotAll: true,
+          ),
+          '',
+        );
+        expect(withoutFlag, isNot(contains(r'--bind "$WT/tool/agentctl"')));
+        expect(withoutFlag, isNot(contains(r'--bind "$WT/tool"')));
+      });
     });
 
     test('read-only roles cannot write the worktree and get no edit hooks', () {
@@ -1023,6 +1203,53 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         acceptanceLines(req, {'A1', 'A3'}),
         '- **A1** — Given one\n  and more of one\n- **A3** — Given three',
       );
+    });
+  });
+
+  group('briefs read entries under self hosting', () {
+    late Fixture f;
+    setUp(() async => f = await Fixture.create());
+    tearDown(() => f.dispose());
+
+    const agentctlFile = 'tool/agentctl/lib/src/thing.dart';
+    const docsFile = 'docs/guides/testing.md';
+
+    List<String> inlined({required bool selfHosting}) {
+      f.write(agentctlFile, 'int thing() => 1;\n');
+      f.write(docsFile, 'GUIDE-BODY\n');
+      f.write(
+        'docs/specs/topic/requirements.md',
+        '---\nstatus: Draft\n'
+            '${selfHosting ? 'self_hosting: true\n' : ''}---\n# Topic\n',
+      );
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(fields: {'read': '[$agentctlFile, $docsFile]'}),
+      );
+      final plan = Plan.load(f.ws, 'topic');
+      return stepContext(
+        f.ws,
+        plan,
+        plan.step('01-01'),
+        role('implementer'),
+      ).inlined;
+    }
+
+    test('under the flag a tool/agentctl read entry is not inlined into the '
+        'brief (A30)', () {
+      expect(
+        inlined(selfHosting: true),
+        isNot(contains(f.ws.abs(agentctlFile))),
+      );
+    });
+
+    test('under the flag a docs read entry is still inlined (A30)', () {
+      expect(inlined(selfHosting: true), contains(f.ws.abs(docsFile)));
+    });
+
+    test('(guard) without the flag a tool/agentctl read entry is inlined '
+        '(A30, A28)', () {
+      expect(inlined(selfHosting: false), contains(f.ws.abs(agentctlFile)));
     });
   });
 
@@ -1614,6 +1841,58 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         expect(c.text.length, lessThanOrEqualTo(200));
         expect(c.cut, ['big.dart']);
       });
+    });
+  });
+
+  group('agent changes and commit scope under self hosting', () {
+    late Fixture f;
+    setUp(() async => f = await Fixture.create());
+    tearDown(() => f.dispose());
+
+    const tracked = 'tool/agentctl/lib/src/thing.dart';
+    const fresh = 'tool/agentctl/lib/src/fresh.dart';
+
+    Future<List<String>> changed({required bool selfHosting}) async {
+      f.write(
+        'docs/specs/topic/requirements.md',
+        '---\nstatus: Draft\n'
+            '${selfHosting ? 'self_hosting: true\n' : ''}---\n# Topic\n',
+      );
+      f.write(tracked, 'int thing() => 1;\n');
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'base']);
+      f.write(tracked, 'int thing() => 2;\n');
+      f.write(fresh, 'int fresh() => 1;\n');
+      final ctx = await StepContext.load(f.ws, 'topic', '01-01');
+      return [for (final c in await ctx.agentChanges()) c.path];
+    }
+
+    test('agentChanges under the flag includes a modified tool/agentctl file '
+        '(A13)', () async {
+      expect(await changed(selfHosting: true), contains(tracked));
+    });
+
+    test('agentChanges under the flag includes an untracked tool/agentctl '
+        'file (A13)', () async {
+      expect(await changed(selfHosting: true), contains(fresh));
+    });
+
+    test('(guard) agentChanges without the flag drops tool/agentctl files '
+        '(A28)', () async {
+      final paths = await changed(selfHosting: false);
+      expect(paths, isNot(contains(tracked)));
+      expect(paths, isNot(contains(fresh)));
+    });
+
+    test('inAnyPackage with selfHosting accepts tool/agentctl paths and not '
+        'tool/setup (A13)', () {
+      expect(
+        inAnyPackage('tool/agentctl/lib/a.dart', selfHosting: true),
+        isTrue,
+      );
+      expect(inAnyPackage('tool/setup/a.sh', selfHosting: true), isFalse);
+      expect(inAnyPackage('tool/agentctl/lib/a.dart'), isFalse);
+      expect(inAnyPackage('packages/demo/lib/a.dart'), isTrue);
     });
   });
 }

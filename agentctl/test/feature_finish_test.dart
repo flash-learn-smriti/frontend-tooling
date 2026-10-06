@@ -80,4 +80,23 @@ void main() {
     expect(f.ws.exists('docs/specs/topic/runs/chain-02.md'), isFalse);
     expect(f.ws.exists('docs/specs/topic/runs/assets/chain-02.jsonl'), isTrue);
   });
+
+  test('feature-finish removes the trusted worktree', () async {
+    await f.git([
+      'worktree',
+      'add',
+      '-q',
+      '--detach',
+      state.trustedDir,
+      'HEAD',
+    ]);
+    File(p.join(state.trustedDir, 'untracked.txt')).writeAsStringSync('x');
+    await finish();
+    expect(Directory(state.trustedDir).existsSync(), isFalse);
+    expect(Directory(state.dir).existsSync(), isFalse);
+    expect(
+      await f.git(['worktree', 'list', '--porcelain']),
+      isNot(contains('trusted')),
+    );
+  });
 }

@@ -15,6 +15,18 @@ const protectedPaths = [
   'pubspec.yaml',
 ];
 
-/// Whether [path] is one of [protectedPaths] or inside one.
-bool isProtectedPath(String path) =>
-    protectedPaths.any((p) => path == p || path.startsWith('$p/'));
+/// Under self hosting the one `tool/` entry an agent may write; its analyzer
+/// config stays protected.
+const _selfHostedDir = 'tool/agentctl';
+const _selfHostedLocked = 'tool/agentctl/analysis_options.yaml';
+
+/// Whether [path] is one of [protectedPaths] or inside one. With
+/// [selfHosting], `tool/agentctl` is open except its analyzer config.
+bool isProtectedPath(String path, {bool selfHosting = false}) {
+  if (selfHosting &&
+      path.startsWith('$_selfHostedDir/') &&
+      path != _selfHostedLocked) {
+    return false;
+  }
+  return protectedPaths.any((p) => path == p || path.startsWith('$p/'));
+}

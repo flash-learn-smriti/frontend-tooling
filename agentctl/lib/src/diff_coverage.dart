@@ -100,6 +100,8 @@ Future<Map<String, Set<int>>> changedLines(Workspace ws, String base) async {
     await git.out([
       'diff',
       '--no-renames',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
       '-U0',
       base,
       '--',

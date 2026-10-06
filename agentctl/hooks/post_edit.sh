@@ -11,8 +11,10 @@ wt="${AGENT_WT:?}"
 rel="${path#"$wt/"}"
 say() { jq -n --arg m "$1" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $m}}'; }
 
+self_pubspec=""
+[[ "${AGENT_SELF_HOSTING:-}" == 1 ]] && self_pubspec="tool/agentctl/pubspec.yaml"
 case "$rel" in
-  packages/*/pubspec.yaml|apps/*/pubspec.yaml|packages/*/pubspec_overrides.yaml|apps/*/pubspec_overrides.yaml)
+  packages/*/pubspec.yaml|apps/*/pubspec.yaml|packages/*/pubspec_overrides.yaml|apps/*/pubspec_overrides.yaml|"$self_pubspec")
     out="$(cd "$wt" && PATH="${AGENT_SDK:?}/bin:/usr/bin:/bin" "${AGENT_BIN:?}" deps 2>/dev/null)"
     say "$(jq -r '
       if .ok then "Dependencies resolved."
@@ -29,6 +31,7 @@ tooling="${AGENT_TOOLING:?}"
 case "$rel" in
   *.g.dart|*.freezed.dart|*.gr.dart|*.config.dart|*.mocks.dart|*.module.dart|*.pb*.dart|*/lib/l10n/*) exit 0 ;;
   packages/*/*|apps/*/*) ;;
+  tool/agentctl/*) [[ "${AGENT_SELF_HOSTING:-}" == 1 ]] || exit 0 ;;
   *) exit 0 ;;
 esac
 pkg="$(cut -d/ -f1-2 <<<"$rel")"

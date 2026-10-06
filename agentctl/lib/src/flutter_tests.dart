@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:yaml/yaml.dart';
+
 import 'dart_source.dart' show stubMarker;
 import 'shell.dart';
 import 'workspace.dart';
@@ -28,7 +30,13 @@ class TestOutcome {
   };
 }
 
-/// A `flutter test --reporter json` run, parsed.
+final _resolution = RegExp(
+  r'Got socket error trying to find package|Failed host lookup|'
+  r'version solving failed|Failed to update packages|'
+  r'Because .* depends on',
+);
+
+/// A `flutter test` or `dart test --reporter json` run, parsed.
 class TestRun {
   TestRun(this.exitCode, this.tests, this.loadErrors, this.rawTail);
 
@@ -80,6 +88,13 @@ class TestRun {
     final loadErrors = [
       for (final t in loading.values)
         if (!t.passed) '${t.name}: ${t.errors.join('\n')}',
+      // `dart test` resolves packages itself; a run that never reached a test
+      // for that is the infrastructure's failure, not a case's.
+      if (byId.isEmpty &&
+          loading.isEmpty &&
+          !r.ok &&
+          _resolution.hasMatch(r.output))
+        'pub could not resolve the package: ${tail(r.output, 5)}',
     ];
     return TestRun(
       r.exitCode,
@@ -237,7 +252,7 @@ Future<TestRun> runFlutterTests(
   Workspace ws,
   String packageDir, [
   List<String> files = const [],
-]) => _flutterTest(ws, packageDir, files, timeout: '60s');
+]) => _packageTest(ws, packageDir, files, timeout: '60s');
 
 /// Runs every test of the package at [packageDir] as a developer's `flutter
 /// test` does, with the runner's own per-test timeout. With [coverage] the
@@ -246,24 +261,49 @@ Future<TestRun> runPackageTests(
   Workspace ws,
   String packageDir, {
   bool coverage = false,
-}) => _flutterTest(ws, packageDir, const [], coverage: coverage);
+}) => _packageTest(ws, packageDir, const [], coverage: coverage);
 
-Future<TestRun> _flutterTest(
+/// Whether the package at [dir] depends on the Flutter SDK. A pubspec that is
+/// missing or unreadable counts as Flutter, as every package was before.
+bool usesFlutter(Workspace ws, String dir) {
+  final pubspec = '$dir/pubspec.yaml';
+  if (!ws.exists(pubspec)) return true;
+  final Object? yaml;
+  try {
+    yaml = loadYaml(ws.read(pubspec));
+  } on YamlException {
+    return true;
+  }
+  if (yaml is! YamlMap) return true;
+  for (final section in const ['dependencies', 'dev_dependencies']) {
+    final deps = yaml[section];
+    if (deps is! YamlMap) continue;
+    for (final dep in deps.values) {
+      if (dep is YamlMap && dep['sdk'] == 'flutter') return true;
+    }
+  }
+  return false;
+}
+
+Future<TestRun> _packageTest(
   Workspace ws,
   String packageDir,
   List<String> files, {
   String? timeout,
   bool coverage = false,
 }) async {
+  final flutter = usesFlutter(ws, packageDir);
+  // ponytail: no coverage for a package without the Flutter SDK, so a pure-Dart
+  // package under `packages/` loses diff coverage until `agentctl_test_pyramid`.
   final r = await ws.runWithEnv(
-    'flutter',
+    flutter ? 'flutter' : 'dart',
     [
       'test',
-      '--no-pub',
+      if (flutter) '--no-pub',
       '--reporter',
       'json',
       if (timeout != null) ...['--timeout', timeout],
-      if (coverage) '--coverage',
+      if (coverage && flutter) '--coverage',
       ...files,
     ],
     cwd: packageDir,

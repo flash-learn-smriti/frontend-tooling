@@ -35,7 +35,13 @@ Look for:
    that could be a `forbid:` regex but isn't, or a `forbid:` regex that would also match
    legitimate code.
 
-7. **Links** — an entity, component or rule repeated across files without a note in
+7. **Refactor and agentctl** — a `tdd: refactor` step with `tests:`, `stubs:`, `goldens:` or
+   `passes_at_red:`, or one that adds behaviour; an agent step on `tool/agentctl` in a feature
+   without `self_hosting: true`, or one whose `files:` omits a non-lib file it must change; an
+   agentctl `verify:` that runs the whole suite (`dart test` with no `_test.dart` argument,
+   `just agentctl-test`).
+
+8. **Links** — an entity, component or rule repeated across files without a note in
    `notes/`; a note nobody links; a note duplicating another; a step whose **Do** needs a note's
    facts but doesn't link it (agents only receive the notes their step file links); a note or
    link that breaks the path-qualified form `[[specs/<topic>/notes/<name>]]`.

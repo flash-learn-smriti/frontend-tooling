@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import 'package:agentctl/src/commands/orchestrator_gates.dart';
+import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
@@ -255,7 +258,10 @@ void main() {
     f.write('packages/demo/lib/src/extra.dart', 'void extra() {}\n');
     f.write('packages/demo/lib/src/extra.g.dart', '// generated\n');
     f.write('packages/demo/lib/l10n/app_en.arb', '{}\n');
-    f.write('packages/demo/pubspec.yaml', 'name: demo\nversion: 0.1.1\n');
+    f.write(
+      'packages/demo/pubspec.yaml',
+      'name: demo\nversion: 0.1.1\n$flutterPackageDeps',
+    );
     final r = await check(await ctx());
     expect(r.ok, isFalse);
     expect(r.data['outside_files'], ['A packages/demo/lib/src/extra.dart']);
@@ -272,6 +278,272 @@ void main() {
     f.write('packages/demo/lib/src/extra.dart', 'void extra() {}\n');
     final r = await check(await ctx());
     expect(r.data['outside_files'], isEmpty);
+  });
+
+  group('a tool/agentctl step under self hosting', () {
+    const lib = 'tool/agentctl/lib/src/a.dart';
+    const config = 'tool/agentctl/config.yaml';
+
+    Future<void> agentctlStep({
+      List<String> files = const [lib],
+      String forbid = '',
+    }) async {
+      f.write(
+        'docs/specs/topic/requirements.md',
+        '---\nstatus: Draft\nself_hosting: true\n---\n# Topic\n',
+      );
+      f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\nversion: 0.1.0\n');
+      f.write(lib, 'int a() => 1;\n');
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(
+          fields: {
+            'packages': '[tool/agentctl]',
+            'tdd': 'none',
+            'files': '[${files.join(', ')}]',
+            'tests': '',
+            'stubs': '',
+            if (forbid.isNotEmpty) 'forbid': '["$forbid"]',
+          },
+        ),
+      );
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'agentctl step']);
+      f.write(lib, 'int a() => 2;\n');
+    }
+
+    test('check fails a tool/agentctl step whose agent changed an unlisted '
+        'config.yaml (A14)', () async {
+      await agentctlStep();
+      f.write(config, 'budgets: {}\n');
+      final r = await check(await ctx());
+      expect(r.ok, isFalse);
+      expect(r.data['outside_files'], ['A $config']);
+    });
+
+    test('check passes when config.yaml is listed in files (A14)', () async {
+      await agentctlStep(files: [lib, config]);
+      f.write(config, 'budgets: {}\n');
+      final r = await check(await ctx());
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.data['outside_files'], isEmpty);
+    });
+
+    test('check ignores generated files and pubspec.yaml in tool/agentctl '
+        '(A14)', () async {
+      await agentctlStep();
+      f.write('tool/agentctl/lib/src/a.g.dart', '// generated\n');
+      f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\nversion: 0.1.1\n');
+      f.write('tool/agentctl/test/a_test.dart', 'void main() {}\n');
+      final r = await check(await ctx());
+      expect(r.data['outside_files'], isEmpty, reason: '${r.data}');
+    });
+
+    test('a forbid pattern matching a line added to tool/agentctl/hooks fails '
+        'check (A31)', () async {
+      await agentctlStep(forbid: r'curl\\s');
+      f.write('tool/agentctl/hooks/pre_bash.sh', 'curl http://x\n');
+      final r = await check(await ctx());
+      expect(r.ok, isFalse);
+      expect(r.data['forbidden'], [contains('curl http://x')]);
+    });
+
+    group('--config', () {
+      const loose = 'forbid_global: []\n';
+      const strict =
+          'forbid_global:\n  - pattern: "curl\\\\s"\n    why: no network\n';
+
+      File trusted(String text) {
+        final dir = Directory.systemTemp.createTempSync('agentctl_trusted_');
+        addTearDown(() => dir.deleteSync(recursive: true));
+        return File('${dir.path}/config.yaml')..writeAsStringSync(text);
+      }
+
+      test('check with --config reads forbid_global from that file, not the '
+          'worktree (A31)', () async {
+        await agentctlStep(files: [lib, config, 'tool/agentctl/hooks/h.sh']);
+        f.write(config, loose);
+        f.write('tool/agentctl/hooks/h.sh', 'curl http://x\n');
+        final r = await check(
+          await ctx(),
+          configPath: trusted(strict).path,
+          selfHosting: true,
+        );
+        expect(r.ok, isFalse);
+        expect(r.data['forbidden'], [
+          allOf(contains('curl http://x'), contains('no network')),
+        ]);
+      });
+
+      test('check under the flag fails when the --config file is missing '
+          '(A31)', () async {
+        await agentctlStep();
+        for (final path in [null, '${f.dir.path}/absent.yaml']) {
+          final r = await check(
+            await ctx(),
+            configPath: path,
+            selfHosting: true,
+          );
+          expect(r.ok, isFalse, reason: 'config: $path');
+          expect(r.summary, contains('forbid_global'));
+        }
+      });
+
+      test('(guard) check without --config reads the worktree config.yaml '
+          '(A28)', () async {
+        await agentctlStep(files: [lib, config, 'tool/agentctl/hooks/h.sh']);
+        f.write(config, strict);
+        f.write('tool/agentctl/hooks/h.sh', 'curl http://x\n');
+        final r = await check(await ctx());
+        expect(r.data['forbidden'], [contains('no network')]);
+      });
+    });
+
+    test('(guard) check still limits a Flutter package step to its listed lib '
+        'files', () async {
+      await agentctlStep();
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(fields: {'tdd': 'none', 'tests': '', 'stubs': ''}),
+      );
+      await f.git(['commit', '-qam', 'demo step']);
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+      f.write('packages/demo/lib/src/extra.dart', 'void extra() {}\n');
+      f.write(config, 'budgets: {}\n');
+      final r = await check(await ctx());
+      expect(r.data['outside_files'], ['A packages/demo/lib/src/extra.dart']);
+    });
+  });
+
+  group('a tdd: refactor step', () {
+    String suite(Map<String, int> tests) => [
+      "import 'package:test/test.dart';",
+      'void main() {',
+      for (final MapEntry(key: name, value: asserts) in tests.entries) ...[
+        "  test('$name', () {",
+        for (var i = 0; i < asserts; i++) '    expect(1, 1);',
+        '  });',
+      ],
+      '}',
+      '',
+    ].join('\n');
+
+    Future<void> refactorStep() async {
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(fields: {'tdd': 'refactor', 'tests': '', 'stubs': ''}),
+      );
+      f.write(
+        'packages/demo/test/answer_test.dart',
+        suite({'answers 42': 2, 'answers 43': 1}),
+      );
+      f.write('packages/demo/test/other_test.dart', suite({'unrelated': 1}));
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'refactor step']);
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+    }
+
+    Future<GateResult> run({FlutterShell? shell}) async {
+      final ws = shell == null ? f.ws : Workspace(f.dir.path, shell);
+      return check(await StepContext.load(ws, 'topic', '01-01'));
+    }
+
+    void split() {
+      f.delete('packages/demo/test/answer_test.dart');
+      f.write('packages/demo/test/a_test.dart', suite({'answers 42': 2}));
+      f.write('packages/demo/test/b_test.dart', suite({'answers 43': 1}));
+    }
+
+    test('check on a refactor step passes when every case moved intact '
+        '(A25)', () async {
+      await refactorStep();
+      split();
+      final r = await run(shell: FlutterShell(['answers 42', 'answers 43']));
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.data['lost_cases'], isEmpty);
+      expect(r.data['weakened_tests'], isEmpty);
+      expect(r.data['failing_cases'], isEmpty);
+    });
+
+    test('check on a refactor step reports a renamed case under lost_cases '
+        '(A25)', () async {
+      await refactorStep();
+      split();
+      f.write('packages/demo/test/b_test.dart', suite({'answers 43 again': 1}));
+      final r = await run(shell: FlutterShell(['answers 42']));
+      expect(r.ok, isFalse);
+      expect(r.data['lost_cases'], ['answers 43']);
+      expect(r.summary, contains('lost'));
+    });
+
+    test('check on a refactor step reports an emptied test body under '
+        'weakened_tests (A29)', () async {
+      await refactorStep();
+      f.write(
+        'packages/demo/test/answer_test.dart',
+        suite({'answers 42': 0, 'answers 43': 1}),
+      );
+      final r = await run(shell: FlutterShell(['answers 42']));
+      expect(r.ok, isFalse);
+      expect(r.data['lost_cases'], isEmpty);
+      expect(r.data['weakened_tests'], [
+        allOf(contains('packages/demo'), contains('4'), contains('2')),
+      ]);
+    });
+
+    test('check on a refactor step reports a failing selected case under '
+        'failing_cases (A27)', () async {
+      await refactorStep();
+      split();
+      final r = await run(
+        shell: FlutterShell(
+          ['answers 42', 'answers 43'],
+          failing: true,
+          passing: {'answers 43'},
+        ),
+      );
+      expect(r.ok, isFalse);
+      expect(r.data['failing_cases'], [contains('answers 42')]);
+      expect(r.data['lost_cases'], isEmpty);
+    });
+
+    test('check on a refactor step does not run an unrelated test file '
+        '(A27)', () async {
+      await refactorStep();
+      split();
+      final shell = FlutterShell(['answers 42', 'answers 43']);
+      await run(shell: shell);
+      final args = shell.flutterCalls.single;
+      expect(args, containsAll(['test/a_test.dart', 'test/b_test.dart']));
+      expect(args, isNot(contains('test/other_test.dart')));
+    });
+
+    test(
+      'a changed lib file also selects the test importing it (A27)',
+      () async {
+        await refactorStep();
+        f.write(
+          'packages/demo/test/other_test.dart',
+          "import 'package:demo/demo.dart';\n${suite({'unrelated': 1})}",
+        );
+        await f.git(['commit', '-qam', 'other imports demo']);
+        f.write('packages/demo/lib/demo.dart', 'int answer() => 43;\n');
+        final shell = FlutterShell(['unrelated']);
+        await run(shell: shell);
+        expect(shell.flutterCalls.single, contains('test/other_test.dart'));
+        expect(
+          shell.flutterCalls.single,
+          isNot(contains('test/answer_test.dart')),
+        );
+      },
+    );
+
+    test('it needs no red commit and reports no drift (A24)', () async {
+      await refactorStep();
+      split();
+      final r = await run(shell: FlutterShell(['answers 42', 'answers 43']));
+      expect(r.data['test_drift'], isEmpty);
+    });
   });
 
   group('a case the static scan cannot name', () {

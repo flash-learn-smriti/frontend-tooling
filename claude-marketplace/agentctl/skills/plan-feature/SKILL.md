@@ -91,6 +91,11 @@ a note. `plan-check` fails the hand-off when a backticked PascalCase identifier 
 three files without a linked note. Details: [[planning]] (copy the rule from there, not this
 skill).
 
+**Self hosting.** When `requirements.md` has `self_hosting: true`, an agent step may name
+`packages: [tool/agentctl]` and list non-lib `files:` under it (prompts, templates, hooks,
+`config.yaml`); its `verify:` names `_test.dart` files, never the whole suite. Without the flag
+those steps are human steps ([[planning#Self hosting]]).
+
 **Human steps.** A step that changes `tool/`, `.claude/`, `docs/`, `justfile` or the root
 `pubspec.yaml` gets `runner: human` — agents can never write those paths — and so does every
 other step of its chain (chains don't mix runners). Link the procedure from the plan's intro:
@@ -132,7 +137,9 @@ Designing a step:
   `fuzzProperty` case (rules: `docs/guides/testing.md`, *Property tests*). Tests that pin
   behaviour the code already has use `tdd: characterize`: no `stubs:`, no `lib/` change, no green.
 - **`tdd`:** `strict` for logic, `behaviour` for UI (assert states, dispatched intents,
-  breakpoint differences — never pixels), `none` only for pure deletion/move.
+  breakpoint differences — never pixels), `none` only for pure deletion/move, `refactor` for
+  moving and splitting code with no behaviour change (no `tests:`, `stubs:`, `goldens:` or
+  `passes_at_red:`; the implementer may restructure tests but no case name may be lost).
 - **`passes_at_red:`** only for a case that legitimately passes before the change because it pins
   behaviour that must not change. Red requires every other case to fail on a stub or a wrong
   value, so give the test-writer cases that can: never list one to excuse a vacuous test, and

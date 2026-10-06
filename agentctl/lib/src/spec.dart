@@ -6,7 +6,7 @@ import 'package:yaml/yaml.dart';
 import 'result.dart';
 import 'workspace.dart';
 
-const tddModes = {'strict', 'behaviour', 'none', 'characterize'};
+const tddModes = {'strict', 'behaviour', 'none', 'characterize', 'refactor'};
 const runnerModes = {'agent', 'human'};
 
 final _chainDir = RegExp(r'^(\d\d)-[a-z0-9_-]+$');
@@ -154,6 +154,25 @@ class Chain {
 /// Where every feature spec lives, inside the `docs/` Obsidian vault.
 const specsRoot = 'docs/specs';
 
+/// A boolean from a document's leading frontmatter: exactly `key: true` or
+/// `key: false`; null for an absent key, a quote, a comment or any other word.
+bool? frontmatterFlag(String doc, String key) {
+  final front = RegExp(r'^---\r?\n.*?\r?\n---', dotAll: true).firstMatch(doc);
+  if (front == null) return null;
+  final m = RegExp(
+    '^${RegExp.escape(key)}:[ \\t]*(true|false)[ \\t]*\\r?\$',
+    multiLine: true,
+  ).firstMatch(front[0]!);
+  return m == null ? null : m[1] == 'true';
+}
+
+/// [frontmatterFlag] `self_hosting` of the requirements committed at `HEAD`;
+/// false when the file is missing there.
+Future<bool> selfHostingAtHead(Workspace ws, String topic) async {
+  final r = await ws.git(['show', 'HEAD:${Plan.dirOf(topic)}/requirements.md']);
+  return r.ok && (frontmatterFlag(r.stdout, 'self_hosting') ?? false);
+}
+
 /// `docs/specs/<topic>/`: requirements, plan and every chain's steps.
 class Plan {
   Plan(
@@ -163,6 +182,7 @@ class Plan {
     this.decisions,
     this.issues, {
     this.format = 1,
+    this.selfHosting = false,
   });
 
   static String dirOf(String topic) => '$specsRoot/$topic';
@@ -173,7 +193,12 @@ class Plan {
     final issues = <String>[];
     final decisions = <String>{};
     var format = 1;
-    if (!ws.exists('$dir/requirements.md')) {
+    var selfHosting = false;
+    if (ws.exists('$dir/requirements.md')) {
+      selfHosting =
+          frontmatterFlag(ws.read('$dir/requirements.md'), 'self_hosting') ??
+          false;
+    } else {
       issues.add('$dir/requirements.md is missing');
     }
     if (ws.exists('$dir/plan.md')) {
@@ -222,7 +247,15 @@ class Plan {
         chains.add(Chain(int.parse(m[1]!), '$dir/chains/$name', steps));
       }
     }
-    return Plan(topic, dir, chains, decisions, issues, format: format);
+    return Plan(
+      topic,
+      dir,
+      chains,
+      decisions,
+      issues,
+      format: format,
+      selfHosting: selfHosting,
+    );
   }
 
   final String topic;
@@ -233,6 +266,10 @@ class Plan {
   final String dir;
   final List<Chain> chains;
   final Set<String> decisions;
+
+  /// `self_hosting: true` in requirements.md's frontmatter: the feature's
+  /// chains may change `tool/agentctl` and run it from the trusted root.
+  final bool selfHosting;
 
   /// Plan-level problems found while loading.
   final List<String> issues;

@@ -25,9 +25,11 @@ const _sections = ['dependencies', 'dev_dependencies', 'dependency_overrides'];
 /// resolves inside `packages/` or `apps/`. A changed root pubspec, any
 /// `pubspec_overrides.yaml` that differs from [base], a new
 /// `dependency_overrides` section and an unparsable pubspec are problems too.
+/// With [selfHosting], `tool/agentctl` is read like a package.
 Future<List<String>> pubspecProblems(
   Workspace ws, {
   String base = 'HEAD',
+  bool selfHosting = false,
 }) async {
   final root = Directory(ws.root).resolveSymbolicLinksSync();
   final inside = [
@@ -43,6 +45,7 @@ Future<List<String>> pubspecProblems(
   // (ignored ones included), and every path dependency's target.
   final queue = [
     '.',
+    if (selfHosting) 'tool/agentctl',
     for (final d in ['packages', 'apps'])
       if (Directory(ws.abs(d)).existsSync())
         for (final e in Directory(ws.abs(d)).listSync())
@@ -170,8 +173,13 @@ Iterable<String> _pathTargets(
 
 /// [pubspecProblems], then — only when there are none — `flutter pub get` at
 /// the root with [sdk]'s `bin` first on PATH (PATH as is when null).
-Future<GateResult> deps(Workspace ws, {String? sdk}) async {
-  final problems = await pubspecProblems(ws);
+/// [selfHosting] is the run's flag, for [pubspecProblems].
+Future<GateResult> deps(
+  Workspace ws, {
+  String? sdk,
+  bool selfHosting = false,
+}) async {
+  final problems = await pubspecProblems(ws, selfHosting: selfHosting);
   if (problems.isNotEmpty) {
     return GateResult(
       'deps',

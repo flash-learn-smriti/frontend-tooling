@@ -60,9 +60,16 @@ class StatePaths {
   String get agentctlBin => p.join(binDir, 'agentctl');
 
   /// The gate sandbox script and the hooks, as committed at HEAD when the run
-  /// started: the orchestrator never executes a script from the worktree.
+  /// started, or under self hosting as at the trusted root: the orchestrator
+  /// never executes a script from the worktree.
   String get toolingDir => p.join(dir, 'tooling');
   String get runSh => p.join(toolingDir, 'run.sh');
+
+  /// The self-hosting run's checkout of the merge-base with `origin/dev`, and
+  /// the gate binary compiled there; `tool/agentctl_trusted.sh` prepares both.
+  String get trustedDir => p.join(dir, 'trusted');
+  String get trustedBin => p.join(dir, 'trusted-bin', 'agentctl');
+
   String settings(String role) => p.join(dir, 'settings', '$role.json');
   String brief(String session) => p.join(dir, 'briefs', '$session.md');
 

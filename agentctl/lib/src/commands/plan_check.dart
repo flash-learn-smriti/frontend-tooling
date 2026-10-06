@@ -67,6 +67,9 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
   if (step.packages.length != 1) {
     add('${step.packages.length} packages: a step changes exactly one package');
   }
+  if (step.packages.contains('tool/agentctl') && !plan.selfHosting) {
+    add('tool/agentctl needs self_hosting: true in requirements.md');
+  }
 
   final tests = step.tests;
   final cases = tests.fold(0, (n, t) => n + t.cases.length);
@@ -91,7 +94,11 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
     add('${files.length} files: at most $maxFiles hand-written lib/ files');
   }
   for (final file in files) {
-    if (dir != null && !file.startsWith('$dir/lib/')) {
+    if (dir == _agentctlDir) {
+      if (!_isAgentctlSource(file)) {
+        add('files: $file is not a hand-written non-test file under $dir');
+      }
+    } else if (dir != null && !file.startsWith('$dir/lib/')) {
       add("files: $file is not under the package's lib/");
     }
     if (isGenerated(file)) {
@@ -139,8 +146,11 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
 
   if (out.isEmpty) {
     for (final (name, tokens) in [
-      ('brief', briefTokens(ws, plan, step)),
-      ('test-writer brief', testWriterBriefTokens(ws, plan, step)),
+      ('brief', briefTokens(ws, plan, step, budgets: budgets)),
+      (
+        'test-writer brief',
+        testWriterBriefTokens(ws, plan, step, budgets: budgets),
+      ),
     ]) {
       if (tokens > budgets.briefTokens) {
         add(
@@ -153,12 +163,30 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
   return out;
 }
 
+const _agentctlDir = 'tool/agentctl';
+
+/// A file `tool/agentctl` steps may list: anything hand-written under it that
+/// is not a test or a manifest.
+bool _isAgentctlSource(String file) =>
+    file.startsWith('$_agentctlDir/') &&
+    !file.startsWith('$_agentctlDir/test/') &&
+    file != '$_agentctlDir/pubspec.yaml' &&
+    file != '$_agentctlDir/analysis_options.yaml';
+
 final _codegen = RegExp(r'\bbuild_runner\b|\bjust\s+(codegen|l10n)\b');
 
-/// Whether [command] runs `flutter test` without naming a `.dart` file.
+/// Whether [command] runs the whole agentctl suite, or `flutter test` or
+/// `dart test` without naming a `.dart` file.
 bool _runsWholeTree(String command) {
-  final args = _flutterTest.firstMatch(command)?[1];
-  if (args == null) return false;
+  if (_agentctlSuite.hasMatch(command)) return true;
+  for (final runner in [_flutterTest, _dartTest]) {
+    final args = runner.firstMatch(command)?[1];
+    if (args != null && _namesNoTestFile(args)) return true;
+  }
+  return false;
+}
+
+bool _namesNoTestFile(String args) {
   final words = args.split(RegExp(r'[\s;&|]+')).where((w) => w.isNotEmpty);
   String? previous;
   var named = false;
@@ -237,7 +265,16 @@ List<String> stepIssues(
     add('tdd: characterize cannot declare stubs');
   }
   final tests = step.tests;
-  if (step.tdd != 'none' && tests.isEmpty) {
+  if (step.tdd == 'refactor') {
+    for (final (key, declared) in [
+      ('tests', step.fields['tests'] != null),
+      ('stubs', step.stubs.isNotEmpty),
+      ('goldens', step.goldens.isNotEmpty),
+      ('passes_at_red', step.passesAtRed.isNotEmpty),
+    ]) {
+      if (declared) add('tdd: refactor cannot declare $key');
+    }
+  } else if (step.tdd != 'none' && tests.isEmpty) {
     add('tdd: ${step.tdd} needs at least one tests entry');
   }
   final seen = <String>{};
@@ -346,7 +383,17 @@ List<String> _exemplarIssues(Workspace ws, Step step) {
 
 final _cdInto = RegExp(r'\bcd\s+(\S+)');
 final _flutterTest = RegExp(r'\bflutter\s+test\b(.*)');
-const _valueOptions = {'-t', '--tags', '-n', '--name', '--plain-name'};
+final _dartTest = RegExp(r'\bdart\s+test\b(.*)');
+final _agentctlSuite = RegExp(r'\bjust\s+agentctl-test\b');
+const _valueOptions = {
+  '-t',
+  '--tags',
+  '-n',
+  '--name',
+  '--plain-name',
+  '-r',
+  '--reporter',
+};
 
 /// Whether [command] runs `flutter test` over a package's golden tests from
 /// [goldens]. Green runs before snap re-renders them, so it would compare

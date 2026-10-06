@@ -2,11 +2,13 @@ import 'dart:io';
 
 import 'package:agentctl/src/commands/orchestrator_gates.dart';
 import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
 import '_flutter_shell.dart';
+import '_recording_shell.dart';
 
 const _a = '''
 // Stand-ins for package:test: the fixture package has no dependencies, and
@@ -120,6 +122,93 @@ void main() {
         '${r.data['test_drift']}',
         allOf(contains('b_test.dart'), isNot(contains('a_test.dart'))),
       );
+    });
+  });
+
+  group('quick in tool/agentctl', () {
+    late RecordingShell shell;
+
+    Future<String> setUpPackage({required bool flutter}) async {
+      final dir = flutter ? 'packages/demo' : 'tool/agentctl';
+      if (!flutter) {
+        f.write(
+          'tool/agentctl/pubspec.yaml',
+          'name: agentctl\nversion: 0.1.0\ndev_dependencies:\n  test: any\n',
+        );
+        f.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
+        f.write('tool/agentctl/test/touched_test.dart', '// touched\n');
+        f.write('tool/agentctl/test/untouched_test.dart', '// untouched\n');
+      }
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'base']);
+      shell = RecordingShell(passThrough: (exe, _) => exe == 'git');
+      ws = Workspace(f.dir.path, shell);
+      return dir;
+    }
+
+    Iterable<List<String>> runs(String exe) => [
+      for (final (e, a) in shell.calls)
+        if (e == exe && a.isNotEmpty && a.first == 'test') a,
+    ];
+
+    test('quick analyzes tool/agentctl and tests its touched test files when '
+        'it changed (A20)', () async {
+      await setUpPackage(flutter: false);
+      final base = await f.git(['rev-parse', 'HEAD']);
+      f.write('tool/agentctl/lib/a.dart', 'int a() => 2;\n');
+      f.write('tool/agentctl/test/touched_test.dart', '// touched, changed\n');
+
+      final r = await quick(ws, base);
+
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.data['packages'], ['tool/agentctl']);
+      final analyze = shell.calls.indexWhere((c) => c.$2.first == 'analyze');
+      expect(shell.cwds[analyze], endsWith('tool/agentctl'));
+      expect(shell.calls.where((c) => c.$1 == 'flutter'), isEmpty);
+      final run = runs('dart').single;
+      expect(run.sublist(run.indexOf('60s') + 1), ['test/touched_test.dart']);
+    });
+
+    test('quick reports an analyzer error in tool/agentctl when only its lib '
+        'changed (A20)', () async {
+      await setUpPackage(flutter: false);
+      final base = await f.git(['rev-parse', 'HEAD']);
+      f.write('tool/agentctl/lib/a.dart', 'int a() => "x";\n');
+      shell.on(
+        (e, a) => e == 'dart' && a.first == 'analyze',
+        ProcResult(
+          0,
+          'ERROR|COMPILE_TIME_ERROR|RETURN_OF_INVALID_TYPE|${f.dir.path}/'
+              'tool/agentctl/lib/a.dart|1|13|3|A String is not an int.',
+          '',
+        ),
+      );
+
+      final r = await quick(ws, base);
+
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('1 analyzer diagnostic'));
+      expect(runs('dart'), isEmpty);
+    });
+
+    test('(guard) quick still tests a whole Flutter package that changed '
+        '(A28)', () async {
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 1;\n');
+      await setUpPackage(flutter: true);
+      final base = await f.git(['rev-parse', 'HEAD']);
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 2;\n');
+
+      final r = await quick(ws, base);
+
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(runs('flutter').single, [
+        'test',
+        '--no-pub',
+        '--reporter',
+        'json',
+        '--timeout',
+        '60s',
+      ]);
     });
   });
 

@@ -1,12 +1,18 @@
+import 'dart:io';
+
 import 'package:agentctl/src/config.dart';
 import 'package:agentctl/src/orchestrator/feature.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/lifecycle.dart';
+import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fake_board.dart';
 import '_fake_github.dart';
 import '_fixture.dart';
+import '_recording_shell.dart';
 
 void main() {
   late Fixture f;
@@ -59,6 +65,99 @@ void main() {
 
       expect(await checkBlockers(gh, 5, force: true), isNull);
       expect([for (final i in await openBlockers(gh, 5)) i.number], [7, 8]);
+    });
+  });
+
+  group('feature-start --self-hosting', () {
+    const path = 'docs/specs/selfhost/requirements.md';
+    late Directory origin;
+    late Workspace ws;
+
+    setUp(() async {
+      origin = Directory.systemTemp.createTempSync('agentctl_origin_');
+      await f.git(['init', '-q', '--bare', origin.path]);
+      await f.git(['remote', 'add', 'origin', origin.path]);
+      f.write('.gitignore', '.dart_tool/\n');
+      f.write(
+        'tool/agentctl/templates/commit.md',
+        File('templates/commit.md').readAsStringSync(),
+      );
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'ignore']);
+      await f.git(['push', '-q', 'origin', 'main:dev']);
+      // An untracked spec in the main checkout is moved into the worktree.
+      f.write(path, '---\nstatus: Draft\n---\n# Selfhost\n');
+      // The sqlite download the worktree is seeded with.
+      f.write('.dart_tool/hooks_runner/shared/x/download-1/lib.so', 'lib');
+      ws = Workspace(
+        f.dir.path,
+        RecordingShell(passThrough: (e, _) => e == 'git'),
+      );
+    });
+
+    tearDown(() {
+      origin.deleteSync(recursive: true);
+      final wt = Directory(worktreePathFor(f.dir.path, 'selfhost'));
+      if (wt.existsSync()) wt.deleteSync(recursive: true);
+    });
+
+    /// The requirements.md as the worktree branch's commit for it holds it.
+    Future<(String, String)> committed() async {
+      final sha = await f.git([
+        'log',
+        'feat-selfhost',
+        '--format=%H',
+        '-1',
+        '--',
+        path,
+      ]);
+      return (
+        await f.git(['show', '$sha:$path']),
+        await f.git(['log', '-1', '--format=%s', sha]),
+      );
+    }
+
+    test(
+      'writes self_hosting: true into the new requirements frontmatter (A3)',
+      () async {
+        final r = await featureStart(
+          ws,
+          'selfhost',
+          null,
+          '/sdk',
+          (_) {},
+          selfHosting: true,
+        );
+
+        expect(r.ok, isTrue, reason: r.summary);
+        final (doc, _) = await committed();
+        expect(frontmatterFlag(doc, 'self_hosting'), isTrue);
+      },
+    );
+
+    test('without --self-hosting writes no self_hosting key (A3)', () async {
+      final r = await featureStart(ws, 'selfhost', null, '/sdk', (_) {});
+
+      expect(r.ok, isTrue, reason: r.summary);
+      final (doc, _) = await committed();
+      expect(doc, isNot(contains('self_hosting')));
+    });
+
+    test('the self_hosting key is in the requirements commit feature-start '
+        'makes (A3)', () async {
+      await featureStart(
+        ws,
+        'selfhost',
+        null,
+        '/sdk',
+        (_) {},
+        selfHosting: true,
+      );
+
+      final (_, subject) = await committed();
+      expect(subject, 'docs(selfhost): requirements');
+      final wt = Workspace(worktreePathFor(f.dir.path, 'selfhost'), ws.shell);
+      expect(await selfHostingAtHead(wt, 'selfhost'), isTrue);
     });
   });
 

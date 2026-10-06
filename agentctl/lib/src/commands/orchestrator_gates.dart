@@ -7,6 +7,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import '../dart_source.dart';
 import '../config.dart';
@@ -14,6 +15,7 @@ import '../diff_coverage.dart';
 import '../flutter_tests.dart';
 import '../gate_cache.dart';
 import '../git.dart';
+import '../refactor_cases.dart';
 import '../result.dart';
 import '../shell.dart';
 import '../step_context.dart';
@@ -64,7 +66,15 @@ Map<String, Object?> _now(Workspace ws, List<String> dirs) =>
 /// by name, the step stayed inside its packages, no `forbid:` or `forbid_global:` pattern appears
 /// in an added line, only its declared goldens' images changed, and the tests
 /// mean what they meant at the red commit.
-Future<GateResult> check(StepContext ctx) async {
+///
+/// [configPath] is the `config.yaml` whose `forbid_global:` applies (the
+/// worktree's when null). Under [selfHosting] it must be a readable file: the
+/// run's trusted copy, so an agent cannot loosen the rules it is judged by.
+Future<GateResult> check(
+  StepContext ctx, {
+  String? configPath,
+  bool selfHosting = false,
+}) async {
   final step = ctx.step;
   final problems = <String>[];
   final base = await ctx.base();
@@ -86,12 +96,13 @@ Future<GateResult> check(StepContext ctx) async {
   }
 
   // A step that lists its files (format 2) changes no other hand-written
-  // lib/ file: the barrel and generated or l10n output aside.
+  // lib/ file (any hand-written file in tool/agentctl): the barrel and
+  // generated or l10n output aside.
   final outsideFiles = step.files.isEmpty
       ? const <String>[]
       : [
           for (final c in changes)
-            if (_handWrittenLib(ctx, c.path) && !step.files.contains(c.path))
+            if (_handWritten(ctx, c.path) && !step.files.contains(c.path))
               c.toString(),
         ];
   if (outsideFiles.isNotEmpty) {
@@ -119,7 +130,23 @@ Future<GateResult> check(StepContext ctx) async {
     }
   }
   // `forbid_global:` of config.yaml holds for the lib/ code of every step.
-  for (final rule in ForbidRule.load(ctx.ws)) {
+  final trustedConfig = configPath == null ? null : File(configPath);
+  final List<ForbidRule> globalRules;
+  if (selfHosting && !(trustedConfig?.existsSync() ?? false)) {
+    problems.add(
+      'forbid_global unreadable: the trusted config.yaml '
+      '(${configPath ?? 'no --config'}) is missing',
+    );
+    globalRules = const [];
+  } else {
+    globalRules = ForbidRule.load(
+      ctx.ws,
+      read: trustedConfig == null
+          ? null
+          : (_) => trustedConfig.readAsStringSync(),
+    );
+  }
+  for (final rule in globalRules) {
     final re = rule.regExp;
     for (final line in inLib) {
       if (re.hasMatch(line)) {
@@ -137,8 +164,9 @@ Future<GateResult> check(StepContext ctx) async {
   final allowedImages = {
     for (final g in step.goldens) ...goldenImagesOf(ctx.ws, g),
   };
+  final sinceBase = await ctx.git.changesSince(base);
   final images = [
-    for (final c in await ctx.git.changesSince(base))
+    for (final c in sinceBase)
       if (isGoldenImage(c.path) && !allowedImages.contains(c.path))
         c.toString(),
   ];
@@ -146,8 +174,23 @@ Future<GateResult> check(StepContext ctx) async {
     problems.add('golden images changed that goldens: does not declare');
   }
 
+  // `tdd: refactor` has no red: its tests may move, so what it must keep is
+  // the package's case names and assertions, and what it could break must pass.
+  final refactor = step.tdd == 'refactor'
+      ? await _refactorVerdict(ctx, base, sinceBase)
+      : const _RefactorVerdict();
+  if (refactor.lost.isNotEmpty) {
+    problems.add('${refactor.lost.length} test case(s) lost');
+  }
+  if (refactor.weakened.isNotEmpty) problems.add('tests weakened');
+  if (refactor.failing.isNotEmpty) {
+    problems.add('${refactor.failing.length} selected case(s) failing');
+  }
+
   var drift = <String>[];
-  final red = step.tdd == 'none' ? null : await ctx.redCommit();
+  final red = step.tdd == 'none' || step.tdd == 'refactor'
+      ? null
+      : await ctx.redCommit();
   if (red != null) {
     drift = snapshotRegressions(
       await snapshotAt(ctx.ws, red, ctx.packageDirs),
@@ -170,21 +213,159 @@ Future<GateResult> check(StepContext ctx) async {
       'forbidden': forbidden,
       'undeclared_images': images,
       'test_drift': drift,
+      'lost_cases': refactor.lost,
+      'weakened_tests': refactor.weakened,
+      'failing_cases': refactor.failing,
     },
   );
 }
 
-/// Lines the working tree adds under the step packages' `lib/` or `test/`.
+/// What a `tdd: refactor` step did to its packages' tests.
+class _RefactorVerdict {
+  const _RefactorVerdict({
+    this.lost = const [],
+    this.weakened = const [],
+    this.failing = const [],
+  });
+
+  /// Case names the step's packages had at the base and no longer have.
+  final List<String> lost;
+
+  /// Packages whose assertion total dropped.
+  final List<String> weakened;
+
+  /// Selected cases that fail, or suites that do not load.
+  final List<String> failing;
+}
+
+/// Every non-generated `.dart` file of [dir]/[sub] at [rev], keyed by its
+/// package-relative path.
+Future<Map<String, String>> _sourcesAt(
+  Git git,
+  String rev,
+  String dir,
+  String sub,
+) async {
+  final names = await git.out([
+    'ls-tree',
+    '-r',
+    '--name-only',
+    rev,
+    '--',
+    '$dir/$sub',
+  ]);
+  return {
+    for (final path in names.split('\n'))
+      if (path.endsWith('.dart') && !isGenerated(path))
+        p.posix.relative(path, from: dir): await git.out([
+          'show',
+          '$rev:$path',
+        ]),
+  };
+}
+
+/// The same files of the working tree.
+Map<String, String> _sourcesNow(Workspace ws, String dir, String sub) {
+  final root = Directory(ws.abs('$dir/$sub'));
+  if (!root.existsSync()) return const {};
+  return {
+    for (final f in root.listSync(recursive: true).whereType<File>())
+      if (f.path.endsWith('.dart') && !isGenerated(f.path))
+        p.relative(f.path, from: ws.abs(dir)).replaceAll(r'\', '/'): f
+            .readAsStringSync(),
+  };
+}
+
+String _packageName(Workspace ws, String dir) {
+  final pubspec = '$dir/pubspec.yaml';
+  if (ws.exists(pubspec)) {
+    final yaml = loadYaml(ws.read(pubspec));
+    if (yaml is YamlMap && yaml['name'] is String) {
+      return yaml['name'] as String;
+    }
+  }
+  return p.basename(dir);
+}
+
+/// Judges a `tdd: refactor` step against its [base]: a case name that is gone,
+/// a lower assertion total, and the test files the step could have broken.
+Future<_RefactorVerdict> _refactorVerdict(
+  StepContext ctx,
+  String base,
+  List<Change> changes,
+) async {
+  final lost = <String>[];
+  final weakened = <String>[];
+  final failing = <String>[];
+  for (final dir in ctx.packageDirs) {
+    final before = await _sourcesAt(ctx.git, base, dir, 'test');
+    final tests = _sourcesNow(ctx.ws, dir, 'test');
+    lost.addAll(lostCases(caseNames(before), caseNames(tests)));
+    final was = assertionTotal(before);
+    final now = assertionTotal(tests);
+    if (now < was) weakened.add('$dir: $was assertions before, $now now');
+
+    String rel(String path) => p.posix.relative(path, from: dir);
+    final changedLib = {
+      for (final c in changes)
+        if (c.path.startsWith('$dir/lib/') && c.path.endsWith('.dart'))
+          rel(c.path),
+    };
+    final changedTests = {
+      for (final c in changes)
+        if (c.path.startsWith('$dir/test/')) rel(c.path),
+    };
+    final files = testsToRun(
+      testSources: tests,
+      libSources: _sourcesNow(ctx.ws, dir, 'lib'),
+      changedLib: changedLib,
+      changedTests: changedTests,
+      packageName: _packageName(ctx.ws, dir),
+    );
+    if (files.isEmpty) continue;
+    final run = await runFlutterTests(ctx.ws, dir, files);
+    failing.addAll(run.loadErrors);
+    failing.addAll([for (final t in run.failing) '${t.file}: ${t.name}']);
+  }
+  return _RefactorVerdict(lost: lost, weakened: weakened, failing: failing);
+}
+
+/// The self-hosted tool package, whose `lib/` set is every non-test file.
+const _agentctlDir = 'tool/agentctl';
+
+/// A file of [dir] that [check] holds to `files:` and `forbid:`: not a test,
+/// generated, the pubspec or build output.
+bool _agentctlSource(String dir, String path) {
+  if (!path.startsWith('$dir/') || isGenerated(path)) return false;
+  final rel = path.substring(dir.length + 1);
+  return !rel.startsWith('test/') &&
+      !rel.startsWith('.dart_tool/') &&
+      !rel.startsWith('build/') &&
+      rel != 'pubspec.yaml' &&
+      rel != 'pubspec_overrides.yaml';
+}
+
+/// Lines the working tree adds under the step packages' `lib/` or `test/`;
+/// for `tool/agentctl`, `lib/` is every non-test file under it.
 Future<List<String>> _addedIn(StepContext ctx, String base, String dir) =>
     ctx.git.addedLines(
       base,
-      where: (path) => ctx.packageDirs.any((d) => path.startsWith('$d/$dir/')),
+      where: (path) => ctx.packageDirs.any(
+        (d) => d == _agentctlDir && dir == 'lib'
+            ? _agentctlSource(d, path)
+            : path.startsWith('$d/$dir/'),
+      ),
     );
 
-/// A `lib/` file of the step's packages that isn't generated, l10n output or
-/// the package's barrel (`lib/<name>.dart`).
-bool _handWrittenLib(StepContext ctx, String path) {
+/// A hand-written file of the step's packages: a `lib/` file that isn't
+/// generated, l10n output or the package's barrel (`lib/<name>.dart`); in
+/// `tool/agentctl`, any non-test file but generated ones and the pubspec.
+bool _handWritten(StepContext ctx, String path) {
   for (final dir in ctx.packageDirs) {
+    if (dir == _agentctlDir) {
+      if (!path.startsWith('$dir/')) continue;
+      return _agentctlSource(dir, path);
+    }
     if (!path.startsWith('$dir/lib/') || !path.endsWith('.dart')) continue;
     return !isGenerated(path) && path != '$dir/lib/${p.basename(dir)}.dart';
   }
@@ -233,7 +414,8 @@ Future<List<String>> _missingCases(StepContext ctx) async {
 
 /// The workspace packages the chain gate tests: `packages/*` and `apps/*`
 /// members with a `test/` directory, sorted (what `just test` iterates).
-/// `tool/agentctl` is a member too, tested by `just agentctl-test`.
+/// `tool/agentctl` is a member too; [workspaceGate] tests it apart, only when
+/// the chain changed it.
 List<String> testPackages(Workspace ws) => [
   for (final dir in ws.members())
     if ((dir.startsWith('packages/') || dir.startsWith('apps/')) &&
@@ -269,6 +451,7 @@ Future<GateResult> workspaceGate(
   if (packages.isEmpty) throw GateError('no packages with a test/ directory');
   final changed = await changedLines(ws, base);
   final touched = touchedPackages(changed);
+  final changes = await Git(ws).changesSince(base);
 
   final entries = cache?.load() ?? <String, CacheEntry>{};
   final fileHashes = <String, String>{};
@@ -312,6 +495,24 @@ Future<GateResult> workspaceGate(
     } else {
       failing[dir] = tests;
       entries.remove(dir);
+    }
+  }
+  if (changes.any((c) => c.path.startsWith('$_agentctlDir/'))) {
+    final hash = cache == null
+        ? null
+        : await inputHash(ws, _agentctlDir, fileHashes: fileHashes);
+    final entry = entries[_agentctlDir];
+    if (!noCache && entry != null && entry.hash == hash) {
+      cached.add(_agentctlDir);
+    } else {
+      ran++;
+      final tests = await _agentctlSuite(ws);
+      if (tests.allPassed) {
+        if (cache != null) entries[_agentctlDir] = CacheEntry(hash!);
+      } else {
+        failing[_agentctlDir] = tests;
+        entries.remove(_agentctlDir);
+      }
     }
   }
   cache?.save(entries);
@@ -372,6 +573,31 @@ Future<GateResult> workspaceGate(
   );
 }
 
+/// `tool/agentctl`'s own check: `dart analyze --fatal-infos`, then its whole
+/// suite (about nine minutes, so only once per chain). An analyzer failure
+/// skips the suite and comes back as a run that did not build.
+Future<TestRun> _agentctlSuite(Workspace ws) async {
+  final analysis = await ws.run('dart', [
+    'analyze',
+    '--fatal-infos',
+  ], cwd: _agentctlDir);
+  if (!analysis.ok) {
+    return TestRun(analysis.exitCode, const [], [
+      'dart analyze --fatal-infos failed',
+    ], 'dart analyze --fatal-infos failed:\n${tail(analysis.output, 60)}');
+  }
+  return runPackageTests(ws, _agentctlDir);
+}
+
+/// The packages of a chain gate's `failing_packages` ([failing], as the gate
+/// reports it) that no agent may fix. `tool/agentctl` is human-only unless the
+/// run is [selfHosting], when it is the one place an agent may write there.
+List<String> humanOnlyFailures(Object? failing, {required bool selfHosting}) =>
+    [
+      if (!selfHosting && failing is Map && failing.containsKey(_agentctlDir))
+        _agentctlDir,
+    ];
+
 /// Each failing package with its failing tests and what they said; a package
 /// that did not build has no tests to name, so its output tail stands in.
 String _failureReport(Map<String, TestRun> failing) {
@@ -401,6 +627,7 @@ Future<List<String>> _analyzeAndTest(
   Workspace ws,
   List<String> dirs,
   Map<String, Object?> details,
+  List<Change> changes,
 ) async {
   final problems = <String>[];
   final diagnostics = await analyze(ws, dirs);
@@ -410,7 +637,13 @@ Future<List<String>> _analyzeAndTest(
   }
   for (final dir in dirs) {
     if (!ws.exists('$dir/test')) continue;
-    final run = await runFlutterTests(ws, dir);
+    // ponytail: a package without the Flutter SDK runs only the test files
+    // changed since `since`; its whole suite belongs to the chain gate.
+    final files = usesFlutter(ws, dir)
+        ? const <String>[]
+        : _changedTests(ws, dir, changes);
+    if (!usesFlutter(ws, dir) && files.isEmpty) continue;
+    final run = await runFlutterTests(ws, dir, files);
     if (!run.allPassed) {
       problems.add(
         run.compiled
@@ -423,6 +656,16 @@ Future<List<String>> _analyzeAndTest(
   }
   return problems;
 }
+
+/// The test files of [dir] among [changes] that still exist, package-relative.
+List<String> _changedTests(Workspace ws, String dir, List<Change> changes) => [
+  for (final c in changes)
+    if (c.status != 'D' &&
+        c.path.startsWith('$dir/test/') &&
+        c.path.endsWith('_test.dart') &&
+        ws.exists(c.path))
+      p.posix.relative(c.path, from: dir),
+]..sort();
 
 /// The test declarations of [snapshot] as `(file, declaration)` pairs.
 Iterable<(String, String)> _declarations(Map<String, Object?> snapshot) => [
@@ -467,10 +710,10 @@ Future<GateResult> quick(
   String? requireNewTest,
   Set<String> allowRemoved = const {},
 }) async {
+  final changes = await Git(ws).changesSince(since);
   final dirs = {
-    for (final c in await Git(ws).changesSince(since))
-      ?Workspace.owningPackage(c.path),
-  }.where((d) => d != 'tool/agentctl').toList()..sort();
+    for (final c in changes) ?Workspace.owningPackage(c.path),
+  }.toList()..sort();
   final details = <String, Object?>{};
   final drift = snapshotRegressions(
     await snapshotAt(ws, since, dirs),
@@ -488,7 +731,7 @@ Future<GateResult> quick(
   final problems = [
     if (drift.isNotEmpty) 'tests removed or weakened',
     if (missingTest) 'no test was added for the fix',
-    ...await _analyzeAndTest(ws, dirs, details),
+    ...await _analyzeAndTest(ws, dirs, details, changes),
   ];
   return GateResult(
     'quick',

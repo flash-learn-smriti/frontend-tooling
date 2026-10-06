@@ -112,4 +112,78 @@ void main() {
     expect(r.summary, contains('100%'));
     expect(r.data['packages_run'], 4);
   });
+
+  group('tool/agentctl', () {
+    test('the chain gate runs analyze and the full dart test in tool/agentctl '
+        'when the chain changed it (A21)', () async {
+      g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
+
+      final r = await workspaceGate(g.ws, 'chain-gate', base);
+
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(g.shell.analyzed, ['tool/agentctl']);
+      expect(g.shell.dartTests.map((c) => c.package), ['tool/agentctl']);
+      final call = g.shell.dartTests.single;
+      expect(call.args, ['test', '--reporter', 'json']);
+      expect(call.env, {'CI': 'false'});
+      expect(r.data['packages_run'], 5);
+      expect(
+        g.shell.others.where((c) => c.$1 == 'dart' && c.$2.first == 'analyze'),
+        isEmpty,
+      );
+    });
+
+    test('the chain gate skips tool/agentctl when the chain did not change '
+        'it (A21)', () async {
+      g.write('packages/demo/lib/demo.dart', _demo);
+      g.shell.lcov['packages/demo'] = _demoLcov;
+
+      await workspaceGate(g.ws, 'chain-gate', base);
+
+      expect(g.shell.analyzed, isEmpty);
+      expect(g.shell.dartTests, isEmpty);
+    });
+
+    test('an agentctl failure under the flag is reported under its package '
+        'for the fixer (A21)', () async {
+      g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
+      g.shell.failing['tool/agentctl'] = ['agentctl adds'];
+
+      final r = await workspaceGate(g.ws, 'chain-gate', base);
+
+      expect(r.ok, isFalse);
+      expect(r.data['checks'], containsPair('test', false));
+      expect(r.data['failing_packages'], {
+        'tool/agentctl': ['agentctl adds'],
+      });
+
+      g.shell.failing.clear();
+      g.shell.analyzeFails.add('tool/agentctl');
+      final lint = await workspaceGate(g.ws, 'chain-gate', base);
+
+      expect(lint.ok, isFalse);
+      expect(lint.data['failing_packages'], {'tool/agentctl': <String>[]});
+      expect(
+        g.shell.dartTests,
+        hasLength(1),
+        reason: 'no test run after a lint',
+      );
+      expect(lint.details['test'], contains('dart analyze --fatal-infos'));
+    });
+
+    test('an agentctl failure without the flag halts the chain (A21)', () {
+      const failing = {
+        'tool/agentctl': ['agentctl adds'],
+        'packages/core': ['core adds'],
+      };
+
+      expect(humanOnlyFailures(failing, selfHosting: false), ['tool/agentctl']);
+      expect(humanOnlyFailures(failing, selfHosting: true), isEmpty);
+      expect(
+        humanOnlyFailures({'packages/core': <String>[]}, selfHosting: false),
+        isEmpty,
+      );
+      expect(humanOnlyFailures(null, selfHosting: false), isEmpty);
+    });
+  });
 }

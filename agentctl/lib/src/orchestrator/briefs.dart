@@ -223,7 +223,8 @@ typedef StepBrief = ({String text, List<String> inlined});
 /// edit (the tool needs a `Read` before an `Edit`). So the step file, whole
 /// `read:` entries and linked notes (all under `docs/`) and, for the
 /// implementer, the frozen tests; never a section, nor the test-writer's own
-/// files.
+/// files. Under self hosting a `tool/agentctl` entry is not one of them: the
+/// agent edits it, so it must `Read` it itself.
 StepBrief stepContext(
   Workspace ws,
   Plan plan,
@@ -245,17 +246,22 @@ StepBrief stepContext(
   }
 
   // Docs, tooling and the plan are read-only for every agent.
-  if (isProtectedPath(step.path)) whole(step.path);
+  if (isProtectedPath(step.path, selfHosting: plan.selfHosting)) {
+    whole(step.path);
+  }
   final notes = [
     for (final name in linkedNotes(stepText, plan.topic))
       '${plan.dir}/notes/$name.md',
   ];
   for (final note in notes) {
-    if (ws.exists(note) && isProtectedPath(note)) whole(note);
+    if (ws.exists(note) &&
+        isProtectedPath(note, selfHosting: plan.selfHosting)) {
+      whole(note);
+    }
   }
   for (final entry in step.read) {
     if (!entry.contains('#') &&
-        isProtectedPath(entry) &&
+        isProtectedPath(entry, selfHosting: plan.selfHosting) &&
         readEntry(ws, entry) != null) {
       whole(entry);
     }
@@ -340,8 +346,14 @@ const briefFrameChars = 3000;
 /// The implementer brief of [step] in tokens (characters / 4), with
 /// [plannedCaseChars] per case of a test file that doesn't exist yet: what
 /// `plan-check` holds against `Budgets.briefTokens`.
-int briefTokens(Workspace ws, Plan plan, Step step) {
-  final context = stepContext(ws, plan, step, role('implementer')).text.length;
+int briefTokens(Workspace ws, Plan plan, Step step, {Budgets? budgets}) {
+  final context = stepContext(
+    ws,
+    plan,
+    step,
+    role('implementer'),
+    budgets: budgets,
+  ).text.length;
   final unwritten = [
     for (final t in step.tests)
       if (!ws.exists(t.file)) t.cases.length * plannedCaseChars,
@@ -352,8 +364,19 @@ int briefTokens(Workspace ws, Plan plan, Step step) {
 /// The test-writer brief of [step] in tokens (characters / 4): what
 /// `plan-check` holds against `Budgets.briefTokens` beside the implementer's.
 /// It carries the exemplar and the harness section instead of the frozen tests.
-int testWriterBriefTokens(Workspace ws, Plan plan, Step step) =>
-    (stepContext(ws, plan, step, role('test-writer')).text.length +
+int testWriterBriefTokens(
+  Workspace ws,
+  Plan plan,
+  Step step, {
+  Budgets? budgets,
+}) =>
+    (stepContext(
+          ws,
+          plan,
+          step,
+          role('test-writer'),
+          budgets: budgets,
+        ).text.length +
         briefFrameChars) ~/
     4;
 

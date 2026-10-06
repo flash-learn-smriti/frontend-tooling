@@ -2,7 +2,8 @@
 # Runs a command in the gate sandbox (bubblewrap): the worktree read-write except the
 # workflow's own files and .git, its git dir and the pub cache read-only, the Flutter SDK
 # behind a throw-away overlay, no network, /home and the user's sockets hidden, and a
-# minimal environment.
+# minimal environment. Under self hosting (AGENT_SELF_HOSTING=1) tool/agentctl is
+# read-write too, bar its analysis_options.yaml.
 # Gates and hooks execute agent-written code (tests, build hooks), so nothing they run may
 # reach outside the worktree or change what the orchestrator runs next.
 #
@@ -20,22 +21,34 @@ args=(
   --die-with-parent --new-session
   --unshare-net --unshare-ipc --unshare-pid --unshare-uts
   --ro-bind / / --dev /dev --proc /proc --tmpfs /tmp
-  # Other trees the gates never need. Every --tmpfs comes before the binds below that
-  # re-add what lives under it: the worktree, the git dir, the SDK and the caches.
-  --tmpfs /home --tmpfs /mnt --tmpfs /media --tmpfs /srv
   # Path sockets ignore --unshare-net: hide /run whole (D-Bus, systemd --user, docker,
   # podman, libvirt, screen). The binds below re-add anything the gates need, even
   # a worktree under /run/media.
   --tmpfs /run
 )
+# Other trees the gates never need. Every --tmpfs comes before the binds below that
+# re-add what lives under it: the worktree, the git dir, the SDK and the caches. Only
+# those that exist: bwrap can't create a mountpoint under the read-only root.
+for d in /home /mnt /media /srv; do
+  [[ -d "$d" ]] && args+=(--tmpfs "$d")
+done
 case "$HOME" in /home/*) ;; *) args+=(--tmpfs "$HOME") ;; esac
 args+=(--bind "$WT" "$WT")
 # Read-only: the orchestrator executes or trusts these outside any sandbox.
 # Keep in step with protectedPaths in orchestrator/agent_settings.dart (plus .git).
+# bwrap can't mount on a symlink (CLAUDE.md -> AGENTS.md); its target is listed too.
 protected=(tool .claude .github docs justfile CLAUDE.md AGENTS.md melos.yaml analysis_options.yaml pubspec.yaml .git)
 for rel in "${protected[@]}"; do
-  if [[ -e "$WT/$rel" ]]; then args+=(--ro-bind "$WT/$rel" "$WT/$rel"); fi
+  if [[ -e "$WT/$rel" && ! -L "$WT/$rel" ]]; then args+=(--ro-bind "$WT/$rel" "$WT/$rel"); fi
 done
+# Self hosting: a gate formats, fixes, generates and tests agentctl itself. Only
+# tool/agentctl opens up, never tool; its analyzer config stays read-only.
+if [[ "${AGENT_SELF_HOSTING:-}" == 1 && -d "$WT/tool/agentctl" ]]; then
+  args+=(--bind "$WT/tool/agentctl" "$WT/tool/agentctl")
+  if [[ -e "$WT/tool/agentctl/analysis_options.yaml" ]]; then
+    args+=(--ro-bind "$WT/tool/agentctl/analysis_options.yaml" "$WT/tool/agentctl/analysis_options.yaml")
+  fi
+fi
 # tool/agentctl is a workspace member: a workspace test run writes its build output.
 if [[ -d "$WT/tool/agentctl" ]]; then
   for d in "$WT/tool/agentctl/.dart_tool" "$WT/tool/agentctl/build"; do
@@ -75,7 +88,7 @@ args+=(
   --setenv PUB_CACHE "$HOME/.pub-cache"
   --chdir "$PWD"
 )
-for v in AGENT_TOPIC AGENT_CHAIN AGENT_STEP AGENT_ROLE AGENT_CACHE_DIR ENV; do
+for v in AGENT_TOPIC AGENT_CHAIN AGENT_STEP AGENT_ROLE AGENT_CACHE_DIR AGENT_SELF_HOSTING ENV; do
   if [[ -n "${!v:-}" ]]; then args+=(--setenv "$v" "${!v}"); fi
 done
 

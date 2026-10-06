@@ -250,4 +250,130 @@ void main() {
       expect(calls('flutter', 'test'), isEmpty);
     });
   });
+  group('polish --then-verify in tool/agentctl', () {
+    late Fixture f;
+    late RecordingShell shell;
+    late StepContext ctx;
+
+    Future<void> setUpPackage({required bool flutter}) async {
+      f = await Fixture.create();
+      final dir = flutter ? 'packages/demo' : 'tool/agentctl';
+      if (!flutter) {
+        f.write(
+          'tool/agentctl/pubspec.yaml',
+          'name: agentctl\nversion: 0.1.0\ndev_dependencies:\n  test: any\n',
+        );
+        f.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
+        f.write('tool/agentctl/test/named_test.dart', '// named\n');
+        f.write('tool/agentctl/test/untouched_test.dart', '// untouched\n');
+        f.write('tool/agentctl/test/touched_test.dart', '// touched\n');
+      } else {
+        f.write('packages/demo/test/touched_test.dart', '// touched\n');
+        f.write('packages/demo/test/untouched_test.dart', '// untouched\n');
+      }
+      f.write(
+        'docs/specs/topic/chains/01-first/01-03-c.md',
+        stepFile2(
+          id: '01-03',
+          fields: {
+            'packages': '[$dir]',
+            'files': '[$dir/lib/${flutter ? 'demo' : 'a'}.dart]',
+            'tests': '\n  - file: $dir/test/named_test.dart\n    cases: ["x"]',
+          },
+        ),
+      );
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'base']);
+      f.write('$dir/test/touched_test.dart', '// touched, changed\n');
+      shell = RecordingShell(passThrough: (exe, _) => exe == 'git');
+      ctx = await StepContext.load(
+        Workspace(f.dir.path, shell),
+        'topic',
+        '01-03',
+      );
+    }
+
+    tearDown(() => f.dispose());
+
+    Iterable<List<String>> runs(String exe) => [
+      for (final (e, a) in shell.calls)
+        if (e == exe && a.isNotEmpty && a.first == 'test') a,
+    ];
+
+    test('polish verify in tool/agentctl runs only the named and touched '
+        'test files (A19)', () async {
+      await setUpPackage(flutter: false);
+      final r = await polish(ctx, thenVerify: true);
+
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(shell.calls.where((c) => c.$1 == 'flutter'), isEmpty);
+      final run = runs('dart').single;
+      expect(run.sublist(run.indexOf('60s') + 1), [
+        'test/named_test.dart',
+        'test/touched_test.dart',
+      ]);
+      expect(
+        shell.cwds[shell.calls.indexWhere((c) => c.$2.first == 'test')],
+        endsWith('tool/agentctl'),
+      );
+    });
+
+    test(
+      'polish verify in tool/agentctl fails on an analyzer info (A19)',
+      () async {
+        await setUpPackage(flutter: false);
+        shell.on(
+          (e, a) => e == 'dart' && a.first == 'analyze',
+          ProcResult(
+            0,
+            'INFO|LINT|PREFER_FINAL_LOCALS|${f.dir.path}/tool/agentctl/lib/'
+                'a.dart|4|12|3|Local variables should be final.',
+            '',
+          ),
+        );
+
+        final r = await polish(ctx, thenVerify: true);
+
+        expect(r.ok, isFalse);
+        expect(r.summary, contains('1 analyzer diagnostic'));
+        expect(runs('dart'), isEmpty);
+      },
+    );
+
+    test('(guard) polish verify in a Flutter package still runs the whole '
+        'package (A28)', () async {
+      await setUpPackage(flutter: true);
+
+      final r = await polish(ctx, thenVerify: true);
+
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(runs('flutter').single, [
+        'test',
+        '--no-pub',
+        '--reporter',
+        'json',
+        '--timeout',
+        '60s',
+      ]);
+      expect(
+        shell.calls.where(
+          (c) => c.$2.contains('tool/check_import_boundaries.sh'),
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('polish skips the import-boundary script for tool/agentctl', () async {
+      await setUpPackage(flutter: false);
+
+      await polish(ctx, thenVerify: true);
+
+      expect(
+        shell.calls.where(
+          (c) => c.$2.contains('tool/check_import_boundaries.sh'),
+        ),
+        isEmpty,
+      );
+    });
+  });
 }

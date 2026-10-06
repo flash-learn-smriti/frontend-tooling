@@ -41,7 +41,8 @@ const envGenerated = 'packages/core/lib/src/config/env/env.g.dart';
 
 /// Creates `<repo>-wk-<topic>` on `feat-<topic>` from `origin/dev`, moves the
 /// spec in, gives it the main checkout's `.env.dev` and TLS certificate
-/// ([copyLocalEnv]), resolves dependencies and runs codegen.
+/// ([copyLocalEnv]), resolves dependencies and runs codegen. [selfHosting]
+/// writes `self_hosting: true` into the new requirements.md.
 Future<GateResult> featureStart(
   Workspace ws,
   String topic,
@@ -51,6 +52,7 @@ Future<GateResult> featureStart(
   GitHub? gh,
   Board? board,
   bool force = false,
+  bool selfHosting = false,
 }) async {
   if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(topic)) {
     throw GateError('TOPIC must be snake_case, e.g. browse_page');
@@ -129,6 +131,13 @@ Future<GateResult> featureStart(
           wtWs.read(path),
           await readStartInfo(gh, issueNumber, forcedPast: forcedPast),
         ),
+      );
+    }
+    if (selfHosting) {
+      final path = '$spec/requirements.md';
+      wtWs.write(
+        path,
+        setFrontmatterValue(wtWs.read(path), 'self_hosting', 'true'),
       );
     }
     await wtRepo.commit(
@@ -309,6 +318,7 @@ Future<GateResult> publishPlan(
   Say say, {
   Board? board,
   AgentctlConfig? config,
+  String Function(String rel)? read,
 }) async {
   final plan = Plan.load(ws, topic);
   final issues = planIssues(ws, plan);
@@ -321,7 +331,7 @@ Future<GateResult> publishPlan(
     );
   }
   await board?.ensureReady();
-  final repo = Repo(ws);
+  final repo = Repo(ws, read: read);
   final branch = featureBranch(topic);
   if (await repo.git.branch() != branch) {
     throw GateError('publish-plan runs on $branch in the feature worktree');
@@ -376,7 +386,7 @@ Future<GateResult> publishPlan(
     await gh.ensureLabel(e.key, e.value.$1, e.value.$2);
   }
 
-  final templates = Templates(ws);
+  final templates = Templates(ws, read: read);
   final links = _Links(
     await repo.git.out(['remote', 'get-url', 'origin']),
     branch,
@@ -388,7 +398,7 @@ Future<GateResult> publishPlan(
   for (final (i, c) in plan.chains.indexed) {
     var issue = await gh.findIssue(chainIssueTitle(topic, c.tag, ''));
     if (issue == null) {
-      issue = await createChainIssue(ws, plan, c, gh, feature);
+      issue = await createChainIssue(ws, plan, c, gh, feature, read: read);
       say('✔ issue ${issue.url}');
     }
     for (final line in await syncChain(
@@ -462,15 +472,16 @@ Future<Issue> createChainIssue(
   Plan plan,
   Chain chain,
   GitHub gh,
-  int feature,
-) async {
+  int feature, {
+  String Function(String rel)? read,
+}) async {
   final links = _Links(
     await Repo(ws).git.out(['remote', 'get-url', 'origin']),
     featureBranch(plan.topic),
   );
   return gh.createIssue(
     title: chainIssueTitle(plan.topic, chain.tag, titleOfChain(chain)),
-    body: Templates(ws).render('chain-issue', {
+    body: Templates(ws, read: read).render('chain-issue', {
       'chain': chain.tag,
       'topic': plan.topic,
       'issue': '$feature',
@@ -732,8 +743,12 @@ Future<GateResult> featureFinish(
       'the branch you keep docs on.',
     );
   }
+  if (Directory(stateDir.trustedDir).existsSync()) {
+    await ws.git(['worktree', 'remove', '--force', stateDir.trustedDir]);
+  }
   final stateFolder = Directory(stateDir.dir);
   if (stateFolder.existsSync()) stateFolder.deleteSync(recursive: true);
+  await ws.git(['worktree', 'prune']);
   return GateResult('feature-finish', ok: true, summary: '$topic finished');
 }
 

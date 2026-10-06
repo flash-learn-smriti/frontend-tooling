@@ -5,6 +5,8 @@ import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:path/path.dart' as p;
 
+import '_fixture.dart';
+
 /// A `flutter test` call the [GateShell] saw.
 class FlutterCall {
   FlutterCall(this.package, this.args, this.env);
@@ -30,6 +32,14 @@ class GateShell implements Shell {
   /// Package dir → the `lcov.info` a `--coverage` run writes there.
   final lcov = <String, String>{};
   final flutter = <FlutterCall>[];
+
+  /// The `dart test` runs of a package without the Flutter SDK.
+  final dartTests = <FlutterCall>[];
+
+  /// The package dirs `dart analyze --fatal-infos` ran in, and the ones where
+  /// it reports a problem.
+  final analyzed = <String>[];
+  final analyzeFails = <String>{};
   final others = <(String, List<String>)>[];
 
   List<String> get packagesRun => [for (final c in flutter) c.package];
@@ -49,12 +59,19 @@ class GateShell implements Shell {
     if (executable == 'git') {
       return const IoShell().runWithEnv(executable, args, cwd: cwd, env: env);
     }
-    if (executable != 'flutter') {
+    final dir = p.relative(cwd ?? root, from: root).replaceAll(r'\', '/');
+    if (executable == 'dart' && args.first == 'analyze') {
+      analyzed.add(dir);
+      return analyzeFails.contains(dir)
+          ? const ProcResult(1, 'info - lint - lib/a.dart', '')
+          : const ProcResult(0, '', '');
+    }
+    final isDartTest = executable == 'dart' && args.first == 'test';
+    if (executable != 'flutter' && !isDartTest) {
       others.add((executable, args));
       return const ProcResult(0, '', '');
     }
-    final dir = p.relative(cwd ?? root, from: root).replaceAll(r'\', '/');
-    flutter.add(FlutterCall(dir, args, env));
+    (isDartTest ? dartTests : flutter).add(FlutterCall(dir, args, env));
     if (args.contains('--coverage') && lcov.containsKey(dir)) {
       File(p.join(root, dir, 'coverage', 'lcov.info'))
         ..parent.createSync(recursive: true)
@@ -117,6 +134,8 @@ class GateWorkspace {
     await g.git(['init', '-q', '-b', 'main']);
     await g.git(['config', 'user.email', 't@t']);
     await g.git(['config', 'user.name', 'Tester']);
+    // A developer's git config must not change what the diff parsers read.
+    await g.git(['config', 'diff.mnemonicprefix', 'true']);
     await g.commit('base');
     return g;
   }
@@ -136,7 +155,8 @@ class GateWorkspace {
     write(
       '$dir/$name/pubspec.yaml',
       'name: $name\n'
-          '${deps.isEmpty ? '' : 'dependencies:\n${deps.map((d) => '  $d: any\n').join()}'}',
+          '${deps.isEmpty ? '' : 'dependencies:\n${deps.map((d) => '  $d: any\n').join()}'}'
+          '$flutterPackageDeps',
     );
     write('$dir/$name/lib/$name.dart', 'int $name() => 1;\n');
     if (tests) write('$dir/$name/test/${name}_test.dart', '// $name\n');

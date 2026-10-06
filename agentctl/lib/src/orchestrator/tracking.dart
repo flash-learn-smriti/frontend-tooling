@@ -235,8 +235,9 @@ Future<void> refreshFeaturePrChains(
   Workspace ws,
   Plan plan,
   GitHub gh,
-  int? featureIssue,
-) async {
+  int? featureIssue, {
+  String Function(String rel)? read,
+}) async {
   final feature = await gh.findPr(head: featureBranch(plan.topic), base: 'dev');
   if (feature == null) return;
   final lines = <String>[];
@@ -256,7 +257,7 @@ Future<void> refreshFeaturePrChains(
   }
   final body = renderFeaturePr(
     ws,
-    Templates(ws),
+    Templates(ws, read: read),
     plan.topic,
     featureIssue,
     lines.join('\n'),
@@ -276,6 +277,7 @@ Future<GateResult> ghSync(
   void Function(String line) say, {
   Board? board,
   AgentctlConfig? config,
+  String Function(String rel)? read,
 }) async {
   final plan = Plan.load(ws, topic);
   final feature =
@@ -284,7 +286,7 @@ Future<GateResult> ghSync(
         '${plan.requirements} has no GitHub issue — fill the **GitHub issue** cell',
       ));
   await board?.ensureReady();
-  final repo = Repo(ws);
+  final repo = Repo(ws, read: read);
   await repo.fetch();
   final (slots, priority) = await chainFields(board, plan, feature, config);
   final lines = <String>[];
@@ -297,7 +299,7 @@ Future<GateResult> ghSync(
   for (final (i, c) in plan.chains.indexed) {
     var found = await gh.findIssue(chainIssueTitle(topic, c.tag, ''));
     if (found == null) {
-      found = await createChainIssue(ws, plan, c, gh, feature);
+      found = await createChainIssue(ws, plan, c, gh, feature, read: read);
       report('chain ${c.tag}: created #${found.number}');
     }
     final issue = await gh.issue(found.number);
@@ -323,7 +325,7 @@ Future<GateResult> ghSync(
     blocker = issue.number;
   }
 
-  await refreshFeaturePrChains(ws, plan, gh, feature);
+  await refreshFeaturePrChains(ws, plan, gh, feature, read: read);
   final pr = await gh.findPr(head: featureBranch(topic), base: 'dev');
   if (pr != null) {
     if (await linkPr(gh, pr, feature)) report('${pr.url} linked to #$feature');

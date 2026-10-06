@@ -15,9 +15,12 @@ Future<GateResult> green(StepContext ctx) async {
   final problems = <String>[];
   final details = <String, Object?>{};
 
-  // Tests are frozen once red is committed; a tdd:none step may only delete.
+  // Tests are frozen once red is committed; a tdd:none step may only delete;
+  // a tdd:refactor step may edit them (its check judges the case names).
   final List<String> testEdits;
-  if (step.tdd == 'none') {
+  if (step.tdd == 'refactor') {
+    testEdits = const [];
+  } else if (step.tdd == 'none') {
     testEdits = [
       for (final c in await ctx.git.uncommitted())
         if (c.isTest && c.status != 'D') c.toString(),

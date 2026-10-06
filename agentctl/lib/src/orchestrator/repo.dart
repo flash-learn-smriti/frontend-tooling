@@ -5,7 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../dart_source.dart' show isGenerated;
 import '../git.dart';
-import '../protected_paths.dart' show protectedPaths;
+import '../protected_paths.dart' show isProtectedPath, protectedPaths;
 import '../result.dart';
 import '../workspace.dart';
 import 'retry.dart';
@@ -112,11 +112,18 @@ class CommitScope {
 class Repo {
   /// [fetch] and [push] retry an outage under [retry] (30 minutes, real
   /// sleeps, unless given). [log] and [record] get a line and a ledger record
-  /// for every file [commit] restores.
-  Repo(this.ws, {this.secrets, InfraRetry? retry, this.log, this.record})
-    : git = Git(ws),
-      templates = Templates(ws),
-      _retry = retry ?? InfraRetry();
+  /// for every file [commit] restores. Templates, `commit.md` included, are
+  /// read through [read] when given.
+  Repo(
+    this.ws, {
+    this.secrets,
+    InfraRetry? retry,
+    this.log,
+    this.record,
+    String Function(String rel)? read,
+  }) : git = Git(ws),
+       templates = Templates(ws, read: read),
+       _retry = retry ?? InfraRetry();
 
   final Workspace ws;
   final Git git;
@@ -180,8 +187,10 @@ class Repo {
   /// Protected paths ([protectedPaths]) that differ from HEAD, as `XY path`
   /// lines, plus `.git` once it no longer leads to the pinned git dir. Gates
   /// and agents can't write them, so any entry is an escape attempt or a
-  /// human's edit; either way a human must look before anything runs.
-  Future<List<String>> protectedChanges() async {
+  /// human's edit; either way a human must look before anything runs. With
+  /// [selfHosting] a change inside `tool/agentctl` is not one (see
+  /// [isProtectedPath]).
+  Future<List<String>> protectedChanges({bool selfHosting = false}) async {
     final r = await ws.git([
       'status',
       '--porcelain=v1',
@@ -196,8 +205,13 @@ class Repo {
     for (var i = 0; i < entries.length; i++) {
       final e = entries[i];
       if (e.length < 4) continue;
-      changed.add(e.trim());
-      if (e[0] == 'R' || e[0] == 'C') i++;
+      final moved = e[0] == 'R' || e[0] == 'C';
+      final from = moved && i + 1 < entries.length ? entries[i + 1] : null;
+      if (moved) i++;
+      if (isProtectedPath(e.substring(3), selfHosting: selfHosting) ||
+          (from != null && isProtectedPath(from, selfHosting: selfHosting))) {
+        changed.add(e.trim());
+      }
     }
     if (ws.gitDir != null && gitDirOf(ws.root) != ws.gitDir) {
       changed.add('.git');
@@ -297,14 +311,11 @@ class Repo {
         ...{for (final c in changes) c.path},
       ]);
     }
-    final message = Templates.fill(
-      ws.read('tool/agentctl/templates/commit.md'),
-      {
-        'subject': subject,
-        'body': body,
-        'trailers': '${renderTrailers(trailers)}\n$trailer',
-      },
-    ).replaceAll('_none_\n\n', '');
+    final message = Templates.fill(templates.source('commit'), {
+      'subject': subject,
+      'body': body,
+      'trailers': '${renderTrailers(trailers)}\n$trailer',
+    }).replaceAll('_none_\n\n', '');
     await git.out([
       'commit',
       '--no-verify',

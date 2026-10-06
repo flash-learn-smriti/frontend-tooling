@@ -209,7 +209,14 @@ Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
   final failing = <String>[];
   final details = <String, Object?>{};
   for (final dir in dirs) {
-    final run = await runFlutterTests(ctx.ws, dir, const []);
+    // ponytail: a package without the Flutter SDK runs its named and touched
+    // tests only; agentctl's whole suite takes minutes and belongs to the
+    // chain gate.
+    final files = usesFlutter(ctx.ws, dir)
+        ? const <String>[]
+        : await ctx.touchedTests(dir);
+    if (!usesFlutter(ctx.ws, dir) && files.isEmpty) continue;
+    final run = await runFlutterTests(ctx.ws, dir, files);
     if (!run.allPassed) {
       failing.addAll(
         run.compiled
@@ -285,10 +292,19 @@ class LintResult {
   bool get clean => diagnostics.isEmpty && boundaries.isEmpty;
 }
 
-Future<LintResult> _lint(StepContext ctx) async => LintResult(
-  await analyze(ctx.ws, ctx.packageDirs),
-  await importBoundaryViolations(ctx.ws, ctx.packageDirs),
-);
+/// The import-boundary script knows `packages/` and `apps/` only (D15).
+bool _hasBoundaries(String dir) =>
+    dir.startsWith('packages/') || dir.startsWith('apps/');
+
+Future<LintResult> _lint(StepContext ctx) async {
+  final bounded = ctx.packageDirs.where(_hasBoundaries).toList();
+  return LintResult(
+    await analyze(ctx.ws, ctx.packageDirs),
+    bounded.isEmpty
+        ? const []
+        : await importBoundaryViolations(ctx.ws, bounded),
+  );
+}
 
 GateResult _lintVerdict(String gate, List<String> prior, LintResult lint) {
   final problems = [

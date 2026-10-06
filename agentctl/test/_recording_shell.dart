@@ -15,6 +15,9 @@ class RecordingShell implements Shell {
   /// The env each call in [calls] added, in the same order.
   final envs = <Map<String, String>>[];
 
+  /// The working directory each call in [calls] asked for, in the same order.
+  final cwds = <String?>[];
+
   /// The timeout each call in [calls] asked for, in the same order.
   final timeouts = <Duration?>[];
 
@@ -62,6 +65,7 @@ class RecordingShell implements Shell {
     }
     calls.add((executable, args));
     envs.add(env);
+    cwds.add(cwd);
     timeouts.add(timeout);
     inputs.add(_inputOf(args));
     for (final (matches, reply) in _replies) {

@@ -31,11 +31,13 @@ import 'src/orchestrator/locks.dart';
 import 'src/orchestrator/milestones.dart';
 import 'src/orchestrator/paths.dart';
 import 'src/orchestrator/retry.dart';
+import 'src/orchestrator/run_chain.dart' show ChainRun;
 import 'src/orchestrator/roles.dart';
 import 'src/orchestrator/sdk_manifest.dart';
 import 'src/orchestrator/stack.dart';
 import 'src/orchestrator/status.dart';
 import 'src/orchestrator/tracking.dart';
+import 'src/orchestrator/trusted_root.dart';
 import 'src/result.dart';
 import 'src/shell.dart';
 import 'src/step_context.dart';
@@ -47,7 +49,9 @@ agentctl <command> [args]
 
 Feature lifecycle (docs/workflow/agentic_workflow.md):
   publish-milestone <slug>           commit docs/milestones/<slug>.md to dev, then milestone, issues, board (main checkout)
-  feature-start <topic> [issue] [--force]  worktree ../<repo>-wk-<topic> on feat-<topic> from dev
+  feature-start <topic> [issue] [--force] [--self-hosting]
+                                     worktree ../<repo>-wk-<topic> on feat-<topic> from dev;
+                                     --self-hosting: its agents may change tool/agentctl
   publish-plan <topic>               commit the plan, chain sub-issues, draft feature PR
   run-chain <topic> <NN> [--retry] [--override=<CC-SS>/<gate> --reason=<text>]
                                      one autonomous chain run (resumes where it stopped; --retry: run although nothing
@@ -73,7 +77,8 @@ Gates (print one JSON object; exit 0 pass, 1 fail, 2 error):
   snap <topic> <step>                render the step's declared goldens; stable, none undeclared
   polish <topic> <step> [--verify | --then-verify]
                                      format + fix + analyze (verify: test invariants; then-verify: both in one run)
-  check <topic> <step>               cases present, in scope, no forbid:, goldens declared, tests intact
+  check <topic> <step> [--config=<path>]
+                                     cases present, in scope, no forbid:, goldens declared, tests intact
   chain-gate <topic> <NN> --base=<sha> [--no-cache]
                                      workspace green + ≥90 % diff coverage since base; a package that passed on the same inputs is not re-run (AGENT_CACHE_DIR) unless --no-cache
   quick <topic> --since=<sha> [--require-new-test=<package dir>] [--allow-removed=<json file>]
@@ -125,9 +130,14 @@ Future<int> run(List<String> argv) async {
     final GateResult result;
     String topic = args.isEmpty ? '_' : args.first;
     String name = command;
+    // Under self hosting these read config.yaml and the templates from the
+    // trusted root.
+    final ConfigReader? agentctlRead = _topicCommands.contains(command)
+        ? (await topicRoot(ws, arg(0, 'topic'))).read
+        : null;
     // Lazy: a bad `budgets:` only matters to a command that talks to GitHub.
     late final retry = InfraRetry(
-      budget: Budgets.load(ws).infraRetry,
+      budget: Budgets.load(ws, read: agentctlRead).infraRetry,
       log: say,
     );
     GitHub gh() => GhCli(ws.shell, ws.root, retry: retry);
@@ -182,7 +192,7 @@ Future<int> run(List<String> argv) async {
         );
       case 'feature-run':
         arg(0, 'topic');
-        final runConfig = AgentctlConfig.load(ws);
+        final runConfig = AgentctlConfig.load(ws, read: agentctlRead);
         return await featureRun(
           ws,
           topic,
@@ -197,7 +207,7 @@ Future<int> run(List<String> argv) async {
       case 'restack':
         await requireTools(ws);
         arg(0, 'topic');
-        final restackConfig = AgentctlConfig.load(ws);
+        final restackConfig = AgentctlConfig.load(ws, read: agentctlRead);
         final List<String> lines;
         final restackLock = _lockTopic(topic);
         try {
@@ -220,7 +230,7 @@ Future<int> run(List<String> argv) async {
         );
       case 'gh-sync':
         await requireTools(ws);
-        final syncConfig = AgentctlConfig.load(ws);
+        final syncConfig = AgentctlConfig.load(ws, read: agentctlRead);
         result = await ghSync(
           ws,
           arg(0, 'topic'),
@@ -230,6 +240,7 @@ Future<int> run(List<String> argv) async {
               ? null
               : GhBoard(ws.shell, ws.root, syncConfig.board, retry: retry),
           config: syncConfig,
+          read: agentctlRead,
         );
       case 'publish-milestone':
         await requireTools(ws);
@@ -263,10 +274,11 @@ Future<int> run(List<String> argv) async {
               ? null
               : GhBoard(ws.shell, ws.root, startConfig.board, retry: retry),
           force: flags.contains('--force'),
+          selfHosting: flags.contains('--self-hosting'),
         );
       case 'publish-plan':
         await requireTools(ws);
-        final planConfig = AgentctlConfig.load(ws);
+        final planConfig = AgentctlConfig.load(ws, read: agentctlRead);
         result = await publishPlan(
           ws,
           arg(0, 'topic'),
@@ -276,6 +288,7 @@ Future<int> run(List<String> argv) async {
               ? null
               : GhBoard(ws.shell, ws.root, planConfig.board, retry: retry),
           config: planConfig,
+          read: agentctlRead,
         );
       case 'rollback':
         await requireTools(ws);
@@ -294,7 +307,7 @@ Future<int> run(List<String> argv) async {
         }
       case 'feature-finish':
         await requireTools(ws);
-        final finishConfig = AgentctlConfig.load(ws);
+        final finishConfig = AgentctlConfig.load(ws, read: agentctlRead);
         final finishLock = _lockTopic(arg(0, 'topic'));
         try {
           result = await featureFinish(
@@ -328,7 +341,11 @@ Future<int> run(List<String> argv) async {
         );
       case 'check':
         name = '${arg(1, 'step')}-check';
-        result = await check(await step());
+        result = await check(
+          await step(),
+          configPath: optionalFlag('config'),
+          selfHosting: Platform.environment['AGENT_SELF_HOSTING'] == '1',
+        );
       case 'chain-gate':
         name = 'chain-gate-${arg(1, 'chain')}';
         final cacheDir = Platform.environment['AGENT_CACHE_DIR'];
@@ -389,7 +406,10 @@ Future<int> run(List<String> argv) async {
       case 'gen':
         result = await generate(ws, arg(0, 'package'));
       case 'deps':
-        result = await deps(ws);
+        result = await deps(
+          ws,
+          selfHosting: Platform.environment['AGENT_SELF_HOSTING'] == '1',
+        );
       case 'docs-check':
         result = await docsCheck(ws);
       case 'motion-check':
@@ -410,6 +430,9 @@ Future<int> run(List<String> argv) async {
         : null;
     stdout.writeln(jsonEncode(result.toJson(report: report)));
     return result.ok ? 0 : 1;
+  } on RestartNeeded catch (e) {
+    stderr.writeln('${e.reason}; restarting from the trusted root');
+    return ChainRun.restartCode;
   } on GateError catch (e) {
     stdout.writeln(
       jsonEncode({'gate': command, 'ok': false, 'error': e.message}),
@@ -417,6 +440,17 @@ Future<int> run(List<String> argv) async {
     return 2;
   }
 }
+
+/// Commands about one topic that talk to GitHub; `just` runs them through
+/// `tool/agentctl_trusted.sh`.
+const _topicCommands = {
+  'feature-run',
+  'restack',
+  'gh-sync',
+  'publish-plan',
+  'rollback',
+  'feature-finish',
+};
 
 /// A chain run on [topic] must not overlap a restack, rollback or finish.
 RunLock _lockTopic(String topic) =>

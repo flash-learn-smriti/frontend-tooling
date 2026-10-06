@@ -1,3 +1,5 @@
+import 'dart:io' show PathNotFoundException;
+
 import 'package:yaml/yaml.dart';
 
 import 'orchestrator/roles.dart' as defs;
@@ -7,6 +9,20 @@ import 'workspace.dart';
 enum BoardStatus { backlog, draft, ready, inProgress, inReview, done }
 
 const _configPath = 'tool/agentctl/config.yaml';
+
+/// Reads a repository-relative file: a run under self hosting passes the
+/// trusted root's, so no loader sees a `config.yaml` an agent wrote.
+typedef ConfigReader = String Function(String rel);
+
+/// The text of `config.yaml`, from [read] or the worktree; null when absent.
+String? _configText(Workspace ws, ConfigReader? read) {
+  if (read == null) return ws.exists(_configPath) ? ws.read(_configPath) : null;
+  try {
+    return read(_configPath);
+  } on PathNotFoundException {
+    return null;
+  }
+}
 
 const _statusKeys = {
   'backlog': BoardStatus.backlog,
@@ -53,9 +69,10 @@ class AgentctlConfig {
   final int stepsPerDay;
 
   /// Null when `tool/agentctl/config.yaml` is absent (no board writes then).
-  static AgentctlConfig? load(Workspace ws) {
-    if (!ws.exists(_configPath)) return null;
-    final root = loadYaml(ws.read(_configPath));
+  static AgentctlConfig? load(Workspace ws, {ConfigReader? read}) {
+    final text = _configText(ws, read);
+    if (text == null) return null;
+    final root = loadYaml(text);
 
     Object? at(String dotted) {
       Object? node = root;
@@ -184,9 +201,10 @@ class Budgets {
         : stepGateMinutes,
   );
 
-  static Budgets load(Workspace ws) {
-    if (!ws.exists(_configPath)) return const Budgets();
-    final node = (loadYaml(ws.read(_configPath)) as YamlMap?)?['budgets'];
+  static Budgets load(Workspace ws, {ConfigReader? read}) {
+    final text = _configText(ws, read);
+    if (text == null) return const Budgets();
+    final node = (loadYaml(text) as YamlMap?)?['budgets'];
     if (node == null) return const Budgets();
     if (node is! YamlMap) throw GateError('$_configPath: budgets is not a map');
     const d = Budgets();
@@ -255,9 +273,10 @@ class LadderConfig {
   static const _models = ['haiku', 'sonnet', 'opus'];
   static const _efforts = ['low', 'medium', 'high'];
 
-  static LadderConfig load(Workspace ws) {
-    if (!ws.exists(_configPath)) return const LadderConfig();
-    final root = loadYaml(ws.read(_configPath)) as YamlMap?;
+  static LadderConfig load(Workspace ws, {ConfigReader? read}) {
+    final text = _configText(ws, read);
+    if (text == null) return const LadderConfig();
+    final root = loadYaml(text) as YamlMap?;
     final rungs = _rungs(root?['ladder']);
     return LadderConfig(
       rungs: rungs,
@@ -350,9 +369,10 @@ class ForbidRule {
   RegExp get regExp => RegExp(pattern);
 
   /// Empty when the file or the key is absent.
-  static List<ForbidRule> load(Workspace ws) {
-    if (!ws.exists(_configPath)) return const [];
-    final node = (loadYaml(ws.read(_configPath)) as YamlMap?)?['forbid_global'];
+  static List<ForbidRule> load(Workspace ws, {ConfigReader? read}) {
+    final text = _configText(ws, read);
+    if (text == null) return const [];
+    final node = (loadYaml(text) as YamlMap?)?['forbid_global'];
     if (node == null) return const [];
     if (node is! YamlList) {
       throw GateError('$_configPath: forbid_global is not a list');

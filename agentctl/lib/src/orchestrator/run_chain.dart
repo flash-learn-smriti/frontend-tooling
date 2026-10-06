@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 
 import '../commands/deps.dart';
 import '../commands/plan_check.dart';
+import '../commands/orchestrator_gates.dart' show humanOnlyFailures;
 import '../commands/snap.dart' show isGoldenImage;
 import '../commands/spec_docs.dart'
     show setFrontmatterStatus, setFrontmatterValue;
@@ -21,9 +22,11 @@ import '../shell.dart';
 import '../spec.dart';
 import '../workspace.dart';
 import '../config.dart' show BoardStatus, Budgets, LadderConfig;
+import 'agentctl_codegen.dart';
 import 'board.dart';
 import 'briefs.dart';
 import 'claude.dart';
+import 'entry.dart' show commonEnv;
 import 'gate_override.dart';
 import 'gate_runner.dart';
 import 'github.dart';
@@ -44,6 +47,7 @@ import 'status.dart';
 import 'supervisor.dart' show Interrupted, Supervisor;
 import 'tracking.dart';
 import 'trailers.dart';
+import 'trusted_root.dart';
 
 typedef Log = void Function(String line);
 
@@ -222,6 +226,14 @@ class LadderResult {
   bool get passed => dispute == null;
 }
 
+/// Whether [path] is where a fixer or a phase commit may change files; with
+/// [selfHosting] that includes `tool/agentctl`.
+bool inAnyPackage(String path, {bool selfHosting = false}) =>
+    path == 'pubspec.lock' ||
+    path.startsWith('packages/') ||
+    path.startsWith('apps/') ||
+    (selfHosting && path.startsWith('tool/agentctl/'));
+
 class ChainRun {
   ChainRun({
     required this.ws,
@@ -246,6 +258,8 @@ class ChainRun {
     this.supervisor,
     this.retry = false,
     this.gateOverride,
+    this.selfHosting = false,
+    this.root,
   }) : sleep = sleep ?? Future<void>.delayed,
        now = now ?? DateTime.now,
        historyPath = historyPath ?? StatePaths.history(),
@@ -265,6 +279,13 @@ class ChainRun {
   final int chainNumber;
   final StatePaths paths;
   final GitHub github;
+
+  /// `self_hosting` of the requirements at `HEAD` when the run started.
+  final bool selfHosting;
+
+  /// Where the run reads agentctl's prompts and templates from; null reads
+  /// the worktree.
+  final TrustedRoot? root;
 
   /// Null without a config: no board writes.
   final Board? board;
@@ -294,7 +315,11 @@ class ChainRun {
     retry: infra,
     log: log,
     record: ledger.append,
+    read: _readAgentctl,
   );
+
+  /// Reads a file of agentctl's own (prompt, template) from the trusted root.
+  String _readAgentctl(String rel) => (root?.read ?? ws.read)(rel);
 
   /// What `agentctl status` shows; the agent's stream keeps it fresh.
   final StatusFile status;
@@ -391,7 +416,7 @@ class ChainRun {
   String nextUnit() {
     for (final s in chain.steps) {
       if (has('done', step: s.id)) continue;
-      if (s.tdd != 'none' && !has('red', step: s.id)) return '${s.id}/red';
+      if (_hasRed(s) && !has('red', step: s.id)) return '${s.id}/red';
       if (s.tdd != 'characterize' && !has('green', step: s.id)) {
         return '${s.id}/green';
       }
@@ -557,7 +582,7 @@ class ChainRun {
   /// False when agentctl must restart before the chain can run.
   Future<bool> preflight() async {
     plan = Plan.load(ws, topic);
-    final issues = planIssues(ws, plan);
+    final issues = planIssues(ws, plan, budgets: budgets);
     if (issues.isNotEmpty) {
       throw GateError(
         'plan-check failed:\n${issues.take(20).map((i) => '  $i').join('\n')}',
@@ -598,7 +623,7 @@ class ChainRun {
     }
 
     log('▶ preflight  $topic chain $tag (${chain.name})');
-    final agentctl = await _agentctlCode();
+    final agentctl = (selfHosting ? root?.ref : null) ?? await _agentctlCode();
     await repo.fetch();
     featureIssue = featureIssueNumber(ws.read(plan.requirements));
 
@@ -681,8 +706,14 @@ class ChainRun {
       await refreshCommits();
     }
     await repo.push(branch);
-    if (await _agentctlCode() != agentctl) {
-      log('  agentctl changed on $baseRef; restarting it');
+    final after = await _agentctlCode();
+    if (after != agentctl) {
+      log(
+        selfHosting
+            ? '  the merge-base with origin/dev moved from $agentctl to $after; '
+                  'restarting on a new trusted root'
+            : '  agentctl changed on $baseRef; restarting it',
+      );
       return false;
     }
 
@@ -836,14 +867,17 @@ class ChainRun {
     }
   }
 
-  /// The committed agentctl code, as git tree entries.
-  Future<String> _agentctlCode() => repo.git.out([
-    'ls-tree',
-    'HEAD',
-    'tool/agentctl/lib',
-    'tool/agentctl/bin',
-    'tool/agentctl/pubspec.yaml',
-  ]);
+  /// The committed agentctl code, as git tree entries; under self hosting the
+  /// merge-base of `HEAD` with `origin/dev`, which names the trusted root.
+  Future<String> _agentctlCode() => selfHosting
+      ? repo.git.out(['merge-base', 'HEAD', 'origin/dev'])
+      : repo.git.out([
+          'ls-tree',
+          'HEAD',
+          'tool/agentctl/lib',
+          'tool/agentctl/bin',
+          'tool/agentctl/pubspec.yaml',
+        ]);
 
   /// [resolveDependencies] runs the SDK outside any sandbox: only one that
   /// matches its manifest.
@@ -860,7 +894,7 @@ class ChainRun {
   }
 
   Future<void> _pubGet() => infra.run('flutter pub get', () async {
-    final r = await deps(ws, sdk: sdk);
+    final r = await deps(ws, sdk: sdk, selfHosting: selfHosting);
     if (r.ok) return;
     final problems = r.data['problems'];
     if (problems is List) throw _dependencyHalt('dependencies', problems);
@@ -891,21 +925,22 @@ class ChainRun {
         path == 'pubspec.lock' || dirs.any((d) => path.startsWith('$d/'));
   }
 
-  static bool inAnyPackage(String path) =>
-      path == 'pubspec.lock' ||
-      path.startsWith('packages/') ||
-      path.startsWith('apps/');
+  bool _inAnyPackage(String path) =>
+      inAnyPackage(path, selfHosting: selfHosting);
 
   String scopeOf(Step s) {
     final m = RegExp(r'^\w+\(([^)]+)\)').firstMatch(s.commit);
     return m == null ? '' : '(${m[1]})';
   }
 
+  /// `none` and `refactor` steps have no tests to pin first.
+  static bool _hasRed(Step s) => s.tdd != 'none' && s.tdd != 'refactor';
+
   Future<void> runStep(Step s) async {
     if (has('done', step: s.id)) return;
     log('▶ ${s.id}  ${s.title}');
     var human = lastFor(s.id)?.phase == 'human';
-    if (s.tdd != 'none' && !has('red', step: s.id)) {
+    if (_hasRed(s) && !has('red', step: s.id)) {
       await phaseRed(s, gateFirst: human);
       human = false;
     }
@@ -1029,6 +1064,12 @@ class ChainRun {
                 ? 'Carry out every bullet of **Do**. This step has no red phase; '
                       'you may delete test files that only covered deleted code, '
                       'never edit one.'
+                : s.tdd == 'refactor'
+                ? 'Carry out every bullet of **Do**. This step has no red phase: '
+                      'you may move and split code and test files as the step '
+                      'says. Every test case keeps its exact name, and you '
+                      'never change, weaken or delete an assertion. The '
+                      '`verify:` commands must pass.'
                 : 'The step\'s tests are committed and frozen. Make them pass '
                       'and finish every bullet of **Do**, without touching any test '
                       'file. Replace every `tdd-stub`.',
@@ -1234,11 +1275,25 @@ class ChainRun {
 
   /// Check findings only a human may resolve: a fix would commit outside the
   /// step's packages or touch a golden image outside snap.
-  static const _humanOnlyCheck = ['outside_packages', 'undeclared_images'];
+  /// `lost_cases` and `weakened_tests` of a `tdd: refactor` step too: an agent
+  /// may not decide that a case or an assertion can go.
+  static const _humanOnlyCheck = [
+    'outside_packages',
+    'undeclared_images',
+    'lost_cases',
+    'weakened_tests',
+  ];
 
   Future<void> phaseCheck(Step s) async {
     final key = '${s.id}/check';
-    final gate = ['check', topic, s.id];
+    // Under self hosting the rules come from the trusted copy in the
+    // read-only bin dir, never the worktree's config.yaml.
+    final gate = [
+      'check',
+      topic,
+      s.id,
+      if (selfHosting) '--config=${p.join(paths.binDir, 'config.yaml')}',
+    ];
     final record = InProgress.load(paths.inProgress);
     GateOutcome? g;
     if (record == null || record.key != key || record.role == 'gate') {
@@ -1296,6 +1351,9 @@ class ChainRun {
               else
                 '- `missing_cases`: add each listed case, named exactly as '
                     'planned, as one plain string literal.',
+              '- `failing_cases` (a `tdd: refactor` step): a test the refactor '
+                  'could have broken fails. Make the code pass it; never '
+                  'change an assertion.',
               'Never delete a test, weaken an assertion or add `// ignore:`. '
                   'Keep the step\'s tests passing.',
             ].join('\n'),
@@ -1338,7 +1396,7 @@ class ChainRun {
     await commitPhase(
       subject: 'chore($topic): chain $tag green',
       trailers: trailersFor('chain-gate', rung: rung),
-      scope: const CommitScope(allowed: inAnyPackage),
+      scope: CommitScope(allowed: _inAnyPackage),
     );
   }
 
@@ -1376,6 +1434,17 @@ class ChainRun {
       _markGatePhase(key);
       g = await runGate(gate, key: key);
       if (g.ok) return 0;
+      final human = humanOnlyFailures(
+        g.json['failing_packages'],
+        selfHosting: selfHosting,
+      );
+      if (human.isNotEmpty) {
+        throw Halt(
+          _where,
+          '${human.join(', ')} is red and no agent may write it here',
+          details: fenced(g.feedback, 'json'),
+        );
+      }
     }
     var head = await repo.git.head();
     if (g != null && _onlyTestsFail(g)) {
@@ -1525,7 +1594,7 @@ class ChainRun {
           '${state.findings.length - state.confirmed.length} refuted'
           '${state.deferred.isEmpty ? '' : ', ${state.deferred.length} deferred'}.',
       trailers: trailersFor('review', review: stage, rung: rung),
-      scope: const CommitScope(allowed: inAnyPackage),
+      scope: CommitScope(allowed: _inAnyPackage),
     );
     await syncGitHub('running');
   }
@@ -2013,7 +2082,7 @@ class ChainRun {
         finding: f.id,
         rung: r.rung,
       ),
-      scope: const CommitScope(allowed: inAnyPackage),
+      scope: CommitScope(allowed: _inAnyPackage),
     );
   }
 
@@ -2034,7 +2103,7 @@ class ChainRun {
       subject: 'chore($topic): defer review finding ${f.id}',
       body: '${f.title}\n\n${h.reason}',
       trailers: trailersFor('review-defer', review: stage, finding: f.id),
-      scope: const CommitScope(allowed: inAnyPackage),
+      scope: CommitScope(allowed: _inAnyPackage),
     );
     ledger.append({
       'kind': 'deferred',
@@ -2324,10 +2393,10 @@ class ChainRun {
         ledger.append({'kind': 'lesson_dropped', 'reason': reason, 'entry': e});
         continue;
       }
-      final tag = '${e['tag']}';
+      final lessonTag = '${e['tag']}';
       final line = repo.templates.render('lesson', {
         'date': _date(),
-        'tag': lessonTagList.contains(tag) ? tag : 'general',
+        'tag': lessonTagList.contains(lessonTag) ? lessonTag : 'general',
         'what': '${e['what_went_wrong']}',
         'rule': '${e['rule']}',
         'topic': topic,
@@ -2341,13 +2410,16 @@ class ChainRun {
       docs[path] = '${doc.trimRight()}\n$line\n';
       added.writeln('- $audience: ${e['rule']}');
     }
+    // Every merge agent runs before the first write.
+    final writes = <String, String>{};
     for (final audience in lessonAudiences) {
       final path = lessonsPath(audience);
       final doc = docs[path] ?? (ws.exists(path) ? ws.read(path) : null);
       if (doc == null) continue;
       final capped = await capLessons(doc);
-      if (capped != doc || docs.containsKey(path)) ws.write(path, capped);
+      if (capped != doc || docs.containsKey(path)) writes[path] = capped;
     }
+    writes.forEach(ws.write);
     return added.toString().trim();
   }
 
@@ -2410,8 +2482,13 @@ class ChainRun {
     return '${o.structured?['text'] ?? ''}'.trim();
   }
 
-  Future<void> refreshFeaturePr() =>
-      refreshFeaturePrChains(ws, plan, github, featureIssue);
+  Future<void> refreshFeaturePr() => refreshFeaturePrChains(
+    ws,
+    plan,
+    github,
+    featureIssue,
+    read: _readAgentctl,
+  );
 
   // ----------------------------------------------------------------- halt
 
@@ -2875,7 +2952,15 @@ class ChainRun {
       return '## Work so far\n\nNothing: earlier attempts at `$key` left no '
           'uncommitted change.';
     }
-    final capped = capDiff(await repo.git.out(['diff', 'HEAD']), cap);
+    final capped = capDiff(
+      await repo.git.out([
+        'diff',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        'HEAD',
+      ]),
+      cap,
+    );
     return sections([
       (
         'Work so far',
@@ -3014,8 +3099,9 @@ class ChainRun {
     sessionId: session,
     prompt: prompt,
     systemPrompt: budgets.systemPrompt == 'replace'
-        ? '${ws.read(basePromptFile)}\n\n${ws.read(role.promptFile)}'
-        : ws.read(role.promptFile),
+        ? '${_readAgentctl(basePromptFile)}\n\n'
+              '${_readAgentctl(role.promptFile)}'
+        : _readAgentctl(role.promptFile),
     replaceSystemPrompt: budgets.systemPrompt == 'replace',
     settingsFile: paths.settings(role.name),
     schema: role.schema,
@@ -3025,6 +3111,7 @@ class ChainRun {
       'AGENT_ROLE': role.name,
       'AGENT_PHASE': phase,
       'AGENT_STEP': step,
+      'AGENT_TDD': ?chain.steps.where((s) => s.id == step).firstOrNull?.tdd,
       'AGENT_KEY': key,
       'AGENT_PACKAGES': packages,
       'AGENT_CONTEXT_FILE': paths.brief(session),
@@ -3366,7 +3453,7 @@ class ChainRun {
   /// HEAD: the next hook, gate or compile would run it outside any sandbox.
   /// Never reverted: a human needs to see it.
   Future<void> _requireProtected(String key, {String step = ''}) async {
-    final changed = await repo.protectedChanges();
+    final changed = await repo.protectedChanges(selfHosting: selfHosting);
     if (changed.isEmpty) return;
     throw Halt(
       key,
@@ -3429,7 +3516,7 @@ class ChainRun {
   Future<GateOutcome> runGate(List<String> args, {String key = ''}) async {
     // Checked before every gate, stale or not: a pubspec the orchestrator
     // commits after this gate must hold no source agents may not add.
-    final problems = await pubspecProblems(ws);
+    final problems = await pubspecProblems(ws, selfHosting: selfHosting);
     if (problems.isNotEmpty) {
       throw _dependencyHalt(key.isEmpty ? 'gate ${args.first}' : key, problems);
     }
@@ -3600,6 +3687,7 @@ class ChainRun {
     required CommitScope scope,
     String body = '',
   }) async {
+    await _agentctlCodegen();
     // Only snap renders goldens; a PNG changed any other way (a forced update
     // in test code, a hand edit) would slip past the human's review.
     if (trailers['Phase'] != 'snap') {
@@ -3628,6 +3716,28 @@ class ChainRun {
     await refreshCommits();
     await repo.push(branch);
     return sha;
+  }
+
+  /// Regenerates agentctl's own generated files before the phase commit; a
+  /// failure is logged and the next gate judges the tree (D11).
+  Future<void> _agentctlCodegen() async {
+    final pending = [for (final c in await repo.pending()) c.path];
+    if (!wantsCodegen(ws, pending, selfHosting: selfHosting)) return;
+    final r = await agentctlCodegen(
+      ws,
+      paths,
+      commonEnv(
+        topic: topic,
+        chain: chainNumber,
+        worktree: ws.root,
+        sdk: sdk,
+        paths: paths,
+        selfHosting: selfHosting,
+      ),
+    );
+    if (!r.ok) {
+      log('agentctl codegen failed (exit ${r.exitCode}): ${r.output.trim()}');
+    }
   }
 
   /// The saved review of [stage], or null: a damaged file is set aside and

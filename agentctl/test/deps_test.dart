@@ -115,6 +115,42 @@ void main() {
       ]);
     });
 
+    group('tool/agentctl', () {
+      void agentctl(String entry) => f.write(
+        'tool/agentctl/pubspec.yaml',
+        'name: agentctl\nversion: 0.2.0\ndependencies:\n$entry',
+      );
+
+      test(
+        'under the flag a path dependency is a problem naming it (A15)',
+        () async {
+          agentctl('  evil: {path: ../../../outside}\n');
+          expect(await pubspecProblems(f.ws, selfHosting: true), [
+            contains('tool/agentctl/pubspec.yaml: dependencies.evil'),
+          ]);
+        },
+      );
+
+      test(
+        'under the flag a git dependency is a problem naming it (A15)',
+        () async {
+          agentctl('  evil:\n    git: https://example.com/x.git\n');
+          expect(await pubspecProblems(f.ws, selfHosting: true), [
+            contains('tool/agentctl/pubspec.yaml: dependencies.evil'),
+          ]);
+        },
+      );
+
+      test(
+        '(guard) without the flag it does not read tool/agentctl/pubspec.yaml '
+        '(A28)',
+        () async {
+          agentctl('  evil: {path: ../../../outside}\n');
+          expect(await pubspecProblems(f.ws), isEmpty);
+        },
+      );
+    });
+
     test('an unparsable pubspec is a problem, not "no dependencies"', () async {
       demo('dependencies: [\n');
       expect(await pubspecProblems(f.ws), [

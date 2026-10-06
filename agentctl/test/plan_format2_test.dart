@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:agentctl/src/commands/plan_check.dart';
 import 'package:agentctl/src/config.dart';
 import 'package:agentctl/src/orchestrator/briefs.dart';
@@ -144,6 +146,182 @@ void main() {
       hasLength(2),
     );
     expect(RegExp('runs codegen').allMatches(issues), hasLength(2));
+  });
+
+  group('tool/agentctl steps', () {
+    const selfHosting =
+        '---\nstatus: Draft\nself_hosting: true\n---\n# Topic\n';
+
+    String step({String runner = '', String verify = ''}) => stepFile2(
+      fields: {
+        'packages': '[tool/agentctl]',
+        'runner': runner,
+        'files': '[tool/agentctl/lib/x.dart]',
+        'tests':
+            '\n  - file: tool/agentctl/test/x_test.dart'
+            '\n    cases: ["answers 42"]',
+        'verify': verify.isEmpty
+            ? '["cd tool/agentctl && dart analyze --fatal-infos && '
+                  'dart test test/x_test.dart"]'
+            : '[${jsonEncode(verify)}]',
+      },
+    );
+
+    String stepWith(Map<String, String> fields) => stepFile2(
+      fields: {
+        'packages': '[tool/agentctl]',
+        'tests':
+            '\n  - file: tool/agentctl/test/x_test.dart'
+            '\n    cases: ["answers 42"]',
+        'verify': '["cd tool/agentctl && dart test test/x_test.dart"]',
+        ...fields,
+      },
+    );
+
+    setUp(() => f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\n'));
+
+    test('an agent step on tool/agentctl passes when the spec is self-hosting '
+        '(A1)', () {
+      f.write('docs/specs/topic/requirements.md', selfHosting);
+      expect(issuesFor(step()), isEmpty);
+    });
+
+    test('an agent step on tool/agentctl fails without the flag naming '
+        'self_hosting (A2)', () {
+      expect(
+        issuesFor(step()).join('\n'),
+        contains('tool/agentctl needs self_hosting: true in requirements.md'),
+      );
+    });
+
+    test('a human step on tool/agentctl passes without the flag (A2)', () {
+      expect(issuesFor(step(runner: 'human')), isEmpty);
+    });
+
+    test('verify cd tool/agentctl && dart test with no test file is rejected '
+        '(A22)', () {
+      f.write('docs/specs/topic/requirements.md', selfHosting);
+      for (final command in [
+        'cd tool/agentctl && dart test',
+        'cd tool/agentctl && dart test test/',
+        'cd tool/agentctl && dart test -r expanded',
+      ]) {
+        expect(
+          issuesFor(step(verify: command)).join('\n'),
+          contains('runs a whole package or folder'),
+          reason: command,
+        );
+      }
+    });
+
+    test('verify just agentctl-test is rejected for an agent step (A22)', () {
+      f.write('docs/specs/topic/requirements.md', selfHosting);
+      expect(
+        issuesFor(step(verify: 'just agentctl-test')).join('\n'),
+        contains('runs a whole package or folder'),
+      );
+    });
+
+    test(
+      'verify cd tool/agentctl && dart test test/x_test.dart passes (A22)',
+      () {
+        f.write('docs/specs/topic/requirements.md', selfHosting);
+        expect(
+          issuesFor(
+            step(
+              verify:
+                  'cd tool/agentctl && dart test -r expanded test/x_test.dart',
+            ),
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    test('a tool/agentctl step may list tool/agentctl/config.yaml and prompts '
+        'in files (A14)', () {
+      f.write('docs/specs/topic/requirements.md', selfHosting);
+      expect(
+        issuesFor(
+          stepWith({
+            'files':
+                '[tool/agentctl/config.yaml, tool/agentctl/prompts/x.md, '
+                'tool/agentctl/hooks/pre_edit.sh]',
+          }),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a tool/agentctl step may not list a test file or a generated file '
+        'in files', () {
+      f.write('docs/specs/topic/requirements.md', selfHosting);
+      final issues = issuesFor(
+        stepWith({
+          'files':
+              '[tool/agentctl/test/x_test.dart, tool/agentctl/lib/a.g.dart, '
+              'tool/agentctl/pubspec.yaml]',
+        }),
+      ).join('\n');
+      expect(
+        issues,
+        contains(
+          'files: tool/agentctl/test/x_test.dart is not a hand-written '
+          'non-test file under tool/agentctl',
+        ),
+      );
+      expect(issues, contains('a.g.dart is generated'));
+      expect(
+        issues,
+        contains('files: tool/agentctl/pubspec.yaml is not a hand-written'),
+      );
+    });
+  });
+
+  group('tdd: refactor', () {
+    String refactor([Map<String, String> fields = const {}]) => stepFile2(
+      fields: {'tdd': 'refactor', 'tests': '', 'stubs': '', ...fields},
+    );
+
+    test('a refactor step with no tests and one lib file passes in a Flutter '
+        'package (A23)', () {
+      f.write(
+        'packages/demo/pubspec.yaml',
+        'name: demo\nversion: 0.1.0\ndependencies:\n  flutter:\n'
+            '    sdk: flutter\n',
+      );
+      expect(issuesFor(refactor()), isEmpty);
+    });
+
+    test('a refactor step with tests is rejected (A23)', () {
+      expect(
+        issuesFor(stepFile2(fields: {'tdd': 'refactor', 'stubs': ''}))
+            .join('\n'),
+        contains('tdd: refactor cannot declare tests'),
+      );
+    });
+
+    test('a refactor step with stubs, goldens or passes_at_red is rejected '
+        'naming each (A23)', () {
+      final issues = issuesFor(
+        refactor({
+          'stubs': '|\n  int answer();',
+          'goldens': '[packages/demo/test/goldens/a_golden_test.dart]',
+          'passes_at_red': '["x"]',
+        }),
+      ).join('\n');
+      for (final key in ['stubs', 'goldens', 'passes_at_red']) {
+        expect(issues, contains('tdd: refactor cannot declare $key'));
+      }
+    });
+
+    test('a refactor step with four files is rejected (A23)', () {
+      final four = List.generate(4, (i) => 'packages/demo/lib/f$i.dart');
+      expect(
+        issuesFor(refactor({'files': '[${four.join(', ')}]'})).join('\n'),
+        contains('4 files'),
+      );
+    });
   });
 
   test("Do has at most six bullets, one nesting level; Don't is required", () {

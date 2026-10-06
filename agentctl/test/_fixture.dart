@@ -4,6 +4,11 @@ import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:path/path.dart' as p;
 
+/// What makes a fixture package a Flutter one, so the gates run `flutter test`
+/// (the fake shells answer) and not `dart test`.
+const flutterPackageDeps =
+    'dev_dependencies:\n  flutter_test:\n    sdk: flutter\n';
+
 /// A step of the fixture's format-2 plan; [extra] adds frontmatter lines.
 String stepFile({
   required String id,
@@ -64,9 +69,15 @@ class Fixture {
     final dir = Directory.systemTemp.createTempSync('agentctl_');
     final ws = Workspace(dir.path, const IoShell());
     final f = Fixture._(dir, ws);
-    f.write('packages/demo/pubspec.yaml', 'name: demo\nversion: 0.1.0\n');
+    f.write(
+      'packages/demo/pubspec.yaml',
+      'name: demo\nversion: 0.1.0\n$flutterPackageDeps',
+    );
     f.write('packages/demo/lib/demo.dart', 'int answer() => 0;\n');
-    f.write('apps/smriti/pubspec.yaml', 'name: smriti\nversion: 1.2.3+4\n');
+    f.write(
+      'apps/smriti/pubspec.yaml',
+      'name: smriti\nversion: 1.2.3+4\n$flutterPackageDeps',
+    );
     f.write(
       'docs/_templates/spec_requirements.md',
       '# {{title}} {{version}} {{issue}}\n',
@@ -84,6 +95,8 @@ class Fixture {
     await f.git(['init', '-q', '-b', 'main']);
     await f.git(['config', 'user.email', 't@t']);
     await f.git(['config', 'user.name', 'Tester']);
+    // A developer's git config must not change what the diff parsers read.
+    await f.git(['config', 'diff.mnemonicprefix', 'true']);
     await f.git(['add', '.']);
     await f.git(['commit', '-q', '-m', 'init']);
     return f;

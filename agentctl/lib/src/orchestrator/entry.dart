@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../result.dart';
 import '../config.dart';
 import '../shell.dart';
+import '../spec.dart' show selfHostingAtHead;
 import '../workspace.dart';
 import 'agent_settings.dart';
 import 'board.dart';
@@ -25,6 +26,7 @@ import 'secrets.dart';
 import 'state_file.dart';
 import 'status.dart';
 import 'supervisor.dart';
+import 'trusted_root.dart';
 
 const requiredTools = [
   'git',
@@ -149,10 +151,18 @@ const trustedHooks = [
   'post_edit.sh',
 ];
 
-/// Writes the gate sandbox script and [trustedHooks] as committed at HEAD
-/// into [StatePaths.toolingDir]. HEAD is trusted: only the orchestrator
-/// commits, and no phase's scope allows `tool/`.
-Future<void> snapshotTooling(Workspace ws, StatePaths paths) async {
+/// Writes the gate sandbox script and [trustedHooks] into
+/// [StatePaths.toolingDir], read from [root] under self hosting (a merge-base
+/// no agent could write) and as committed at HEAD otherwise: only the
+/// orchestrator commits, and no phase's scope allows `tool/`. Under self
+/// hosting the trusted `config.yaml` also goes into [StatePaths.binDir], which
+/// the gate sandbox mounts read-only.
+Future<void> snapshotTooling(
+  Workspace ws,
+  StatePaths paths, {
+  TrustedRoot? root,
+}) async {
+  final trusted = root != null && root.ref != null;
   final dir = Directory(paths.toolingDir);
   if (dir.existsSync()) dir.deleteSync(recursive: true);
   dir.createSync(recursive: true);
@@ -161,20 +171,43 @@ Future<void> snapshotTooling(Workspace ws, StatePaths paths) async {
     'tool/agentctl/sandbox/run.sh',
     for (final h in trustedHooks) 'tool/agentctl/hooks/$h',
   ]) {
-    final r = await ws.git(['show', 'HEAD:$rel']);
-    if (!r.ok) throw GateError('git show HEAD:$rel failed: ${r.stderr}');
+    final String text;
+    if (trusted) {
+      text = root.read(rel);
+    } else {
+      final r = await ws.git(['show', 'HEAD:$rel']);
+      if (!r.ok) throw GateError('git show HEAD:$rel failed: ${r.stderr}');
+      text = r.stdout;
+    }
     final path = p.join(dir.path, p.basename(rel));
-    writeAtomic(path, r.stdout);
+    writeAtomic(path, text);
     written.add(path);
   }
   final r = await ws.shell.run('chmod', ['0755', ...written]);
   if (!r.ok) {
     throw GateError('chmod of the tooling snapshot failed: ${r.stderr}');
   }
+  if (trusted) {
+    writeAtomic(
+      p.join(paths.binDir, 'config.yaml'),
+      root.read('tool/agentctl/config.yaml'),
+    );
+  }
 }
 
-/// Compiles agentctl for gates and hooks, once per source change.
-Future<void> compileAgentctl(Workspace ws, StatePaths paths) async {
+/// Compiles agentctl for gates and hooks, once per source change. Under self
+/// hosting it is the launcher's binary of [root] when that one is for
+/// [TrustedRoot.ref], else the root's sources; never the worktree's.
+Future<void> compileAgentctl(
+  Workspace ws,
+  StatePaths paths, {
+  TrustedRoot? root,
+}) async {
+  final ref = root?.ref;
+  if (root != null && ref != null) {
+    await _compileTrusted(ws, paths, root, ref);
+    return;
+  }
   final sources = [
     for (final e in Directory(
       ws.abs('tool/agentctl/lib'),
@@ -205,6 +238,40 @@ Future<void> compileAgentctl(Workspace ws, StatePaths paths) async {
   ]);
   if (!r.ok) throw GateError('dart compile exe failed:\n${r.output}');
   writeAtomic(stamp.path, hash);
+}
+
+Future<void> _compileTrusted(
+  Workspace ws,
+  StatePaths paths,
+  TrustedRoot root,
+  String ref,
+) async {
+  final stamp = File('${paths.agentctlBin}.stamp');
+  final mark = 'trusted:$ref';
+  if (File(paths.agentctlBin).existsSync() &&
+      stamp.existsSync() &&
+      stamp.readAsStringSync() == mark) {
+    return;
+  }
+  final launcherSha = File('${paths.trustedBin}.sha');
+  if (File(paths.trustedBin).existsSync() &&
+      launcherSha.existsSync() &&
+      launcherSha.readAsStringSync().trim() == ref) {
+    final tmp = '${paths.agentctlBin}.tmp';
+    File(paths.trustedBin).copySync(tmp);
+    File(tmp).renameSync(paths.agentctlBin);
+  } else {
+    stdout.writeln('… compiling agentctl from the trusted root');
+    final r = await ws.shell.run('dart', [
+      'compile',
+      'exe',
+      'tool/agentctl/bin/agentctl.dart',
+      '-o',
+      paths.agentctlBin,
+    ], cwd: root.dir);
+    if (!r.ok) throw GateError('dart compile exe failed:\n${r.output}');
+  }
+  writeAtomic(stamp.path, mark);
 }
 
 Future<SandboxLayout> sandboxLayout(Workspace ws, String sdk) async {
@@ -239,15 +306,74 @@ Future<SandboxLayout> sandboxLayout(Workspace ws, String sdk) async {
 
 /// Writes one settings file per role; they live outside the worktree so no
 /// agent can loosen the next agent's sandbox.
-void writeSettings(StatePaths paths, SandboxLayout layout) {
+void writeSettings(
+  StatePaths paths,
+  SandboxLayout layout, {
+  bool selfHosting = false,
+}) {
   for (final r in roles.values) {
     writeAtomic(
       paths.settings(r.name),
-      const JsonEncoder.withIndent('  ')
-          .convert(agentSettings(layout, r, tooling: paths.toolingDir)),
+      const JsonEncoder.withIndent('  ').convert(
+        agentSettings(
+          layout,
+          r,
+          tooling: paths.toolingDir,
+          selfHosting: selfHosting,
+        ),
+      ),
     );
   }
 }
+
+/// What a run reads from `config.yaml`.
+typedef RunConfig = ({
+  AgentctlConfig? board,
+  Budgets budgets,
+  LadderConfig ladder,
+});
+
+/// The `config.yaml` loads of a chain run, read through [root]: under self
+/// hosting nothing an agent wrote in it steers the run.
+RunConfig loadRunConfig(Workspace ws, TrustedRoot root) => (
+  board: AgentctlConfig.load(ws, read: root.read),
+  budgets: Budgets.load(ws, read: root.read),
+  ladder: LadderConfig.load(ws, read: root.read),
+);
+
+/// The root a command about [topic] reads agentctl's own files from: the
+/// worktree, or under self hosting the launcher's trusted root. [env] is for
+/// tests.
+Future<TrustedRoot> topicRoot(
+  Workspace ws,
+  String topic, {
+  Map<String, String>? env,
+}) async => TrustedRoot.resolve(
+  ws,
+  selfHosting: await selfHostingAtHead(ws, topic),
+  env: env ?? Platform.environment,
+);
+
+/// The environment every launch and gate of a run shares. Hooks and the gate
+/// sandbox learn self hosting from `AGENT_SELF_HOSTING`.
+Map<String, String> commonEnv({
+  required String topic,
+  required int chain,
+  required String worktree,
+  required String sdk,
+  required StatePaths paths,
+  required bool selfHosting,
+}) => {
+  'AGENT_TOPIC': topic,
+  'AGENT_CHAIN': chain.toString().padLeft(2, '0'),
+  'AGENT_WT': worktree,
+  'AGENT_STATE_DIR': paths.dir,
+  'AGENT_SDK': sdk,
+  'AGENT_BIN': paths.agentctlBin,
+  'AGENT_BIN_DIR': paths.binDir,
+  'AGENT_TOOLING': paths.toolingDir,
+  if (selfHosting) 'AGENT_SELF_HOSTING': '1',
+};
 
 /// Runs chain [chain] of [topic]. Holds the topic's lock and the machine lock
 /// meanwhile: two runs may never share a worktree or the machine (W42).
@@ -298,7 +424,19 @@ Future<int> _runChain(
   final ws = pinGitDir(
     Workspace(checkout.root, IoShell(supervisor: supervisor)),
   );
-  final changed = await Repo(ws).protectedChanges();
+  final selfHosting = await selfHostingAtHead(ws, topic);
+  final TrustedRoot root;
+  try {
+    root = await TrustedRoot.resolve(
+      ws,
+      selfHosting: selfHosting,
+      env: Platform.environment,
+    );
+  } on RestartNeeded catch (e) {
+    stderr.writeln('${e.reason}; restarting from the trusted root');
+    return ChainRun.restartCode;
+  }
+  final changed = await Repo(ws).protectedChanges(selfHosting: selfHosting);
   if (changed.isNotEmpty) {
     throw GateError(
       'protected paths differ from HEAD: ${changed.take(10).join(', ')}\n'
@@ -307,30 +445,26 @@ Future<int> _runChain(
     );
   }
   paths.ensure();
-  await snapshotTooling(ws, paths);
+  await snapshotTooling(ws, paths, root: root);
   await requireTools(ws);
   final sdk = await resolveFlutterSdk(ws.shell);
   await requireSdkUnchanged(ws.shell, sdk);
   await requireGateSandbox(ws, sdk, paths.runSh);
-  await compileAgentctl(ws, paths);
-  writeSettings(paths, await sandboxLayout(ws, sdk));
+  await compileAgentctl(ws, paths, root: root);
+  writeSettings(paths, await sandboxLayout(ws, sdk), selfHosting: selfHosting);
 
-  final common = {
-    'AGENT_TOPIC': topic,
-    'AGENT_CHAIN': chain.toString().padLeft(2, '0'),
-    'AGENT_WT': ws.root,
-    'AGENT_STATE_DIR': paths.dir,
-    'AGENT_SDK': sdk,
-    'AGENT_BIN': paths.agentctlBin,
-    'AGENT_BIN_DIR': paths.binDir,
-    'AGENT_TOOLING': paths.toolingDir,
-  };
+  final common = commonEnv(
+    topic: topic,
+    chain: chain,
+    worktree: ws.root,
+    sdk: sdk,
+    paths: paths,
+    selfHosting: selfHosting,
+  );
   final env = agentBaseEnv(sdk, common);
-  final config = AgentctlConfig.load(ws);
+  final (board: config, :budgets, :ladder) = loadRunConfig(ws, root);
   // Everything sent to GitHub passes this; Repo.commit scans with the same set.
   final secrets = SecretSet.load(ws);
-  final budgets = Budgets.load(ws);
-  final ladder = LadderConfig.load(ws);
   final status = StatusFile(
     paths.status,
     onWrite: () => InProgress.refresh(paths.inProgress, DateTime.now()),
@@ -382,6 +516,8 @@ Future<int> _runChain(
     supervisor: supervisor,
     retry: retryHalt,
     gateOverride: gateOverride,
+    selfHosting: selfHosting,
+    root: root,
   );
   return runInterruptible(
     supervisor: supervisor,

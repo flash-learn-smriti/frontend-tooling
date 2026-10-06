@@ -76,6 +76,22 @@ class StepContext {
     return out;
   }
 
+  /// The test files of [dir] a run should cover: those changed since [base]
+  /// and still present, plus the step's own `tests:` there. Package-relative,
+  /// sorted.
+  Future<List<String>> touchedTests(String dir) async {
+    final out = <String>{
+      ...?testsByPackage()[dir],
+      for (final c in await changesSinceBase())
+        if (c.status != 'D' &&
+            c.path.startsWith('$dir/test/') &&
+            c.path.endsWith('_test.dart') &&
+            ws.exists(c.path))
+          p.posix.relative(c.path, from: dir),
+    };
+    return out.toList()..sort();
+  }
+
   bool inStepPackages(String path) =>
       packageDirs.any((d) => path.startsWith('$d/'));
 
@@ -85,8 +101,8 @@ class StepContext {
   /// What the step's agents changed, for the scope checks: paths of the
   /// step's commits that no human made (`Agent-Phase: human`), the tracked
   /// changes not yet committed, and untracked files under `packages/` or
-  /// `apps/`. Protected paths are out: agents cannot write them, so a change
-  /// there is a human's. Untracked files elsewhere are the sandbox's
+  /// `apps/` (and `tool/agentctl/` under self hosting). Protected paths are
+  /// out: agents cannot write them, so a change there is a human's. Untracked files elsewhere are the sandbox's
   /// placeholders (`.bashrc`, `.claude/…`) and do not exist on the real disk.
   Future<List<Change>> agentChanges() async {
     final key = {'Topic': RegExp.escape(topic), 'Step': RegExp.escape(step.id)};
@@ -104,13 +120,17 @@ class StepContext {
       byPath[c.path] = c;
     }
     for (final c in await git.untracked()) {
-      if (c.path.startsWith('packages/') || c.path.startsWith('apps/')) {
+      if (c.path.startsWith('packages/') ||
+          c.path.startsWith('apps/') ||
+          (plan.selfHosting && c.path.startsWith('tool/agentctl/'))) {
         byPath[c.path] = c;
       }
     }
     return [
       for (final c in byPath.values)
-        if (!isProtectedPath(c.path) && !isGateIgnored(c.path)) c,
+        if (!isProtectedPath(c.path, selfHosting: plan.selfHosting) &&
+            !isGateIgnored(c.path))
+          c,
     ];
   }
 }
