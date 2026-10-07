@@ -58,7 +58,59 @@ List<String> testDeclarations(String src) => [
 int assertionCount(String src) =>
     _assertion.allMatches(stripComments(src)).length;
 
-int stubCount(String src) => _stubThrow.allMatches(src).length;
+/// Stub throws in code: a prompt string or comment that quotes the marker
+/// doesn't count.
+int stubCount(String src) {
+  final code = _codeMask(src);
+  return _stubThrow.allMatches(src).where((m) => code[m.start]).length;
+}
+
+final _identChar = RegExp(r'[\w$]');
+
+/// Per offset of [src]: true in code, false inside a comment or a string
+/// literal. ponytail: a `${…}` interpolation counts as part of its string.
+List<bool> _codeMask(String src) {
+  final code = List.filled(src.length, true);
+  var i = 0;
+  while (i < src.length) {
+    final start = i;
+    final c = src[i];
+    if (src.startsWith('//', i)) {
+      i = src.indexOf('\n', i);
+      if (i < 0) i = src.length;
+    } else if (src.startsWith('/*', i)) {
+      var depth = 0;
+      while (i < src.length) {
+        if (src.startsWith('/*', i)) {
+          depth++;
+          i += 2;
+        } else if (src.startsWith('*/', i)) {
+          i += 2;
+          if (--depth == 0) break;
+        } else {
+          i++;
+        }
+      }
+    } else if (c == "'" || c == '"') {
+      final raw =
+          i > 0 &&
+          src[i - 1] == 'r' &&
+          (i < 2 || !_identChar.hasMatch(src[i - 2]));
+      final quote = src.startsWith(c * 3, i) ? c * 3 : c;
+      i += quote.length;
+      while (i < src.length && !src.startsWith(quote, i)) {
+        if (quote.length == 1 && src[i] == '\n') break;
+        i += !raw && src[i] == r'\' ? 2 : 1;
+      }
+      if (src.startsWith(quote, i)) i += quote.length;
+    } else {
+      i++;
+      continue;
+    }
+    code.fillRange(start, i.clamp(start, src.length), false);
+  }
+  return code;
+}
 
 bool isIgnoreComment(String line) => _ignore.hasMatch(line);
 

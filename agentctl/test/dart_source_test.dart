@@ -87,6 +87,23 @@ void main() {
     );
   });
 
+  test('stubCount skips the marker inside a string or comment', () {
+    expect(
+      stubCount(r"""
+  const prompt = "throws `UnimplementedError('tdd-stub')` so it compiles";
+  const raw = r'UnimplementedError("tdd-stub")';
+  const escaped = 'it\'s UnimplementedError("tdd-stub")';
+  const block = '''
+UnimplementedError('tdd-stub')
+''';
+  // UnimplementedError('tdd-stub')
+  /* a /* nested */ UnimplementedError('tdd-stub') */
+  int a() => throw UnimplementedError('tdd-stub');
+"""),
+      1,
+    );
+  });
+
   test('isIgnoreComment spots ignore and ignore_for_file', () {
     expect(isIgnoreComment('  // ignore: avoid_print'), isTrue);
     expect(isIgnoreComment('// ignore_for_file: type=lint'), isTrue);
