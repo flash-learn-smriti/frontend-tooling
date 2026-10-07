@@ -363,17 +363,19 @@ void main() {
       );
     });
 
-    test('polish skips the import-boundary script for tool/agentctl', () async {
-      await setUpPackage(flutter: false);
+    test(
+      'polish runs the import-boundary script for tool/agentctl (A1)',
+      () async {
+        await setUpPackage(flutter: false);
 
-      await polish(ctx, thenVerify: true);
+        await polish(ctx, thenVerify: true);
 
-      expect(
-        shell.calls.where(
+        final calls = shell.calls.where(
           (c) => c.$2.contains('tool/check_import_boundaries.sh'),
-        ),
-        isEmpty,
-      );
-    });
+        );
+        expect(calls, hasLength(1));
+        expect(calls.single.$2, contains('tool/agentctl'));
+      },
+    );
   });
 }

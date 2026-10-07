@@ -292,19 +292,12 @@ class LintResult {
   bool get clean => diagnostics.isEmpty && boundaries.isEmpty;
 }
 
-/// The import-boundary script knows `packages/` and `apps/` only (D15).
-bool _hasBoundaries(String dir) =>
-    dir.startsWith('packages/') || dir.startsWith('apps/');
-
-Future<LintResult> _lint(StepContext ctx) async {
-  final bounded = ctx.packageDirs.where(_hasBoundaries).toList();
-  return LintResult(
-    await analyze(ctx.ws, ctx.packageDirs),
-    bounded.isEmpty
-        ? const []
-        : await importBoundaryViolations(ctx.ws, bounded),
-  );
-}
+Future<LintResult> _lint(StepContext ctx) async => LintResult(
+  await analyze(ctx.ws, ctx.packageDirs),
+  ctx.packageDirs.isEmpty
+      ? const []
+      : await importBoundaryViolations(ctx.ws, ctx.packageDirs),
+);
 
 GateResult _lintVerdict(String gate, List<String> prior, LintResult lint) {
   final problems = [
