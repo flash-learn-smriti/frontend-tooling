@@ -115,10 +115,46 @@ List<String> hostSocketCandidates(int uid, Iterable<String> tmpNames) => [
     if (n.startsWith('ssh-')) '/tmp/$n',
 ];
 
-/// Ubuntu's AppArmor profile breaks Claude Code's seccomp helper (finding 1)
-/// when unprivileged user namespaces are restricted; [sysctl] is
-/// `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`, null if absent.
-bool needsUnixSocketWorkaround(String? sysctl) => sysctl?.trim() == '1';
+/// Ubuntu's AppArmor profile breaks Claude Code's seccomp helper (finding 1):
+/// the helper unshares a user namespace inside bubblewrap's, which the
+/// profile forbids. [sysctl] is
+/// `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`, null if absent;
+/// it can read 0 while the profile is loaded (finding 29), so
+/// [nestedUsernsBlocked] is the probe's verdict ([probeNestedUserns]).
+bool needsUnixSocketWorkaround(
+  String? sysctl, {
+  bool nestedUsernsBlocked = false,
+}) => sysctl?.trim() == '1' || nestedUsernsBlocked;
+
+/// Whether bubblewrap starts here but a second one inside it cannot: what
+/// Claude Code's seccomp helper hits under the AppArmor profile. False when
+/// bubblewrap itself does not start; the agent sandbox then fails on its own.
+Future<bool> probeNestedUserns() async {
+  Future<bool> starts(List<String> inner) async {
+    try {
+      final r = await Process.run('bwrap', [
+        '--unshare-user',
+        '--dev-bind',
+        '/',
+        '/',
+        ...inner,
+      ]);
+      return r.exitCode == 0;
+    } on ProcessException {
+      return false;
+    }
+  }
+
+  return await starts(['true']) &&
+      !await starts([
+        'bwrap',
+        '--unshare-user',
+        '--dev-bind',
+        '/',
+        '/',
+        'true',
+      ]);
+}
 
 /// What stays denied of `tool/` under self hosting: every child of it but
 /// `agentctl`, read from disk, and agentctl's analyzer config. A child created

@@ -299,6 +299,7 @@ Future<SandboxLayout> sandboxLayout(Workspace ws, String sdk) async {
     ],
     allowAllUnixSockets: needsUnixSocketWorkaround(
       sysctl.existsSync() ? sysctl.readAsStringSync() : null,
+      nestedUsernsBlocked: await probeNestedUserns(),
     ),
     sdkEntries: listSdkEntries(sdk),
   );

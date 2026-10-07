@@ -671,6 +671,20 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       expect(needsUnixSocketWorkaround(null), isFalse);
     });
 
+    test('the workaround follows a blocked nested user namespace', () {
+      // Ubuntu with the bwrap-userns-restrict profile but the sysctl at 0.
+      expect(
+        needsUnixSocketWorkaround('0\n', nestedUsernsBlocked: true),
+        isTrue,
+      );
+      // Arch: no AppArmor, no sysctl, nested namespaces work.
+      expect(needsUnixSocketWorkaround(null), isFalse);
+      expect(
+        needsUnixSocketWorkaround(null, nestedUsernsBlocked: true),
+        isTrue,
+      );
+    });
+
     test(
       'host socket candidates cover containers, multiplexers and agents',
       () {

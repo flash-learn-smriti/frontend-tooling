@@ -229,7 +229,7 @@ Lessons files are capped at about 40 entries, with a Haiku merge pass. Amended b
 
 *verified · accepted · 2026-09-28*
 
-The sandbox runs with `allowAllUnixSockets` only where Ubuntu's AppArmor restriction needs it, plus read-denies on every host socket path that exists (`/run/user/<uid>`, `/run/dbus`, X11, ICE, container engines, tmux, screen, `ssh-agent`). The Dart caches and the lock and stamp files in the SDK's `bin/cache` are writable; the rest of the SDK and the pub cache are read-only ([[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]). Agents launch with the resolved SDK on `PATH` and `XDG_RUNTIME_DIR` unset.
+The sandbox runs with `allowAllUnixSockets` only where Ubuntu's AppArmor restriction needs it (its sysctl is 1, or a probe finds bubblewrap can't nest: finding 29), plus read-denies on every host socket path that exists (`/run/user/<uid>`, `/run/dbus`, X11, ICE, container engines, tmux, screen, `ssh-agent`). The Dart caches and the lock and stamp files in the SDK's `bin/cache` are writable; the rest of the SDK and the pub cache are read-only ([[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]). Agents launch with the resolved SDK on `PATH` and `XDG_RUNTIME_DIR` unset.
 
 ## W34: Gates run in their own bubblewrap sandbox
 
