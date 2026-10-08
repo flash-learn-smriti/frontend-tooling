@@ -3,89 +3,54 @@ tags:
   - milestone
 slug: orchestrator_v5
 title: "Orchestrator v5: maintainable agentctl"
-start: 2026-10-07
+start: 2026-10-08
 features:
-  - topic: agentctl_self_hosting
-    title: Let agentctl chains change agentctl
-    priority: P0
-    steps: [18, 28]
-    depends_on: []
-    brief: |
-      Adds a per-feature flag, `self_hosting: true` in the spec's `requirements.md`
-      frontmatter, read by `feature-start`, `plan-check` and every chain run. Under the flag a
-      step may name `packages: [tool/agentctl]` and change anything under `tool/agentctl/`
-      (lib, bin, test, prompts, templates, hooks, sandbox, config); the rest of `tool/`,
-      `docs/`, `.claude/`, `justfile` and the workspace config stay protected and still need a
-      human chain. Trust: the orchestrator, the compiled gate binary, the hooks and
-      `sandbox/run.sh` that a chain executes come from the merge-base of the feature branch
-      with `dev`, never from the worktree, HEAD or a lower chain's PR, so no chain ever runs
-      code an agent wrote until a human merged it (`snapshotTooling`, `compileAgentctl` read
-      that commit; `Repo.protectedChanges` and the restart-on-agentctl-change check exempt
-      `tool/agentctl` under the flag). Plumbing the flag must open: the gate sandbox mounts
-      `tool/agentctl` read-write; the step scope (`StepContext`) and the `check` gate count
-      changes under it; the quick gate and the chain gate stop skipping it; the dependency
-      hook resolves `tool/agentctl/pubspec.yaml` outside the sandbox like a package pubspec;
-      and when the pubspec lists `build_runner`, the orchestrator runs agentctl's codegen
-      outside the sandbox after each agent phase and puts the generated files in the phase
-      commit (`verify:` still may not run codegen). Adds the agentctl gate: at red, green,
-      polish and check only the test files the step names or touched run (`dart analyze` plus
-      `dart test <files>` in `tool/agentctl`); the chain gate runs the whole suite once. Adds
-      `tdd: refactor` for the move-and-split steps of this milestone: no red phase, `tests:`
-      empty, `lib/` and `test/` may both change, test files may be moved or split, and the
-      `check` gate requires every test case name present in the package at the step's start
-      to exist and pass at its end (a snapshot taken at the step's start replaces the red
-      snapshot; adding cases is allowed, deleting or renaming one halts). `plan-check` holds
-      a `refactor` step to the usual size rules. Without the flag nothing changes. Built in an
-      interactive session (one chain, all steps `runner: human`), since chains cannot touch
-      `tool/` until it lands. Leaves out the refactor itself.
-  - topic: agentctl_foundation
-    title: App-style structure and packages for agentctl
-    priority: P0
-    steps: [12, 20]
-    depends_on: [agentctl_self_hosting]
-    brief: |
-      Gives agentctl the app's project structure and toolkit. Layout: `lib/src/core/`
-      (failures, shared utilities) plus one folder per area (`plan`, `gates`, `chain`,
-      `agents`, `github`, `workspace`, `reporting`), each split into `domain/` (freezed
-      entities, repository interfaces, use cases), `data/` (adapters, DTOs) and
-      `presentation/` (CLI commands, rendered output). Adds `get_it` + `injectable` with one
-      composition root, `freezed` + `json_serializable`, `fpdart` (`Either<Failure, T>` out of
-      `data` and `domain`; `Halt` stays the chain's stop signal), `mocktail`, and
-      `build_runner`, with generated files committed so the pinned trusted build compiles
-      without codegen. Two chains. Chain 01 is `runner: human` because its files stay
-      protected under the flag: `tool/check_import_boundaries.sh` and `just lint` extended to
-      `tool/agentctl`, `just codegen` and `just agentctl-test` covering it, and the
-      `pubspec.yaml` dependency additions with their first codegen run. Chain 02 is the first
-      self-hosted agent chain: the composition root, `core/` failures, a structure test (layer
-      and area rules apply only to files under an area folder; a 400-line cap on every `lib/`
-      file with an allowlist naming today's oversized files, which later features shrink
-      until `agentctl_commands` deletes the list), and `tool/agentctl/AGENTS.md` with the
-      layout rules. Moves no existing logic.
   - topic: agentctl_data_layer
     title: Repositories for agentctl's outside world
     priority: P0
-    steps: [25, 40]
-    depends_on: [agentctl_foundation]
+    steps: [56, 56]
+    depends_on: ['#259']
     brief: |
-      Moves every side effect behind a domain interface with a `data/` implementation
-      registered in the container: git, the `gh` CLI, the `claude` CLI, the shell, the clock,
-      the filesystem and the sandbox launcher. Adapters return `Either<Failure, T>`; their
-      JSON (gh responses, the claude stream, ledger rows, state files, `config.yaml`) is
-      parsed into freezed DTOs and mapped to freezed entities. No class constructs its own
-      dependencies any more. One shared `test/support/` of mocktail fakes replaces
-      `test/_fake_github.dart`, `_recording_shell.dart` and `_flutter_shell.dart`; each step
-      migrates the test files of the classes it rewires, so the fakes and their users move
-      together. Steps are `tdd: refactor` (moves) or `tdd: strict` (a new adapter's own
-      tests). Owns shrinking `orchestrator/claude.dart`, `orchestrator/repo.dart` and the CLI
-      half of `orchestrator/github.dart` out of the 400-line allowlist. Pure refactor: CLI,
-      outputs (byte for byte, key order included), commits, trailers and PR bodies are
-      unchanged; existing test assertions stay as they are (only setup and imports may
-      change). Leaves out splitting `run_chain.dart`.
+      The process-facing half of the data layer (split during planning; the filesystem and
+      the state DTOs are `agentctl_files_and_dtos`). git, the `gh` CLI, the board, the
+      `claude` CLI, the gate sandbox (`run.sh`), process control and the clock go behind
+      domain interfaces whose `data/` adapters return `Either<Failure, T>`, registered in the
+      container with a run scope for runtime values; gh responses and the claude stream are
+      parsed into freezed DTOs mapped to freezed entities. Every caller, `run_chain.dart`
+      included, folds the `Either` with `orThrow()`, and `Failure` carries today's exact error
+      texts, so halt reports and gate JSON don't change. `ChainRun` gets its collaborators
+      injected; a structure-test rule allows adapter construction only in `data/`, `core/di/`
+      and the two entry points. One shared `test/support/` holds the fakes
+      (`extends Fake implements …`) and one mocktail `Mock` per interface. Takes
+      `orchestrator/claude.dart`, `orchestrator/repo.dart` and `orchestrator/github.dart` off
+      the 400-line allowlist. Pure refactor except that a claude launch that cannot start halts
+      the unit instead of reporting a crash. Planned at 56 steps in seven agent chains
+      (`docs/specs/agentctl_repo/`). Leaves the `GitHub`/`Board` typedefs and eight raw
+      `ws.git` call sites to `agentctl_commands`.
+  - topic: agentctl_files_and_dtos
+    title: Filesystem seam and typed state for agentctl
+    priority: P0
+    steps: [25, 35]
+    depends_on: [agentctl_data_layer]
+    brief: |
+      The second half of the data layer, split off `agentctl_data_layer` during planning.
+      Every `File`/`Directory`/`FileSystemEntity` site in `tool/agentctl/lib` (about 150 in
+      30 files) goes behind a `FileStore` domain interface (read, write, writeAtomic, append,
+      exists, list, delete) with an `Either`-returning `data/` adapter, migrated file by file;
+      the claude transcript writes too. The remaining `DateTime.now()` calls (ledger, state
+      files, locks, tracking, feature, deps, the entry points) move onto `Clock`. Freezed DTOs
+      replace the hand-read JSON and YAML: ledger rows as a sealed union with one case per
+      kind (all 19), `toJson` in today's key order with `ts` first; `InProgress`,
+      `HaltRecord`, the status and lock files; and `config.yaml` (`AgentctlConfig`,
+      `BoardConfig`, `Budgets`, `LadderConfig`, `forbid_global`) with today's validation
+      errors word for word, taking `config.dart` off the 400-line allowlist. Pure refactor:
+      every file agentctl writes is byte for byte the same. Leaves out `ReviewState` and
+      `Finding` (`agentctl_chain_run_split`) and `Platform.environment` (`agentctl_commands`).
   - topic: agentctl_chain_run_split
     title: Break up the chain runner
     priority: P0
     steps: [30, 45]
-    depends_on: [agentctl_data_layer]
+    depends_on: [agentctl_files_and_dtos]
     brief: |
       Splits the `ChainRun` god class (`orchestrator/run_chain.dart`, about 3.8k lines) along
       its real responsibilities: a step pipeline that runs a list of `Phase` strategies (red,
@@ -117,6 +82,10 @@ features:
       its area's layers, splitting `github.dart`, `feature.dart`, `board.dart`, `entry.dart`,
       `briefs.dart`, `plan_check.dart` and `orchestrator_gates.dart` by responsibility, and
       deletes the 400-line allowlist: after this feature no `lib/` file is over the cap.
+      Also removes what `agentctl_data_layer` left on purpose: the `GitHub`/`Board`
+      typedefs, the raw `ws.git` calls in `gate_cache`, `spec`, `trusted_root`,
+      `native_assets`, `deps`, `docs_check`, `entry` and `Workspace.discover`, the `const`
+      system-adapter defaults, and the `Platform.environment` reads.
       Steps are `tdd: refactor`. Command names, flags, JSON output and exit codes stay
       exactly as they are, since `justfile` recipes and hooks call them. Pure refactor.
   - topic: declared_dependencies
@@ -270,7 +239,7 @@ features:
     priority: P2
     steps: [8, 15]
     depends_on:
-      - agentctl_self_hosting
+      - '#258'
       - declared_dependencies
       - dependency_upgrades
       - agentctl_test_pyramid
@@ -301,7 +270,7 @@ written by the orchestrator, so no agent writes a pubspec; and a step whose spec
 rules wrong is amended minimally by an Opus agent instead of halting the chain.
 
 Done means: every existing agentctl test passes with its assertions unchanged through the
-refactor (features 3–5); `just lint` enforces the layer boundaries in `tool/agentctl`; the
+refactor (features 3–6); `just lint` enforces the layer boundaries in `tool/agentctl`; the
 400-line allowlist is deleted and no `lib/` file is over the cap; the `deps` phase and the plan
 amender each land as new files plus one registration; the suite runs in under 60 seconds; and
 the chains of `linked_plan_notes` and `plan_amendment` run to ready on the refactored
@@ -342,6 +311,8 @@ step, full suite per chain), `tdd: refactor`, and the sandbox, scope, gate and d
 plumbing that must know about `tool/agentctl`. Done by hand first, because no chain can write
 `tool/` yet; every later feature runs as a self-hosted chain and so exercises it.
 
+**Done** (#258, merged in #271). Off the schedule below.
+
 ### agentctl_foundation
 
 The app's folder layout, packages (`get_it`, `injectable`, `freezed`, `json_serializable`,
@@ -352,12 +323,25 @@ chain; moves no logic. Today the allowlist holds ten files: `agentctl.dart`,
 `orchestrator/repo.dart`, `orchestrator/claude.dart`, `orchestrator/entry.dart`,
 `orchestrator/feature.dart`, `orchestrator/github.dart` and `orchestrator/run_chain.dart`.
 
+**Done** (#259, merged in #275; spec [[specs/app_style_structure/plan|app_style_structure]]).
+Off the schedule below; the allowlist it landed holds eleven files (`config.dart` too).
+
 ### agentctl_data_layer
 
-Domain interfaces and `data/` adapters for git, `gh`, `claude`, shell, clock, filesystem and
-sandbox, returning `Either<Failure, T>` over freezed DTOs, registered in the container, with one
-shared set of mocktail fakes migrated test file by test file. Shrinks `claude.dart`, `repo.dart`
-and the CLI half of `github.dart` off the allowlist. No behaviour change.
+Domain interfaces and `data/` adapters for git, `gh`, the board, `claude`, the gate sandbox,
+process control and the clock, returning `Either<Failure, T>` over freezed DTOs, registered in
+the container behind a run scope, with one shared `test/support/` migrated test file by test
+file. Shrinks `claude.dart`, `repo.dart` and `github.dart` off the allowlist. No behaviour change
+but one (a claude launch that cannot start halts the unit). Planned at 56 steps in seven agent
+chains, spec `docs/specs/agentctl_repo/` on `feat-agentctl_repo` until it merges. Its check gates run
+`test/run_chain_test.dart` (about 13 minutes), so `step_gate_minutes` is 40 since 68a1435e.
+
+### agentctl_files_and_dtos
+
+Split off `agentctl_data_layer` while planning it: the filesystem behind a `FileStore` interface
+(about 150 sites in 30 files), the remaining `DateTime.now()` calls onto `Clock`, and freezed DTOs
+for ledger rows (one case per kind), state files and `config.yaml`, which takes `config.dart` off
+the allowlist. Every file agentctl writes stays byte for byte the same.
 
 ### agentctl_chain_run_split
 
@@ -394,7 +378,7 @@ Unit tests per collaborator, end-to-end tests cut to a smoke layer, line coverag
 Behaviours and decisions become `behaviour` and `decision` spec notes; `/plan-feature`,
 `plan-check` (dangling ids, copied lines) and briefs follow. A human chain for the templates and
 the skill, then the agentctl chain. Its chains run on the orchestrator as refactored by
-features 2–7, the fast suite included.
+features 2–8, the fast suite included.
 
 ### spec_notes_migration
 
@@ -418,21 +402,22 @@ features, but the rule keeps 10 until three have finished), strictly in order:
 
 | Feature | Priority | Size | Days | Start → target |
 | --- | --- | --- | --- | --- |
-| agentctl_self_hosting | P0 | L | 3 | 10-07 → 10-09 |
-| agentctl_foundation | P0 | M | 2 | 10-10 → 10-11 |
-| agentctl_data_layer | P0 | L | 4 | 10-12 → 10-15 |
-| agentctl_chain_run_split | P0 | XL | 5 | 10-16 → 10-20 |
-| agentctl_commands | P1 | L | 3 | 10-21 → 10-23 |
-| declared_dependencies | P1 | M | 2 | 10-24 → 10-25 |
-| agentctl_test_pyramid | P1 | L | 4 | 10-26 → 10-29 |
-| linked_plan_notes | P1 | L | 3 | 10-30 → 11-01 |
-| plan_amendment | P1 | M | 2 | 11-02 → 11-03 |
-| dependency_upgrades | P2 | M | 2 | 11-04 → 11-05 |
-| spec_notes_migration | P2 | M | 2 | 11-06 → 11-07 |
-| agentctl_docs | P2 | M | 2 | 11-08 → 11-09 |
+| agentctl_data_layer | P0 | XL | 6 | 10-08 → 10-13 |
+| agentctl_files_and_dtos | P0 | L | 4 | 10-14 → 10-17 |
+| agentctl_chain_run_split | P0 | XL | 5 | 10-18 → 10-22 |
+| agentctl_commands | P1 | L | 3 | 10-23 → 10-25 |
+| declared_dependencies | P1 | M | 2 | 10-26 → 10-27 |
+| agentctl_test_pyramid | P1 | L | 4 | 10-28 → 10-31 |
+| linked_plan_notes | P1 | L | 3 | 11-01 → 11-03 |
+| plan_amendment | P1 | M | 2 | 11-04 → 11-05 |
+| dependency_upgrades | P2 | M | 2 | 11-06 → 11-07 |
+| spec_notes_migration | P2 | M | 2 | 11-08 → 11-09 |
+| agentctl_docs | P2 | M | 2 | 11-10 → 11-11 |
 
-Milestone due 2026-11-09. The human-only features (`agentctl_self_hosting`, `agentctl_docs`)
-have no `planned_steps` on the board, so their days are an estimate only.
+`agentctl_self_hosting` and `agentctl_foundation` are done and off the schedule, which restarts
+on 2026-10-08. Milestone due 2026-11-11 (was 11-09: the data layer is planned at 56 steps
+and its split-off half adds four days). The human-only feature (`agentctl_docs`)
+has no `planned_steps` on the board, so its days are an estimate only.
 
 ## Out of scope
 
