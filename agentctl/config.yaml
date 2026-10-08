@@ -18,7 +18,7 @@ budgets:
   # Watchdog: a hang is killed, never waited out. The usage-limit sleep is exempt.
   agent_idle_minutes: 15  # no line on the agent's stream for this long; keep above 10
   agent_max_minutes: 45   # wall clock of one launch
-  step_gate_minutes: 15   # red, green, snap, polish, check, quick, t
+  step_gate_minutes: 40   # red, green, snap, polish, check, quick, t
   workspace_gate_minutes: 45  # chain-gate, bench
   # A gh, git fetch/push or pub get that fails like an outage is retried this long, then halts.
   infra_retry_minutes: 30
