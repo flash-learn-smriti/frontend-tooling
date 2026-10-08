@@ -301,6 +301,8 @@ void main() {
     late List<String> logged;
     late List<Map<String, Object?>> recorded;
     const module = 'packages/other/lib/di/x.module.dart';
+    const registrant = 'apps/app/macos/Flutter/GeneratedPluginRegistrant.swift';
+    const pluginsCmake = 'apps/app/linux/flutter/generated_plugins.cmake';
 
     setUp(() async {
       f.write(
@@ -308,6 +310,8 @@ void main() {
         File('templates/commit.md').readAsStringSync(),
       );
       f.write(module, '// generated\n');
+      f.write(registrant, '// plugins\n');
+      f.write(pluginsCmake, '# plugins\n');
       f.write('packages/other/lib/hand.dart', 'int a() => 1;\n');
       f.write('docs/bases/costs.base', 'a\n');
       await f.git(['add', '.']);
@@ -352,6 +356,16 @@ void main() {
         logged.join('\n'),
         allOf(contains(module), contains('costs.base')),
       );
+    });
+
+    test('a regenerated plugin registrant is restored', () async {
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+      f.write(registrant, '// plugins + file_picker\n');
+      f.write(pluginsCmake, '# plugins + file_picker\n');
+      await commit();
+      expect(f.ws.read(registrant), '// plugins\n');
+      expect(f.ws.read(pluginsCmake), '# plugins\n');
+      expect(await f.git(['status', '--porcelain']), isEmpty);
     });
 
     test('a deleted tracked generated file comes back', () async {

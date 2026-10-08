@@ -225,10 +225,17 @@ class Repo {
       if (!neverStaged(c.path)) c,
   ];
 
+  /// What `flutter pub get` rewrites per platform when a plugin is added.
+  static final _pluginRegistrant = RegExp(
+    r'(^|/)(GeneratedPluginRegistrant\.\w+|generated_plugin(s|_registrant)\.\w+)$',
+  );
+
   /// Out-of-scope drift a tool leaves behind and a human would only discard:
-  /// generated files, the docs vault's bases and settings, coverage output.
+  /// generated files, plugin registrants, the docs vault's bases and settings,
+  /// coverage output.
   static bool _revertable(String path) =>
       isGenerated(path) ||
+      _pluginRegistrant.hasMatch(path) ||
       path.startsWith('docs/bases/') ||
       path.startsWith('docs/.obsidian/') ||
       RegExp(r'(^|/)coverage/').hasMatch(path);
