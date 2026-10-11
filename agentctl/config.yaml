@@ -7,7 +7,7 @@ steps_per_day: 10
 
 # Hard limits per agent run (W52). Tokens count cache reads, like the ledger.
 budgets:
-  run_tokens: 500000      # one claude -p launch; killed past this
+  run_tokens: 1000000     # one claude -p launch; killed past this
   phase_tokens: 1500000   # every launch of one unit of work (01-03/green)
   max_turns: 30           # on every ladder rung
   attempts_per_rung: 2    # fresh sessions per rung before climbing
