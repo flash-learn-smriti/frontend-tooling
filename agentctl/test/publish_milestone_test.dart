@@ -4,12 +4,16 @@ import 'package:agentctl/src/config.dart';
 import 'package:agentctl/src/milestone.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/milestones.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:test/test.dart';
 
-import '_fake_board.dart';
-import '_fake_github.dart';
 import '_fixture.dart';
+import 'support/fake_board.dart';
+import 'support/fake_github.dart';
+import 'support/function_clock.dart';
 
 const _notePath = 'docs/milestones/app_settings.md';
 
@@ -58,6 +62,8 @@ void main() {
     f = await Fixture.create();
     origin = Directory.systemTemp.createTempSync('agentctl_dev_origin_');
     await f.git(['init', '-q', '--bare', origin.path]);
+    // receive-pack's detached `git maintenance --auto` would race the teardown's delete.
+    await f.git(['-C', origin.path, 'config', 'receive.autogc', 'false']);
     await f.git(['remote', 'add', 'origin', origin.path]);
     f.write(
       'tool/agentctl/templates/commit.md',
@@ -89,6 +95,13 @@ void main() {
     gh: gh,
     board: noBoard ? null : board,
     config: _config,
+    repo: Repo(
+      f.ws,
+      git: GitRepository(
+        f.ws,
+        InfraRetry(clock: FunctionClock(DateTime.now, (_) async {})),
+      ),
+    ),
   );
 
   /// The number of the issue titled [title].

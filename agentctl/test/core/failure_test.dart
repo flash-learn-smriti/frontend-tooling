@@ -52,4 +52,28 @@ void main() {
       isNot(const Failure.timeout('x', Duration(seconds: 2))),
     );
   });
+
+  test("a gate failure's message is its text unchanged (A1)", () {
+    expect(
+      const Failure.gate('gh pr list --head x failed: HTTP 502').message,
+      'gh pr list --head x failed: HTTP 502',
+    );
+  });
+
+  test('a gate failure is transient only when flagged (A1)', () {
+    expect(const Failure.gate('x').transient, isFalse);
+    expect(const Failure.gate('x', isTransient: true).transient, isTrue);
+  });
+
+  test("an infra failure's message reads '<what>: still failing after "
+      "retries: <last>' (A2)", () {
+    expect(
+      const Failure.infra('gh pr list', 'HTTP 502').message,
+      'gh pr list: still failing after retries: HTTP 502',
+    );
+  });
+
+  test('an infra failure is not transient (A2)', () {
+    expect(const Failure.infra('gh pr list', 'HTTP 502').transient, isFalse);
+  });
 }

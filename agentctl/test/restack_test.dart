@@ -1,18 +1,26 @@
 import 'dart:io';
 
 import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/orchestrator/board.dart';
 import 'package:agentctl/src/orchestrator/feature.dart' show rollback;
 import 'package:agentctl/src/orchestrator/github.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/orchestrator/stack.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
-import '_fake_board.dart';
-import '_fake_github.dart';
 import '_fixture.dart';
 import 'run_chain_test.dart' show chainFixture;
+import 'support/fake_board.dart';
+import 'support/fake_github.dart';
 
 void main() {
   late Fixture f;
@@ -34,6 +42,7 @@ void main() {
       Plan.load(f.ws, 'topic'),
       gh,
       board: board,
+      repo: repoFor(f.ws),
     );
     return lines;
   }
@@ -322,6 +331,7 @@ void main() {
       Plan.load(f.ws, 'topic'),
       gh,
       running: 'feat-topic--02',
+      repo: repoFor(f.ws),
     );
 
     expect(lines, ['chain 02: retargeted to feat-topic']);
@@ -334,7 +344,15 @@ void main() {
     () async {
       await f.git(['switch', '-q', 'feat-topic--01']);
       await expectLater(
-        rollback(f.ws, 'topic', '01-01', gh, (_) {}, yes: true),
+        rollback(
+          f.ws,
+          'topic',
+          '01-01',
+          gh,
+          (_) {},
+          yes: true,
+          repoFor: repoFor,
+        ),
         throwsA(
           isA<GateError>().having(
             (e) => e.message,
@@ -370,10 +388,17 @@ void main() {
   test(
     'restack uses the PRs it is handed instead of asking for them',
     () async {
-      final seen = await gh.findPrs(headPrefix: 'feat-topic');
+      final seen = await gh.findPrs(headPrefix: 'feat-topic').orThrow();
       gh.calls.clear();
 
-      await restack(f.ws, 'topic', Plan.load(f.ws, 'topic'), gh, prs: seen);
+      await restack(
+        f.ws,
+        'topic',
+        Plan.load(f.ws, 'topic'),
+        gh,
+        prs: seen,
+        repo: repoFor(f.ws),
+      );
 
       expect(gh.calls, isNot(contains('findPrs')));
       expect(gh.calls, isNot(contains('findPr')));
@@ -384,4 +409,32 @@ void main() {
     f.write('scratch.txt', 'x\n');
     await expectLater(restackTopic(), throwsA(isA<GateError>()));
   });
+
+  test('restack asks the repo it is given, not one of its own', () async {
+    final git = _DirtyGit(f.ws);
+    await expectLater(
+      restack(
+        f.ws,
+        'topic',
+        Plan.load(f.ws, 'topic'),
+        gh,
+        repo: Repo(f.ws, git: git),
+      ),
+      throwsA(isA<GateError>()),
+    );
+    expect(git.asked, isTrue);
+  });
+}
+
+/// Reports a change on a clean tree, so only the injected repo can see it.
+class _DirtyGit extends GitRepository {
+  _DirtyGit(Workspace ws) : super(ws, InfraRetry());
+
+  bool asked = false;
+
+  @override
+  Future<Either<Failure, List<Change>>> uncommitted() async {
+    asked = true;
+    return right([const Change('M', 'lib/x.dart')]);
+  }
 }

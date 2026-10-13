@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 
+import '../core/failure_bridge.dart';
 import '../flutter_tests.dart';
 import '../result.dart';
 import '../step_context.dart';
@@ -102,7 +103,7 @@ Future<GateResult> snap(StepContext ctx) async {
     problems.add('${missing.length} golden image(s) were not written');
   }
   final changed = [
-    for (final c in await ctx.git.uncommitted())
+    for (final c in await ctx.gitRepository.uncommitted().orThrow())
       if (isGoldenImage(c.path)) c.toString(),
   ];
 

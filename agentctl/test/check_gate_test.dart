@@ -7,7 +7,7 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import '_flutter_shell.dart';
+import 'support/flutter_shell.dart';
 
 const _test = '''
 import 'package:test/test.dart';
@@ -42,7 +42,8 @@ void main() {
     ]);
   }
 
-  Future<StepContext> ctx() => StepContext.load(f.ws, 'topic', '01-01');
+  Future<StepContext> ctx() =>
+      StepContext.load(f.ws, 'topic', '01-01', git: gitFor(f.ws));
 
   test('passes when cases exist, scope holds and tests are intact', () async {
     await commitRed();
@@ -242,7 +243,9 @@ void main() {
             .replaceFirst('expect(answer(), 42);', ''),
       );
       final ws = Workspace(f.dir.path, FlutterShell(['answers something']));
-      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
+      final r = await check(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
       expect(r.ok, isFalse);
       expect(r.data['missing_cases'], [contains('"answers 42"')]);
       expect(r.data['outside_packages'], ['A apps/smriti/lib/x.dart']);
@@ -445,7 +448,9 @@ void main() {
 
     Future<GateResult> run({FlutterShell? shell}) async {
       final ws = shell == null ? f.ws : Workspace(f.dir.path, shell);
-      return check(await StepContext.load(ws, 'topic', '01-01'));
+      return check(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
     }
 
     void split() {
@@ -574,7 +579,9 @@ void main() {
       await commitInterpolatedRed();
       final shell = FlutterShell(['answers 42']);
       final ws = Workspace(f.dir.path, shell);
-      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
+      final r = await check(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(
         shell.flutterCalls.single,
@@ -585,7 +592,9 @@ void main() {
     test('is still missing when the run does not report it', () async {
       await commitInterpolatedRed();
       final ws = Workspace(f.dir.path, FlutterShell(['answers 41']));
-      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
+      final r = await check(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
       expect(r.data['missing_cases'], [contains('"answers 42"')]);
     });
 
@@ -593,7 +602,9 @@ void main() {
       await commitRed();
       final shell = FlutterShell([]);
       final ws = Workspace(f.dir.path, shell);
-      final r = await check(await StepContext.load(ws, 'topic', '01-01'));
+      final r = await check(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
       expect(r.data['missing_cases'], isEmpty);
       expect(shell.flutterCalls, isEmpty);
     });

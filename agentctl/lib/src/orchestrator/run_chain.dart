@@ -11,17 +11,21 @@ import 'dart:math';
 import 'package:path/path.dart' as p;
 
 import '../commands/deps.dart';
-import '../commands/plan_check.dart';
 import '../commands/orchestrator_gates.dart' show humanOnlyFailures;
+import '../commands/plan_check.dart';
 import '../commands/snap.dart' show isGoldenImage;
 import '../commands/spec_docs.dart'
     show setFrontmatterStatus, setFrontmatterValue;
+import '../config.dart' show BoardStatus, Budgets, LadderConfig;
+import '../core/failure_bridge.dart';
 import '../estimates.dart';
+import '../gates/domain/sandbox_launcher.dart';
 import '../result.dart';
 import '../shell.dart';
 import '../spec.dart';
 import '../workspace.dart';
-import '../config.dart' show BoardStatus, Budgets, LadderConfig;
+import '../workspace/domain/clock.dart';
+import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'agentctl_codegen.dart';
 import 'board.dart';
 import 'briefs.dart';
@@ -40,7 +44,6 @@ import 'roles.dart';
 import 'run_notes.dart';
 import 'run_stats.dart';
 import 'sdk_manifest.dart';
-import 'secrets.dart' show SecretSet;
 import 'stack.dart';
 import 'state_file.dart';
 import 'status.dart';
@@ -241,34 +244,36 @@ class ChainRun {
     required this.chainNumber,
     required this.paths,
     required this.github,
+    required this.git,
+    required this.launcher,
+    required this.repo,
+    required this.ledger,
+    required this.infra,
     this.board,
     required this.runner,
     required this.gates,
     required this.sdk,
     required this.log,
-    Future<void> Function(Duration)? sleep,
-    DateTime Function()? now,
+    required this.clock,
     Future<void> Function()? resolveDependencies,
     Future<List<String>> Function()? checkSdk,
     String? historyPath,
     this.budgets = const Budgets(),
     this.ladderConfig = const LadderConfig(),
-    this._secrets,
     StatusFile? status,
     this.supervisor,
     this.retry = false,
     this.gateOverride,
     this.selfHosting = false,
     this.root,
-  }) : sleep = sleep ?? Future<void>.delayed,
-       now = now ?? DateTime.now,
-       historyPath = historyPath ?? StatePaths.history(),
+  }) : historyPath = historyPath ?? StatePaths.history(),
+       _started = clock.now(),
        status =
            status ??
            StatusFile(
              paths.status,
-             onWrite: () =>
-                 InProgress.refresh(paths.inProgress, (now ?? DateTime.now)()),
+             clock: clock,
+             onWrite: () => InProgress.refresh(paths.inProgress, clock.now()),
            ) {
     this.resolveDependencies = resolveDependencies ?? _pubGet;
     this.checkSdk = checkSdk ?? () => verifySdk(ws.shell, sdk);
@@ -279,6 +284,8 @@ class ChainRun {
   final int chainNumber;
   final StatePaths paths;
   final GitHub github;
+  final GitRepositoryInterface git;
+  final SandboxLauncher launcher;
 
   /// `self_hosting` of the requirements at `HEAD` when the run started.
   final bool selfHosting;
@@ -293,30 +300,16 @@ class ChainRun {
   final Gates gates;
   final String sdk;
   final Log log;
-  final SecretSet? _secrets;
-  final Future<void> Function(Duration) sleep;
-  final DateTime Function() now;
+  final Clock clock;
 
   /// Set when an interrupt ends the run: what then fails is the interrupt's
   /// doing, not a halt to report.
   final Supervisor? supervisor;
 
   /// `gh`, `git fetch`, `git push` and `pub get` retry an outage under this.
-  late final InfraRetry infra = InfraRetry(
-    sleep: sleep,
-    now: now,
-    budget: budgets.infraRetry,
-    log: log,
-    record: ledger.append,
-  );
-  late final Repo repo = Repo(
-    ws,
-    secrets: _secrets,
-    retry: infra,
-    log: log,
-    record: ledger.append,
-    read: _readAgentctl,
-  );
+  final InfraRetry infra;
+  final Repo repo;
+  final Ledger ledger;
 
   /// Reads a file of agentctl's own (prompt, template) from the trusted root.
   String _readAgentctl(String rel) => (root?.read ?? ws.read)(rel);
@@ -370,7 +363,6 @@ class ChainRun {
 
   late final Plan plan;
   late final Chain chain;
-  late final Ledger ledger = Ledger(paths.ledger(tag));
   String get tag => chainNumber.toString().padLeft(2, '0');
   String get featBranch => featureBranch(topic);
   String get branch => chainBranch(topic, tag);
@@ -387,7 +379,7 @@ class ChainRun {
   /// What the PR sits on and the feature PR, for its body.
   String stackLine = '';
   int? featureIssue;
-  final _started = DateTime.now();
+  final DateTime _started;
   String lessonsAdded = '';
 
   // ---------------------------------------------------------------- state
@@ -406,11 +398,12 @@ class ChainRun {
       commits.where((c) => c.step == step).lastOrNull;
 
   Future<void> refreshCommits() async {
-    final base = await repo.git.out(['merge-base', 'HEAD', baseRef]);
+    final base = await git.out(['merge-base', 'HEAD', baseRef]).orThrow();
     commits = await repo.commitsSince(base);
   }
 
-  Future<String> chainBase() => repo.git.out(['merge-base', 'HEAD', baseRef]);
+  Future<String> chainBase() =>
+      git.out(['merge-base', 'HEAD', baseRef]).orThrow();
 
   /// The first unit of work not yet recorded by a commit.
   String nextUnit() {
@@ -535,7 +528,7 @@ class ChainRun {
   Halt _crashHalt(Object error, StackTrace stack) {
     String? where;
     try {
-      final stamp = now().toUtc().toIso8601String().replaceAll(':', '-');
+      final stamp = clock.now().toUtc().toIso8601String().replaceAll(':', '-');
       where = '${paths.dir}/crash-$stamp.log';
       writeAtomic(where, '${error.runtimeType}: $error\n\n$stack\n');
     } on FileSystemException {
@@ -563,14 +556,19 @@ class ChainRun {
   /// Whether [branch] already carries step commits of this chain.
   Future<bool> _hasStepCommits() async {
     for (final ref in [branch, 'origin/$branch']) {
-      final exists = await ws.git(['rev-parse', '--verify', '--quiet', ref]);
+      final exists = await git.run([
+        'rev-parse',
+        '--verify',
+        '--quiet',
+        ref,
+      ]).orThrow();
       if (!exists.ok) continue;
       final commits = parseLog(
-        await repo.git.out([
+        await git.out([
           'log',
           '--format=%H%x1f%s%x1f%B%x1e',
           'origin/$featBranch..$ref',
-        ]),
+        ]).orThrow(),
       );
       if (commits.any((c) => c.chain == tag && (c.step ?? '').isNotEmpty)) {
         return true;
@@ -593,10 +591,10 @@ class ChainRun {
       throw GateError('chain $tag is run by hand — follow its step files');
     }
     await _checkHaltMemory();
-    await board?.ensureReady();
+    await board?.ensureReady().orThrow();
     paths.ensure();
 
-    final current = await repo.git.branch();
+    final current = await git.branch().orThrow();
     final record = InProgress.load(paths.inProgress);
     final dirty = await repo.pending();
     // feature-run ends chain N on its branch and starts N+1 from there.
@@ -635,7 +633,7 @@ class ChainRun {
         await _hasStepCommits();
     // The stack's PRs, asked for once: restack, the previous chain, the
     // feature PR and this chain's own PR are all read from it.
-    final stackPrs = await github.findPrs(headPrefix: featBranch);
+    final stackPrs = await github.findPrs(headPrefix: featBranch).orThrow();
     for (final line in await restack(
       ws,
       topic,
@@ -644,6 +642,7 @@ class ChainRun {
       prs: stackPrs,
       running: started ? branch : null,
       board: board,
+      repo: repo,
     )) {
       log('  $line');
     }
@@ -668,12 +667,12 @@ class ChainRun {
     ].join(' · ');
 
     if (current != branch) {
-      if (await repo.git.branchExists(branch)) {
-        await repo.git.out(['switch', branch]);
+      if (await git.branchExists(branch).orThrow()) {
+        await git.out(['switch', branch]).orThrow();
       } else if (await repo.remoteBranchExists(branch)) {
-        await repo.git.out(['switch', '--track', 'origin/$branch']);
+        await git.out(['switch', '--track', 'origin/$branch']).orThrow();
       } else {
-        await repo.git.out(['switch', '-c', branch, baseRef]);
+        await git.out(['switch', '-c', branch, baseRef]).orThrow();
       }
     }
     if (!await repo.isAncestor(baseRef, 'HEAD')) {
@@ -723,33 +722,40 @@ class ChainRun {
       // No PR to report on yet.
       throw GateError('${h.reason}:\n${h.details}');
     }
-    chainIssue = await github.findIssue(chainIssueTitle(topic, tag, ''));
+    chainIssue = await github
+        .findIssue(chainIssueTitle(topic, tag, ''))
+        .orThrow();
     pr =
         stackPrs[branch] ??
-        await github.createPr(
-          head: branch,
-          base: prBase,
-          title: '$topic · chain $tag: ${titleOfChain(chain)}',
-          body: await renderBody('running'),
-        );
-    if (pr!.base != prBase && pr!.base == await github.defaultBranch()) {
+        await github
+            .createPr(
+              head: branch,
+              base: prBase,
+              title: '$topic · chain $tag: ${titleOfChain(chain)}',
+              body: await renderBody('running'),
+            )
+            .orThrow();
+    if (pr!.base != prBase &&
+        pr!.base == await github.defaultBranch().orThrow()) {
       await _display(
         'the PR base',
-        () => github.editPr(pr!.number, base: prBase),
+        () => github.editPr(pr!.number, base: prBase).orThrow(),
       );
     }
     await _display(
       'the PR labels',
-      () => github.editPr(
-        pr!.number,
-        addLabels: ['agent:running'],
-        removeLabels: ['agent:halted', 'agent:ready'],
-      ),
+      () => github
+          .editPr(
+            pr!.number,
+            addLabels: ['agent:running'],
+            removeLabels: ['agent:halted', 'agent:ready'],
+          )
+          .orThrow(),
     );
     final feature = featureIssue;
     if (feature != null) {
       await _display('the feature card', () async {
-        await board?.setStatus(feature, BoardStatus.inProgress);
+        await board?.setStatus(feature, BoardStatus.inProgress).orThrow();
       });
     }
     final issue = chainIssue;
@@ -870,14 +876,14 @@ class ChainRun {
   /// The committed agentctl code, as git tree entries; under self hosting the
   /// merge-base of `HEAD` with `origin/dev`, which names the trusted root.
   Future<String> _agentctlCode() => selfHosting
-      ? repo.git.out(['merge-base', 'HEAD', 'origin/dev'])
-      : repo.git.out([
+      ? git.out(['merge-base', 'HEAD', 'origin/dev']).orThrow()
+      : git.out([
           'ls-tree',
           'HEAD',
           'tool/agentctl/lib',
           'tool/agentctl/bin',
           'tool/agentctl/pubspec.yaml',
-        ]);
+        ]).orThrow();
 
   /// [resolveDependencies] runs the SDK outside any sandbox: only one that
   /// matches its manifest.
@@ -1414,13 +1420,13 @@ class ChainRun {
   Future<List<String>> goldenLinks() async => [
     for (final path in {
       for (final c in commits.where((c) => c.phase == 'snap'))
-        ...(await repo.git.out([
+        ...(await git.out([
           'diff-tree',
           '--no-commit-id',
           '--name-only',
           '-r',
           c.sha,
-        ])).split('\n'),
+        ]).orThrow()).split('\n'),
     })
       if (path.endsWith('.png')) '[$path](${await blobUrl(path)})',
   ];
@@ -1446,12 +1452,12 @@ class ChainRun {
         );
       }
     }
-    var head = await repo.git.head();
+    var head = await git.head().orThrow();
     if (g != null && _onlyTestsFail(g)) {
       final rung = await _fixPackages(key, g, what);
       g = await runGate(gate, key: key);
       if (g.ok) return rung;
-      head = await repo.git.head();
+      head = await git.head().orThrow();
     }
     final r = await climb(
       key: key,
@@ -1508,7 +1514,7 @@ class ChainRun {
     final failing = (g.json['failing_packages']! as Map)
         .cast<String, Object?>();
     for (final MapEntry(key: dir, value: tests) in failing.entries) {
-      final head = await repo.git.head();
+      final head = await git.head().orThrow();
       final names = [...?(tests as List?)?.map((t) => '- $t')];
       final r = await climb(
         key: '$key/${dir.split('/').last}',
@@ -1749,7 +1755,7 @@ class ChainRun {
   /// The chain's reviewed files since [base], in [reviewBatches].
   Future<List<List<String>>> _qualityBatches(String base) async {
     final excludes = [for (final g in _notReviewed) ':(exclude,glob)$g'];
-    final names = await repo.git.out([
+    final names = await git.out([
       'diff',
       '--name-only',
       base,
@@ -1757,11 +1763,17 @@ class ChainRun {
       '--',
       '.',
       ...excludes,
-    ]);
+    ]).orThrow();
     final sizes = <String, int>{};
     for (final f in names.split('\n')) {
       if (f.trim().isEmpty) continue;
-      sizes[f] = (await repo.git.out(['diff', base, 'HEAD', '--', f])).length;
+      sizes[f] = (await git.out([
+        'diff',
+        base,
+        'HEAD',
+        '--',
+        f,
+      ]).orThrow()).length;
     }
     return reviewBatches(sizes, limit: _batchLimit);
   }
@@ -1769,7 +1781,7 @@ class ChainRun {
   /// `git diff [base] HEAD` of [files], fenced; cut at twice the batch limit
   /// (a single file larger than a batch).
   Future<String> _diffOf(String base, List<String> files) async {
-    var diff = await repo.git.out(['diff', base, 'HEAD', '--', ...files]);
+    var diff = await git.out(['diff', base, 'HEAD', '--', ...files]).orThrow();
     if (diff.length > 2 * _batchLimit) {
       diff =
           '${diff.substring(0, 2 * _batchLimit)}\n… (cut; `git diff $base HEAD '
@@ -1787,9 +1799,9 @@ class ChainRun {
       '.',
       for (final g in _notReviewed) ':(exclude,glob)$g',
     ];
-    final diff = await repo.git.out(['diff', ...args]);
+    final diff = await git.out(['diff', ...args]).orThrow();
     if (diff.length <= _inlineLimit) return fenced(diff, 'diff');
-    final stat = await repo.git.out(['diff', '--stat', ...args]);
+    final stat = await git.out(['diff', '--stat', ...args]).orThrow();
     return 'Too large to inline (${diff.length} characters); read it with '
         '`git diff $from $to`, file by file.\n\n${fenced(stat)}';
   }
@@ -1934,7 +1946,7 @@ class ChainRun {
     final confirmed = state.confirmed.toList();
     await github.review(pr!.number, body, [
       for (final f in confirmed) _findingComment(f),
-    ]);
+    ]).orThrow();
     var missing = await _missingInline(confirmed);
     if (missing.isEmpty) return;
     log(
@@ -1945,18 +1957,20 @@ class ChainRun {
       pr!.number,
       'Finding comments that did not show up in the review above.',
       [for (final f in missing) _findingComment(f)],
-    );
+    ).orThrow();
     missing = await _missingInline(missing);
     if (missing.isEmpty) return;
-    await github.review(
-      pr!.number,
-      [
-        'GitHub did not show these findings inline; they are listed here.',
-        for (final f in missing)
-          '---\n**`${f.file}:${f.line}`**\n\n${_findingComment(f).body}',
-      ].join('\n\n'),
-      const [],
-    );
+    await github
+        .review(
+          pr!.number,
+          [
+            'GitHub did not show these findings inline; they are listed here.',
+            for (final f in missing)
+              '---\n**`${f.file}:${f.line}`**\n\n${_findingComment(f).body}',
+          ].join('\n\n'),
+          const [],
+        )
+        .orThrow();
   }
 
   ReviewComment _findingComment(Finding f) => ReviewComment(
@@ -1979,7 +1993,7 @@ class ChainRun {
     if (findings.isEmpty) return const [];
     List<String>? shown;
     await _display('the review comments', () async {
-      shown = await github.reviewComments(pr!.number);
+      shown = await github.reviewComments(pr!.number).orThrow();
     });
     final seen = shown;
     if (seen == null) return const [];
@@ -2011,7 +2025,7 @@ class ChainRun {
     final dir = pkg.isEmpty ? null : ws.packageDir(pkg);
     final needsTest = f.isCorrectness && f.inLib && dir != null;
     final removable = f.removeTests;
-    final head = await repo.git.head();
+    final head = await git.head().orThrow();
     // Not a gate argument, so a fixer can't name its own exceptions.
     final allowFile = removable.isEmpty ? null : paths.allowRemoved(tag, f.id);
     if (allowFile != null) writeAtomic(allowFile, jsonEncode(removable));
@@ -2122,7 +2136,7 @@ class ChainRun {
   /// Puts the tree back at the last commit, where an agent could have
   /// written: tracked files restored, untracked ones removed.
   Future<void> _discardAttempt() async {
-    final tracked = (await repo.git.out([
+    final tracked = (await git.out([
       'ls-tree',
       '--name-only',
       'HEAD',
@@ -2130,18 +2144,18 @@ class ChainRun {
       'packages',
       'apps',
       'pubspec.lock',
-    ])).split('\n').where((l) => l.trim().isNotEmpty).toList();
+    ]).orThrow()).split('\n').where((l) => l.trim().isNotEmpty).toList();
     if (tracked.isNotEmpty) {
-      await repo.git.out([
+      await git.out([
         'restore',
         '--staged',
         '--worktree',
         '--source=HEAD',
         '--',
         ...tracked,
-      ]);
+      ]).orThrow();
     }
-    await repo.git.out(['clean', '-fd', '--', 'packages', 'apps']);
+    await git.out(['clean', '-fd', '--', 'packages', 'apps']).orThrow();
   }
 
   /// The finding's inline comment gets a reply; a PR comment when it shows
@@ -2156,11 +2170,13 @@ class ChainRun {
     final pr = this.pr;
     if (pr == null) return;
     try {
-      await github.replyToFinding(
-        pr.number,
-        f.id,
-        '**Not fixed by the agent** — ${f.deferReason}. Left for the reviewer.',
-      );
+      await github
+          .replyToFinding(
+            pr.number,
+            f.id,
+            '**Not fixed by the agent** — ${f.deferReason}. Left for the reviewer.',
+          )
+          .orThrow();
     } on InfraFailure {
       rethrow;
     } on GateError catch (e) {
@@ -2175,7 +2191,7 @@ class ChainRun {
     final (color, description) = workflowLabels[label]!;
     await _display(
       'the $label label',
-      () => github.ensureLabel(label, color, description),
+      () => github.ensureLabel(label, color, description).orThrow(),
     );
   }
 
@@ -2213,7 +2229,7 @@ class ChainRun {
     status.update(chain: tag, state: 'github');
     if (pr != null) {
       await syncGitHub('ready for review', narrative: await narrative());
-      await github.markReady(pr!.number);
+      await github.markReady(pr!.number).orThrow();
     }
     // After markReady: the feature PR's chain list shows this PR as ready.
     await _display('the feature PR', () async {
@@ -2240,7 +2256,7 @@ class ChainRun {
   void _writeRunNotes() {
     final dir = runsDir(plan.dir);
     final failures = failuresIn(ledger.read(), topic: topic, chain: tag);
-    final finished = now();
+    final finished = clock.now();
     ws.write(
       '$dir/chain-$tag.md',
       chainRunNote(
@@ -2292,7 +2308,7 @@ class ChainRun {
     if (start == null || steps == null) return;
     final actual = actualsFor(
       start: start,
-      end: now(),
+      end: clock.now(),
       plannedSteps: steps.round(),
     );
     ws.write(
@@ -2337,7 +2353,7 @@ class ChainRun {
     return setFrontmatterStatus(out, 'In progress');
   }
 
-  String _date() => now().toIso8601String().substring(0, 10);
+  String _date() => clock.now().toIso8601String().substring(0, 10);
 
   /// The lessons a brief for [r] carries: the newest that match its tags.
   String _lessons(Role r) =>
@@ -2554,7 +2570,7 @@ class ChainRun {
     });
     final records = ledger.read();
     await _quiet('the run note', () {
-      final now = this.now();
+      final now = clock.now();
       writeAtomic(
         paths.runNote(tag),
         chainRunNote(
@@ -2572,10 +2588,9 @@ class ChainRun {
     if (pr != null) {
       await _display(
         'the halt report',
-        () => github.commentPr(
-          pr!.number,
-          '$report\n\n${haltTelemetry(records)}',
-        ),
+        () => github
+            .commentPr(pr!.number, '$report\n\n${haltTelemetry(records)}')
+            .orThrow(),
       );
       await _quiet('the PR', () => syncGitHub('halted at ${h.where}'));
     }
@@ -2614,20 +2629,22 @@ class ChainRun {
       'requirements_url': await blobUrl(plan.requirements),
       'pr_url': pr?.url ?? '',
     });
-    final issue = await github.createIssue(
-      title: '[$topic] Spec defect in ${s.id}: ${s.title}',
-      body: body,
-      labels: ['spec-defect'],
-      assignMe: true,
-    );
+    final issue = await github
+        .createIssue(
+          title: '[$topic] Spec defect in ${s.id}: ${s.title}',
+          body: body,
+          labels: ['spec-defect'],
+          assignMe: true,
+        )
+        .orThrow();
     if (featureIssue != null) {
-      await github.addSubIssue(featureIssue!, issue.number);
+      await github.addSubIssue(featureIssue!, issue.number).orThrow();
     }
     log('  spec-defect issue: ${issue.url}');
   }
 
   Future<String> blobUrl(String path) async {
-    final remote = await repo.git.out(['remote', 'get-url', 'origin']);
+    final remote = await git.out(['remote', 'get-url', 'origin']).orThrow();
     final m = RegExp(r'github\.com[:/]([^/]+)/(.+?)(\.git)?$')
         .firstMatch(remote);
     if (m == null) return path;
@@ -2939,13 +2956,13 @@ class ChainRun {
   /// The step's uncommitted changes, for an attempt after a failed one: the
   /// diff against the last phase commit and the new files, capped.
   Future<String> workSoFar(String key, {int cap = 12000}) async {
-    final stat = await repo.git.out(['diff', '--stat', 'HEAD']);
+    final stat = await git.out(['diff', '--stat', 'HEAD']).orThrow();
     final untracked = [
-      for (final f in (await repo.git.out([
+      for (final f in (await git.out([
         'ls-files',
         '--others',
         '--exclude-standard',
-      ])).split('\n'))
+      ]).orThrow()).split('\n'))
         if (f.trim().isNotEmpty && !f.startsWith('.agent/')) f.trim(),
     ];
     if (stat.trim().isEmpty && untracked.isEmpty) {
@@ -2953,12 +2970,12 @@ class ChainRun {
           'uncommitted change.';
     }
     final capped = capDiff(
-      await repo.git.out([
+      await git.out([
         'diff',
         '--src-prefix=a/',
         '--dst-prefix=b/',
         'HEAD',
-      ]),
+      ]).orThrow(),
       cap,
     );
     return sections([
@@ -3280,7 +3297,7 @@ class ChainRun {
         'session': current.sessionId,
         'launch': launchId,
       });
-      final o = await runner.run(current);
+      final o = await runner.run(current).orThrow();
       ledger.append({
         'kind': 'agent',
         'launch': launchId,
@@ -3335,12 +3352,14 @@ class ChainRun {
       ).hasMatch(o.text);
       if ((limited != null || limitText) &&
           (o.isError || o.subtype == 'crash' || limitText)) {
-        final until = limited ?? now().add(const Duration(minutes: 15));
-        var wait = until.difference(now()) + const Duration(seconds: 90);
+        final until = limited ?? clock.now().add(const Duration(minutes: 15));
+        var wait = until.difference(clock.now()) + const Duration(seconds: 90);
         if (wait < const Duration(minutes: 1)) {
           wait = const Duration(minutes: 1);
         }
-        log('  ⏸ usage limit — sleeping until ${now().add(wait).toLocal()}');
+        log(
+          '  ⏸ usage limit — sleeping until ${clock.now().add(wait).toLocal()}',
+        );
         ledger.append({'kind': 'sleep', 'key': key, 'seconds': wait.inSeconds});
         await _sleep(wait, key: key);
         // The prompt cache is long gone: resuming would pay for the whole
@@ -3406,7 +3425,7 @@ class ChainRun {
   /// conversation (W52). A record without a time is of unknown age.
   bool _warm(InProgress record) {
     final at = record.savedAt;
-    return at != null && now().difference(at) <= budgets.resumeWithin;
+    return at != null && clock.now().difference(at) <= budgets.resumeWithin;
   }
 
   /// Fresh launches the watchdog gets per `runAgent` call.
@@ -3439,14 +3458,19 @@ class ChainRun {
       session: spec.sessionId,
       model: spec.model,
       effort: spec.effort,
-      savedAt: now(),
+      savedAt: clock.now(),
     ).save(paths.inProgress);
   }
 
   /// A sleep the status file explains, so nobody takes it for a hang.
   Future<void> _sleep(Duration d, {required String key}) {
-    status.update(chain: tag, key: key, state: 'sleeping', until: now().add(d));
-    return sleep(d);
+    status.update(
+      chain: tag,
+      key: key,
+      state: 'sleeping',
+      until: clock.now().add(d),
+    );
+    return clock.sleep(d);
   }
 
   /// Halts when an agent or a gate left a protected path differing from
@@ -3574,7 +3598,7 @@ class ChainRun {
   );
 
   Future<GateOutcome> _gateOnce(List<String> args, String key) async {
-    final started = DateTime.now();
+    final started = clock.now();
     final where = key.isEmpty ? 'gate ${args.first}' : key;
     var g = await _launchGate(args, key, where);
     if (g.timedOut || g.exitCode < 0 || g.exitCode == 137) {
@@ -3605,7 +3629,7 @@ class ChainRun {
       'ok': g.ok,
       'exit': g.exitCode,
       'summary': g.summary,
-      'seconds': DateTime.now().difference(started).inSeconds,
+      'seconds': clock.now().difference(started).inSeconds,
       if (g.json['packages_run'] is int) 'packages_run': g.json['packages_run'],
       if (g.json['cached'] is List)
         'packages_cached': (g.json['cached']! as List).length,
@@ -3641,7 +3665,7 @@ class ChainRun {
       model: '',
       state: 'gate',
     );
-    final started = DateTime.now();
+    final started = clock.now();
     final g = await gates.run([...args, ..._cacheFlag(args)]);
     if (g.timedOut) {
       ledger.append({
@@ -3649,7 +3673,7 @@ class ChainRun {
         'key': key,
         'limit': 'gate',
         'gate': args.join(' '),
-        'seconds': DateTime.now().difference(started).inSeconds,
+        'seconds': clock.now().difference(started).inSeconds,
       });
     }
     await _requireProtected(where);
@@ -3725,7 +3749,7 @@ class ChainRun {
     if (!wantsCodegen(ws, pending, selfHosting: selfHosting)) return;
     final r = await agentctlCodegen(
       ws,
-      paths,
+      launcher,
       commonEnv(
         topic: topic,
         chain: chainNumber,
@@ -3781,7 +3805,7 @@ class ChainRun {
         goldens: await goldenLinks(),
         bench: readJson(paths.bench(tag), (j) => j, log: log),
         started: _started,
-        now: now(),
+        now: clock.now(),
       );
 
   /// Everything GitHub only shows, recomputed from current state: the PR
@@ -3803,25 +3827,27 @@ class ChainRun {
     ].any((r) => r.deferred.isNotEmpty);
     final shown = await _display(
       'the PR',
-      () async => github.editPr(
-        pr.number,
-        body: await renderBody(status, narrative: narrative),
-        addLabels: [
-          if (halted)
-            'agent:halted'
-          else if (ready)
-            'agent:ready'
-          else
-            'agent:running',
-          if (overridden) 'agent:overridden',
-          if (deferred) 'agent:deferred',
-        ],
-        removeLabels: [
-          if (!halted) 'agent:halted',
-          if (!ready) 'agent:ready',
-          if (halted || ready) 'agent:running',
-        ],
-      ),
+      () async => github
+          .editPr(
+            pr.number,
+            body: await renderBody(status, narrative: narrative),
+            addLabels: [
+              if (halted)
+                'agent:halted'
+              else if (ready)
+                'agent:ready'
+              else
+                'agent:running',
+              if (overridden) 'agent:overridden',
+              if (deferred) 'agent:deferred',
+            ],
+            removeLabels: [
+              if (!halted) 'agent:halted',
+              if (!ready) 'agent:ready',
+              if (halted || ready) 'agent:running',
+            ],
+          )
+          .orThrow(),
     );
     final issue = chainIssue;
     final tracked = issue == null

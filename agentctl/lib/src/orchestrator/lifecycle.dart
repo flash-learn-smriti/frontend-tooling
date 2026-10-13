@@ -5,13 +5,14 @@ library;
 
 import '../commands/spec_docs.dart' show setFrontmatterValue;
 import '../config.dart';
+import '../core/failure_bridge.dart';
 import '../result.dart';
 import 'board.dart';
 import 'github.dart';
 
 /// The issues blocking [issue] that are still open.
 Future<List<Issue>> openBlockers(GitHub gh, int issue) async => [
-  for (final b in await gh.blockedBy(issue))
+  for (final b in await gh.blockedBy(issue).orThrow())
     if (b.open) b,
 ];
 
@@ -62,11 +63,12 @@ Future<StartInfo> readStartInfo(
   int issue, {
   List<int> forcedPast = const [],
 }) async {
-  final i = await gh.issue(issue);
+  final i = await gh.issue(issue).orThrow();
   final title = i.milestone;
   String? url;
   if (title != null) {
-    final number = (await gh.findMilestone(title))?.number ?? i.milestoneNumber;
+    final number =
+        (await gh.findMilestone(title).orThrow())?.number ?? i.milestoneNumber;
     final repo = RegExp(r'^(.*)/issues/\d+$').firstMatch(i.url)?[1];
     if (number != null && repo != null) url = '$repo/milestone/$number';
   }
@@ -144,6 +146,6 @@ String applyStartInfo(String requirements, StartInfo info) {
 /// The feature's card shows Draft; a no-op without a board.
 Future<void> startOnBoard(Board? board, int issue) async {
   if (board == null) return;
-  await board.ensureReady();
-  await board.setStatus(issue, BoardStatus.draft);
+  await board.ensureReady().orThrow();
+  await board.setStatus(issue, BoardStatus.draft).orThrow();
 }

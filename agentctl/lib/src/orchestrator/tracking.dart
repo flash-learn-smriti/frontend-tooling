@@ -4,18 +4,19 @@
 library;
 
 import '../config.dart';
+import '../core/failure_bridge.dart';
 import '../milestone.dart' show daysFor, sizeFor;
 import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
 import 'board.dart';
+import 'feature.dart' show RepoFor, createChainIssue;
 import 'github.dart';
 import 'paths.dart';
 import 'pr_body.dart' show renderFeaturePr;
-import 'templates.dart';
 import 'repo.dart';
-import 'feature.dart' show createChainIssue;
 import 'run_chain.dart' show chainIssueTitle, featureIssueNumber, titleOfChain;
+import 'templates.dart';
 import 'trailers.dart';
 
 final _keyword = RegExp(
@@ -40,20 +41,19 @@ Future<bool> linkPr(
 }) async {
   if (pr.state != 'OPEN' || pr.linkedIssues.contains(issue)) return false;
   final home = base ?? pr.base;
-  final main = await gh.defaultBranch();
+  final main = await gh.defaultBranch().orThrow();
   if (home == main) {
     throw GateError('#${pr.number} must not target $main');
   }
   if (!hasClosingKeyword(pr.body, issue)) {
-    await gh.editPr(
-      pr.number,
-      body: '${pr.body.trimRight()}\n\nCloses #$issue\n',
-    );
+    await gh
+        .editPr(pr.number, body: '${pr.body.trimRight()}\n\nCloses #$issue\n')
+        .orThrow();
   }
   try {
-    await gh.editPr(pr.number, base: main);
+    await gh.editPr(pr.number, base: main).orThrow();
   } finally {
-    await gh.editPr(pr.number, base: home);
+    await gh.editPr(pr.number, base: home).orThrow();
   }
   return true;
 }
@@ -71,8 +71,10 @@ BoardStatus chainStatus(PullRequest? pr, {bool issueOpen = true}) {
 /// Sets [number]'s card to [status] when it differs; puts it on the board
 /// first. True when it wrote. A no-op without a board.
 Future<bool> setCard(Board? board, int number, BoardStatus status) async {
-  if (board == null || await board.status(number) == status) return false;
-  await board.setStatus(number, status);
+  if (board == null || await board.status(number).orThrow() == status) {
+    return false;
+  }
+  await board.setStatus(number, status).orThrow();
   return true;
 }
 
@@ -80,11 +82,11 @@ Future<bool> setCard(Board? board, int number, BoardStatus status) async {
 /// true when it did.
 Future<bool> closeMilestoneIfDone(GitHub gh, String? title) async {
   if (title == null) return false;
-  final milestone = await gh.findMilestone(title);
+  final milestone = await gh.findMilestone(title).orThrow();
   if (milestone == null || !milestone.open) return false;
-  final issues = await gh.milestoneIssues(title);
+  final issues = await gh.milestoneIssues(title).orThrow();
   if (issues.isEmpty || issues.any((i) => i.open)) return false;
-  await gh.closeMilestone(milestone.number);
+  await gh.closeMilestone(milestone.number).orThrow();
   return true;
 }
 
@@ -126,10 +128,10 @@ String tickSteps(String body, Set<String> done) => body.replaceAllMapped(
 
 /// Ticks [issue]'s checklist to match [done]; true when the body changed.
 Future<bool> syncChecklist(GitHub gh, int issue, Set<String> done) async {
-  final body = (await gh.issue(issue)).body;
+  final body = (await gh.issue(issue).orThrow()).body;
   final ticked = tickSteps(body, done);
   if (ticked == body) return false;
-  await gh.editIssue(issue, body: ticked);
+  await gh.editIssue(issue, body: ticked).orThrow();
   return true;
 }
 
@@ -151,10 +153,10 @@ Future<List<String>> syncChain(
 }) async {
   final lines = <String>[];
   final n = issue.number;
-  await gh.addSubIssue(feature, n);
+  await gh.addSubIssue(feature, n).orThrow();
   if (blocker != null &&
-      !(await gh.blockedBy(n)).any((b) => b.number == blocker)) {
-    await gh.addBlockedBy(n, blocker);
+      !(await gh.blockedBy(n).orThrow()).any((b) => b.number == blocker)) {
+    await gh.addBlockedBy(n, blocker).orThrow();
     lines.add('chain $tag: #$n blocked by #$blocker');
   }
   // Link first: the board's own "PR linked" workflow moves the issue to In
@@ -175,14 +177,16 @@ Future<List<String>> syncChain(
     lines.add('chain $tag: #$n → ${status.name}');
   }
   if (board != null && (slot != null || priority != null)) {
-    await board.setFields(
-      n,
-      priority: priority,
-      size: slot?.size,
-      estimate: slot?.days,
-      start: slot?.start,
-      target: slot?.target,
-    );
+    await board
+        .setFields(
+          n,
+          priority: priority,
+          size: slot?.size,
+          estimate: slot?.days,
+          start: slot?.start,
+          target: slot?.target,
+        )
+        .orThrow();
   }
   if (done != null && await syncChecklist(gh, n, done)) {
     lines.add('chain $tag: #$n checklist ${done.length} done');
@@ -195,11 +199,11 @@ Future<List<String>> syncChain(
 Future<Set<String>> doneSteps(Repo repo, String topic, String tag) async {
   final branch = chainBranch(topic, tag);
   if (!await repo.remoteBranchExists(branch)) return {};
-  final log = await repo.git.out([
+  final log = await repo.gitRepository.out([
     'log',
     '--format=%H%x1f%s%x1f%B%x1e',
     'origin/${featureBranch(topic)}..origin/$branch',
-  ]);
+  ]).orThrow();
   return {
     for (final c in parseLog(log))
       if (c.topic == topic && c.chain == tag && c.phase == 'done') c.step!,
@@ -217,7 +221,7 @@ Future<(List<ChainSlot>?, String?)> chainFields(
   if (board == null || config == null) return (null, null);
   final today = DateTime.now();
   final start =
-      await board.startDate(feature) ??
+      await board.startDate(feature).orThrow() ??
       DateTime.utc(today.year, today.month, today.day);
   return (
     scheduleChains(
@@ -225,7 +229,7 @@ Future<(List<ChainSlot>?, String?)> chainFields(
       start,
       config.stepsPerDay,
     ),
-    await board.priority(feature),
+    await board.priority(feature).orThrow(),
   );
 }
 
@@ -238,11 +242,13 @@ Future<void> refreshFeaturePrChains(
   int? featureIssue, {
   String Function(String rel)? read,
 }) async {
-  final feature = await gh.findPr(head: featureBranch(plan.topic), base: 'dev');
+  final feature = await gh
+      .findPr(head: featureBranch(plan.topic), base: 'dev')
+      .orThrow();
   if (feature == null) return;
   final lines = <String>[];
   for (final c in plan.chains) {
-    final cp = await gh.findPr(head: chainBranch(plan.topic, c.tag));
+    final cp = await gh.findPr(head: chainBranch(plan.topic, c.tag)).orThrow();
     final state = cp == null
         ? 'not started'
         : cp.merged
@@ -262,7 +268,9 @@ Future<void> refreshFeaturePrChains(
     featureIssue,
     lines.join('\n'),
   );
-  if (body != feature.body) await gh.editPr(feature.number, body: body);
+  if (body != feature.body) {
+    await gh.editPr(feature.number, body: body).orThrow();
+  }
 }
 
 /// Re-applies everything [syncChain] covers to every chain of [topic],
@@ -278,15 +286,16 @@ Future<GateResult> ghSync(
   Board? board,
   AgentctlConfig? config,
   String Function(String rel)? read,
+  required RepoFor repoFor,
 }) async {
+  final repo = repoFor(ws, read: read);
   final plan = Plan.load(ws, topic);
   final feature =
       featureIssueNumber(ws.read(plan.requirements)) ??
       (throw GateError(
         '${plan.requirements} has no GitHub issue — fill the **GitHub issue** cell',
       ));
-  await board?.ensureReady();
-  final repo = Repo(ws, read: read);
+  await board?.ensureReady().orThrow();
   await repo.fetch();
   final (slots, priority) = await chainFields(board, plan, feature, config);
   final lines = <String>[];
@@ -297,13 +306,21 @@ Future<GateResult> ghSync(
 
   int? blocker;
   for (final (i, c) in plan.chains.indexed) {
-    var found = await gh.findIssue(chainIssueTitle(topic, c.tag, ''));
+    var found = await gh.findIssue(chainIssueTitle(topic, c.tag, '')).orThrow();
     if (found == null) {
-      found = await createChainIssue(ws, plan, c, gh, feature, read: read);
+      found = await createChainIssue(
+        ws,
+        plan,
+        c,
+        gh,
+        feature,
+        repoFor: repoFor,
+        read: read,
+      );
       report('chain ${c.tag}: created #${found.number}');
     }
-    final issue = await gh.issue(found.number);
-    final pr = await gh.findPr(head: chainBranch(topic, c.tag));
+    final issue = await gh.issue(found.number).orThrow();
+    final pr = await gh.findPr(head: chainBranch(topic, c.tag)).orThrow();
     // A finished human chain has no `done` commits to read.
     final finished = pr != null && (pr.ready || pr.merged);
     for (final line in await syncChain(
@@ -326,7 +343,7 @@ Future<GateResult> ghSync(
   }
 
   await refreshFeaturePrChains(ws, plan, gh, feature, read: read);
-  final pr = await gh.findPr(head: featureBranch(topic), base: 'dev');
+  final pr = await gh.findPr(head: featureBranch(topic), base: 'dev').orThrow();
   if (pr != null) {
     if (await linkPr(gh, pr, feature)) report('${pr.url} linked to #$feature');
   }

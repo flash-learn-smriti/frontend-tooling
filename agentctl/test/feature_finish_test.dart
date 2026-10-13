@@ -6,8 +6,8 @@ import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '_fake_github.dart';
 import '_fixture.dart';
+import 'support/fake_github.dart';
 
 void main() {
   late Fixture f;
@@ -38,7 +38,15 @@ void main() {
   });
 
   Future<void> finish() async {
-    await featureFinish(f.ws, 'topic', gh, said.add, yes: true, state: state);
+    await featureFinish(
+      f.ws,
+      'topic',
+      gh,
+      said.add,
+      yes: true,
+      state: state,
+      repoFor: repoFor,
+    );
   }
 
   File stateFile(String rel) => File(p.join(state.dir, rel))

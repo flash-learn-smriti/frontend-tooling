@@ -1,7 +1,8 @@
-import '../git.dart';
+import '../core/failure_bridge.dart';
 import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import '../workspace/domain/repositories/git_repository_interface.dart';
 
 const templatePath = 'docs/_templates/spec_requirements.md';
 
@@ -27,6 +28,7 @@ String renderTemplate(String template, Map<String, String> values) => template
 
 Future<GateResult> newSpec(
   Workspace ws,
+  GitRepositoryInterface git,
   String name,
   String? issue,
   DateTime now,
@@ -34,8 +36,7 @@ Future<GateResult> newSpec(
   if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name)) {
     throw GateError('NAME must be snake_case, e.g. browse_page');
   }
-  final git = Git(ws);
-  if (const {'main', 'dev'}.contains(await git.branch())) {
+  if (const {'main', 'dev'}.contains(await git.branch().orThrow())) {
     throw GateError(
       'specs live on the feature branch: run just feature-start TOPIC=$name, '
       'which creates this spec in the worktree',
@@ -44,14 +45,17 @@ Future<GateResult> newSpec(
   final path = '${Plan.dirOf(name)}/requirements.md';
   if (ws.exists(path)) throw GateError('$path already exists');
 
-  final owner = (await ws.git(['config', 'user.name'])).stdout.trim();
+  final owner = (await git.run([
+    'config',
+    'user.name',
+  ]).orThrow()).stdout.trim();
   final version = RegExp(
     r'^version:\s*(\S+)',
     multiLine: true,
   ).firstMatch(ws.read('apps/smriti/pubspec.yaml'))?[1];
   String issueCell = '_none_';
   if (issue != null && issue.isNotEmpty) {
-    final remote = await git.out(['remote', 'get-url', 'origin']);
+    final remote = await git.out(['remote', 'get-url', 'origin']).orThrow();
     final url = issueUrl(remote, issue);
     issueCell = url == null ? '#$issue' : '[#$issue]($url)';
   }
@@ -172,6 +176,7 @@ String setFrontmatterStatus(String doc, String status) {
 
 Future<GateResult> progress(
   Workspace ws,
+  GitRepositoryInterface git,
   String topic,
   DateTime now, {
   int? chain,
@@ -181,7 +186,6 @@ Future<GateResult> progress(
     throw GateError('--status must be one of ${progressStatuses.join('|')}');
   }
   final plan = Plan.load(ws, topic);
-  final git = Git(ws);
   final doc = ws.read(plan.requirements);
   final previous = previousRows(doc);
   final date = isoDate(now);
@@ -193,14 +197,14 @@ Future<GateResult> progress(
       'Topic': topicRe,
       'Chain': c.tag,
       'Phase': 'wrapup',
-    });
+    }).orThrow();
     var steps = 0;
     for (final s in c.steps) {
       final done = await git.findTrailerCommit({
         'Topic': topicRe,
         'Step': RegExp.escape(s.id),
         'Phase': 'done',
-      });
+      }).orThrow();
       if (done != null) steps++;
     }
     final String label;

@@ -4,15 +4,12 @@ const lineCap = 400;
 
 const lineCapAllowlist = <String>{
   'lib/src/orchestrator/run_chain.dart',
-  'lib/src/orchestrator/github.dart',
   'lib/src/orchestrator/feature.dart',
   'lib/src/commands/orchestrator_gates.dart',
   'lib/src/orchestrator/entry.dart',
   'lib/src/commands/plan_check.dart',
-  'lib/src/orchestrator/claude.dart',
   'lib/agentctl.dart',
   'lib/src/orchestrator/briefs.dart',
-  'lib/src/orchestrator/repo.dart',
   'lib/src/config.dart',
 };
 

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../core/failure_bridge.dart';
 import '../dart_source.dart';
 import '../flutter_tests.dart';
 import '../result.dart';
@@ -22,7 +23,7 @@ Future<GateResult> green(StepContext ctx) async {
     testEdits = const [];
   } else if (step.tdd == 'none') {
     testEdits = [
-      for (final c in await ctx.git.uncommitted())
+      for (final c in await ctx.gitRepository.uncommitted().orThrow())
         if (c.isTest && c.status != 'D') c.toString(),
     ];
   } else {
@@ -35,7 +36,7 @@ Future<GateResult> green(StepContext ctx) async {
       );
     }
     testEdits = [
-      for (final c in await ctx.git.changesSince(redSha))
+      for (final c in await ctx.gitRepository.changesSince(redSha).orThrow())
         if (c.isTest) c.toString(),
     ];
   }

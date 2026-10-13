@@ -3,16 +3,22 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/config.dart' show Budgets;
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
+import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/status.dart';
 import 'package:agentctl/src/orchestrator/supervisor.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '_recording_shell.dart';
+import 'support/function_clock.dart';
+import 'support/recording_shell.dart';
 
 bool _running(String pattern) =>
     Process.runSync('pgrep', ['-f', pattern]).exitCode == 0;
@@ -88,7 +94,7 @@ void main() {
       final shell = RecordingShell();
       final gates = SandboxedGates(
         Workspace('/tmp', shell),
-        runSh: 'run.sh',
+        launcher: RunShLauncher(shell, StatePaths('/tmp/state')),
         bin: 'agentctl',
         env: const {},
         budgets: const Budgets(stepGateMinutes: 7, workspaceGateMinutes: 31),
@@ -109,7 +115,7 @@ void main() {
         ..on((_, _) => true, const ProcResult(124, 'partial', 'killed'));
       final gates = SandboxedGates(
         Workspace('/tmp', shell),
-        runSh: 'run.sh',
+        launcher: RunShLauncher(shell, StatePaths('/tmp/state')),
         bin: 'agentctl',
         env: const {},
       );
@@ -233,6 +239,8 @@ void main() {
       worktree: dir.path,
       baseEnv: {'PATH': Platform.environment['PATH']!},
       transcriptPath: (s) => p.join(dir.path, '$s.jsonl'),
+      clock: const SystemClock(),
+      control: const IoProcessControl(SystemClock()),
       executable: executable,
       idleLimit: idle,
       maxLimit: max,
@@ -258,7 +266,10 @@ void main() {
           'echo \'{"type":"system","subtype":"init","tools":[]}\'\n'
           'sleep 31340 & wait',
         );
-        final o = await cli(claude, idle: const Duration(seconds: 1)).run(spec);
+        final o = await cli(
+          claude,
+          idle: const Duration(seconds: 1),
+        ).run(spec).orThrow();
         expect(o.subtype, 'timeout');
         expect(o.isError, isTrue);
         expect(o.watchdog, 'idle');
@@ -279,7 +290,7 @@ void main() {
           idle: const Duration(seconds: 30),
           max: const Duration(seconds: 1),
           onActivity: () => lines++,
-        ).run(spec);
+        ).run(spec).orThrow();
         expect(o.subtype, 'timeout');
         expect(o.watchdog, 'max');
         expect(
@@ -304,7 +315,7 @@ void main() {
         claude,
         idle: const Duration(seconds: 30),
         max: const Duration(seconds: 30),
-      ).run(spec);
+      ).run(spec).orThrow();
       expect(o.subtype, 'success');
       expect(o.watchdog, isNull);
     });
@@ -325,7 +336,10 @@ void main() {
         jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
 
     test('update writes who runs what, and since when', () {
-      final status = StatusFile(path, now: () => clock);
+      final status = StatusFile(
+        path,
+        clock: FunctionClock(() => clock, (_) async {}),
+      );
       status.update(
         chain: '01',
         key: '01-01/green',
@@ -349,8 +363,10 @@ void main() {
     });
 
     test('a sleep records until when, and the next state drops it', () {
-      final status = StatusFile(path, now: () => clock)
-        ..update(state: 'agent', key: 'k');
+      final status = StatusFile(
+        path,
+        clock: FunctionClock(() => clock, (_) async {}),
+      )..update(state: 'agent', key: 'k');
       status.update(
         state: 'sleeping',
         until: clock.add(const Duration(hours: 1)),
@@ -362,8 +378,10 @@ void main() {
     });
 
     test('touch refreshes last_event at most every 30 seconds', () {
-      final status = StatusFile(path, now: () => clock)
-        ..update(state: 'agent', key: 'k');
+      final status = StatusFile(
+        path,
+        clock: FunctionClock(() => clock, (_) async {}),
+      )..update(state: 'agent', key: 'k');
       clock = clock.add(const Duration(seconds: 10));
       status.touch();
       expect(read()['last_event'], '2026-10-04T12:00:00.000Z');
@@ -375,8 +393,11 @@ void main() {
 
     test('touch tells onWrite only when it wrote', () {
       var writes = 0;
-      final status = StatusFile(path, now: () => clock, onWrite: () => writes++)
-        ..update(state: 'agent', key: 'k');
+      final status = StatusFile(
+        path,
+        clock: FunctionClock(() => clock, (_) async {}),
+        onWrite: () => writes++,
+      )..update(state: 'agent', key: 'k');
       expect(writes, 0, reason: 'an update is not a sign of life');
       clock = clock.add(const Duration(seconds: 10));
       status.touch();
@@ -387,7 +408,7 @@ void main() {
     });
 
     test('touch before any update writes nothing', () {
-      StatusFile(path, now: () => clock).touch();
+      StatusFile(path, clock: FunctionClock(() => clock, (_) async {})).touch();
       expect(File(path).existsSync(), isFalse);
     });
 

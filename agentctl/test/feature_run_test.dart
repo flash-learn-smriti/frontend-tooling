@@ -4,9 +4,9 @@ import 'package:agentctl/src/orchestrator/stack.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:test/test.dart';
 
-import '_fake_board.dart';
-import '_fake_github.dart';
 import '_fixture.dart';
+import 'support/fake_board.dart';
+import 'support/fake_github.dart';
 
 void main() {
   late Fixture f;

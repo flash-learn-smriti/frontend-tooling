@@ -1,4 +1,5 @@
 import '../config.dart' show BoardStatus;
+import '../core/failure_bridge.dart';
 import '../estimates.dart';
 import '../result.dart';
 import '../spec.dart';
@@ -58,8 +59,8 @@ Future<List<String>> restack(
   String? running,
   Board? board,
   Map<String, PullRequest>? prs,
+  required Repo repo,
 }) async {
-  final repo = Repo(ws);
   final dirty = await repo.pending();
   if (dirty.isNotEmpty && running == null) {
     throw GateError(
@@ -71,7 +72,7 @@ Future<List<String>> restack(
   final feat = featureBranch(topic);
   final chains = plan.chains;
   // One query for the whole stack, unless the caller already has it.
-  final found = prs ?? await gh.findPrs(headPrefix: feat);
+  final found = prs ?? await gh.findPrs(headPrefix: feat).orThrow();
   final chainPrs = [for (final c in chains) found[chainBranch(topic, c.tag)]];
 
   for (var i = 0; i + 1 < chains.length; i++) {
@@ -95,7 +96,7 @@ Future<List<String>> restack(
   }
 
   final lines = <String>[];
-  final original = await repo.git.branch();
+  final original = await repo.gitRepository.branch().orThrow();
   try {
     for (var i = 0; i + 1 < chains.length; i++) {
       final (lower, upper) = (chainPrs[i], chainPrs[i + 1]);
@@ -116,11 +117,19 @@ Future<List<String>> restack(
       if (!merge && !retarget) continue;
 
       if (merge) {
-        if (await repo.git.branchExists(upperBranch)) {
-          await repo.git.out(['switch', upperBranch]);
-          await repo.git.out(['merge', '--ff-only', 'origin/$upperBranch']);
+        if (await repo.gitRepository.branchExists(upperBranch).orThrow()) {
+          await repo.gitRepository.out(['switch', upperBranch]).orThrow();
+          await repo.gitRepository.out([
+            'merge',
+            '--ff-only',
+            'origin/$upperBranch',
+          ]).orThrow();
         } else {
-          await repo.git.out(['switch', '--track', 'origin/$upperBranch']);
+          await repo.gitRepository.out([
+            'switch',
+            '--track',
+            'origin/$upperBranch',
+          ]).orThrow();
         }
         final outcome = await repo.merge(
           'origin/$source',
@@ -140,25 +149,26 @@ Future<List<String>> restack(
         await repo.push(upperBranch);
       }
       // After the push, so a failed merge leaves the PR to be found again.
-      if (retarget) await gh.editPr(upper.number, base: feat);
+      if (retarget) await gh.editPr(upper.number, base: feat).orThrow();
       lines.add(
         'chain $upperTag: '
         '${[if (retarget) 'retargeted to $feat', if (merge) 'merged origin/$source'].join(', ')}',
       );
     }
   } finally {
-    await repo.git.out(['switch', original]);
+    await repo.gitRepository.out(['switch', original]).orThrow();
   }
 
   for (var i = 0; i < chains.length; i++) {
     final pr = chainPrs[i];
     if (pr == null || !pr.merged) continue;
-    final issue = await gh.findIssue(chainIssueTitle(topic, chains[i].tag, ''));
+    final issue = await gh
+        .findIssue(chainIssueTitle(topic, chains[i].tag, ''))
+        .orThrow();
     if (issue != null && issue.open) {
-      await gh.closeIssue(
-        issue.number,
-        comment: 'Accepted: ${pr.url} was merged.',
-      );
+      await gh
+          .closeIssue(issue.number, comment: 'Accepted: ${pr.url} was merged.')
+          .orThrow();
     }
     if (issue != null) await setCard(board, issue.number, BoardStatus.done);
   }
@@ -180,7 +190,7 @@ Future<int> featureRun(
   void Function(String line)? say,
 }) async {
   final plan = Plan.load(ws, topic);
-  final prs = await gh.findPrs(headPrefix: featureBranch(topic));
+  final prs = await gh.findPrs(headPrefix: featureBranch(topic)).orThrow();
   for (final chain in plan.chains) {
     final pr = prs[chainBranch(topic, chain.tag)];
     if (pr != null && (pr.ready || pr.merged)) continue;
@@ -199,14 +209,14 @@ Future<int> featureRun(
     if (rc != 0) return rc;
   }
   // The chains moved while they ran: ask again, once, for them and the feature PR.
-  final now = await gh.findPrs(headPrefix: featureBranch(topic));
+  final now = await gh.findPrs(headPrefix: featureBranch(topic)).orThrow();
   final feature = now[featureBranch(topic)];
   if (feature != null &&
       feature.base == 'dev' &&
       feature.isDraft &&
       feature.state == 'OPEN' &&
       await everyChainReady(gh, plan, except: 0, prs: now)) {
-    await board?.ensureReady();
+    await board?.ensureReady().orThrow();
     await finishStack(ws, plan, gh, board: board);
     say?.call('✔ every chain is ready: ${feature.url}');
   }
@@ -222,13 +232,15 @@ Future<void> finishStack(
   GitHub gh, {
   Board? board,
 }) async {
-  final pr = await gh.findPr(head: featureBranch(plan.topic), base: 'dev');
+  final pr = await gh
+      .findPr(head: featureBranch(plan.topic), base: 'dev')
+      .orThrow();
   if (pr != null && pr.isDraft && pr.state == 'OPEN') {
-    await gh.markReady(pr.number);
+    await gh.markReady(pr.number).orThrow();
   }
   final feature = featureIssueNumber(ws.read(plan.requirements));
   if (feature == null) return;
-  await board?.setStatus(feature, BoardStatus.inReview);
+  await board?.setStatus(feature, BoardStatus.inReview).orThrow();
   await commentDrift(ws, plan, gh, feature);
 }
 
@@ -245,16 +257,18 @@ Future<void> commentDrift(
   final perDay = frontmatterNumber(doc, 'steps_per_day_actual');
   final steps = frontmatterNumber(doc, 'planned_steps');
   if (days == null || perDay == null || steps == null) return;
-  await gh.commentIssue(
-    feature,
-    driftReport(
-      estimateSteps: frontmatterNumber(doc, 'estimate_steps')?.round(),
-      estimateDays: frontmatterNumber(doc, 'estimate_days')?.round(),
-      plannedSteps: steps.round(),
-      plannedDays: frontmatterNumber(doc, 'planned_days')?.round() ?? 0,
-      actual: Actuals(days: days, stepsPerDay: perDay),
-    ),
-  );
+  await gh
+      .commentIssue(
+        feature,
+        driftReport(
+          estimateSteps: frontmatterNumber(doc, 'estimate_steps')?.round(),
+          estimateDays: frontmatterNumber(doc, 'estimate_days')?.round(),
+          plannedSteps: steps.round(),
+          plannedDays: frontmatterNumber(doc, 'planned_days')?.round() ?? 0,
+          actual: Actuals(days: days, stepsPerDay: perDay),
+        ),
+      )
+      .orThrow();
 }
 
 /// True when every chain of [plan] other than [except] has a PR that is ready
@@ -265,7 +279,8 @@ Future<bool> everyChainReady(
   required int except,
   Map<String, PullRequest>? prs,
 }) async {
-  final found = prs ?? await gh.findPrs(headPrefix: featureBranch(plan.topic));
+  final found =
+      prs ?? await gh.findPrs(headPrefix: featureBranch(plan.topic)).orThrow();
   for (final c in plan.chains) {
     if (c.number == except) continue;
     final pr = found[chainBranch(plan.topic, c.tag)];

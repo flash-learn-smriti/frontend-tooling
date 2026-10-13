@@ -1,19 +1,24 @@
 import 'dart:io';
 
+import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/orchestrator/agentctl_codegen.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/orchestrator/run_chain.dart';
 import 'package:agentctl/src/orchestrator/trusted_root.dart';
 import 'package:agentctl/src/shell.dart' show ProcResult;
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '_fake_github.dart';
 import '_fixture.dart';
-import '_recording_shell.dart';
 import 'run_chain_test.dart'
-    show FakeGates, FakeRunner, chainFixture, defaultAgent, result;
+    show FakeGates, chainFixture, chainParts, defaultAgent, result;
+import 'support/fake_github.dart';
+import 'support/fake_runner.dart';
+import 'support/function_clock.dart';
+import 'support/recording_shell.dart';
 
 const _withBuildRunner =
     'name: agentctl\nversion: 0.1.0\n'
@@ -86,10 +91,11 @@ void main() {
       final shell = RecordingShell();
       final paths = StatePaths(p.join(dir.path, 'state'));
 
-      final r = await agentctlCodegen(Workspace(dir.path, shell), paths, {
-        'AGENT_SDK': '/sdk',
-        'AGENT_SELF_HOSTING': '1',
-      });
+      final r = await agentctlCodegen(
+        Workspace(dir.path, shell),
+        RunShLauncher(shell, paths),
+        {'AGENT_SDK': '/sdk', 'AGENT_SELF_HOSTING': '1'},
+      );
 
       expect(r.ok, isTrue);
       expect(shell.calls.single.$1, 'bash');
@@ -167,23 +173,43 @@ void main() {
       return result(spec, {'status': 'done', 'summary': '', 'notes': ''});
     });
 
-    ChainRun run(FakeRunner runner, {List<String>? log}) => ChainRun(
-      ws: Workspace(f.dir.path, shell),
-      selfHosting: true,
-      root: TrustedRoot(f.dir.path, base),
-      topic: 'topic',
-      chainNumber: 1,
-      paths: paths,
-      github: FakeGitHub(),
-      runner: runner,
-      gates: FakeGates(),
-      sdk: '/sdk',
-      log: (l) => log?.add(l),
-      sleep: (_) async {},
-      resolveDependencies: () async {},
-      checkSdk: () async => [],
-      historyPath: p.join(paths.dir, 'history.jsonl'),
-    );
+    ChainRun run(FakeRunner runner, {List<String>? log}) {
+      final ws = Workspace(f.dir.path, shell);
+      final git = GitRepository(
+        ws,
+        InfraRetry(clock: FunctionClock(DateTime.now, (_) async {})),
+      );
+      final clock = FunctionClock(DateTime.now, (_) async {});
+      final parts = chainParts(
+        ws,
+        paths,
+        clock: clock,
+        log: (l) => log?.add(l),
+        root: TrustedRoot(f.dir.path, base),
+      );
+      return ChainRun(
+        ws: ws,
+        git: git,
+        launcher: RunShLauncher(shell, paths),
+        repo: parts.repo,
+        ledger: parts.ledger,
+        infra: parts.infra,
+        selfHosting: true,
+        root: TrustedRoot(f.dir.path, base),
+        topic: 'topic',
+        chainNumber: 1,
+        paths: paths,
+        github: FakeGitHub(),
+        runner: runner,
+        gates: FakeGates(),
+        sdk: '/sdk',
+        log: (l) => log?.add(l),
+        clock: clock,
+        resolveDependencies: () async {},
+        checkSdk: () async => [],
+        historyPath: p.join(paths.dir, 'history.jsonl'),
+      );
+    }
 
     /// A build_runner run that leaves a generated file behind.
     void generates() => shell.onCall(_isCodegen, (_) {

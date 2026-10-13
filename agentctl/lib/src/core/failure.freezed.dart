@@ -56,14 +56,16 @@ extension FailurePatterns on Failure {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( ProcessFailure value)?  process,TResult Function( FileSystemFailure value)?  fileSystem,TResult Function( ParseFailure value)?  parse,TResult Function( TimeoutFailure value)?  timeout,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( ProcessFailure value)?  process,TResult Function( FileSystemFailure value)?  fileSystem,TResult Function( ParseFailure value)?  parse,TResult Function( TimeoutFailure value)?  timeout,TResult Function( GateFailure value)?  gate,TResult Function( RetriesExhausted value)?  infra,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case ProcessFailure() when process != null:
 return process(_that);case FileSystemFailure() when fileSystem != null:
 return fileSystem(_that);case ParseFailure() when parse != null:
 return parse(_that);case TimeoutFailure() when timeout != null:
-return timeout(_that);case _:
+return timeout(_that);case GateFailure() when gate != null:
+return gate(_that);case RetriesExhausted() when infra != null:
+return infra(_that);case _:
   return orElse();
 
 }
@@ -81,14 +83,16 @@ return timeout(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( ProcessFailure value)  process,required TResult Function( FileSystemFailure value)  fileSystem,required TResult Function( ParseFailure value)  parse,required TResult Function( TimeoutFailure value)  timeout,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( ProcessFailure value)  process,required TResult Function( FileSystemFailure value)  fileSystem,required TResult Function( ParseFailure value)  parse,required TResult Function( TimeoutFailure value)  timeout,required TResult Function( GateFailure value)  gate,required TResult Function( RetriesExhausted value)  infra,}){
 final _that = this;
 switch (_that) {
 case ProcessFailure():
 return process(_that);case FileSystemFailure():
 return fileSystem(_that);case ParseFailure():
 return parse(_that);case TimeoutFailure():
-return timeout(_that);}
+return timeout(_that);case GateFailure():
+return gate(_that);case RetriesExhausted():
+return infra(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -102,14 +106,16 @@ return timeout(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( ProcessFailure value)?  process,TResult? Function( FileSystemFailure value)?  fileSystem,TResult? Function( ParseFailure value)?  parse,TResult? Function( TimeoutFailure value)?  timeout,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( ProcessFailure value)?  process,TResult? Function( FileSystemFailure value)?  fileSystem,TResult? Function( ParseFailure value)?  parse,TResult? Function( TimeoutFailure value)?  timeout,TResult? Function( GateFailure value)?  gate,TResult? Function( RetriesExhausted value)?  infra,}){
 final _that = this;
 switch (_that) {
 case ProcessFailure() when process != null:
 return process(_that);case FileSystemFailure() when fileSystem != null:
 return fileSystem(_that);case ParseFailure() when parse != null:
 return parse(_that);case TimeoutFailure() when timeout != null:
-return timeout(_that);case _:
+return timeout(_that);case GateFailure() when gate != null:
+return gate(_that);case RetriesExhausted() when infra != null:
+return infra(_that);case _:
   return null;
 
 }
@@ -126,13 +132,15 @@ return timeout(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String command,  int exitCode,  String stderr)?  process,TResult Function( String path,  String reason)?  fileSystem,TResult Function( String source,  String reason)?  parse,TResult Function( String command,  Duration after)?  timeout,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String command,  int exitCode,  String stderr)?  process,TResult Function( String path,  String reason)?  fileSystem,TResult Function( String source,  String reason)?  parse,TResult Function( String command,  Duration after)?  timeout,TResult Function( String text,  bool isTransient)?  gate,TResult Function( String what,  String lastError)?  infra,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ProcessFailure() when process != null:
 return process(_that.command,_that.exitCode,_that.stderr);case FileSystemFailure() when fileSystem != null:
 return fileSystem(_that.path,_that.reason);case ParseFailure() when parse != null:
 return parse(_that.source,_that.reason);case TimeoutFailure() when timeout != null:
-return timeout(_that.command,_that.after);case _:
+return timeout(_that.command,_that.after);case GateFailure() when gate != null:
+return gate(_that.text,_that.isTransient);case RetriesExhausted() when infra != null:
+return infra(_that.what,_that.lastError);case _:
   return orElse();
 
 }
@@ -150,13 +158,15 @@ return timeout(_that.command,_that.after);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String command,  int exitCode,  String stderr)  process,required TResult Function( String path,  String reason)  fileSystem,required TResult Function( String source,  String reason)  parse,required TResult Function( String command,  Duration after)  timeout,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String command,  int exitCode,  String stderr)  process,required TResult Function( String path,  String reason)  fileSystem,required TResult Function( String source,  String reason)  parse,required TResult Function( String command,  Duration after)  timeout,required TResult Function( String text,  bool isTransient)  gate,required TResult Function( String what,  String lastError)  infra,}) {final _that = this;
 switch (_that) {
 case ProcessFailure():
 return process(_that.command,_that.exitCode,_that.stderr);case FileSystemFailure():
 return fileSystem(_that.path,_that.reason);case ParseFailure():
 return parse(_that.source,_that.reason);case TimeoutFailure():
-return timeout(_that.command,_that.after);}
+return timeout(_that.command,_that.after);case GateFailure():
+return gate(_that.text,_that.isTransient);case RetriesExhausted():
+return infra(_that.what,_that.lastError);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -170,13 +180,15 @@ return timeout(_that.command,_that.after);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String command,  int exitCode,  String stderr)?  process,TResult? Function( String path,  String reason)?  fileSystem,TResult? Function( String source,  String reason)?  parse,TResult? Function( String command,  Duration after)?  timeout,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String command,  int exitCode,  String stderr)?  process,TResult? Function( String path,  String reason)?  fileSystem,TResult? Function( String source,  String reason)?  parse,TResult? Function( String command,  Duration after)?  timeout,TResult? Function( String text,  bool isTransient)?  gate,TResult? Function( String what,  String lastError)?  infra,}) {final _that = this;
 switch (_that) {
 case ProcessFailure() when process != null:
 return process(_that.command,_that.exitCode,_that.stderr);case FileSystemFailure() when fileSystem != null:
 return fileSystem(_that.path,_that.reason);case ParseFailure() when parse != null:
 return parse(_that.source,_that.reason);case TimeoutFailure() when timeout != null:
-return timeout(_that.command,_that.after);case _:
+return timeout(_that.command,_that.after);case GateFailure() when gate != null:
+return gate(_that.text,_that.isTransient);case RetriesExhausted() when infra != null:
+return infra(_that.what,_that.lastError);case _:
   return null;
 
 }
@@ -452,6 +464,142 @@ class _$TimeoutFailureCopyWithImpl<$Res>
 null == command ? _self.command : command // ignore: cast_nullable_to_non_nullable
 as String,null == after ? _self.after : after // ignore: cast_nullable_to_non_nullable
 as Duration,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class GateFailure extends Failure {
+  const GateFailure(this.text, {this.isTransient = false}): super._();
+  
+
+ final  String text;
+@JsonKey() final  bool isTransient;
+
+/// Create a copy of Failure
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$GateFailureCopyWith<GateFailure> get copyWith => _$GateFailureCopyWithImpl<GateFailure>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is GateFailure&&(identical(other.text, text) || other.text == text)&&(identical(other.isTransient, isTransient) || other.isTransient == isTransient));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,text,isTransient);
+
+@override
+String toString() {
+  return 'Failure.gate(text: $text, isTransient: $isTransient)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $GateFailureCopyWith<$Res> implements $FailureCopyWith<$Res> {
+  factory $GateFailureCopyWith(GateFailure value, $Res Function(GateFailure) _then) = _$GateFailureCopyWithImpl;
+@useResult
+$Res call({
+ String text, bool isTransient
+});
+
+
+
+
+}
+/// @nodoc
+class _$GateFailureCopyWithImpl<$Res>
+    implements $GateFailureCopyWith<$Res> {
+  _$GateFailureCopyWithImpl(this._self, this._then);
+
+  final GateFailure _self;
+  final $Res Function(GateFailure) _then;
+
+/// Create a copy of Failure
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? text = null,Object? isTransient = null,}) {
+  return _then(GateFailure(
+null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
+as String,isTransient: null == isTransient ? _self.isTransient : isTransient // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class RetriesExhausted extends Failure {
+  const RetriesExhausted(this.what, this.lastError): super._();
+  
+
+ final  String what;
+ final  String lastError;
+
+/// Create a copy of Failure
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RetriesExhaustedCopyWith<RetriesExhausted> get copyWith => _$RetriesExhaustedCopyWithImpl<RetriesExhausted>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is RetriesExhausted&&(identical(other.what, what) || other.what == what)&&(identical(other.lastError, lastError) || other.lastError == lastError));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,what,lastError);
+
+@override
+String toString() {
+  return 'Failure.infra(what: $what, lastError: $lastError)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $RetriesExhaustedCopyWith<$Res> implements $FailureCopyWith<$Res> {
+  factory $RetriesExhaustedCopyWith(RetriesExhausted value, $Res Function(RetriesExhausted) _then) = _$RetriesExhaustedCopyWithImpl;
+@useResult
+$Res call({
+ String what, String lastError
+});
+
+
+
+
+}
+/// @nodoc
+class _$RetriesExhaustedCopyWithImpl<$Res>
+    implements $RetriesExhaustedCopyWith<$Res> {
+  _$RetriesExhaustedCopyWithImpl(this._self, this._then);
+
+  final RetriesExhausted _self;
+  final $Res Function(RetriesExhausted) _then;
+
+/// Create a copy of Failure
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? what = null,Object? lastError = null,}) {
+  return _then(RetriesExhausted(
+null == what ? _self.what : what // ignore: cast_nullable_to_non_nullable
+as String,null == lastError ? _self.lastError : lastError // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 

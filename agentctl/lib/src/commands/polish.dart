@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import '../core/failure_bridge.dart';
 import '../dart_source.dart';
 import '../flutter_tests.dart';
 import '../result.dart';
@@ -191,7 +192,10 @@ Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
   final problems = snapshotRegressions(before, after);
 
   final ignores = [
-    for (final line in await ctx.git.addedLines(await ctx.base(), dirs: dirs))
+    for (final line
+        in await ctx.gitRepository
+            .addedLines(await ctx.base(), dirs: dirs)
+            .orThrow())
       if (isIgnoreComment(line)) line.trim(),
   ];
   if (ignores.isNotEmpty) {

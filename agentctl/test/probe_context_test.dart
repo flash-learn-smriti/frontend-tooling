@@ -65,6 +65,26 @@ void main() {
       expect(parser.initSlashCommands, ['clear', 'compact']);
     });
 
+    test('reports a tool call with its root-relative path', () {
+      final events = <String>[];
+      StreamParser('s', onEvent: events.add, root: '/w').add(
+        jsonEncode({
+          'type': 'assistant',
+          'message': {
+            'id': 'm1',
+            'content': [
+              {
+                'type': 'tool_use',
+                'name': 'Edit',
+                'input': {'file_path': '/w/lib/a.dart'},
+              },
+            ],
+          },
+        }),
+      );
+      expect(events, ['Edit lib/a.dart']);
+    });
+
     test('an init event without them leaves the lists empty', () {
       final parser = StreamParser('s')
         ..add(

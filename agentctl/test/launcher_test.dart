@@ -123,6 +123,8 @@ fi
     commit('base');
     Directory(origin).createSync();
     git(['init', '-q', '--bare'], cwd: origin);
+    // receive-pack's detached `git maintenance --auto` would race the teardown's delete.
+    git(['config', 'receive.autogc', 'false'], cwd: origin);
     git(['remote', 'add', 'origin', origin]);
     git(['push', '-q', 'origin', 'dev']);
     git(['switch', '-q', '-c', 'feat-topic']);

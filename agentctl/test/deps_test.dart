@@ -8,7 +8,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import '_recording_shell.dart';
+import 'support/recording_shell.dart';
 
 void main() {
   late Fixture f;

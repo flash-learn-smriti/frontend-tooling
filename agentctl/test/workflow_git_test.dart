@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/commands/plan_check.dart';
 import 'package:agentctl/src/commands/spec_docs.dart';
-import 'package:agentctl/src/git.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/orchestrator/entry.dart';
 import 'package:agentctl/src/orchestrator/feature.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
@@ -16,7 +16,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import '_recording_shell.dart';
+import 'support/recording_shell.dart';
 
 void main() {
   late Fixture f;
@@ -208,11 +208,18 @@ void main() {
     'progress derives chain status from trailers and keeps overrides',
     () async {
       final now = DateTime(2026, 9, 27);
-      var r = await progress(f.ws, 'topic', now);
+      var r = await progress(f.ws, gitFor(f.ws), 'topic', now);
       expect(r.data['status'], 'Planned');
 
-      await progress(f.ws, 'topic', now, chain: 1, status: 'halted');
-      r = await progress(f.ws, 'topic', now);
+      await progress(
+        f.ws,
+        gitFor(f.ws),
+        'topic',
+        now,
+        chain: 1,
+        status: 'halted',
+      );
+      r = await progress(f.ws, gitFor(f.ws), 'topic', now);
       expect(r.data['chains'], {'01': 'Halted'});
 
       Future<void> commit(String step, String phase) => f.git([
@@ -227,7 +234,7 @@ void main() {
       ]);
       await commit('01-01', 'done');
       await commit('', 'wrapup');
-      r = await progress(f.ws, 'topic', now);
+      r = await progress(f.ws, gitFor(f.ws), 'topic', now);
       expect(r.data['status'], 'Done');
       expect(
         f.ws.read('docs/specs/topic/requirements.md'),
@@ -252,7 +259,7 @@ void main() {
           'int answer() => 0; // ignore: avoid_print\n',
         );
         final base = await f.git(['rev-parse', 'HEAD']);
-        final lines = await Git(f.ws).addedLines(base);
+        final lines = await gitFor(f.ws).addedLines(base).orThrow();
         expect(lines, contains('int answer() => 0; // ignore: avoid_print'));
         expect(lines, isNot(contains('// ignore_for_file: type=lint')));
       },
@@ -264,7 +271,7 @@ void main() {
         'packages/demo/lib/new.g.dart',
         '// ignore_for_file: type=lint\n',
       );
-      final lines = await Git(f.ws).addedLines(base);
+      final lines = await gitFor(f.ws).addedLines(base).orThrow();
       expect(lines, isNot(contains('// ignore_for_file: type=lint')));
     });
 
@@ -272,10 +279,12 @@ void main() {
       f.write('packages/demo/lib/demo.dart', 'int lib() => 0;\n');
       f.write('packages/demo/test/demo_test.dart', 'int test() => 0;\n');
       final base = await f.git(['rev-parse', 'HEAD']);
-      final lines = await Git(f.ws).addedLines(
-        base,
-        where: (path) => path.startsWith('packages/demo/lib/'),
-      );
+      final lines = await gitFor(f.ws)
+          .addedLines(
+            base,
+            where: (path) => path.startsWith('packages/demo/lib/'),
+          )
+          .orThrow();
       expect(lines, contains('int lib() => 0;'));
       expect(lines, isNot(contains('int test() => 0;')));
     });
@@ -290,7 +299,9 @@ void main() {
         'int answer() => 0; // ignore: avoid_print\n',
       );
       final base = await f.git(['rev-parse', 'HEAD']);
-      final lines = await Git(f.ws).addedLines(base, dirs: ['packages/demo']);
+      final lines = await gitFor(f.ws)
+          .addedLines(base, dirs: ['packages/demo'])
+          .orThrow();
       expect(lines, contains('int answer() => 0; // ignore: avoid_print'));
       expect(lines, isNot(contains('int x() => 0; // ignore: avoid_print')));
     });
@@ -320,6 +331,7 @@ void main() {
       recorded = [];
       repo = Repo(
         f.ws,
+        git: gitFor(f.ws),
         secrets: SecretSet.load(f.ws, environment: const {}),
         log: logged.add,
         record: recorded.add,
@@ -402,30 +414,36 @@ void main() {
   test('new-spec renders the template with repository metadata', () async {
     await f.git(['remote', 'add', 'origin', 'git@github.com:o/r.git']);
     await f.git(['checkout', '-q', '-b', 'feat-my_feature']);
-    final r = await newSpec(f.ws, 'my_feature', '7', DateTime(2026));
+    final r = await newSpec(
+      f.ws,
+      gitFor(f.ws),
+      'my_feature',
+      '7',
+      DateTime(2026),
+    );
     expect(r.ok, isTrue);
     expect(
       f.ws.read('docs/specs/my_feature/requirements.md'),
       '# My feature 1.2.3+4 [#7](https://github.com/o/r/issues/7)\n',
     );
     expect(
-      () => newSpec(f.ws, 'my_feature', null, DateTime(2026)),
+      () => newSpec(f.ws, gitFor(f.ws), 'my_feature', null, DateTime(2026)),
       throwsA(anything),
     );
     expect(
-      () => newSpec(f.ws, 'Bad-Name', null, DateTime(2026)),
+      () => newSpec(f.ws, gitFor(f.ws), 'Bad-Name', null, DateTime(2026)),
       throwsA(anything),
     );
   });
 
   test('new-spec refuses the main and dev branches', () async {
     expect(
-      () => newSpec(f.ws, 'my_feature', null, DateTime(2026)),
+      () => newSpec(f.ws, gitFor(f.ws), 'my_feature', null, DateTime(2026)),
       throwsA(isA<GateError>()),
     );
     await f.git(['checkout', '-q', '-b', 'dev']);
     expect(
-      () => newSpec(f.ws, 'my_feature', null, DateTime(2026)),
+      () => newSpec(f.ws, gitFor(f.ws), 'my_feature', null, DateTime(2026)),
       throwsA(isA<GateError>()),
     );
     expect(f.ws.exists('docs/specs/my_feature/requirements.md'), isFalse);
@@ -464,10 +482,11 @@ void main() {
     test('every orchestrator git call is pinned, with hooks and fsmonitor '
         'off', () async {
       final shell = RecordingShell();
-      final repo = Repo(Workspace('/w', shell, gitDir: '/g'));
+      final ws = Workspace('/w', shell, gitDir: '/g');
+      final repo = repoFor(ws);
       await repo.fetch();
       await repo.isAncestor('a', 'b');
-      await repo.git.dirty();
+      await repo.gitRepository.dirty().orThrow();
       await repo.merge('x', message: 'm');
       expect(shell.calls, isNotEmpty);
       for (final (exe, args) in shell.calls) {
@@ -490,7 +509,7 @@ void main() {
         await f.git(['add', '.']);
         await f.git(['commit', '-q', '-m', 'justfile']);
         final ws = pinGitDir(f.ws);
-        final repo = Repo(ws);
+        final repo = repoFor(ws);
         expect(await repo.protectedChanges(), isEmpty);
         f.write('packages/demo/lib/demo.dart', 'int answer() => 2;\n');
         expect(await repo.protectedChanges(), isEmpty);
@@ -548,7 +567,7 @@ void main() {
   group('Repo.merge', () {
     late Repo repo;
     setUp(() async {
-      repo = Repo(f.ws);
+      repo = repoFor(f.ws);
       await f.git(['switch', '-q', '-c', 'side']);
       f.write('side.txt', 'side\n');
       f.write('packages/demo/lib/demo.dart', 'int answer() => 1;\n');
@@ -614,7 +633,11 @@ void main() {
       await f.git(['add', '.']);
       await f.git(['commit', '-q', '-m', 'templates']);
       f.write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$secret\n');
-      repo = Repo(f.ws, secrets: SecretSet.load(f.ws, environment: const {}));
+      repo = Repo(
+        f.ws,
+        git: gitFor(f.ws),
+        secrets: SecretSet.load(f.ws, environment: const {}),
+      );
       head = await f.git(['rev-parse', 'HEAD']);
     });
 
@@ -705,14 +728,20 @@ void main() {
     test('moves an untracked spec out of the main checkout', () async {
       f.write('docs/specs/other/requirements.md', 'draft');
       final wt = Workspace(to.path, f.ws.shell);
-      expect(await moveSpec(f.ws, wt, 'docs/specs/other'), isTrue);
+      expect(
+        await moveSpec(f.ws, wt, 'docs/specs/other', repoFor: repoFor),
+        isTrue,
+      );
       expect(wt.read('docs/specs/other/requirements.md'), 'draft');
       expect(f.ws.exists('docs/specs/other/requirements.md'), isFalse);
     });
 
     test('copies a tracked spec and leaves it in place', () async {
       final wt = Workspace(to.path, f.ws.shell);
-      expect(await moveSpec(f.ws, wt, 'docs/specs/topic'), isFalse);
+      expect(
+        await moveSpec(f.ws, wt, 'docs/specs/topic', repoFor: repoFor),
+        isFalse,
+      );
       expect(wt.exists('docs/specs/topic/requirements.md'), isTrue);
       expect(f.ws.exists('docs/specs/topic/requirements.md'), isTrue);
     });

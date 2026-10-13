@@ -6,11 +6,12 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'core/failure_bridge.dart';
 import 'orchestrator/repo.dart';
+import 'orchestrator/trailers.dart';
 import 'result.dart';
 import 'spec.dart' show specsRoot;
 import 'workspace.dart';
-import 'orchestrator/trailers.dart';
 
 class Actuals {
   const Actuals({required this.days, required this.stepsPerDay});
@@ -79,7 +80,11 @@ String driftReport({
 }
 
 Future<DateTime?> featureStartedAt(Repo repo, String topic) async {
-  final log = await repo.git.out(['log', '--all', '--format=%cI%x1f%B%x1e']);
+  final log = await repo.gitRepository.out([
+    'log',
+    '--all',
+    '--format=%cI%x1f%B%x1e',
+  ]).orThrow();
   DateTime? earliest;
   for (final record in log.split('\x1e')) {
     final parts = record.trim().split('\x1f');

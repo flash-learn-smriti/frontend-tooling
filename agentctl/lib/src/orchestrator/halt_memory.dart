@@ -3,8 +3,10 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../core/failure_bridge.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'repo.dart';
 import 'state_file.dart';
 
@@ -92,23 +94,28 @@ class HaltState {
     Chain chain,
     String key,
   ) async => HaltState(
-    head: await repo.git.head(),
-    tree: await _treeHash(ws),
+    head: await repo.gitRepository.head().orThrow(),
+    tree: await _treeHash(ws, repo.gitRepository),
     plan: _planHash(ws, chain, key),
   );
 }
 
 /// The uncommitted state, by content: `git status` alone would miss a second
 /// edit to a file that was already modified.
-Future<String> _treeHash(Workspace ws) async {
-  final status = await ws.git(['status', '--porcelain=v1', '-z', '-uall']);
-  final diff = await ws.git(['diff', 'HEAD', '--binary']);
-  final untracked = await ws.git([
+Future<String> _treeHash(Workspace ws, GitRepositoryInterface git) async {
+  final status = await git.run([
+    'status',
+    '--porcelain=v1',
+    '-z',
+    '-uall',
+  ]).orThrow();
+  final diff = await git.run(['diff', 'HEAD', '--binary']).orThrow();
+  final untracked = await git.run([
     'ls-files',
     '--others',
     '--exclude-standard',
     '-z',
-  ]);
+  ]).orThrow();
   return sha256Of([
     utf8.encode(status.stdout),
     utf8.encode(diff.stdout),

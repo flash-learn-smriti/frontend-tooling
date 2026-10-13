@@ -7,7 +7,7 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import '_recording_shell.dart';
+import 'support/recording_shell.dart';
 
 String _events(List<(String, bool, String)> tests) => [
   {

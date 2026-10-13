@@ -7,7 +7,7 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '_recording_shell.dart';
+import 'support/recording_shell.dart';
 
 String _events(List<Map<String, Object?>> events) =>
     events.map(jsonEncode).join('\n');

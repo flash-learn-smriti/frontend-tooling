@@ -6,6 +6,7 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import '../core/failure_bridge.dart';
 import '../orchestrator/briefs.dart';
 import '../orchestrator/claude.dart';
 import '../orchestrator/entry.dart';
@@ -112,6 +113,13 @@ String probeTable(List<ProbeResult> results) {
 /// use a scratch state dir, so a chain run on [topic] is left alone.
 Future<String> probeContext(
   Workspace ws, {
+  required AgentRunner Function({
+    required String worktree,
+    required Map<String, String> baseEnv,
+    required String Function(String session) transcriptPath,
+    void Function(String line)? log,
+  })
+  runnerFor,
   required String topic,
   required String stepId,
   String roleName = 'implementer',
@@ -149,7 +157,7 @@ Future<String> probeContext(
       'AGENT_BIN_DIR': paths.binDir,
       'AGENT_TOOLING': paths.toolingDir,
     };
-    final runner = ClaudeCli(
+    final runner = runnerFor(
       worktree: ws.root,
       baseEnv: agentBaseEnv(sdk, common),
       transcriptPath: paths.log,
@@ -158,30 +166,32 @@ Future<String> probeContext(
     for (final (variant, id) in session) {
       paths.writeBrief(id, brief, context.inlined);
       final replace = variant != 'append';
-      await runner.run(
-        AgentSpec(
-          role: agentRole.name,
-          model: model,
-          effort: 'low',
-          maxTurns: 1,
-          sessionId: id,
-          prompt: '$brief\n\n---\n$probePrompt',
-          systemPrompt: replace ? '$base\n\n$prompt' : prompt,
-          replaceSystemPrompt: replace,
-          settingSources: variant == 'replace-nosettings' ? '' : 'project',
-          settingsFile: paths.settings(agentRole.name),
-          tools: agentRole.tools,
-          env: {
-            'AGENT_ROLE': agentRole.name,
-            'AGENT_PHASE': 'probe',
-            'AGENT_STEP': stepId,
-            'AGENT_KEY': '$stepId/probe',
-            'AGENT_PACKAGES': '',
-            'AGENT_CONTEXT_FILE': paths.brief(id),
-            'AGENT_INLINED_FILE': paths.inlined(id),
-          },
-        ),
-      );
+      await runner
+          .run(
+            AgentSpec(
+              role: agentRole.name,
+              model: model,
+              effort: 'low',
+              maxTurns: 1,
+              sessionId: id,
+              prompt: '$brief\n\n---\n$probePrompt',
+              systemPrompt: replace ? '$base\n\n$prompt' : prompt,
+              replaceSystemPrompt: replace,
+              settingSources: variant == 'replace-nosettings' ? '' : 'project',
+              settingsFile: paths.settings(agentRole.name),
+              tools: agentRole.tools,
+              env: {
+                'AGENT_ROLE': agentRole.name,
+                'AGENT_PHASE': 'probe',
+                'AGENT_STEP': stepId,
+                'AGENT_KEY': '$stepId/probe',
+                'AGENT_PACKAGES': '',
+                'AGENT_CONTEXT_FILE': paths.brief(id),
+                'AGENT_INLINED_FILE': paths.inlined(id),
+              },
+            ),
+          )
+          .orThrow();
       results.add(
         probeResult(
           variant,

@@ -9,10 +9,10 @@ import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
-import '_fake_board.dart';
-import '_fake_github.dart';
 import '_fixture.dart';
-import '_recording_shell.dart';
+import 'support/fake_board.dart';
+import 'support/fake_github.dart';
+import 'support/recording_shell.dart';
 
 void main() {
   late Fixture f;
@@ -35,7 +35,15 @@ void main() {
       gh.blockedByLinks[5] = {7};
       final before = await worktrees();
 
-      final r = await featureStart(f.ws, 'topic', '5', '/sdk', (_) {}, gh: gh);
+      final r = await featureStart(
+        f.ws,
+        'topic',
+        '5',
+        '/sdk',
+        (_) {},
+        gh: gh,
+        repoFor: repoFor,
+      );
 
       expect(r.ok, isFalse);
       expect(r.summary, contains('feature #5 is blocked by open #7'));
@@ -46,7 +54,15 @@ void main() {
     test('the refusal lists every open blocker (A24)', () async {
       gh.blockedByLinks[5] = {7, 8, 9};
 
-      final r = await featureStart(f.ws, 'topic', '5', '/sdk', (_) {}, gh: gh);
+      final r = await featureStart(
+        f.ws,
+        'topic',
+        '5',
+        '/sdk',
+        (_) {},
+        gh: gh,
+        repoFor: repoFor,
+      );
 
       expect(r.ok, isFalse);
       expect(r.summary, contains('#7, #8'));
@@ -76,6 +92,8 @@ void main() {
     setUp(() async {
       origin = Directory.systemTemp.createTempSync('agentctl_origin_');
       await f.git(['init', '-q', '--bare', origin.path]);
+      // receive-pack's detached `git maintenance --auto` would race the teardown's delete.
+      await f.git(['-C', origin.path, 'config', 'receive.autogc', 'false']);
       await f.git(['remote', 'add', 'origin', origin.path]);
       f.write('.gitignore', '.dart_tool/\n');
       f.write(
@@ -126,6 +144,7 @@ void main() {
           null,
           '/sdk',
           (_) {},
+          repoFor: repoFor,
           selfHosting: true,
         );
 
@@ -136,7 +155,14 @@ void main() {
     );
 
     test('without --self-hosting writes no self_hosting key (A3)', () async {
-      final r = await featureStart(ws, 'selfhost', null, '/sdk', (_) {});
+      final r = await featureStart(
+        ws,
+        'selfhost',
+        null,
+        '/sdk',
+        (_) {},
+        repoFor: repoFor,
+      );
 
       expect(r.ok, isTrue, reason: r.summary);
       final (doc, _) = await committed();
@@ -151,6 +177,7 @@ void main() {
         null,
         '/sdk',
         (_) {},
+        repoFor: repoFor,
         selfHosting: true,
       );
 

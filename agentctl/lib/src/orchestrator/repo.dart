@@ -3,15 +3,19 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../core/failure_bridge.dart';
 import '../dart_source.dart' show isGenerated;
-import '../git.dart';
 import '../protected_paths.dart' show isProtectedPath, protectedPaths;
 import '../result.dart';
 import '../workspace.dart';
+import '../workspace/domain/entities/git_entities.dart';
+import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'retry.dart';
 import 'secrets.dart';
 import 'templates.dart';
 import 'trailers.dart';
+
+export '../workspace/domain/entities/git_entities.dart' show MergeOutcome;
 
 /// Stopped on purpose: the run can't continue without a human. [where] names
 /// the unit of work, e.g. `01-03 green`.
@@ -89,8 +93,6 @@ String? gitDirOf(String root) {
       : null;
 }
 
-enum MergeOutcome { upToDate, merged, conflict }
-
 /// What one phase commit may contain.
 class CommitScope {
   const CommitScope({
@@ -110,79 +112,45 @@ class CommitScope {
 /// The orchestrator's git writes. They run outside the sandbox, so they only
 /// ever stage paths a scope allows.
 class Repo {
-  /// [fetch] and [push] retry an outage under [retry] (30 minutes, real
-  /// sleeps, unless given). [log] and [record] get a line and a ledger record
+  /// [git] runs every git command (retrying an outage in [fetch] and
+  /// [push]). [log] and [record] get a line and a ledger record
   /// for every file [commit] restores. Templates, `commit.md` included, are
   /// read through [read] when given.
   Repo(
     this.ws, {
     this.secrets,
-    InfraRetry? retry,
+    required GitRepositoryInterface git,
     this.log,
     this.record,
     String Function(String rel)? read,
-  }) : git = Git(ws),
-       templates = Templates(ws, read: read),
-       _retry = retry ?? InfraRetry();
+  }) : gitRepository = git,
+       templates = Templates(ws, read: read);
 
   final Workspace ws;
-  final Git git;
+  final GitRepositoryInterface gitRepository;
   final Templates templates;
-  final InfraRetry _retry;
   final void Function(String line)? log;
   final void Function(Map<String, Object?> record)? record;
 
   /// Loaded on the first commit unless given; reloaded when `.env.dev` changes.
   SecretSet? secrets;
 
-  Future<void> fetch() => _retry.run('git fetch', () async {
-    final r = await ws.git(['fetch', '--prune', 'origin']);
-    if (r.ok) return;
-    throw GateError(
-      'git fetch --prune origin failed: ${r.stderr}',
-      transient: transientText(r.output),
-    );
-  });
+  Future<void> fetch() => gitRepository.fetch().orThrow();
 
-  Future<bool> remoteBranchExists(String branch) async => (await ws.git([
-    'rev-parse',
-    '--verify',
-    '--quiet',
-    'refs/remotes/origin/$branch',
-  ])).ok;
+  Future<bool> remoteBranchExists(String branch) =>
+      gitRepository.remoteBranchExists(branch).orThrow();
 
-  Future<bool> isAncestor(String a, String b) async =>
-      (await ws.git(['merge-base', '--is-ancestor', a, b])).ok;
+  Future<bool> isAncestor(String a, String b) =>
+      gitRepository.isAncestor(a, b).orThrow();
 
   /// Commits on HEAD that aren't on [base], oldest first.
-  Future<List<TrailerCommit>> commitsSince(String base) async => parseLog(
-    await git.out([
-      'log',
-      '--reverse',
-      '--format=%H%x1f%s%x1f%B%x1e',
-      '$base..HEAD',
-    ]),
-  );
+  Future<List<TrailerCommit>> commitsSince(String base) =>
+      gitRepository.commitsSince(base).orThrow();
 
   /// Merges [ref] into HEAD with a merge commit. A conflict is aborted, so the
   /// tree is left as it was.
-  Future<MergeOutcome> merge(String ref, {required String message}) async {
-    final r = await ws.git([
-      'merge',
-      '--no-ff',
-      '--no-edit',
-      '-m',
-      message,
-      ref,
-    ]);
-    if (r.ok) {
-      return r.stdout.contains('Already up to date')
-          ? MergeOutcome.upToDate
-          : MergeOutcome.merged;
-    }
-    await ws.git(['merge', '--abort']);
-    return MergeOutcome.conflict;
-  }
+  Future<MergeOutcome> merge(String ref, {required String message}) =>
+      gitRepository.merge(ref, message: message).orThrow();
 
   /// Protected paths ([protectedPaths]) that differ from HEAD, as `XY path`
   /// lines, plus `.git` once it no longer leads to the pinned git dir. Gates
@@ -221,7 +189,7 @@ class Repo {
 
   /// Uncommitted changes minus paths that are never staged.
   Future<List<Change>> pending() async => [
-    for (final c in await git.uncommitted())
+    for (final c in await gitRepository.uncommitted().orThrow())
       if (!neverStaged(c.path)) c,
   ];
 
@@ -249,7 +217,9 @@ class Repo {
         if (!scope.allowed(c.path) && _revertable(c.path)) c.path,
     ];
     if (candidates.isEmpty) return const {};
-    final untracked = {for (final c in await git.untracked()) c.path};
+    final untracked = {
+      for (final c in await gitRepository.untracked().orThrow()) c.path,
+    };
     return {
       for (final path in candidates)
         if (!untracked.contains(path)) path,
@@ -257,7 +227,7 @@ class Repo {
   }
 
   Future<void> _revertDrift(Set<String> drift) async {
-    await git.out(['checkout', '--', ...drift]);
+    await gitRepository.out(['checkout', '--', ...drift]).orThrow();
     for (final path in drift) {
       log?.call('  restored $path: out of scope, drift from a tool');
     }
@@ -311,27 +281,27 @@ class Repo {
     }
     await _haltOnSecrets(changes, '$subject\n$body', trailers);
     if (changes.isNotEmpty) {
-      await git.out([
+      await gitRepository.out([
         'add',
         '--all',
         '--',
         ...{for (final c in changes) c.path},
-      ]);
+      ]).orThrow();
     }
     final message = Templates.fill(templates.source('commit'), {
       'subject': subject,
       'body': body,
       'trailers': '${renderTrailers(trailers)}\n$trailer',
     }).replaceAll('_none_\n\n', '');
-    await git.out([
+    await gitRepository.out([
       'commit',
       '--no-verify',
       if (changes.isEmpty) '--allow-empty',
       '--cleanup=strip',
       '-m',
       message,
-    ]);
-    return git.head();
+    ]).orThrow();
+    return gitRepository.head().orThrow();
   }
 
   /// What a halt about a commit names: the step, else the phase (a chain gate
@@ -360,7 +330,9 @@ class Repo {
     if (inMessage.isNotEmpty) {
       hits.add('commit message: ${inMessage.join(', ')}');
     }
-    final untracked = {for (final c in await git.untracked()) c.path};
+    final untracked = {
+      for (final c in await gitRepository.untracked().orThrow()) c.path,
+    };
     for (final c in changes) {
       if (c.status == 'D') continue;
       final names = set.find(await _addedText(c.path, untracked));
@@ -410,21 +382,5 @@ class Repo {
   /// outage is retried under the budget, then [InfraFailure]; a rejected push
   /// or a refused credential throws at once, for a human.
   Future<void> push(String branch, {bool force = false}) =>
-      _retry.run('git push $branch', () async {
-        final r = await ws.git([
-          'push',
-          if (force) '--force-with-lease',
-          '-u',
-          'origin',
-          'HEAD:refs/heads/$branch',
-        ]);
-        if (r.ok) return;
-        if (r.output.contains('rejected') || r.output.contains('stale info')) {
-          throw GateError('push to $branch rejected: ${r.output}');
-        }
-        throw GateError(
-          'git push to $branch failed: ${r.output}',
-          transient: transientText(r.output),
-        );
-      });
+      gitRepository.push(branch, force: force).orThrow();
 }

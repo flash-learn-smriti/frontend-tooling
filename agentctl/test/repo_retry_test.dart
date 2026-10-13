@@ -5,9 +5,11 @@ import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:test/test.dart';
 
-import '_recording_shell.dart';
+import 'support/function_clock.dart';
+import 'support/recording_shell.dart';
 
 void main() {
   late Directory dir;
@@ -29,14 +31,17 @@ void main() {
     shell = RecordingShell();
     clock = DateTime.utc(2026, 10, 4);
     slept = [];
+    final ws = Workspace(dir.path, shell);
     repo = Repo(
-      Workspace(dir.path, shell),
-      retry: InfraRetry(
-        sleep: (d) async {
-          slept.add(d);
-          clock = clock.add(d);
-        },
-        now: () => clock,
+      ws,
+      git: GitRepository(
+        ws,
+        InfraRetry(
+          clock: FunctionClock(() => clock, (d) async {
+            slept.add(d);
+            clock = clock.add(d);
+          }),
+        ),
       ),
     );
   });

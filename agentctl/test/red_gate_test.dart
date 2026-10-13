@@ -5,7 +5,7 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import '_flutter_shell.dart';
+import 'support/flutter_shell.dart';
 
 const _goldenTest = 'packages/demo/test/goldens/tile_golden_test.dart';
 
@@ -36,7 +36,7 @@ void main() {
       f.dir.path,
       FlutterShell(['answers 42'], failing: true),
     );
-    return red(await StepContext.load(ws, 'topic', '01-01'));
+    return red(await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)));
   }
 
   test('a step with goldens needs the golden tag in its package', () async {
@@ -105,7 +105,10 @@ void main() {
         f.dir.path,
         FlutterShell(cases, failing: true, passing: passing, errors: errors),
       );
-      return red(await StepContext.load(ws, 'topic', '01-01'), fix: fix);
+      return red(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+        fix: fix,
+      );
     }
 
     const stub = 'UnimplementedError: tdd-stub';
@@ -239,7 +242,9 @@ void main() {
       await f.git(['add', '.']);
       await f.git(['commit', '-qm', 'code under characterization']);
       final ws = Workspace(f.dir.path, FlutterShell(cases));
-      final r = await red(await StepContext.load(ws, 'topic', '01-01'));
+      final r = await red(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(r.data['wrong_reason'], isEmpty);
     });

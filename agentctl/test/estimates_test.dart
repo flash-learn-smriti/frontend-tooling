@@ -1,5 +1,4 @@
 import 'package:agentctl/src/estimates.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -97,14 +96,14 @@ void main() {
           'Agent-Topic: topic\nAgent-Chain: 01\nAgent-Phase: red',
         );
         expect(
-          await featureStartedAt(Repo(f.ws), 'topic'),
+          await featureStartedAt(repoFor(f.ws), 'topic'),
           DateTime.utc(2026, 10, 1, 9),
         );
       },
     );
 
     test('is null without a start commit', () async {
-      expect(await featureStartedAt(Repo(f.ws), 'topic'), isNull);
+      expect(await featureStartedAt(repoFor(f.ws), 'topic'), isNull);
     });
   });
 

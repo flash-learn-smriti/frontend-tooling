@@ -5,12 +5,14 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:get_it/get_it.dart';
+
 import 'src/commands/agent_tools.dart';
 import 'src/commands/bench.dart';
 import 'src/commands/deps.dart';
 import 'src/commands/docs_check.dart';
-import 'src/commands/motion_check.dart';
 import 'src/commands/green.dart';
+import 'src/commands/motion_check.dart';
 import 'src/commands/orchestrator_gates.dart';
 import 'src/commands/plan_check.dart';
 import 'src/commands/polish.dart';
@@ -19,20 +21,25 @@ import 'src/commands/red.dart';
 import 'src/commands/snap.dart';
 import 'src/commands/spec_docs.dart';
 import 'src/config.dart';
+import 'src/core/di/injection.dart';
+import 'src/core/di/run_scope.dart';
 import 'src/estimates.dart';
 import 'src/gate_cache.dart';
+import 'src/github/data/repositories/board_repository.dart';
+import 'src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'src/orchestrator/agent_settings.dart';
-import 'src/orchestrator/gate_override.dart';
-import 'src/orchestrator/board.dart';
+import 'src/orchestrator/claude.dart' show ClaudeCli;
 import 'src/orchestrator/entry.dart';
 import 'src/orchestrator/feature.dart';
+import 'src/orchestrator/gate_override.dart';
 import 'src/orchestrator/github.dart';
 import 'src/orchestrator/locks.dart';
 import 'src/orchestrator/milestones.dart';
 import 'src/orchestrator/paths.dart';
+import 'src/orchestrator/repo.dart' show Repo;
 import 'src/orchestrator/retry.dart';
-import 'src/orchestrator/run_chain.dart' show ChainRun;
 import 'src/orchestrator/roles.dart';
+import 'src/orchestrator/run_chain.dart' show ChainRun;
 import 'src/orchestrator/sdk_manifest.dart';
 import 'src/orchestrator/stack.dart';
 import 'src/orchestrator/status.dart';
@@ -40,9 +47,13 @@ import 'src/orchestrator/tracking.dart';
 import 'src/orchestrator/trusted_root.dart';
 import 'src/result.dart';
 import 'src/shell.dart';
-import 'src/step_context.dart';
 import 'src/spec.dart';
+import 'src/step_context.dart';
 import 'src/workspace.dart';
+import 'src/workspace/data/io_process_control.dart';
+import 'src/workspace/data/repositories/git_repository.dart';
+import 'src/workspace/data/system_clock.dart';
+import 'src/workspace/domain/repositories/git_repository_interface.dart';
 
 const usage = '''
 agentctl <command> [args]
@@ -121,11 +132,16 @@ Future<int> run(List<String> argv) async {
       ? args[i]
       : throw GateError('$command: missing <$name>\n$usage');
 
+  var scopePushed = false;
   try {
     final ws = await Workspace.discover(const IoShell());
     final now = DateTime.now();
-    Future<StepContext> step() =>
-        StepContext.load(ws, arg(0, 'topic'), arg(1, 'step'));
+    Future<StepContext> step() => StepContext.load(
+      ws,
+      arg(0, 'topic'),
+      arg(1, 'step'),
+      git: GetIt.instance<GitRepositoryInterface>(),
+    );
 
     final GateResult result;
     String topic = args.isEmpty ? '_' : args.first;
@@ -140,7 +156,18 @@ Future<int> run(List<String> argv) async {
       budget: Budgets.load(ws, read: agentctlRead).infraRetry,
       log: say,
     );
-    GitHub gh() => GhCli(ws.shell, ws.root, retry: retry);
+    configureDependencies(GetIt.instance);
+    // Git resolves the container's retry; only `gh()` keeps the strict one.
+    pushRunScope(
+      GetIt.instance,
+      ws: ws,
+      retry: lenientRetry(() => retry, log: say),
+    );
+    scopePushed = true;
+    GitHub gh() => GetIt.instance<GitHubRepositoryInterface>();
+    GitRepositoryInterface git() => GetIt.instance<GitRepositoryInterface>();
+    Repo repoFor(Workspace w, {String Function(String rel)? read}) =>
+        Repo(w, git: GitRepository(w, retry), read: read);
     switch (command) {
       case 'sandbox-settings':
         final layout = await sandboxLayout(
@@ -161,6 +188,20 @@ Future<int> run(List<String> argv) async {
         stdout.writeln(
           await probeContext(
             ws,
+            runnerFor:
+                ({
+                  required worktree,
+                  required baseEnv,
+                  required transcriptPath,
+                  log,
+                }) => ClaudeCli(
+                  worktree: worktree,
+                  baseEnv: baseEnv,
+                  transcriptPath: transcriptPath,
+                  clock: const SystemClock(),
+                  control: const IoProcessControl(SystemClock()),
+                  log: log,
+                ),
             topic: arg(0, 'topic'),
             stepId: arg(1, 'step'),
             roleName: optionalFlag('role') ?? 'implementer',
@@ -176,7 +217,7 @@ Future<int> run(List<String> argv) async {
         final report = renderStatus(
           record,
           now: DateTime.now().toUtc(),
-          alive: processAlive,
+          alive: const IoProcessControl(SystemClock()).isAlive,
         );
         stdout.writeln(report.text);
         return report.dead ? 1 : 0;
@@ -199,7 +240,7 @@ Future<int> run(List<String> argv) async {
           gh: gh(),
           board: runConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, runConfig.board, retry: retry),
+              : BoardRepository(ws, runConfig.board, retry: retry),
           say: say,
           runChain: (n) =>
               runChainCommand(ws, topic, n, retry: flags.contains('--retry')),
@@ -218,7 +259,8 @@ Future<int> run(List<String> argv) async {
             gh(),
             board: restackConfig == null
                 ? null
-                : GhBoard(ws.shell, ws.root, restackConfig.board, retry: retry),
+                : BoardRepository(ws, restackConfig.board, retry: retry),
+            repo: repoFor(ws),
           );
         } finally {
           restackLock.release();
@@ -238,9 +280,10 @@ Future<int> run(List<String> argv) async {
           say,
           board: syncConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, syncConfig.board, retry: retry),
+              : BoardRepository(ws, syncConfig.board, retry: retry),
           config: syncConfig,
           read: agentctlRead,
+          repoFor: repoFor,
         );
       case 'publish-milestone':
         await requireTools(ws);
@@ -253,8 +296,9 @@ Future<int> run(List<String> argv) async {
           ws,
           arg(0, 'slug'),
           gh: gh(),
-          board: GhBoard(ws.shell, ws.root, config.board, retry: retry),
+          board: BoardRepository(ws, config.board, retry: retry),
           config: config,
+          repo: repoFor(ws),
           say: say,
         );
       case 'feature-start':
@@ -272,7 +316,8 @@ Future<int> run(List<String> argv) async {
           gh: gh(),
           board: startConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, startConfig.board, retry: retry),
+              : BoardRepository(ws, startConfig.board, retry: retry),
+          repoFor: repoFor,
           force: flags.contains('--force'),
           selfHosting: flags.contains('--self-hosting'),
         );
@@ -286,9 +331,10 @@ Future<int> run(List<String> argv) async {
           say,
           board: planConfig == null
               ? null
-              : GhBoard(ws.shell, ws.root, planConfig.board, retry: retry),
+              : BoardRepository(ws, planConfig.board, retry: retry),
           config: planConfig,
           read: agentctlRead,
+          repoFor: repoFor,
         );
       case 'rollback':
         await requireTools(ws);
@@ -301,6 +347,7 @@ Future<int> run(List<String> argv) async {
             gh(),
             say,
             yes: flags.contains('--yes'),
+            repoFor: repoFor,
           );
         } finally {
           rollbackLock.release();
@@ -318,7 +365,8 @@ Future<int> run(List<String> argv) async {
             yes: flags.contains('--yes'),
             board: finishConfig == null
                 ? null
-                : GhBoard(ws.shell, ws.root, finishConfig.board, retry: retry),
+                : BoardRepository(ws, finishConfig.board, retry: retry),
+            repoFor: repoFor,
           );
         } finally {
           finishLock.release();
@@ -351,6 +399,7 @@ Future<int> run(List<String> argv) async {
         final cacheDir = Platform.environment['AGENT_CACHE_DIR'];
         result = await workspaceGate(
           ws,
+          git(),
           'chain-gate',
           flag('base'),
           cache: cacheDir == null || cacheDir.isEmpty
@@ -363,6 +412,7 @@ Future<int> run(List<String> argv) async {
         final allow = optionalFlag('allow-removed');
         result = await quick(
           ws,
+          git(),
           flag('since'),
           requireNewTest: require,
           allowRemoved: allow == null ? const {} : readAllowRemoved(allow),
@@ -371,6 +421,7 @@ Future<int> run(List<String> argv) async {
         topic = arg(0, 'name');
         result = await newSpec(
           ws,
+          git(),
           topic,
           args.length > 1 ? args[1] : null,
           now,
@@ -417,6 +468,7 @@ Future<int> run(List<String> argv) async {
       case 'progress':
         result = await progress(
           ws,
+          git(),
           arg(0, 'topic'),
           now,
           chain: args.length > 1 ? _int(args[1]) : null,
@@ -438,6 +490,8 @@ Future<int> run(List<String> argv) async {
       jsonEncode({'gate': command, 'ok': false, 'error': e.message}),
     );
     return 2;
+  } finally {
+    if (scopePushed) await GetIt.instance.popScope();
   }
 }
 

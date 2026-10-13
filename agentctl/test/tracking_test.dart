@@ -6,10 +6,10 @@ import 'package:agentctl/src/orchestrator/tracking.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:test/test.dart';
 
-import '_fake_board.dart';
-import '_fake_github.dart';
 import '_fixture.dart';
 import 'run_chain_test.dart' show chainFixture;
+import 'support/fake_board.dart';
+import 'support/fake_github.dart';
 
 const _config = AgentctlConfig(
   board: BoardConfig(owner: 'o', number: 1, fields: {}, statuses: {}),
@@ -240,8 +240,15 @@ void main() {
       origin.deleteSync(recursive: true);
     });
 
-    Future<GateResult> sync() =>
-        ghSync(f.ws, 'topic', gh, (_) {}, board: board, config: _config);
+    Future<GateResult> sync() => ghSync(
+      f.ws,
+      'topic',
+      gh,
+      (_) {},
+      board: board,
+      config: _config,
+      repoFor: repoFor,
+    );
 
     test('links, nests and blocks every chain', () async {
       final r = await sync();

@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/failure.dart';
+import '../github/domain/repositories/git_hub_repository_interface.dart';
 import '../result.dart';
 import '../workspace.dart';
 import 'feature.dart' show envDir, tlsDir;
@@ -150,19 +153,20 @@ Iterable<(String, String)> _tlsValues(Workspace ws) sync* {
   }
 }
 
-/// A [GitHub] that redacts every dev secret from the text it sends, and
-/// records each redaction in the ledger (names, never values). Reads and
-/// writes without free text pass through.
-class RedactingGitHub implements GitHub {
+/// A [GitHubRepositoryInterface] that redacts every dev secret from the text
+/// it sends, and records each redaction in the ledger (names, never values).
+/// Reads and writes without free text pass through.
+class RedactingGitHub implements GitHubRepositoryInterface {
   RedactingGitHub(this._inner, this._secrets, this._ledger);
 
-  final GitHub _inner;
+  final GitHubRepositoryInterface _inner;
   final Ledger _ledger;
   SecretSet _secrets;
 
-  Future<T> _send<T>(
+  Future<Either<Failure, T>> _send<T>(
     String where,
-    Future<T> Function(String Function(String text) clean) send,
+    Future<Either<Failure, T>> Function(String Function(String text) clean)
+    send,
   ) async {
     _secrets = _secrets.refreshed();
     final names = <String>{};
@@ -185,7 +189,7 @@ class RedactingGitHub implements GitHub {
   }
 
   @override
-  Future<PullRequest> createPr({
+  Future<Either<Failure, PullRequest>> createPr({
     required String head,
     required String base,
     required String title,
@@ -203,7 +207,7 @@ class RedactingGitHub implements GitHub {
   );
 
   @override
-  Future<void> editPr(
+  Future<Either<Failure, Unit>> editPr(
     int number, {
     String? body,
     List<String> addLabels = const [],
@@ -221,34 +225,41 @@ class RedactingGitHub implements GitHub {
   );
 
   @override
-  Future<void> commentPr(int number, String body) =>
+  Future<Either<Failure, Unit>> commentPr(int number, String body) =>
       _send('commentPr', (c) => _inner.commentPr(number, c(body)));
 
   @override
-  Future<void> commentIssue(int number, String body) =>
+  Future<Either<Failure, Unit>> commentIssue(int number, String body) =>
       _send('commentIssue', (c) => _inner.commentIssue(number, c(body)));
 
   @override
-  Future<void> review(int number, String body, List<ReviewComment> comments) =>
-      _send(
-        'review',
-        (c) => _inner.review(number, c(body), [
-          for (final r in comments) ReviewComment(r.path, r.line, c(r.body)),
-        ]),
-      );
+  Future<Either<Failure, Unit>> review(
+    int number,
+    String body,
+    List<ReviewComment> comments,
+  ) => _send(
+    'review',
+    (c) => _inner.review(number, c(body), [
+      for (final r in comments) ReviewComment(r.path, r.line, c(r.body)),
+    ]),
+  );
 
   @override
-  Future<List<String>> reviewComments(int number) =>
+  Future<Either<Failure, List<String>>> reviewComments(int number) =>
       _inner.reviewComments(number);
 
   @override
-  Future<void> replyToFinding(int number, String id, String body) => _send(
+  Future<Either<Failure, Unit>> replyToFinding(
+    int number,
+    String id,
+    String body,
+  ) => _send(
     'replyToFinding',
     (c) => _inner.replyToFinding(number, id, c(body)),
   );
 
   @override
-  Future<Issue> createIssue({
+  Future<Either<Failure, Issue>> createIssue({
     required String title,
     required String body,
     List<String> labels = const [],
@@ -264,18 +275,21 @@ class RedactingGitHub implements GitHub {
   );
 
   @override
-  Future<void> editIssue(int number, {required String body}) =>
+  Future<Either<Failure, Unit>> editIssue(int number, {required String body}) =>
       _send('editIssue', (c) => _inner.editIssue(number, body: c(body)));
 
   @override
-  Future<void> closeIssue(int number, {String? comment}) => _send(
-    'closeIssue',
-    (c) =>
-        _inner.closeIssue(number, comment: comment == null ? null : c(comment)),
-  );
+  Future<Either<Failure, Unit>> closeIssue(int number, {String? comment}) =>
+      _send(
+        'closeIssue',
+        (c) => _inner.closeIssue(
+          number,
+          comment: comment == null ? null : c(comment),
+        ),
+      );
 
   @override
-  Future<Milestone> createMilestone(
+  Future<Either<Failure, Milestone>> createMilestone(
     String title, {
     String description = '',
     DateTime? dueOn,
@@ -289,7 +303,7 @@ class RedactingGitHub implements GitHub {
   );
 
   @override
-  Future<void> updateMilestone(
+  Future<Either<Failure, Unit>> updateMilestone(
     int number, {
     String? description,
     DateTime? dueOn,
@@ -303,51 +317,62 @@ class RedactingGitHub implements GitHub {
   );
 
   @override
-  Future<PullRequest?> findPr({required String head, String? base}) =>
-      _inner.findPr(head: head, base: base);
+  Future<Either<Failure, PullRequest?>> findPr({
+    required String head,
+    String? base,
+  }) => _inner.findPr(head: head, base: base);
 
   @override
-  Future<Map<String, PullRequest>> findPrs({required String headPrefix}) =>
-      _inner.findPrs(headPrefix: headPrefix);
+  Future<Either<Failure, Map<String, PullRequest>>> findPrs({
+    required String headPrefix,
+  }) => _inner.findPrs(headPrefix: headPrefix);
 
   @override
-  Future<void> markReady(int number) => _inner.markReady(number);
+  Future<Either<Failure, Unit>> markReady(int number) =>
+      _inner.markReady(number);
 
   @override
-  Future<String> defaultBranch() => _inner.defaultBranch();
+  Future<Either<Failure, String>> defaultBranch() => _inner.defaultBranch();
 
   @override
-  Future<Issue?> findIssue(String titlePrefix) => _inner.findIssue(titlePrefix);
+  Future<Either<Failure, Issue?>> findIssue(String titlePrefix) =>
+      _inner.findIssue(titlePrefix);
 
   @override
-  Future<Issue> issue(int number) => _inner.issue(number);
+  Future<Either<Failure, Issue>> issue(int number) => _inner.issue(number);
 
   @override
-  Future<Milestone?> findMilestone(String title) => _inner.findMilestone(title);
+  Future<Either<Failure, Milestone?>> findMilestone(String title) =>
+      _inner.findMilestone(title);
 
   @override
-  Future<List<Issue>> milestoneIssues(String title) =>
+  Future<Either<Failure, List<Issue>>> milestoneIssues(String title) =>
       _inner.milestoneIssues(title);
 
   @override
-  Future<void> closeMilestone(int number) => _inner.closeMilestone(number);
+  Future<Either<Failure, Unit>> closeMilestone(int number) =>
+      _inner.closeMilestone(number);
 
   @override
-  Future<void> setMilestone(int issueOrPr, int milestone) =>
+  Future<Either<Failure, Unit>> setMilestone(int issueOrPr, int milestone) =>
       _inner.setMilestone(issueOrPr, milestone);
 
   @override
-  Future<List<Issue>> blockedBy(int issue) => _inner.blockedBy(issue);
+  Future<Either<Failure, List<Issue>>> blockedBy(int issue) =>
+      _inner.blockedBy(issue);
 
   @override
-  Future<void> addBlockedBy(int issue, int blocker) =>
+  Future<Either<Failure, Unit>> addBlockedBy(int issue, int blocker) =>
       _inner.addBlockedBy(issue, blocker);
 
   @override
-  Future<void> addSubIssue(int parent, int child) =>
+  Future<Either<Failure, Unit>> addSubIssue(int parent, int child) =>
       _inner.addSubIssue(parent, child);
 
   @override
-  Future<void> ensureLabel(String name, String color, String description) =>
-      _inner.ensureLabel(name, color, description);
+  Future<Either<Failure, Unit>> ensureLabel(
+    String name,
+    String color,
+    String description,
+  ) => _inner.ensureLabel(name, color, description);
 }

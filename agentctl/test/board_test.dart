@@ -2,10 +2,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/config.dart';
-import 'package:agentctl/src/orchestrator/board.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:test/test.dart';
+
+import 'support/throwing_board.dart';
 
 const _config = BoardConfig(
   owner: 'Shakleen',
@@ -202,7 +203,7 @@ _GhShell _shell({
 void main() {
   test('ensureReady fails naming every missing Status option before any write (A23)', () async {
     final shell = _shell(without: {'Draft', 'In review'});
-    final board = GhBoard(shell, '/w', _config);
+    final board = ThrowingBoard(shell, '/w', _config);
     await expectLater(
       board.ensureReady(),
       throwsA(
@@ -221,7 +222,7 @@ void main() {
 
   test('ensureReady passes when all six statuses exist', () async {
     final shell = _shell();
-    await GhBoard(shell, '/w', _config).ensureReady();
+    await ThrowingBoard(shell, '/w', _config).ensureReady();
     expect(shell.mutations, isEmpty);
   });
 
@@ -234,7 +235,7 @@ void main() {
       ),
     );
     await expectLater(
-      GhBoard(shell, '/w', _config).ensureReady(),
+      ThrowingBoard(shell, '/w', _config).ensureReady(),
       throwsA(
         isA<GateError>().having(
           (e) => e.message,
@@ -250,7 +251,7 @@ void main() {
 
   test('setStatus adds an issue that is not on the board, then sets its status (A30)', () async {
     final shell = _shell(onBoard: false);
-    await GhBoard(shell, '/w', _config).setStatus(7, BoardStatus.draft);
+    await ThrowingBoard(shell, '/w', _config).setStatus(7, BoardStatus.draft);
 
     expect(shell.mutations, [
       'addProjectV2ItemById',
@@ -272,7 +273,11 @@ void main() {
     'setStatus on an item already on the board only updates the field',
     () async {
       final shell = _shell(status: 'Backlog');
-      await GhBoard(shell, '/w', _config).setStatus(7, BoardStatus.inProgress);
+      await ThrowingBoard(
+        shell,
+        '/w',
+        _config,
+      ).setStatus(7, BoardStatus.inProgress);
 
       expect(shell.mutations, ['updateProjectV2ItemFieldValue']);
       final update = shell
@@ -286,22 +291,22 @@ void main() {
 
   test('status reads the item Status and is null off the board', () async {
     expect(
-      await GhBoard(_shell(status: 'In review'), '/w', _config).status(7),
+      await ThrowingBoard(_shell(status: 'In review'), '/w', _config).status(7),
       BoardStatus.inReview,
     );
     expect(
-      await GhBoard(_shell(onBoard: false), '/w', _config).status(7),
+      await ThrowingBoard(_shell(onBoard: false), '/w', _config).status(7),
       isNull,
     );
   });
 
   test('priority reads the item Priority and is null off the board', () async {
     expect(
-      await GhBoard(_shell(priority: 'P1'), '/w', _config).priority(7),
+      await ThrowingBoard(_shell(priority: 'P1'), '/w', _config).priority(7),
       'P1',
     );
     expect(
-      await GhBoard(_shell(onBoard: false), '/w', _config).priority(7),
+      await ThrowingBoard(_shell(onBoard: false), '/w', _config).priority(7),
       isNull,
     );
   });
@@ -309,7 +314,7 @@ void main() {
   test('the item query reads only an issue\'s project items: PRs never go '
       'on the board', () async {
     final shell = _shell(status: 'Ready');
-    await GhBoard(shell, '/w', _config).status(7);
+    await ThrowingBoard(shell, '/w', _config).status(7);
     final query = shell.calls.firstWhere((c) => c.has('projectItems')).query;
     expect(query, contains('... on Issue'));
     expect(query, isNot(contains('PullRequest')));
@@ -317,7 +322,7 @@ void main() {
 
   test('setFields writes priority, size, estimate and both dates', () async {
     final shell = _shell();
-    await GhBoard(shell, '/w', _config).setFields(
+    await ThrowingBoard(shell, '/w', _config).setFields(
       7,
       priority: 'P1',
       size: 'M',
@@ -341,7 +346,7 @@ void main() {
 
   test('setFields skips null arguments', () async {
     final shell = _shell();
-    await GhBoard(shell, '/w', _config).setFields(7, estimate: 2);
+    await ThrowingBoard(shell, '/w', _config).setFields(7, estimate: 2);
     expect(shell.mutation('updateProjectV2ItemFieldValue'), hasLength(1));
   });
 
@@ -349,12 +354,16 @@ void main() {
     'startDate reads the item\'s Start date and is null when unset',
     () async {
       expect(
-        await GhBoard(_shell(start: '2026-10-05'), '/w', _config).startDate(7),
+        await ThrowingBoard(
+          _shell(start: '2026-10-05'),
+          '/w',
+          _config,
+        ).startDate(7),
         DateTime.utc(2026, 10, 5),
       );
-      expect(await GhBoard(_shell(), '/w', _config).startDate(7), isNull);
+      expect(await ThrowingBoard(_shell(), '/w', _config).startDate(7), isNull);
       expect(
-        await GhBoard(_shell(onBoard: false), '/w', _config).startDate(7),
+        await ThrowingBoard(_shell(onBoard: false), '/w', _config).startDate(7),
         isNull,
       );
     },
@@ -371,7 +380,7 @@ void main() {
         ),
       );
       await expectLater(
-        GhBoard(shell, '/w', _config).ensureReady(),
+        ThrowingBoard(shell, '/w', _config).ensureReady(),
         throwsA(
           isA<GateError>().having(
             (e) => e.message,

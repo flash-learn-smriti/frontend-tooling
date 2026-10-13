@@ -1,8 +1,8 @@
 import 'package:path/path.dart' as p;
 
+import '../gates/domain/sandbox_launcher.dart';
 import '../shell.dart';
 import '../workspace.dart';
-import 'paths.dart';
 
 const _dir = 'tool/agentctl';
 
@@ -25,16 +25,15 @@ bool wantsCodegen(
       ).hasMatch(ws.read(pubspec));
 }
 
-/// `build_runner build` in `tool/agentctl` through the tooling snapshot's
-/// `run.sh`: build hooks are agent-controlled code, so it runs in the gate
-/// sandbox, never on the host. [env] is the run's sandbox env.
+/// `build_runner build` in `tool/agentctl` through [launcher]: build hooks are
+/// agent-controlled code, so it runs in the gate sandbox, never on the host.
+/// [env] is the run's sandbox env.
 Future<ProcResult> agentctlCodegen(
   Workspace ws,
-  StatePaths paths,
+  SandboxLauncher launcher,
   Map<String, String> env,
-) => ws.shell.runWithEnv(
-  'bash',
-  [paths.runSh, 'dart', 'run', 'build_runner', 'build', '-d'],
+) => launcher.run(
+  ['dart', 'run', 'build_runner', 'build', '-d'],
   cwd: p.join(ws.root, _dir),
   env: {...env, 'AGENT_SELF_HOSTING': '1'},
 );

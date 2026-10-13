@@ -2,6 +2,8 @@ import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:test/test.dart';
 
+import 'support/function_clock.dart';
+
 /// A clock only [sleep] moves, so a test never waits.
 class _Clock {
   var time = DateTime.utc(2026, 10, 4);
@@ -223,8 +225,7 @@ void main() {
       final clock = _Clock();
       final records = <Map<String, Object?>>[];
       final retry = InfraRetry(
-        sleep: clock.sleep,
-        now: clock.now,
+        clock: FunctionClock(clock.now, clock.sleep),
         record: records.add,
       );
       var calls = 0;
@@ -240,7 +241,7 @@ void main() {
 
     test('does not retry a GateError that needs a human, even if it reads like one', () async {
       final clock = _Clock();
-      final retry = InfraRetry(sleep: clock.sleep, now: clock.now);
+      final retry = InfraRetry(clock: FunctionClock(clock.now, clock.sleep));
       var calls = 0;
       await expectLater(
         retry.run('gh pr view', () async {
@@ -256,7 +257,7 @@ void main() {
 
     test('never retries an InfraFailure from inside a retry', () async {
       final clock = _Clock();
-      final retry = InfraRetry(sleep: clock.sleep, now: clock.now);
+      final retry = InfraRetry(clock: FunctionClock(clock.now, clock.sleep));
       var calls = 0;
       await expectLater(
         retry.run('outer', () async {
@@ -272,7 +273,7 @@ void main() {
       'inside InfraRetry.display a failure gets two tries, not 30 min',
       () async {
         final clock = _Clock();
-        final retry = InfraRetry(sleep: clock.sleep, now: clock.now);
+        final retry = InfraRetry(clock: FunctionClock(clock.now, clock.sleep));
         var calls = 0;
         await expectLater(
           InfraRetry.display(
@@ -291,8 +292,7 @@ void main() {
     test('takes its budget from the constructor', () async {
       final clock = _Clock();
       final retry = InfraRetry(
-        sleep: clock.sleep,
-        now: clock.now,
+        clock: FunctionClock(clock.now, clock.sleep),
         budget: const Duration(minutes: 2),
       );
       await expectLater(

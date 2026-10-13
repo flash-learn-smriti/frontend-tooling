@@ -1,6 +1,11 @@
 import 'dart:async';
 
+import 'package:fpdart/fpdart.dart';
+
+import '../core/failure.dart';
 import '../result.dart';
+import '../workspace/data/system_clock.dart';
+import '../workspace/domain/clock.dart';
 
 /// A network-shaped failure outlived its retry budget. A [GateError], so a
 /// command with no halt report to write still ends on its message; a
@@ -104,16 +109,13 @@ const _displayKey = #agentctlDisplayWrite;
 /// [retryInfra] with a run's clock, budget, log and ledger.
 class InfraRetry {
   InfraRetry({
-    Future<void> Function(Duration)? sleep,
-    DateTime Function()? now,
+    this.clock = const SystemClock(),
     this.budget = const Duration(minutes: 30),
     this.log,
     this.record,
-  }) : sleep = sleep ?? Future<void>.delayed,
-       now = now ?? DateTime.now;
+  });
 
-  final Future<void> Function(Duration) sleep;
-  final DateTime Function() now;
+  final Clock clock;
   final Duration budget;
   final void Function(String line)? log;
 
@@ -142,8 +144,8 @@ class InfraRetry {
     what,
     op,
     transient: transient ?? transientError,
-    sleep: sleep,
-    now: now,
+    sleep: clock.sleep,
+    now: clock.now,
     budget: budget,
     maxAttempts: inDisplay ? displayAttempts : null,
     log: log,
@@ -154,4 +156,36 @@ class InfraRetry {
       'seconds': waited.inSeconds,
     }),
   );
+
+  /// [op] again after a transient Left, with [run]'s delays, budget, display
+  /// cap, log and record.
+  Future<Either<Failure, T>> runEither<T>(
+    String what,
+    Future<Either<Failure, T>> Function() op,
+  ) async {
+    try {
+      return await run<Either<Failure, T>>(what, () async {
+        final result = await op();
+        return result.fold(
+          (f) => f.transient ? throw _TransientLeft(f) : result,
+          (_) => result,
+        );
+      }, transient: (e) => e is _TransientLeft);
+    } on InfraFailure catch (e) {
+      final last = e.lastError;
+      return left(
+        Failure.infra(
+          what,
+          last is _TransientLeft ? last.failure.message : '$last',
+        ),
+      );
+    }
+  }
+}
+
+/// A transient [Failure] in flight through [retryInfra].
+class _TransientLeft implements Exception {
+  _TransientLeft(this.failure);
+
+  final Failure failure;
 }

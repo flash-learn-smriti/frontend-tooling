@@ -1,6 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../workspace/data/io_process_control.dart';
+import '../workspace/data/system_clock.dart';
+import '../workspace/domain/process_control.dart';
+
 /// Thrown where work would start after [Supervisor.stop]: an interrupt ended
 /// the run, and nothing may launch a new process.
 class Interrupted implements Exception {
@@ -10,46 +14,12 @@ class Interrupted implements Exception {
   String toString() => 'interrupted';
 }
 
-/// Whether a process group led by [pid] still has a member.
-Future<bool> _groupAlive(int pid) async =>
-    (await Process.run('bash', [
-      '-c',
-      'kill -0 -- "-\$1"',
-      '_',
-      '$pid',
-    ])).exitCode ==
-    0;
-
-/// Stops the process group led by [pid]: TERM, then KILL if it is still there
-/// after [grace]. A child that did not become a group leader (no `setsid`)
-/// is signalled by its pid instead.
-Future<void> killGroup(
-  int pid, {
-  Duration grace = const Duration(seconds: 5),
-}) async {
-  Future<void> signal(String name, ProcessSignal fallback) async {
-    final r = await Process.run('bash', [
-      '-c',
-      'kill -$name -- "-\$1"',
-      '_',
-      '$pid',
-    ]);
-    // No such group: the child never led one.
-    if (r.exitCode != 0) Process.killPid(pid, fallback);
-  }
-
-  await signal('TERM', ProcessSignal.sigterm);
-  final deadline = DateTime.now().add(grace);
-  while (DateTime.now().isBefore(deadline)) {
-    if (!await _groupAlive(pid)) return;
-    await Future<void>.delayed(const Duration(milliseconds: 100));
-  }
-  await signal('KILL', ProcessSignal.sigkill);
-}
-
 /// The children a run has started, so an interrupt can take them down.
 /// Agents and gates run one at a time (W42).
 class Supervisor {
+  Supervisor({this.control = const IoProcessControl(SystemClock())});
+
+  final ProcessControl control;
   final _groups = <int>{};
   Future<void>? _stopped;
 
@@ -64,7 +34,7 @@ class Supervisor {
   /// the spot and [Interrupted] is thrown.
   void register(int pid) {
     if (stopping) {
-      unawaited(killGroup(pid));
+      unawaited(control.killGroup(pid));
       throw const Interrupted();
     }
     _groups.add(pid);
@@ -74,7 +44,7 @@ class Supervisor {
 
   /// Kills every registered group; later [guard] calls throw. Idempotent.
   Future<void> stop() => _stopped ??= Future.wait([
-    for (final pid in _groups.toList()) killGroup(pid),
+    for (final pid in _groups.toList()) control.killGroup(pid),
   ]);
 }
 

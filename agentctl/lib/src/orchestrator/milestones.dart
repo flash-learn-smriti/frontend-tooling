@@ -1,4 +1,5 @@
 import '../config.dart';
+import '../core/failure_bridge.dart';
 import '../milestone.dart';
 import '../result.dart';
 import '../workspace.dart';
@@ -44,17 +45,17 @@ Future<GateResult> publishMilestone(
   required GitHub gh,
   required Board? board,
   required AgentctlConfig config,
+  required Repo repo,
   void Function(String line)? say,
 }) async {
   final notePath = 'docs/milestones/$slug.md';
-  final repo = Repo(ws);
   final lines = <String>[];
   void report(String line) {
     lines.add(line);
     say?.call(line);
   }
 
-  if (await repo.git.branch() != _devBranch) {
+  if (await repo.gitRepository.branch().orThrow() != _devBranch) {
     throw GateError(
       'publish-milestone runs on $_devBranch in the main checkout; '
       'switch with: git switch $_devBranch',
@@ -78,7 +79,7 @@ Future<GateResult> publishMilestone(
   final content = ws.read(notePath);
   final note = MilestoneNote.parse(notePath, content);
   final scheduled = schedule(note, stepsPerDay: config.stepsPerDay);
-  await board?.ensureReady();
+  await board?.ensureReady().orThrow();
 
   if (pending.isNotEmpty) {
     await repo.commit(
@@ -101,27 +102,27 @@ Future<GateResult> publishMilestone(
 
   final dueOn = scheduled.last.target;
   final description = '${_goal(content)}\n\n$notePath';
-  var milestone = await gh.findMilestone(note.title);
+  var milestone = await gh.findMilestone(note.title).orThrow();
   if (milestone == null) {
-    milestone = await gh.createMilestone(
-      note.title,
-      description: description,
-      dueOn: dueOn,
-    );
+    milestone = await gh
+        .createMilestone(note.title, description: description, dueOn: dueOn)
+        .orThrow();
     report('✔ created milestone "${note.title}" due ${_date(dueOn)}');
   } else if (milestone.description != description ||
       !_sameDay(milestone.dueOn, dueOn)) {
-    await gh.updateMilestone(
-      milestone.number,
-      description: description,
-      dueOn: dueOn,
-    );
+    await gh
+        .updateMilestone(
+          milestone.number,
+          description: description,
+          dueOn: dueOn,
+        )
+        .orThrow();
     report('✔ updated milestone "${note.title}" due ${_date(dueOn)}');
   } else {
     report('• milestone "${note.title}" is up to date');
   }
 
-  final inMilestone = await gh.milestoneIssues(note.title);
+  final inMilestone = await gh.milestoneIssues(note.title).orThrow();
   final numbers = <String, int>{};
   final data = <String, Object?>{};
   for (final s in scheduled) {
@@ -129,18 +130,20 @@ Future<GateResult> publishMilestone(
     Issue? issue;
     var verb = 'reused';
     if (f.issue != null) {
-      issue = await gh.issue(f.issue!);
+      issue = await gh.issue(f.issue!).orThrow();
     } else {
       for (final i in inMilestone) {
         if (i.title == f.title) issue = i;
       }
     }
     if (issue == null) {
-      issue = await gh.createIssue(title: f.title, body: featureIssueBody(s));
+      issue = await gh
+          .createIssue(title: f.title, body: featureIssueBody(s))
+          .orThrow();
       verb = 'created';
     }
     if (issue.milestone != note.title) {
-      await gh.setMilestone(issue.number, milestone.number);
+      await gh.setMilestone(issue.number, milestone.number).orThrow();
       if (verb == 'reused') verb = 'updated';
     }
     numbers[f.topic] = issue.number;
@@ -148,29 +151,33 @@ Future<GateResult> publishMilestone(
     report('${verb == 'reused' ? '•' : '✔'} $verb #${issue.number} ${f.title}');
 
     if (board != null) {
-      if (await board.status(issue.number) == null) {
-        await board.setStatus(issue.number, BoardStatus.backlog);
+      if (await board.status(issue.number).orThrow() == null) {
+        await board.setStatus(issue.number, BoardStatus.backlog).orThrow();
       }
-      await board.setFields(
-        issue.number,
-        priority: f.priority,
-        size: s.size,
-        estimate: s.days,
-        start: s.start,
-        target: s.target,
-      );
+      await board
+          .setFields(
+            issue.number,
+            priority: f.priority,
+            size: s.size,
+            estimate: s.days,
+            start: s.start,
+            target: s.target,
+          )
+          .orThrow();
     }
   }
 
   for (final f in note.features) {
     final feature = numbers[f.topic]!;
-    final have = {for (final i in await gh.blockedBy(feature)) i.number};
+    final have = {
+      for (final i in await gh.blockedBy(feature).orThrow()) i.number,
+    };
     for (final d in f.dependsOn) {
       final blocker = d.startsWith('#')
           ? int.parse(d.substring(1))
           : numbers[d]!;
       if (have.contains(blocker)) continue;
-      await gh.addBlockedBy(feature, blocker);
+      await gh.addBlockedBy(feature, blocker).orThrow();
       report('✔ #$feature is blocked by #$blocker');
     }
   }

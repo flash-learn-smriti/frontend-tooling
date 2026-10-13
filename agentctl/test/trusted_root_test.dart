@@ -9,11 +9,12 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '_fake_github.dart';
 import '_fixture.dart';
-import '_recording_shell.dart';
 import 'run_chain_test.dart'
-    show FakeGates, FakeRunner, chainFixture, chainRun, defaultAgent;
+    show FakeGates, chainFixture, chainRun, defaultAgent;
+import 'support/fake_github.dart';
+import 'support/fake_runner.dart';
+import 'support/recording_shell.dart';
 
 void main() {
   late Fixture f;

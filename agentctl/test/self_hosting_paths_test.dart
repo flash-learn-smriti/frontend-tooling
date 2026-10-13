@@ -72,7 +72,10 @@ void main() {
         'tool/agentctl (A8)', () async {
       f.write('tool/agentctl/lib/x.dart', 'int x = 1;\n');
       f.write('tool/agentctl/lib/new.dart', 'int y = 1;\n');
-      expect(await Repo(f.ws).protectedChanges(selfHosting: true), isEmpty);
+      expect(
+        await Repo(f.ws, git: gitFor(f.ws)).protectedChanges(selfHosting: true),
+        isEmpty,
+      );
     });
 
     test('under the flag reports tool/agentctl/analysis_options.yaml and a '
@@ -80,7 +83,10 @@ void main() {
       f.write('tool/agentctl/analysis_options.yaml', 'a: 2\n');
       f.write('tool/setup/x.sh', 'echo 2\n');
       f.write('tool/agentctl/lib/x.dart', 'int x = 1\n');
-      final changed = await Repo(f.ws).protectedChanges(selfHosting: true);
+      final changed = await Repo(
+        f.ws,
+        git: gitFor(f.ws),
+      ).protectedChanges(selfHosting: true);
       expect(changed, hasLength(2));
       expect(
         changed,
@@ -94,7 +100,7 @@ void main() {
     test('(guard) protectedChanges without the flag reports a modified '
         'tool/agentctl file (A28)', () async {
       f.write('tool/agentctl/lib/x.dart', 'int x = 1;\n');
-      final changed = await Repo(f.ws).protectedChanges();
+      final changed = await Repo(f.ws, git: gitFor(f.ws)).protectedChanges();
       expect(changed, [contains('tool/agentctl/lib/x.dart')]);
     });
   });

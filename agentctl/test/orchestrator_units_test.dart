@@ -15,11 +15,13 @@ import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/pr_body.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/orchestrator/run_chain.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/step_context.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -1877,7 +1879,12 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       await f.git(['commit', '-q', '-m', 'base']);
       f.write(tracked, 'int thing() => 2;\n');
       f.write(fresh, 'int fresh() => 1;\n');
-      final ctx = await StepContext.load(f.ws, 'topic', '01-01');
+      final ctx = await StepContext.load(
+        f.ws,
+        'topic',
+        '01-01',
+        git: GitRepository(f.ws, InfraRetry()),
+      );
       return [for (final c in await ctx.agentChanges()) c.path];
     }
 

@@ -5,6 +5,7 @@ import 'package:agentctl/src/commands/green.dart';
 import 'package:agentctl/src/commands/orchestrator_gates.dart' show check;
 import 'package:agentctl/src/config.dart'
     show BoardStatus, Budgets, LadderConfig, RoleRungs;
+import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/orchestrator/board.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/gate_override.dart';
@@ -27,27 +28,16 @@ import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-import '_fake_board.dart';
-import '_recording_shell.dart';
-import '_fake_github.dart';
 import '_fixture.dart';
-
-/// Scripted agents: [handler] may edit the fixture, then returns a result.
-class FakeRunner implements AgentRunner {
-  FakeRunner(this.handler);
-
-  final AgentOutcome Function(AgentSpec spec) handler;
-  final calls = <AgentSpec>[];
-
-  @override
-  Future<AgentOutcome> run(AgentSpec spec) async {
-    calls.add(spec);
-    return handler(spec);
-  }
-}
+import 'support/fake_board.dart';
+import 'support/fake_github.dart';
+import 'support/fake_runner.dart';
+import 'support/function_clock.dart';
+import 'support/recording_shell.dart';
 
 /// Gates that pass unless [script] queues failures for a gate name; a failing
 /// gate's report carries [failure] for that name. Each failure differs from
@@ -108,7 +98,7 @@ class CheckGates extends FakeGates {
     if (args.first != 'check') return super.run(args);
     calls.add(args.join(' '));
     final r = await check(
-      await StepContext.load(ws, args[1], args[2]),
+      await StepContext.load(ws, args[1], args[2], git: gitFor(ws)),
       configPath: config,
       selfHosting: true,
     );
@@ -184,10 +174,39 @@ Future<(Fixture, Directory)> chainFixture() async {
   await f.git(['commit', '-q', '-m', 'tooling']);
   final origin = Directory.systemTemp.createTempSync('agentctl_origin_');
   await f.git(['init', '-q', '--bare', origin.path]);
+  // receive-pack's detached `git maintenance --auto` would race the teardown's delete.
+  await f.git(['-C', origin.path, 'config', 'receive.autogc', 'false']);
   await f.git(['remote', 'add', 'origin', origin.path]);
   await f.git(['switch', '-q', '-c', 'feat-topic']);
   await f.git(['push', '-q', '-u', 'origin', 'feat-topic']);
   return (f, origin);
+}
+
+/// What `ChainRun` has injected, built as `_runChain` builds it.
+({Repo repo, Ledger ledger, InfraRetry infra}) chainParts(
+  Workspace ws,
+  StatePaths paths, {
+  required Clock clock,
+  int chain = 1,
+  Budgets budgets = const Budgets(),
+  void Function(String)? log,
+  TrustedRoot? root,
+}) {
+  final ledger = Ledger(paths.ledger(chain.toString().padLeft(2, '0')));
+  final infra = InfraRetry(
+    clock: clock,
+    budget: budgets.infraRetry,
+    log: log,
+    record: ledger.append,
+  );
+  final repo = Repo(
+    ws,
+    git: gitFor(ws),
+    log: log,
+    record: ledger.append,
+    read: (root?.read ?? ws.read),
+  );
+  return (repo: repo, ledger: ledger, infra: infra);
 }
 
 ChainRun chainRun(
@@ -208,29 +227,46 @@ ChainRun chainRun(
   GateOverride? gateOverride,
   TrustedRoot? root,
   bool selfHosting = false,
-}) => ChainRun(
-  ws: f.ws,
-  root: root,
-  selfHosting: selfHosting,
-  budgets: budgets,
-  ladderConfig: ladder,
-  retry: retry,
-  gateOverride: gateOverride,
-  topic: 'topic',
-  chainNumber: chain,
-  paths: paths,
-  github: gh,
-  board: board,
-  now: now,
-  runner: runner,
-  gates: gates,
-  sdk: '/sdk',
-  log: (l) => log?.add(l),
-  sleep: (_) async {},
-  resolveDependencies: resolveDependencies ?? () async {},
-  checkSdk: checkSdk ?? () async => [],
-  historyPath: p.join(paths.dir, 'history.jsonl'),
-);
+}) {
+  void logLine(String l) => log?.add(l);
+  final clock = FunctionClock(now ?? DateTime.now, (_) async {});
+  final parts = chainParts(
+    f.ws,
+    paths,
+    clock: clock,
+    chain: chain,
+    budgets: budgets,
+    log: logLine,
+    root: root,
+  );
+  return ChainRun(
+    ws: f.ws,
+    git: gitFor(f.ws),
+    launcher: RunShLauncher(f.ws.shell, paths),
+    repo: parts.repo,
+    ledger: parts.ledger,
+    infra: parts.infra,
+    root: root,
+    selfHosting: selfHosting,
+    budgets: budgets,
+    ladderConfig: ladder,
+    retry: retry,
+    gateOverride: gateOverride,
+    topic: 'topic',
+    chainNumber: chain,
+    paths: paths,
+    github: gh,
+    board: board,
+    runner: runner,
+    gates: gates,
+    sdk: '/sdk',
+    log: logLine,
+    clock: clock,
+    resolveDependencies: resolveDependencies ?? () async {},
+    checkSdk: checkSdk ?? () async => [],
+    historyPath: p.join(paths.dir, 'history.jsonl'),
+  );
+}
 
 /// A default agent: writers touch a file in their packages; reviewers find
 /// nothing; the scribe writes a sentence.
@@ -299,6 +335,22 @@ void main() {
     f.dispose();
     origin.deleteSync(recursive: true);
     Directory(paths.dir).deleteSync(recursive: true);
+  });
+
+  test('the run start time is read when the run is built', () {
+    var reads = 0;
+    chainRun(
+      f,
+      paths,
+      runner: FakeRunner((spec) => defaultAgent(f, spec)),
+      gates: FakeGates(),
+      gh: FakeGitHub(),
+      now: () {
+        reads++;
+        return DateTime.utc(2026);
+      },
+    );
+    expect(reads, greaterThan(0));
   });
 
   test('a clean run commits every phase boundary with trailers', () async {
@@ -2224,7 +2276,9 @@ void main() {
       'the green gate of a refactor step accepts test edits (A24)',
       () async {
         f.write('packages/demo/test/moved_test.dart', 'void main() {}\n');
-        final r = await green(await StepContext.load(f.ws, 'topic', '01-01'));
+        final r = await green(
+          await StepContext.load(f.ws, 'topic', '01-01', git: gitFor(f.ws)),
+        );
         expect(r.ok, isTrue, reason: r.summary);
         expect(r.data['test_edits'], isEmpty);
       },
@@ -2891,8 +2945,15 @@ void main() {
         }
         return defaultAgent(f, spec);
       });
+      final clock = FunctionClock(DateTime.now, (d) async => slept.add(d));
+      final parts = chainParts(f.ws, paths, clock: clock, log: (_) {});
       final run = ChainRun(
         ws: f.ws,
+        git: gitFor(f.ws),
+        launcher: RunShLauncher(f.ws.shell, paths),
+        repo: parts.repo,
+        ledger: parts.ledger,
+        infra: parts.infra,
         topic: 'topic',
         chainNumber: 1,
         paths: paths,
@@ -2901,7 +2962,7 @@ void main() {
         gates: FakeGates(),
         sdk: '/sdk',
         log: (_) {},
-        sleep: (d) async => slept.add(d),
+        clock: clock,
         resolveDependencies: () async {},
         checkSdk: () async => [],
         historyPath: p.join(paths.dir, 'history.jsonl'),
@@ -2983,8 +3044,15 @@ void main() {
           }
           return defaultAgent(f, spec);
         });
+        final clock = FunctionClock(DateTime.now, (d) async => slept.add(d));
+        final parts = chainParts(f.ws, paths, clock: clock, log: (_) {});
         final run = ChainRun(
           ws: f.ws,
+          git: gitFor(f.ws),
+          launcher: RunShLauncher(f.ws.shell, paths),
+          repo: parts.repo,
+          ledger: parts.ledger,
+          infra: parts.infra,
           topic: 'topic',
           chainNumber: 1,
           paths: paths,
@@ -2993,7 +3061,7 @@ void main() {
           gates: FakeGates(),
           sdk: '/sdk',
           log: (_) {},
-          sleep: (d) async => slept.add(d),
+          clock: clock,
           resolveDependencies: () async {},
           checkSdk: () async => [],
           historyPath: p.join(paths.dir, 'history.jsonl'),
@@ -3097,8 +3165,15 @@ void main() {
         }
         return defaultAgent(f, spec);
       });
+      final clock = FunctionClock(() => at, (d) async => seen.add(status()));
+      final parts = chainParts(f.ws, paths, clock: clock, log: (_) {});
       final run = ChainRun(
         ws: f.ws,
+        git: gitFor(f.ws),
+        launcher: RunShLauncher(f.ws.shell, paths),
+        repo: parts.repo,
+        ledger: parts.ledger,
+        infra: parts.infra,
         topic: 'topic',
         chainNumber: 1,
         paths: paths,
@@ -3107,8 +3182,7 @@ void main() {
         gates: FakeGates(),
         sdk: '/sdk',
         log: (_) {},
-        now: () => at,
-        sleep: (d) async => seen.add(status()),
+        clock: clock,
         resolveDependencies: () async {},
         checkSdk: () async => [],
         historyPath: p.join(paths.dir, 'history.jsonl'),
@@ -4131,8 +4205,15 @@ void main() {
         const ProcResult(0, 'Got dependencies!', ''),
       ]);
       final ws = Workspace(f.dir.path, shell);
+      final clock = FunctionClock(DateTime.now, (_) async {});
+      final parts = chainParts(ws, paths, clock: clock, log: (_) {});
       final run = ChainRun(
         ws: ws,
+        git: gitFor(ws),
+        launcher: RunShLauncher(ws.shell, paths),
+        repo: parts.repo,
+        ledger: parts.ledger,
+        infra: parts.infra,
         topic: 'topic',
         chainNumber: 1,
         paths: paths,
@@ -4141,7 +4222,7 @@ void main() {
         gates: FakeGates(),
         sdk: '/sdk',
         log: (_) {},
-        sleep: (_) async {},
+        clock: clock,
         checkSdk: () async => [],
         historyPath: p.join(paths.dir, 'history.jsonl'),
       );
@@ -5835,7 +5916,7 @@ void main() {
       'a commit-scope halt of a phase with no step names the phase',
       () async {
         f.write('packages/demo/lib/stray.dart', 'x\n');
-        final repo = Repo(f.ws);
+        final repo = repoFor(f.ws);
         await expectLater(
           repo.commit(
             subject: 's',

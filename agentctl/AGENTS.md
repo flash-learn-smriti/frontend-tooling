@@ -38,10 +38,12 @@ file. Never add to it.
 ## Errors
 
 - `Failure` (`lib/src/core/failure.dart`) is a freezed sealed union — `process`, `fileSystem`,
-  `parse`, `timeout` — with `message` and `transient`. `data/` and `domain/` return
-  `Either<Failure, T>` (`fpdart`); add a case when an adapter needs one.
-- `Halt` (`lib/src/orchestrator/repo.dart`) stays the chain's stop signal. There is no
-  `Failure` → `Halt` bridge yet; the feature that needs one adds it.
+  `parse`, `timeout`, `gate`, `infra` — with `message` and `transient`. `data/` and `domain/`
+  return `Either<Failure, T>` (`fpdart`); add a case when an adapter needs one.
+- `lib/src/core/failure_bridge.dart` crosses to the thrown types: `orThrow()` turns a `Failure`
+  into a `GateError` (or an `InfraFailure` for retries exhausted), `fromThrown` turns either back.
+- `Halt` (`lib/src/orchestrator/repo.dart`) stays the chain's stop signal. There is still no
+  `Failure` → `Halt` bridge; the feature that needs one adds it.
 
 ## Composition root
 

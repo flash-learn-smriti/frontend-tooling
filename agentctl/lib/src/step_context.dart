@@ -1,20 +1,29 @@
 import 'package:path/path.dart' as p;
 
+import 'core/failure_bridge.dart';
 import 'git.dart';
 import 'protected_paths.dart';
 import 'result.dart';
 import 'spec.dart';
 import 'workspace.dart';
+import 'workspace/domain/repositories/git_repository_interface.dart';
 
 /// A step with everything the gates derive from it.
 class StepContext {
-  StepContext._(this.ws, this.git, this.plan, this.step, this.packageDirs);
+  StepContext._(
+    this.ws,
+    this.gitRepository,
+    this.plan,
+    this.step,
+    this.packageDirs,
+  );
 
   static Future<StepContext> load(
     Workspace ws,
     String topic,
-    String stepId,
-  ) async {
+    String stepId, {
+    required GitRepositoryInterface git,
+  }) async {
     final plan = Plan.load(ws, topic);
     final step = plan.step(stepId);
     final dirs = <String>[];
@@ -23,11 +32,11 @@ class StepContext {
       if (dir == null) throw GateError('${step.path}: unknown package $name');
       dirs.add(dir);
     }
-    return StepContext._(ws, Git(ws), plan, step, dirs);
+    return StepContext._(ws, git, plan, step, dirs);
   }
 
   final Workspace ws;
-  final Git git;
+  final GitRepositoryInterface gitRepository;
   final Plan plan;
   final Step step;
   final List<String> packageDirs;
@@ -37,20 +46,22 @@ class StepContext {
 
   /// The newest red or red-fix commit, found by its `Agent-*` trailers: tests
   /// are frozen from here on.
-  Future<String?> redCommit() => git.findTrailerCommit({
+  Future<String?> redCommit() => gitRepository.findTrailerCommit({
     'Topic': RegExp.escape(topic),
     'Step': RegExp.escape(step.id),
     'Phase': 'red|red-fix',
-  });
+  }).orThrow();
 
   /// The step's first commit's parent when the orchestrator already committed
   /// part of it, else null.
   Future<String?> trailerBase() async {
-    final commits = await git.trailerCommits({
+    final commits = await gitRepository.trailerCommits({
       'Topic': RegExp.escape(topic),
       'Step': RegExp.escape(step.id),
-    });
-    return commits.isEmpty ? null : git.out(['rev-parse', '${commits.last}^']);
+    }).orThrow();
+    return commits.isEmpty
+        ? null
+        : gitRepository.out(['rev-parse', '${commits.last}^']).orThrow();
   }
 
   /// The commit this step started from: the red commit's parent, or HEAD when
@@ -59,7 +70,9 @@ class StepContext {
     final first = await trailerBase();
     if (first != null) return first;
     final red = await redCommit();
-    return red == null ? git.head() : git.out(['rev-parse', '$red^']);
+    return red == null
+        ? gitRepository.head().orThrow()
+        : gitRepository.out(['rev-parse', '$red^']).orThrow();
   }
 
   /// The step's listed test files, grouped by package directory and made
@@ -96,7 +109,7 @@ class StepContext {
       packageDirs.any((d) => path.startsWith('$d/'));
 
   Future<List<Change>> changesSinceBase() async =>
-      git.changesSince(await base());
+      gitRepository.changesSince(await base()).orThrow();
 
   /// What the step's agents changed, for the scope checks: paths of the
   /// step's commits that no human made (`Agent-Phase: human`), the tracked
@@ -106,20 +119,23 @@ class StepContext {
   /// placeholders (`.bashrc`, `.claude/…`) and do not exist on the real disk.
   Future<List<Change>> agentChanges() async {
     final key = {'Topic': RegExp.escape(topic), 'Step': RegExp.escape(step.id)};
-    final humans = (await git.trailerCommits({...key, 'Phase': 'human'}))
-        .toSet();
+    final humans = (await gitRepository.trailerCommits({
+      ...key,
+      'Phase': 'human',
+    }).orThrow()).toSet();
     final byPath = <String, Change>{};
     // Oldest first, so a path's status is its latest one.
-    for (final sha in (await git.trailerCommits(key)).reversed) {
+    for (final sha
+        in (await gitRepository.trailerCommits(key).orThrow()).reversed) {
       if (humans.contains(sha)) continue;
-      for (final c in await git.changesIn(sha)) {
+      for (final c in await gitRepository.changesIn(sha).orThrow()) {
         byPath[c.path] = c;
       }
     }
-    for (final c in await git.trackedChanges()) {
+    for (final c in await gitRepository.trackedChanges().orThrow()) {
       byPath[c.path] = c;
     }
-    for (final c in await git.untracked()) {
+    for (final c in await gitRepository.untracked().orThrow()) {
       if (c.path.startsWith('packages/') ||
           c.path.startsWith('apps/') ||
           (plan.selfHosting && c.path.startsWith('tool/agentctl/'))) {

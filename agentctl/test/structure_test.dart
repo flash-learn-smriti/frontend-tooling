@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agentctl/src/core/layout/construction_rules.dart';
 import 'package:agentctl/src/core/layout/layout_rules.dart';
 import 'package:agentctl/src/core/layout/line_cap.dart';
 import 'package:test/test.dart';
@@ -29,5 +30,24 @@ void main() {
       for (final e in _sources.entries) e.key: '\n'.allMatches(e.value).length,
     };
     _expectNone(lineCapIssues(counts, allowlist: lineCapAllowlist));
+  });
+
+  test('no lib file outside data/, core/di/ and the entry points constructs an '
+      'adapter (A8)', () {
+    _expectNone(constructionIssues(_sources));
+  });
+
+  test('claude.dart, repo.dart and github.dart are off the line-cap '
+      'allowlist (A12)', () {
+    expect(
+      lineCapAllowlist,
+      isNot(
+        anyOf(
+          contains('lib/src/orchestrator/claude.dart'),
+          contains('lib/src/orchestrator/repo.dart'),
+          contains('lib/src/orchestrator/github.dart'),
+        ),
+      ),
+    );
   });
 }

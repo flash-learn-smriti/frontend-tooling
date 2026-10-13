@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io' as io;
 
+import '../workspace/data/system_clock.dart';
+import '../workspace/domain/clock.dart';
 import 'state_file.dart';
 
 /// States after which a dead pid is expected.
@@ -9,9 +11,12 @@ const endedStates = {'halted', 'finished', 'interrupted'};
 /// `status.json`: what a run is doing, so a human can tell a sleep from a
 /// dead process (`agentctl status`). Written atomically (temp file, rename).
 class StatusFile {
-  StatusFile(this.path, {DateTime Function()? now, int? pid, this.onWrite})
-    : _now = now ?? DateTime.now,
-      _pid = pid ?? io.pid;
+  StatusFile(
+    this.path, {
+    this.clock = const SystemClock(),
+    int? pid,
+    this.onWrite,
+  }) : _pid = pid ?? io.pid;
 
   /// A heartbeat is written at most this often.
   static const heartbeat = Duration(seconds: 30);
@@ -20,7 +25,7 @@ class StatusFile {
 
   /// Called when [touch] wrote: the agent's stream is alive.
   final void Function()? onWrite;
-  final DateTime Function() _now;
+  final Clock clock;
   final int _pid;
   final _fields = <String, Object?>{};
   DateTime? _written;
@@ -37,7 +42,7 @@ class StatusFile {
     String? state,
     DateTime? until,
   }) {
-    final t = _now();
+    final t = clock.now();
     _fields
       ..['pid'] = _pid
       ..['since'] = _iso(t)
@@ -59,7 +64,7 @@ class StatusFile {
   void touch() {
     final last = _written;
     if (_fields.isEmpty || last == null) return;
-    final t = _now();
+    final t = clock.now();
     if (t.difference(last) < heartbeat) return;
     _write(t);
     onWrite?.call();
@@ -112,7 +117,3 @@ StatusReport renderStatus(
   ];
   return StatusReport(lines.join('\n'), dead: dead);
 }
-
-/// Whether process [procId] exists.
-bool processAlive(int procId) =>
-    io.Process.runSync('kill', ['-0', '$procId']).exitCode == 0;

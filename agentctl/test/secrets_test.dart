@@ -7,7 +7,7 @@ import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
-import '_fake_github.dart';
+import 'support/fake_github.dart';
 
 const _apiKey = 'phc_FAKE0000apikey00000';
 const _dsn = 'https://fakedsnvalue000@sentry.invalid/1';

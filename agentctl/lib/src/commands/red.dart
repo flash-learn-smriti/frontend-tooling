@@ -1,5 +1,6 @@
 import 'package:yaml/yaml.dart';
 
+import '../core/failure_bridge.dart';
 import '../dart_source.dart';
 import '../flutter_tests.dart';
 import '../result.dart';
@@ -67,7 +68,7 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   }
   var stubs = 0;
   final libChanges = <String>[];
-  for (final c in await ctx.git.uncommitted()) {
+  for (final c in await ctx.gitRepository.uncommitted().orThrow()) {
     if (c.status == 'D' || c.isTest || !c.isDart || isGenerated(c.path)) {
       continue;
     }

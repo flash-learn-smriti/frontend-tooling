@@ -1,8 +1,24 @@
 import 'dart:io';
 
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:path/path.dart' as p;
+
+import 'support/function_clock.dart';
+
+/// The [GitRepository] over [ws] the tests hand to the code under test; its
+/// retries do not sleep.
+GitRepository gitFor(Workspace ws) => GitRepository(
+  ws,
+  InfraRetry(clock: FunctionClock(DateTime.now, (_) async {})),
+);
+
+/// A [Repo] over [ws] backed by [gitFor]; [read] overrides file reads.
+Repo repoFor(Workspace ws, {String Function(String rel)? read}) =>
+    Repo(ws, git: gitFor(ws), read: read);
 
 /// What makes a fixture package a Flutter one, so the gates run `flutter test`
 /// (the fake shells answer) and not `dart test`.

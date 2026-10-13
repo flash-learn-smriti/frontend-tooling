@@ -1,19 +1,31 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
 
-import '../result.dart';
 import '../config.dart';
+import '../core/di/injection.dart';
+import '../core/di/run_scope.dart';
+import '../core/failure_bridge.dart';
+import '../gates/data/run_sh_launcher.dart';
+import '../gates/domain/sandbox_launcher.dart';
+import '../github/data/repositories/board_repository.dart';
+import '../github/domain/repositories/git_hub_repository_interface.dart';
+import '../result.dart';
 import '../shell.dart';
 import '../spec.dart' show selfHostingAtHead;
 import '../workspace.dart';
+import '../workspace/data/io_process_control.dart';
+import '../workspace/data/repositories/git_repository.dart';
+import '../workspace/data/system_clock.dart';
+import '../workspace/domain/clock.dart';
+import '../workspace/domain/process_control.dart';
+import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'agent_settings.dart';
-import 'board.dart';
 import 'claude.dart';
 import 'gate_override.dart';
 import 'gate_runner.dart';
-import 'github.dart';
 import 'ledger.dart';
 import 'locks.dart';
 import 'paths.dart';
@@ -101,13 +113,16 @@ Future<void> requireTools(Workspace ws) async {
   }
 }
 
-/// Runs `flutter --version` in the gate sandbox ([runSh]), so a host where
+/// Runs `flutter --version` in the gate sandbox ([launcher]), so a host where
 /// bubblewrap can't create user namespaces (a hardened kernel,
 /// `max_user_namespaces=0`) or can't overlay the SDK stops here.
-Future<void> requireGateSandbox(Workspace ws, String sdk, String runSh) async {
-  final r = await ws.shell.runWithEnv(
-    'bash',
-    [runSh, 'flutter', '--version'],
+Future<void> requireGateSandbox(
+  Workspace ws,
+  String sdk,
+  SandboxLauncher launcher,
+) async {
+  final r = await launcher.run(
+    ['flutter', '--version'],
     cwd: ws.root,
     env: {'AGENT_SDK': sdk},
   );
@@ -274,12 +289,14 @@ Future<void> _compileTrusted(
   writeAtomic(stamp.path, mark);
 }
 
-Future<SandboxLayout> sandboxLayout(Workspace ws, String sdk) async {
+Future<SandboxLayout> sandboxLayout(
+  Workspace ws,
+  String sdk, {
+  ProcessControl control = const IoProcessControl(SystemClock()),
+}) async {
   final common = (await ws.git(['rev-parse', '--git-common-dir'])).stdout
       .trim();
-  final uid = int.parse(
-    (await Process.run('id', ['-u'])).stdout.toString().trim(),
-  );
+  final uid = await control.userId().orThrow();
   final tmp = Directory('/tmp');
   final tmpNames = tmp.existsSync()
       ? [for (final e in tmp.listSync()) p.basename(e.path)]
@@ -299,7 +316,7 @@ Future<SandboxLayout> sandboxLayout(Workspace ws, String sdk) async {
     ],
     allowAllUnixSockets: needsUnixSocketWorkaround(
       sysctl.existsSync() ? sysctl.readAsStringSync() : null,
-      nestedUsernsBlocked: await probeNestedUserns(),
+      nestedUsernsBlocked: await control.nestedUsernsBlocked(),
     ),
     sdkEntries: listSdkEntries(sdk),
   );
@@ -437,7 +454,10 @@ Future<int> _runChain(
     stderr.writeln('${e.reason}; restarting from the trusted root');
     return ChainRun.restartCode;
   }
-  final changed = await Repo(ws).protectedChanges(selfHosting: selfHosting);
+  final changed = await Repo(
+    ws,
+    git: GitRepository(ws, InfraRetry()),
+  ).protectedChanges(selfHosting: selfHosting);
   if (changed.isNotEmpty) {
     throw GateError(
       'protected paths differ from HEAD: ${changed.take(10).join(', ')}\n'
@@ -446,11 +466,12 @@ Future<int> _runChain(
     );
   }
   paths.ensure();
+  final launcher = RunShLauncher(ws.shell, paths);
   await snapshotTooling(ws, paths, root: root);
   await requireTools(ws);
   final sdk = await resolveFlutterSdk(ws.shell);
   await requireSdkUnchanged(ws.shell, sdk);
-  await requireGateSandbox(ws, sdk, paths.runSh);
+  await requireGateSandbox(ws, sdk, launcher);
   await compileAgentctl(ws, paths, root: root);
   writeSettings(paths, await sandboxLayout(ws, sdk), selfHosting: selfHosting);
 
@@ -478,51 +499,76 @@ Future<int> _runChain(
     log: stdout.writeln,
     record: ledger.append,
   );
-  final run = ChainRun(
+  final getIt = GetIt.instance;
+  configureDependencies(getIt);
+  return withRunScope(
+    getIt,
     ws: ws,
-    topic: topic,
-    chainNumber: chain,
+    retry: () => retry,
     paths: paths,
-    github: RedactingGitHub(
-      GhCli(ws.shell, ws.root, retry: retry),
-      secrets,
-      ledger,
-    ),
-    secrets: secrets,
-    board: config == null
-        ? null
-        : GhBoard(ws.shell, ws.root, config.board, retry: retry),
-    runner: ClaudeCli(
-      worktree: ws.root,
-      baseEnv: env,
-      transcriptPath: paths.log,
-      log: stdout.writeln,
-      idleLimit: budgets.agentIdle,
-      maxLimit: budgets.agentMax,
-      supervisor: supervisor,
-      onActivity: status.touch,
-    ),
-    gates: SandboxedGates(
-      ws,
-      runSh: paths.runSh,
-      bin: paths.agentctlBin,
-      env: {...common, 'AGENT_CACHE_DIR': paths.gateCacheDir},
-      budgets: budgets,
-    ),
-    sdk: sdk,
-    log: stdout.writeln,
-    budgets: budgets,
-    ladderConfig: ladder,
-    status: status,
-    supervisor: supervisor,
-    retry: retryHalt,
-    gateOverride: gateOverride,
-    selfHosting: selfHosting,
-    root: root,
-  );
-  return runInterruptible(
-    supervisor: supervisor,
-    body: run.run,
-    onInterrupt: run.recordInterrupt,
+    ledger: ledger,
+    body: () async {
+      final run = ChainRun(
+        ws: ws,
+        topic: topic,
+        chainNumber: chain,
+        paths: paths,
+        git: getIt<GitRepositoryInterface>(),
+        launcher: launcher,
+        clock: getIt<Clock>(),
+        github: RedactingGitHub(
+          getIt<GitHubRepositoryInterface>(),
+          secrets,
+          ledger,
+        ),
+        repo: Repo(
+          ws,
+          git: getIt<GitRepositoryInterface>(),
+          secrets: secrets,
+          log: stdout.writeln,
+          record: ledger.append,
+          read: root.read,
+        ),
+        ledger: ledger,
+        infra: retry,
+        board: config == null
+            ? null
+            : BoardRepository(ws, config.board, retry: retry),
+        runner: ClaudeCli(
+          worktree: ws.root,
+          baseEnv: env,
+          transcriptPath: paths.log,
+          clock: const SystemClock(),
+          control: const IoProcessControl(SystemClock()),
+          log: stdout.writeln,
+          idleLimit: budgets.agentIdle,
+          maxLimit: budgets.agentMax,
+          supervisor: supervisor,
+          onActivity: status.touch,
+        ),
+        gates: SandboxedGates(
+          ws,
+          launcher: launcher,
+          bin: paths.agentctlBin,
+          env: {...common, 'AGENT_CACHE_DIR': paths.gateCacheDir},
+          budgets: budgets,
+        ),
+        sdk: sdk,
+        log: stdout.writeln,
+        budgets: budgets,
+        ladderConfig: ladder,
+        status: status,
+        supervisor: supervisor,
+        retry: retryHalt,
+        gateOverride: gateOverride,
+        selfHosting: selfHosting,
+        root: root,
+      );
+      return await runInterruptible(
+        supervisor: supervisor,
+        body: run.run,
+        onInterrupt: run.recordInterrupt,
+      );
+    },
   );
 }

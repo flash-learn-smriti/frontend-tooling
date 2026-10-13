@@ -7,7 +7,7 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import '_recording_shell.dart';
+import 'support/recording_shell.dart';
 
 Map<String, Object?> _snap(List<String> tests, int assertions) => {
   'tests': tests,
@@ -176,11 +176,8 @@ void main() {
     setUp(() async {
       f = await Fixture.create();
       shell = RecordingShell(passThrough: (exe, _) => exe == 'git');
-      ctx = await StepContext.load(
-        Workspace(f.dir.path, shell),
-        'topic',
-        '01-01',
-      );
+      final ws = Workspace(f.dir.path, shell);
+      ctx = await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws));
     });
     tearDown(() => f.dispose());
 
@@ -286,11 +283,8 @@ void main() {
       await f.git(['commit', '-q', '-m', 'base']);
       f.write('$dir/test/touched_test.dart', '// touched, changed\n');
       shell = RecordingShell(passThrough: (exe, _) => exe == 'git');
-      ctx = await StepContext.load(
-        Workspace(f.dir.path, shell),
-        'topic',
-        '01-03',
-      );
+      final ws = Workspace(f.dir.path, shell);
+      ctx = await StepContext.load(ws, 'topic', '01-03', git: gitFor(ws));
     }
 
     tearDown(() => f.dispose());

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:crypto/crypto.dart';
 
 import '../config.dart' show Budgets;
+import '../gates/domain/sandbox_launcher.dart';
 import '../shell.dart';
 import '../workspace.dart';
 
@@ -99,19 +100,19 @@ abstract interface class Gates {
 }
 
 /// Runs `agentctl <gate> …` from the compiled binary inside the gate sandbox
-/// ([runSh], the snapshot of `sandbox/run.sh`): gates execute agent-written
+/// ([launcher], over the snapshot of `sandbox/run.sh`): gates execute agent-written
 /// tests.
 class SandboxedGates implements Gates {
   SandboxedGates(
     this.ws, {
-    required this.runSh,
+    required this.launcher,
     required this.bin,
     required this.env,
     this.budgets = const Budgets(),
   });
 
   final Workspace ws;
-  final String runSh;
+  final SandboxLauncher launcher;
   final String bin;
 
   /// `AGENT_SDK`, `AGENT_BIN_DIR`, … for the sandbox script.
@@ -122,9 +123,8 @@ class SandboxedGates implements Gates {
 
   @override
   Future<GateOutcome> run(List<String> args) async {
-    final r = await ws.shell.runWithEnv(
-      'bash',
-      [runSh, bin, ...args],
+    final r = await launcher.run(
+      [bin, ...args],
       cwd: ws.root,
       env: env,
       timeout: budgets.gateTimeout(args.first),

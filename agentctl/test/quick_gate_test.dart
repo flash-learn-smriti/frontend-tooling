@@ -7,8 +7,8 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import '_flutter_shell.dart';
-import '_recording_shell.dart';
+import 'support/flutter_shell.dart';
+import 'support/recording_shell.dart';
 
 const _a = '''
 // Stand-ins for package:test: the fixture package has no dependencies, and
@@ -60,7 +60,12 @@ void main() {
   group('quick --require-new-test', () {
     test('fails when the package gained no test declaration', () async {
       f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
-      final r = await quick(ws, since, requireNewTest: 'packages/demo');
+      final r = await quick(
+        ws,
+        gitFor(ws),
+        since,
+        requireNewTest: 'packages/demo',
+      );
       expect(r.ok, isFalse);
       expect(r.summary, contains('no test was added for the fix'));
     });
@@ -75,13 +80,18 @@ void main() {
               "  test('subtracts'",
         ),
       );
-      final r = await quick(ws, since, requireNewTest: 'packages/demo');
+      final r = await quick(
+        ws,
+        gitFor(ws),
+        since,
+        requireNewTest: 'packages/demo',
+      );
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
     });
 
     test('is not asked of a fix without the option', () async {
       f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
-      final r = await quick(ws, since);
+      final r = await quick(ws, gitFor(ws), since);
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
     });
   });
@@ -89,26 +99,26 @@ void main() {
   group('quick --allow-removed', () {
     test('deleting an allowed test file passes', () async {
       f.delete(_bPath);
-      final r = await quick(ws, since, allowRemoved: {_bPath});
+      final r = await quick(ws, gitFor(ws), since, allowRemoved: {_bPath});
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
     });
 
     test('deleting a file that is not allowed still fails', () async {
       f.delete(_bPath);
-      final r = await quick(ws, since, allowRemoved: {_aPath});
+      final r = await quick(ws, gitFor(ws), since, allowRemoved: {_aPath});
       expect(r.ok, isFalse);
       expect(r.summary, contains('tests removed or weakened'));
     });
 
     test('renaming an allowed test passes', () async {
       f.write(_aPath, _a.replaceFirst("'adds'", "'adds two numbers'"));
-      final r = await quick(ws, since, allowRemoved: {'adds'});
+      final r = await quick(ws, gitFor(ws), since, allowRemoved: {'adds'});
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
     });
 
     test('renaming a test that is not allowed still fails', () async {
       f.write(_aPath, _a.replaceFirst("'adds'", "'adds two numbers'"));
-      final r = await quick(ws, since, allowRemoved: {'subtracts'});
+      final r = await quick(ws, gitFor(ws), since, allowRemoved: {'subtracts'});
       expect(r.ok, isFalse);
       expect(r.summary, contains('tests removed or weakened'));
     });
@@ -116,7 +126,7 @@ void main() {
     test('an assertion drop in an unrelated file still fails', () async {
       f.write(_aPath, _a.replaceFirst("'adds'", "'adds two numbers'"));
       f.write(_bPath, _b.replaceFirst('    expect(0 * 3, 0);\n', ''));
-      final r = await quick(ws, since, allowRemoved: {'adds'});
+      final r = await quick(ws, gitFor(ws), since, allowRemoved: {'adds'});
       expect(r.ok, isFalse);
       expect(
         '${r.data['test_drift']}',
@@ -158,7 +168,7 @@ void main() {
       f.write('tool/agentctl/lib/a.dart', 'int a() => 2;\n');
       f.write('tool/agentctl/test/touched_test.dart', '// touched, changed\n');
 
-      final r = await quick(ws, base);
+      final r = await quick(ws, gitFor(ws), base);
 
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(r.data['packages'], ['tool/agentctl']);
@@ -184,7 +194,7 @@ void main() {
         ),
       );
 
-      final r = await quick(ws, base);
+      final r = await quick(ws, gitFor(ws), base);
 
       expect(r.ok, isFalse);
       expect(r.summary, contains('1 analyzer diagnostic'));
@@ -198,7 +208,7 @@ void main() {
       final base = await f.git(['rev-parse', 'HEAD']);
       f.write('packages/demo/lib/demo.dart', 'int answer() => 2;\n');
 
-      final r = await quick(ws, base);
+      final r = await quick(ws, gitFor(ws), base);
 
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(runs('flutter').single, [

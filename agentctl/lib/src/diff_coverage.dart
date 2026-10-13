@@ -1,8 +1,9 @@
 import 'package:path/path.dart' as p;
 
+import 'core/failure_bridge.dart';
 import 'dart_source.dart';
-import 'git.dart';
 import 'workspace.dart';
+import 'workspace/domain/repositories/git_repository_interface.dart';
 
 final _libDart = RegExp(r'^(packages|apps)/[^/]+/lib/.*\.dart$');
 final _hunk = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
@@ -94,8 +95,11 @@ class DiffCoverage {
 
 /// The non-generated `lib/` lines changed since [base] (working tree and
 /// untracked files included), per file.
-Future<Map<String, Set<int>>> changedLines(Workspace ws, String base) async {
-  final git = Git(ws);
+Future<Map<String, Set<int>>> changedLines(
+  Workspace ws,
+  GitRepositoryInterface git,
+  String base,
+) async {
   final changed = addedLineNumbers(
     await git.out([
       'diff',
@@ -107,9 +111,9 @@ Future<Map<String, Set<int>>> changedLines(Workspace ws, String base) async {
       '--',
       'packages',
       'apps',
-    ]),
+    ]).orThrow(),
   )..removeWhere((path, _) => !_coverable(path) || !ws.exists(path));
-  for (final c in await git.changesSince(base)) {
+  for (final c in await git.changesSince(base).orThrow()) {
     if (c.status == 'A' && _coverable(c.path) && ws.exists(c.path)) {
       final lines = ws.read(c.path).split('\n').length;
       changed[c.path] = {for (var i = 1; i <= lines; i++) i};

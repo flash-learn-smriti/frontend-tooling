@@ -11,6 +11,7 @@ import '../commands/deps.dart' show markResolved;
 import '../commands/plan_check.dart';
 import '../commands/spec_docs.dart' show setFrontmatterValue;
 import '../config.dart';
+import '../core/failure_bridge.dart';
 import '../milestone.dart' show daysFor;
 import '../result.dart';
 import '../shell.dart';
@@ -33,6 +34,12 @@ import 'trailers.dart';
 
 typedef Say = void Function(String line);
 
+/// Builds the [Repo] of a workspace; [read] fetches templates (self hosting).
+typedef RepoFor = Repo Function(
+  Workspace ws, {
+  String Function(String rel)? read,
+});
+
 const envDir = 'packages/core/env';
 const tlsDir = 'apps/smriti/tls';
 const envGenerated = 'packages/core/lib/src/config/env/env.g.dart';
@@ -49,6 +56,7 @@ Future<GateResult> featureStart(
   String? issue,
   String sdk,
   Say say, {
+  required RepoFor repoFor,
   GitHub? gh,
   Board? board,
   bool force = false,
@@ -73,17 +81,17 @@ Future<GateResult> featureStart(
         say('⚠ forced past ${forcedPast.map((n) => '#$n').join(', ')}');
       }
     }
-    await board?.ensureReady();
+    await board?.ensureReady().orThrow();
   }
-  final repo = Repo(ws);
+  final repo = repoFor(ws);
   final wt = worktreePathFor(ws.root, topic);
   final branch = featureBranch(topic);
   await repo.fetch();
 
   if (!Directory(wt).existsSync()) {
     final remote = await repo.remoteBranchExists(branch);
-    final local = await repo.git.branchExists(branch);
-    await repo.git.out([
+    final local = await repo.gitRepository.branchExists(branch).orThrow();
+    await repo.gitRepository.out([
       'worktree',
       'add',
       if (!remote && !local) ...[
@@ -95,18 +103,18 @@ Future<GateResult> featureStart(
         wt,
         branch,
       ],
-    ]);
+    ]).orThrow();
     say('✔ worktree $wt on $branch');
   } else {
     say('• worktree $wt already exists');
   }
   final wtWs = Workspace(wt, ws.shell);
-  final wtRepo = Repo(wtWs);
+  final wtRepo = repoFor(wtWs);
 
   final spec = Plan.dirOf(topic);
   if (!wtWs.exists('$spec/requirements.md')) {
     if (ws.exists('$spec/requirements.md')) {
-      final moved = await moveSpec(ws, wtWs, spec);
+      final moved = await moveSpec(ws, wtWs, spec, repoFor: repoFor);
       say(
         moved
             ? '✔ moved $spec in from ${ws.root}'
@@ -152,8 +160,17 @@ Future<GateResult> featureStart(
   for (final line in copyLocalEnv(ws, wtWs)) {
     say('✔ $line');
   }
-  if ((await wtWs.git(['ls-files', '--error-unmatch', envGenerated])).ok) {
-    await wtRepo.git.out(['update-index', '--skip-worktree', envGenerated]);
+  final generated = await wtRepo.gitRepository.run([
+    'ls-files',
+    '--error-unmatch',
+    envGenerated,
+  ]).orThrow();
+  if (generated.ok) {
+    await wtRepo.gitRepository.out([
+      'update-index',
+      '--skip-worktree',
+      envGenerated,
+    ]).orThrow();
   }
 
   final env = {
@@ -193,7 +210,10 @@ Future<GateResult> featureStart(
   }
 
   final mono = p.dirname(ws.root);
-  if (!(await Workspace(mono, ws.shell).git(['check-ignore', '-q', wt])).ok) {
+  final ignored = await repoFor(Workspace(mono, ws.shell)).gitRepository
+      .run(['check-ignore', '-q', wt])
+      .orThrow();
+  if (!ignored.ok) {
     say(
       '⚠ ${p.basename(wt)} is not git-ignored in $mono — add "*-wk-*/" to its .gitignore',
     );
@@ -289,9 +309,16 @@ String dummyEnv(String example, String envDart) {
 /// Copies the spec at [dir] from the main checkout into the worktree, then
 /// deletes the original unless git tracks it, so a draft can't be committed
 /// to `dev` or drift from the worktree's copy. True when it was deleted.
-Future<bool> moveSpec(Workspace from, Workspace to, String dir) async {
+Future<bool> moveSpec(
+  Workspace from,
+  Workspace to,
+  String dir, {
+  required RepoFor repoFor,
+}) async {
   _copyDir(from.abs(dir), to.abs(dir));
-  final tracked = await from.git(['ls-files', '--', dir]);
+  final tracked = await repoFor(from).gitRepository
+      .run(['ls-files', '--', dir])
+      .orThrow();
   if (tracked.stdout.trim().isNotEmpty) return false;
   Directory(from.abs(dir)).deleteSync(recursive: true);
   return true;
@@ -316,6 +343,7 @@ Future<GateResult> publishPlan(
   String topic,
   GitHub gh,
   Say say, {
+  required RepoFor repoFor,
   Board? board,
   AgentctlConfig? config,
   String Function(String rel)? read,
@@ -330,10 +358,10 @@ Future<GateResult> publishPlan(
       data: {'issues': issues.take(20).toList()},
     );
   }
-  await board?.ensureReady();
-  final repo = Repo(ws, read: read);
+  await board?.ensureReady().orThrow();
+  final repo = repoFor(ws, read: read);
   final branch = featureBranch(topic);
-  if (await repo.git.branch() != branch) {
+  if (await repo.gitRepository.branch().orThrow() != branch) {
     throw GateError('publish-plan runs on $branch in the feature worktree');
   }
   final feature = featureIssueNumber(ws.read(plan.requirements));
@@ -383,12 +411,12 @@ Future<GateResult> publishPlan(
   await repo.push(branch);
 
   for (final e in workflowLabels.entries) {
-    await gh.ensureLabel(e.key, e.value.$1, e.value.$2);
+    await gh.ensureLabel(e.key, e.value.$1, e.value.$2).orThrow();
   }
 
   final templates = Templates(ws, read: read);
   final links = _Links(
-    await repo.git.out(['remote', 'get-url', 'origin']),
+    await repo.gitRepository.out(['remote', 'get-url', 'origin']).orThrow(),
     branch,
   );
   final chainLines = <String>[];
@@ -396,9 +424,17 @@ Future<GateResult> publishPlan(
   // Before the feature's own fields move: chains start on its Start date.
   final (slots, priority) = await chainFields(board, plan, feature, config);
   for (final (i, c) in plan.chains.indexed) {
-    var issue = await gh.findIssue(chainIssueTitle(topic, c.tag, ''));
+    var issue = await gh.findIssue(chainIssueTitle(topic, c.tag, '')).orThrow();
     if (issue == null) {
-      issue = await createChainIssue(ws, plan, c, gh, feature, read: read);
+      issue = await createChainIssue(
+        ws,
+        plan,
+        c,
+        gh,
+        feature,
+        repoFor: repoFor,
+        read: read,
+      );
       say('✔ issue ${issue.url}');
     }
     for (final line in await syncChain(
@@ -407,7 +443,7 @@ Future<GateResult> publishPlan(
       tag: c.tag,
       feature: feature,
       issue: issue,
-      pr: await gh.findPr(head: chainBranch(topic, c.tag)),
+      pr: await gh.findPr(head: chainBranch(topic, c.tag)).orThrow(),
       blocker: previousChainIssue,
       slot: slots?[i],
       priority: priority,
@@ -418,7 +454,7 @@ Future<GateResult> publishPlan(
     chainLines.add('- [ ] ${c.tag} ${titleOfChain(c)} — #${issue.number}');
   }
 
-  var pr = await gh.findPr(head: branch, base: 'dev');
+  var pr = await gh.findPr(head: branch, base: 'dev').orThrow();
   final body =
       renderFeaturePr(ws, templates, topic, feature, chainLines.join('\n'))
           .replaceAll(
@@ -430,31 +466,35 @@ Future<GateResult> publishPlan(
             '(${links.blob('${plan.dir}/plan.md')})',
           );
   if (pr == null) {
-    pr = await gh.createPr(
-      head: branch,
-      base: 'dev',
-      title: titleOfTopic(topic),
-      body: body,
-    );
+    pr = await gh
+        .createPr(
+          head: branch,
+          base: 'dev',
+          title: titleOfTopic(topic),
+          body: body,
+        )
+        .orThrow();
     say('✔ draft PR ${pr.url}');
   } else {
-    await gh.editPr(pr.number, body: body);
+    await gh.editPr(pr.number, body: body).orThrow();
   }
   if (await linkPr(gh, pr, feature)) say('✔ ${pr.url} linked to #$feature');
 
   if (board != null) {
-    await board.setStatus(feature, BoardStatus.ready);
+    await board.setStatus(feature, BoardStatus.ready).orThrow();
     if (plannedDays != null) {
       final today = DateTime.now();
-      final existing = await board.startDate(feature);
+      final existing = await board.startDate(feature).orThrow();
       final start =
           existing ?? DateTime.utc(today.year, today.month, today.day);
-      await board.setFields(
-        feature,
-        estimate: plannedDays,
-        start: existing == null ? start : null,
-        target: start.add(Duration(days: plannedDays - 1)),
-      );
+      await board
+          .setFields(
+            feature,
+            estimate: plannedDays,
+            start: existing == null ? start : null,
+            target: start.add(Duration(days: plannedDays - 1)),
+          )
+          .orThrow();
     }
   }
   return GateResult(
@@ -473,30 +513,35 @@ Future<Issue> createChainIssue(
   Chain chain,
   GitHub gh,
   int feature, {
+  required RepoFor repoFor,
   String Function(String rel)? read,
 }) async {
   final links = _Links(
-    await Repo(ws).git.out(['remote', 'get-url', 'origin']),
+    await repoFor(ws).gitRepository
+        .out(['remote', 'get-url', 'origin'])
+        .orThrow(),
     featureBranch(plan.topic),
   );
-  return gh.createIssue(
-    title: chainIssueTitle(plan.topic, chain.tag, titleOfChain(chain)),
-    body: Templates(ws, read: read).render('chain-issue', {
-      'chain': chain.tag,
-      'topic': plan.topic,
-      'issue': '$feature',
-      'chain_dir': chain.dir,
-      'chain_dir_url': links.tree(chain.dir),
-      'plan_url': links.blob('${plan.dir}/plan.md'),
-      'requirements_url': links.blob(plan.requirements),
-      'steps': [
-        for (final s in chain.steps)
-          '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title}',
-      ].join('\n'),
-      'acceptance': _acceptanceFor(chain, ws.read(plan.requirements), ws),
-    }),
-    assignMe: true,
-  );
+  return gh
+      .createIssue(
+        title: chainIssueTitle(plan.topic, chain.tag, titleOfChain(chain)),
+        body: Templates(ws, read: read).render('chain-issue', {
+          'chain': chain.tag,
+          'topic': plan.topic,
+          'issue': '$feature',
+          'chain_dir': chain.dir,
+          'chain_dir_url': links.tree(chain.dir),
+          'plan_url': links.blob('${plan.dir}/plan.md'),
+          'requirements_url': links.blob(plan.requirements),
+          'steps': [
+            for (final s in chain.steps)
+              '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title}',
+          ].join('\n'),
+          'acceptance': _acceptanceFor(chain, ws.read(plan.requirements), ws),
+        }),
+        assignMe: true,
+      )
+      .orThrow();
 }
 
 String _acceptanceFor(Chain c, String requirements, Workspace ws) {
@@ -532,40 +577,41 @@ Future<GateResult> rollback(
   GitHub gh,
   Say say, {
   required bool yes,
+  required RepoFor repoFor,
 }) async {
   final chain = stepId.split('-').first;
   final branch = chainBranch(topic, chain);
   final feat = featureBranch(topic);
-  final repo = Repo(ws);
+  final repo = repoFor(ws);
   await repo.fetch();
-  final pr = await gh.findPr(head: branch);
+  final pr = await gh.findPr(head: branch).orThrow();
 
   Future<List<TrailerCommit>> stepCommits(String ref) async => [
     for (final c in parseLog(
-      await repo.git.out([
+      await repo.gitRepository.out([
         'log',
         '--reverse',
         '--format=%H%x1f%s%x1f%B%x1e',
         'origin/$feat..$ref',
-      ]),
+      ]).orThrow(),
     ))
       if (c.topic == topic && c.chain == chain) c,
   ];
 
   if (pr == null || !pr.merged) {
-    if (await repo.git.branch() != branch) {
+    if (await repo.gitRepository.branch().orThrow() != branch) {
       throw GateError('check out $branch in the feature worktree first');
     }
     if ((await repo.pending()).isNotEmpty) {
       throw GateError('the tree is not clean');
     }
     final higher = [
-      for (final ref in (await repo.git.out([
+      for (final ref in (await repo.gitRepository.out([
         'for-each-ref',
         '--format=%(refname:short)',
         'refs/heads/$feat--*',
         'refs/remotes/origin/$feat--*',
-      ])).split('\n'))
+      ]).orThrow()).split('\n'))
         if (ref.isNotEmpty &&
             int.parse(ref.split('--').last) > int.parse(chain))
           ref,
@@ -591,7 +637,11 @@ Future<GateResult> rollback(
         summary: 're-run with YES=1 to do it',
       );
     }
-    await repo.git.out(['reset', '--hard', '${dropped.first.sha}^']);
+    await repo.gitRepository.out([
+      'reset',
+      '--hard',
+      '${dropped.first.sha}^',
+    ]).orThrow();
     await repo.push(branch, force: true);
     InProgress.clear(StatePaths.forTopic(topic).inProgress);
     return GateResult(
@@ -626,32 +676,39 @@ Future<GateResult> rollback(
   if ((await repo.pending()).isNotEmpty) {
     throw GateError('the tree is not clean');
   }
-  final back = await repo.git.branch();
-  await repo.git.out(['switch', '-c', revert, 'origin/$feat']);
-  final r = await ws.git([
+  final back = await repo.gitRepository.branch().orThrow();
+  await repo.gitRepository.out([
+    'switch',
+    '-c',
+    revert,
+    'origin/$feat',
+  ]).orThrow();
+  final r = await repo.gitRepository.run([
     'revert',
     '--no-edit',
     ...commits.reversed.map((c) => c.sha),
-  ]);
+  ]).orThrow();
   if (!r.ok) {
-    await ws.git(['revert', '--abort']);
-    await repo.git.out(['switch', back]);
-    await ws.git(['branch', '-D', revert]);
+    await repo.gitRepository.run(['revert', '--abort']).orThrow();
+    await repo.gitRepository.out(['switch', back]).orThrow();
+    await repo.gitRepository.run(['branch', '-D', revert]).orThrow();
     throw GateError(
       'the revert conflicts; revert by hand:\n${tail(r.output, 20)}',
     );
   }
   await repo.push(revert);
-  final revertPr = await gh.createPr(
-    head: revert,
-    base: feat,
-    title: 'Revert step $stepId of $topic',
-    body:
-        'Reverts step `$stepId` (chain $chain, merged in ${pr.url}), built '
-        'from the kept branch `$branch`.\n\n${commits.map((c) => '- $c').join('\n')}',
-    draft: false,
-  );
-  await repo.git.out(['switch', back]);
+  final revertPr = await gh
+      .createPr(
+        head: revert,
+        base: feat,
+        title: 'Revert step $stepId of $topic',
+        body:
+            'Reverts step `$stepId` (chain $chain, merged in ${pr.url}), built '
+            'from the kept branch `$branch`.\n\n${commits.map((c) => '- $c').join('\n')}',
+        draft: false,
+      )
+      .orThrow();
+  await repo.gitRepository.out(['switch', back]).orThrow();
   return GateResult('rollback', ok: true, summary: 'revert PR ${revertPr.url}');
 }
 
@@ -665,6 +722,7 @@ Future<GateResult> featureFinish(
   GitHub gh,
   Say say, {
   required bool yes,
+  required RepoFor repoFor,
   Board? board,
   StatePaths? state,
 }) async {
@@ -672,7 +730,7 @@ Future<GateResult> featureFinish(
     throw GateError('run feature-finish from the main checkout');
   }
   final feat = featureBranch(topic);
-  final pr = await gh.findPr(head: feat, base: 'dev');
+  final pr = await gh.findPr(head: feat, base: 'dev').orThrow();
   if (pr == null || !pr.merged) {
     throw GateError(
       '$feat is not merged into dev yet${pr == null ? '' : ' (${pr.url})'}',
@@ -696,40 +754,45 @@ Future<GateResult> featureFinish(
   }
 
   if (Directory(wt).existsSync() &&
-      (await Repo(
+      (await repoFor(
         wtWs,
       ).pending()).any((c) => !c.path.startsWith('$specsRoot/'))) {
     throw GateError(
       '$wt has uncommitted changes; commit or discard them first',
     );
   }
-  await board?.ensureReady();
+  final git = repoFor(ws).gitRepository;
+  await board?.ensureReady().orThrow();
   for (final c in chains) {
-    final issue = await gh.findIssue(chainIssueTitle(topic, c, ''));
+    final issue = await gh.findIssue(chainIssueTitle(topic, c, '')).orThrow();
     if (issue != null && issue.open) {
-      await gh.closeIssue(issue.number, comment: 'Shipped in ${pr.url}.');
+      await gh
+          .closeIssue(issue.number, comment: 'Shipped in ${pr.url}.')
+          .orThrow();
     }
     if (issue != null) await setCard(board, issue.number, BoardStatus.done);
   }
   if (plan != null) {
     final feature = featureIssueNumber(wtWs.read(plan.requirements));
     if (feature != null) {
-      final issue = await gh.issue(feature);
+      final issue = await gh.issue(feature).orThrow();
       if (issue.open) {
-        await gh.closeIssue(feature, comment: 'Shipped in ${pr.url}.');
+        await gh
+            .closeIssue(feature, comment: 'Shipped in ${pr.url}.')
+            .orThrow();
       }
-      await board?.setStatus(feature, BoardStatus.done);
+      await board?.setStatus(feature, BoardStatus.done).orThrow();
       if (await closeMilestoneIfDone(gh, issue.milestone)) {
         say('✔ closed milestone "${issue.milestone}": every issue in it is');
       }
     }
   }
   if (Directory(wt).existsSync()) {
-    await ws.git(['worktree', 'remove', '--force', wt]);
+    await git.run(['worktree', 'remove', '--force', wt]).orThrow();
   }
   for (final b in branches) {
-    await ws.git(['branch', '-D', b]);
-    await ws.git(['push', 'origin', '--delete', b]);
+    await git.run(['branch', '-D', b]).orThrow();
+    await git.run(['push', 'origin', '--delete', b]).orThrow();
   }
   final stateDir = state ?? StatePaths.forTopic(topic);
   final saved = saveRunRecords(stateDir, [
@@ -744,11 +807,16 @@ Future<GateResult> featureFinish(
     );
   }
   if (Directory(stateDir.trustedDir).existsSync()) {
-    await ws.git(['worktree', 'remove', '--force', stateDir.trustedDir]);
+    await git.run([
+      'worktree',
+      'remove',
+      '--force',
+      stateDir.trustedDir,
+    ]).orThrow();
   }
   final stateFolder = Directory(stateDir.dir);
   if (stateFolder.existsSync()) stateFolder.deleteSync(recursive: true);
-  await ws.git(['worktree', 'prune']);
+  await git.run(['worktree', 'prune']).orThrow();
   return GateResult('feature-finish', ok: true, summary: '$topic finished');
 }
 

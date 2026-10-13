@@ -1,12 +1,16 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/github/data/repositories/github_repository.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace.dart';
 import 'package:test/test.dart';
 
-import '_recording_shell.dart';
+import 'support/function_clock.dart';
+import 'support/recording_shell.dart';
+import 'support/throwing_github.dart';
 
 String _pr(
   int number,
@@ -24,10 +28,10 @@ String _pr(
 
 void main() {
   late RecordingShell shell;
-  late GhCli gh;
+  late ThrowingGitHub gh;
   setUp(() {
     shell = RecordingShell();
-    gh = GhCli(shell, '/w');
+    gh = ThrowingGitHub(GitHubRepository(Workspace('/w', shell), InfraRetry()));
   });
 
   group('findPr', () {
@@ -506,16 +510,16 @@ void main() {
       clock = DateTime.utc(2026, 10, 4);
       slept = [];
       records = [];
-      gh = GhCli(
-        shell,
-        '/w',
-        retry: InfraRetry(
-          sleep: (d) async {
-            slept.add(d);
-            clock = clock.add(d);
-          },
-          now: () => clock,
-          record: records.add,
+      gh = ThrowingGitHub(
+        GitHubRepository(
+          Workspace('/w', shell),
+          InfraRetry(
+            clock: FunctionClock(() => clock, (d) async {
+              slept.add(d);
+              clock = clock.add(d);
+            }),
+            record: records.add,
+          ),
         ),
       );
     });

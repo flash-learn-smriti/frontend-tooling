@@ -1,6 +1,7 @@
 import 'package:agentctl/src/commands/orchestrator_gates.dart';
 import 'package:test/test.dart';
 
+import '_fixture.dart';
 import '_gate_workspace.dart';
 
 const _demo = 'int demo() {\n  var a = 1;\n  a++;\n  return a;\n}\n';
@@ -19,7 +20,7 @@ void main() {
 
   test('tests every package with a test/ directory once, under CI=false, and '
       'never runs just test', () async {
-    await workspaceGate(g.ws, 'chain-gate', base);
+    await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
     expect(g.shell.packagesRun, [
       'apps/smriti',
@@ -46,7 +47,7 @@ void main() {
     g.write('packages/demo/lib/demo.dart', _demo);
     g.shell.lcov['packages/demo'] = _demoLcov;
 
-    await workspaceGate(g.ws, 'chain-gate', base);
+    await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
     expect(
       {for (final c in g.shell.flutter) c.package: c.coverage},
@@ -64,7 +65,7 @@ void main() {
     g.shell.failing['packages/core'] = ['core adds', 'core subtracts'];
     g.shell.failing['packages/other'] = [];
 
-    final r = await workspaceGate(g.ws, 'chain-gate', base);
+    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
     expect(r.ok, isFalse);
     expect(r.data['checks'], containsPair('test', false));
@@ -80,7 +81,7 @@ void main() {
     g.write('packages/demo/lib/demo.dart', _demo);
     g.shell.lcov['packages/demo'] = _demoLcov;
 
-    final r = await workspaceGate(g.ws, 'chain-gate', base);
+    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
     expect(r.data['diff_coverage'], '75% (3/4 lines)');
     expect(r.data['checks'], containsPair('coverage', false));
@@ -91,7 +92,7 @@ void main() {
     g.write('packages/demo/lib/demo.dart', _demo);
     g.shell.failing['packages/demo'] = ['demo works'];
 
-    final r = await workspaceGate(g.ws, 'chain-gate', base);
+    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
     expect(r.data['checks'], containsPair('coverage', false));
     expect(r.data['checks'], containsPair('test', false));
@@ -106,7 +107,7 @@ void main() {
     g.shell.lcov['packages/demo'] =
         'SF:lib/demo.dart\nDA:1,1\nDA:2,1\nDA:3,1\nDA:4,1\nend_of_record\n';
 
-    final r = await workspaceGate(g.ws, 'chain-gate', base);
+    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
     expect(r.ok, isTrue, reason: r.summary);
     expect(r.summary, contains('100%'));
@@ -118,7 +119,7 @@ void main() {
         'when the chain changed it (A21)', () async {
       g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
 
-      final r = await workspaceGate(g.ws, 'chain-gate', base);
+      final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
       expect(r.ok, isTrue, reason: r.summary);
       expect(g.shell.analyzed, ['tool/agentctl']);
@@ -138,7 +139,7 @@ void main() {
       g.write('packages/demo/lib/demo.dart', _demo);
       g.shell.lcov['packages/demo'] = _demoLcov;
 
-      await workspaceGate(g.ws, 'chain-gate', base);
+      await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
       expect(g.shell.analyzed, isEmpty);
       expect(g.shell.dartTests, isEmpty);
@@ -149,7 +150,7 @@ void main() {
       g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
       g.shell.failing['tool/agentctl'] = ['agentctl adds'];
 
-      final r = await workspaceGate(g.ws, 'chain-gate', base);
+      final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
       expect(r.ok, isFalse);
       expect(r.data['checks'], containsPair('test', false));
@@ -159,7 +160,7 @@ void main() {
 
       g.shell.failing.clear();
       g.shell.analyzeFails.add('tool/agentctl');
-      final lint = await workspaceGate(g.ws, 'chain-gate', base);
+      final lint = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
       expect(lint.ok, isFalse);
       expect(lint.data['failing_packages'], {'tool/agentctl': <String>[]});

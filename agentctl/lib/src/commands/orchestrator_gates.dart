@@ -9,8 +9,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
-import '../dart_source.dart';
 import '../config.dart';
+import '../core/failure_bridge.dart';
+import '../dart_source.dart';
 import '../diff_coverage.dart';
 import '../flutter_tests.dart';
 import '../gate_cache.dart';
@@ -20,6 +21,7 @@ import '../result.dart';
 import '../shell.dart';
 import '../step_context.dart';
 import '../workspace.dart';
+import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'docs_check.dart';
 import 'polish.dart';
 import 'snap.dart';
@@ -32,11 +34,10 @@ bool alwaysAllowed(String path) =>
 
 /// Test snapshot (declarations + assertion counts) of [dirs] at [rev].
 Future<Map<String, Object?>> snapshotAt(
-  Workspace ws,
+  GitRepositoryInterface git,
   String rev,
   List<String> dirs,
 ) async {
-  final git = Git(ws);
   final out = <String, Object?>{};
   for (final dir in dirs) {
     final names = await git.out([
@@ -46,10 +47,10 @@ Future<Map<String, Object?>> snapshotAt(
       rev,
       '--',
       '$dir/test',
-    ]);
+    ]).orThrow();
     for (final path in names.split('\n')) {
       if (!path.endsWith('.dart') || isGenerated(path)) continue;
-      final src = await git.out(['show', '$rev:$path']);
+      final src = await git.out(['show', '$rev:$path']).orThrow();
       out[path] = {
         'tests': testDeclarations(src),
         'assertions': assertionCount(src),
@@ -164,7 +165,7 @@ Future<GateResult> check(
   final allowedImages = {
     for (final g in step.goldens) ...goldenImagesOf(ctx.ws, g),
   };
-  final sinceBase = await ctx.git.changesSince(base);
+  final sinceBase = await ctx.gitRepository.changesSince(base).orThrow();
   final images = [
     for (final c in sinceBase)
       if (isGoldenImage(c.path) && !allowedImages.contains(c.path))
@@ -193,7 +194,7 @@ Future<GateResult> check(
       : await ctx.redCommit();
   if (red != null) {
     drift = snapshotRegressions(
-      await snapshotAt(ctx.ws, red, ctx.packageDirs),
+      await snapshotAt(ctx.gitRepository, red, ctx.packageDirs),
       _now(ctx.ws, ctx.packageDirs),
     );
     if (drift.isNotEmpty) problems.add('tests changed since the red commit');
@@ -241,7 +242,7 @@ class _RefactorVerdict {
 /// Every non-generated `.dart` file of [dir]/[sub] at [rev], keyed by its
 /// package-relative path.
 Future<Map<String, String>> _sourcesAt(
-  Git git,
+  GitRepositoryInterface git,
   String rev,
   String dir,
   String sub,
@@ -253,14 +254,14 @@ Future<Map<String, String>> _sourcesAt(
     rev,
     '--',
     '$dir/$sub',
-  ]);
+  ]).orThrow();
   return {
     for (final path in names.split('\n'))
       if (path.endsWith('.dart') && !isGenerated(path))
         p.posix.relative(path, from: dir): await git.out([
           'show',
           '$rev:$path',
-        ]),
+        ]).orThrow(),
   };
 }
 
@@ -298,7 +299,7 @@ Future<_RefactorVerdict> _refactorVerdict(
   final weakened = <String>[];
   final failing = <String>[];
   for (final dir in ctx.packageDirs) {
-    final before = await _sourcesAt(ctx.git, base, dir, 'test');
+    final before = await _sourcesAt(ctx.gitRepository, base, dir, 'test');
     final tests = _sourcesNow(ctx.ws, dir, 'test');
     lost.addAll(lostCases(caseNames(before), caseNames(tests)));
     final was = assertionTotal(before);
@@ -347,15 +348,17 @@ bool _agentctlSource(String dir, String path) {
 
 /// Lines the working tree adds under the step packages' `lib/` or `test/`;
 /// for `tool/agentctl`, `lib/` is every non-test file under it.
-Future<List<String>> _addedIn(StepContext ctx, String base, String dir) =>
-    ctx.git.addedLines(
+Future<List<String>> _addedIn(StepContext ctx, String base, String dir) => ctx
+    .gitRepository
+    .addedLines(
       base,
       where: (path) => ctx.packageDirs.any(
         (d) => d == _agentctlDir && dir == 'lib'
             ? _agentctlSource(d, path)
             : path.startsWith('$d/$dir/'),
       ),
-    );
+    )
+    .orThrow();
 
 /// A hand-written file of the step's packages: a `lib/` file that isn't
 /// generated, l10n output or the package's barrel (`lib/<name>.dart`); in
@@ -433,6 +436,7 @@ List<String> testPackages(Workspace ws) => [
 /// records the passes.
 Future<GateResult> workspaceGate(
   Workspace ws,
+  GitRepositoryInterface git,
   String name,
   String base, {
   GateCache? cache,
@@ -449,9 +453,9 @@ Future<GateResult> workspaceGate(
 
   final packages = testPackages(ws);
   if (packages.isEmpty) throw GateError('no packages with a test/ directory');
-  final changed = await changedLines(ws, base);
+  final changed = await changedLines(ws, git, base);
   final touched = touchedPackages(changed);
-  final changes = await Git(ws).changesSince(base);
+  final changes = await git.changesSince(base).orThrow();
 
   final entries = cache?.load() ?? <String, CacheEntry>{};
   final fileHashes = <String, String>{};
@@ -706,17 +710,18 @@ Set<String> readAllowRemoved(String path) {
 /// package must also have gained a test since [since].
 Future<GateResult> quick(
   Workspace ws,
+  GitRepositoryInterface git,
   String since, {
   String? requireNewTest,
   Set<String> allowRemoved = const {},
 }) async {
-  final changes = await Git(ws).changesSince(since);
+  final changes = await git.changesSince(since).orThrow();
   final dirs = {
     for (final c in changes) ?Workspace.owningPackage(c.path),
   }.toList()..sort();
   final details = <String, Object?>{};
   final drift = snapshotRegressions(
-    await snapshotAt(ws, since, dirs),
+    await snapshotAt(git, since, dirs),
     _now(ws, dirs),
     allowAdditions: true,
     allowRemoved: allowRemoved,
@@ -724,7 +729,7 @@ Future<GateResult> quick(
   var missingTest = false;
   if (requireNewTest != null) {
     missingTest = !_gainedTest(
-      await snapshotAt(ws, since, [requireNewTest]),
+      await snapshotAt(git, since, [requireNewTest]),
       _now(ws, [requireNewTest]),
     );
   }
