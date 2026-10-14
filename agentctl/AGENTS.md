@@ -56,10 +56,12 @@ editing the root. Tests pass `GetIt.asNewInstance()`.
 
 1. **freezed** for entities, DTOs and `Failure`; **fpdart** `Either` out of `data/` and `domain/`.
 2. **Generated files are committed** (`*.g.dart`, `*.freezed.dart`, `*.config.dart`; the analyzer
-   excludes them). From the repo root run `dart run tool/agentctl/bin/agentctl.dart gen tool/agentctl`
+   excludes them). From the repo root run `dart run tool/agentctl/bin/gen.dart tool/agentctl`
    after changing an annotation, before your self-check — the orchestrator's own codegen runs only at the phase
-   commit. Never put codegen in `verify:`. `gen` compiles this package's `bin/`, so generate a
-   config before `bin/` imports it.
+   commit. Never put codegen in `verify:`. `bin/gen.dart` compiles only the gen command
+   (`test/gen_entry_test.dart` pins its imports), so it runs while the rest of agentctl still
+   references parts that aren't generated yet; `agentctl gen` does the same work but needs all of
+   agentctl to compile.
 3. **Tests** mirror `lib/src/` under `test/` (`test/core/failure_test.dart`); the older flat tests
    stay. Run one with `dart test <file>` from this directory. No `fuzzProperty` — `fuzz_support`
    depends on Flutter; pure functions get example cases.

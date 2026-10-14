@@ -104,7 +104,7 @@ String groundRules({
         'workflow runs them. Check your work with `dart run '
         'tool/agentctl/bin/agentctl.dart t <test files>`: it prints only the '
         'failures. Raw `flutter test` and codegen are blocked; generate with '
-        '`dart run tool/agentctl/bin/agentctl.dart gen <package>`.',
+        '`dart run tool/agentctl/bin/gen.dart <package>`.',
   if (writes) ...[
     '- `docs/`, `tool/`, `.claude/`, `justfile` and every '
         '`analysis_options.yaml` are read-only.',
