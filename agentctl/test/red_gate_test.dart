@@ -202,6 +202,21 @@ void main() {
       expect(r.data['unclassified'], isEmpty);
     });
 
+    test('stubs a human committed for the step still count', () async {
+      await plan();
+      await f.git(['add', 'packages/demo']);
+      await f.git([
+        'commit',
+        '-qm',
+        'stubs by hand\n\nAgent-Topic: topic\nAgent-Chain: 01\n'
+            'Agent-Step: 01-01\nAgent-Phase: human',
+      ]);
+      final r = await runRed(errors: {'answers 42': stub});
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.data['stubs'], 1);
+      expect(r.data['lib_changes'], ['packages/demo/lib/demo.dart']);
+    });
+
     test('an unrecognised error passes and is listed as unclassified', () async {
       await plan();
       final r = await runRed(
