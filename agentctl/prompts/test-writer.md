@@ -55,7 +55,7 @@ assertion to make it pass; finish `done` and list it in `notes`.
 Add the API from `stubs:` so the tests **compile**: real signatures, bodies
 `throw UnimplementedError('tdd-stub')`. Pure data (freezed states/events/entities, enums,
 constants, abstract interfaces) has no behaviour — write it fully and run
-`dart run tool/agentctl/bin/agentctl.dart gen <package>` if it needs generation. Don't wire DI, routes or exports beyond what the tests import. Never implement
+`dart run tool/agentctl/bin/gen.dart <package>` if it needs generation. Don't wire DI, routes or exports beyond what the tests import. Never implement
 a stubbed body.
 
 ## Check

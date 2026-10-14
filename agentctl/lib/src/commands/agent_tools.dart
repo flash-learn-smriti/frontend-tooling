@@ -9,7 +9,7 @@ import 'package:path/path.dart' as p;
 
 import '../flutter_tests.dart';
 import '../result.dart';
-import '../shell.dart' show tail;
+import 'gen.dart';
 import '../workspace.dart';
 
 /// Lines of one failing test's error that `t` keeps.
@@ -70,49 +70,15 @@ String _head(String error) {
   ].join('\n');
 }
 
-/// `agentctl gen <package>`: `build_runner` and `flutter gen-l10n` in one
-/// package — never the workspace-wide `just codegen`, which rewrites other
-/// packages' generated files — reporting only error lines.
-Future<GateResult> generate(Workspace ws, String package) async {
-  final dir =
-      ws.packageDir(package) ?? (throw GateError('gen: no package $package'));
-  final ran = <String>[];
-  final errors = <String>[];
-  if (ws
-      .read('$dir/pubspec.yaml')
-      .contains(RegExp(r'^\s+build_runner:', multiLine: true))) {
-    final env = Platform.environment['ENV'] ?? 'dev';
-    final r = await ws.run('dart', [
-      'run',
-      'build_runner',
-      'build',
-      '--delete-conflicting-outputs',
-      '--define=envied_generator:envied=path=env/.env.$env',
-    ], cwd: dir);
-    ran.add('build_runner');
-    if (!r.ok) errors.addAll(_errorLines(r.output));
-  }
-  if (ws.exists('$dir/l10n.yaml')) {
-    final r = await ws.run('flutter', ['gen-l10n'], cwd: dir);
-    ran.add('gen-l10n');
-    if (!r.ok) errors.addAll(_errorLines(r.output));
-  }
-  return GateResult(
-    'gen',
-    ok: errors.isEmpty,
-    summary: ran.isEmpty
-        ? '$dir has nothing to generate'
-        : '${ran.join(' + ')} in $dir: ${errors.isEmpty ? 'ok' : 'failed'}',
-    data: {if (errors.isNotEmpty) 'errors': errors.take(30).toList()},
-  );
-}
-
-final _error = RegExp(r'SEVERE|\berror\b|Error:', caseSensitive: false);
-
-List<String> _errorLines(String output) {
-  final lines = [
-    for (final l in output.split('\n'))
-      if (_error.hasMatch(l)) l.trim(),
-  ];
-  return lines.isEmpty ? [tail(output, 10)] : lines;
-}
+/// `agentctl gen <package>`: [generatePackage] on [ws]. Agents run
+/// `bin/gen.dart` instead, which compiles without the rest of agentctl.
+Future<GateResult> generate(Workspace ws, String package) => generatePackage(
+  package,
+  exists: ws.exists,
+  read: ws.read,
+  run: (exe, args, cwd) async {
+    final r = await ws.run(exe, args, cwd: cwd);
+    return (exitCode: r.exitCode, output: r.output);
+  },
+  env: Platform.environment['ENV'] ?? 'dev',
+);
