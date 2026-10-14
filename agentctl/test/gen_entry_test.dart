@@ -4,13 +4,9 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 /// The files `bin/gen.dart` may compile: codegen must run while a step has
-/// left the rest of agentctl referencing parts it has not generated yet.
-const _genClosure = {
-  'bin/gen.dart',
-  'lib/src/commands/gen.dart',
-  'lib/src/result.dart',
-  'lib/src/workspace/domain/shell.dart',
-};
+/// left the rest of agentctl referencing parts it has not generated yet, so
+/// it shares no file with agentctl — any shared one may be the step's.
+const _genClosure = {'bin/gen.dart', 'lib/src/commands/gen.dart'};
 
 final _directive = RegExp(
   r'''^\s*(?:import|export|part)\s+['"]([^'"]+)['"]''',
