@@ -72,13 +72,26 @@ String _head(String error) {
 
 /// `agentctl gen <package>`: [generatePackage] on [ws]. Agents run
 /// `bin/gen.dart` instead, which compiles without the rest of agentctl.
-Future<GateResult> generate(Workspace ws, String package) => generatePackage(
-  package,
-  exists: ws.exists,
-  read: ws.read,
-  run: (exe, args, cwd) async {
-    final r = await ws.run(exe, args, cwd: cwd);
-    return (exitCode: r.exitCode, output: r.output);
-  },
-  env: Platform.environment['ENV'] ?? 'dev',
-);
+Future<GateResult> generate(Workspace ws, String package) async {
+  final GenOutcome r;
+  try {
+    r = await generatePackage(
+      package,
+      exists: ws.exists,
+      read: ws.read,
+      run: (exe, args, cwd) async {
+        final r = await ws.run(exe, args, cwd: cwd);
+        return (exitCode: r.exitCode, output: r.output);
+      },
+      env: Platform.environment['ENV'] ?? 'dev',
+    );
+  } on GenUsageError catch (e) {
+    throw GateError(e.message);
+  }
+  return GateResult(
+    'gen',
+    ok: r.ok,
+    summary: r.summary,
+    data: {if (r.errors.isNotEmpty) 'errors': r.errors},
+  );
+}
