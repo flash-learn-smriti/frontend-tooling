@@ -2230,6 +2230,42 @@ void main() {
     });
   }
 
+  group('the green gate of a strict step', () {
+    setUp(() async {
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(fields: {'tests': '', 'stubs': '', 'verify': '["true"]'}),
+      );
+      f.write('packages/demo/test/pinned_test.dart', 'void main() {}\n');
+      f.write('packages/other/test/other_test.dart', 'void main() {}\n');
+      await f.git(['add', '-A']);
+      await f.git([
+        'commit',
+        '-qm',
+        'test(demo): 01-01 red\n\nAgent-Topic: topic\nAgent-Step: 01-01\n'
+            'Agent-Phase: red',
+      ]);
+    });
+
+    Future<List<Object?>> testEdits() async {
+      final r = await green(
+        await StepContext.load(f.ws, 'topic', '01-01', git: gitFor(f.ws)),
+      );
+      return r.data['test_edits']! as List<Object?>;
+    }
+
+    test('ignores test changes outside its packages, such as a merge from '
+        'dev', () async {
+      f.write('packages/other/test/other_test.dart', 'void main() {} //\n');
+      expect(await testEdits(), isEmpty);
+    });
+
+    test('(guard) still freezes the tests of its own packages', () async {
+      f.write('packages/demo/test/pinned_test.dart', 'void main() {} //\n');
+      expect(await testEdits(), ['M packages/demo/test/pinned_test.dart']);
+    });
+  });
+
   group('a refactor step', () {
     setUp(() async {
       f.write(

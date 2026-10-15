@@ -34,9 +34,12 @@ Future<GateResult> green(StepContext ctx) async {
         summary: 'no red commit for ${step.id} — run red first',
       );
     }
+    // Red froze its packages' tests only: one a dev merge changed elsewhere
+    // since is no edit of this step's.
     testEdits = [
       for (final c in await ctx.gitRepository.changesSince(redSha).orThrow())
-        if (c.isTest) c.toString(),
+        if (c.isTest && ctx.packageDirs.any((d) => c.path.startsWith('$d/')))
+          c.toString(),
     ];
   }
   if (testEdits.isNotEmpty) {
