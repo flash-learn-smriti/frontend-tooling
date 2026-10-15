@@ -1,0 +1,108 @@
+import 'dart:io';
+
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:test/test.dart';
+import 'package:yaml/yaml.dart';
+
+const _p = 'tool/agentctl/config.yaml';
+
+const _committed = '''
+budgets:
+  run_tokens: 1000000
+  phase_tokens: 1500000
+  max_turns: 30
+  attempts_per_rung: 2
+  overruns: 2
+  disputes_per_step: 2
+  brief_tokens: 15000
+  system_prompt: append
+  agent_idle_minutes: 15
+  agent_max_minutes: 45
+  step_gate_minutes: 40
+  workspace_gate_minutes: 45
+  infra_retry_minutes: 30
+  resume_within_minutes: 5
+  lessons_max: 8
+  stuck_after: 3
+  skeptic_batch: 8
+  review_max_rung: 2
+''';
+
+Object? _budgets(String yaml) => (loadYaml(yaml) as YamlMap)['budgets'];
+
+Failure? _failure(Either<Failure, Budgets> r) => r.match((f) => f, (_) => null);
+
+void main() {
+  test("parseBudgets of null is the defaults and of config.yaml's budgets map "
+      "is today's values (A11)", () {
+    expect(parseBudgets(null), const Right<Failure, Budgets>(Budgets()));
+    expect(
+      parseBudgets(_budgets(_committed)),
+      const Right<Failure, Budgets>(
+        Budgets(runTokens: 1000000, stepGateMinutes: 40),
+      ),
+    );
+  });
+
+  test('a budgets node that is not a map fails with '
+      "'tool/agentctl/config.yaml: budgets is not a map' (A11)", () {
+    final failure = _failure(parseBudgets(_budgets('budgets: [1, 2]')));
+    expect(failure, const Failure.parse(_p, 'budgets is not a map'));
+    expect(failure!.message, 'tool/agentctl/config.yaml: budgets is not a map');
+  });
+
+  test('a key that is not a positive int fails naming the key word for '
+      'word (A11)', () {
+    for (final bad in ['0', '-5', 'soon']) {
+      final failure = _failure(
+        parseBudgets(_budgets('budgets:\n  agent_idle_minutes: $bad\n')),
+      );
+      expect(
+        failure?.message,
+        'tool/agentctl/config.yaml: budgets.agent_idle_minutes must be a '
+        'positive int',
+        reason: bad,
+      );
+    }
+  });
+
+  test('system_prompt other than append or replace fails word for word '
+      '(A11)', () {
+    expect(
+      parseBudgets(_budgets('budgets:\n  system_prompt: replace\n')),
+      const Right<Failure, Budgets>(Budgets(systemPrompt: 'replace')),
+    );
+    expect(
+      _failure(parseBudgets(_budgets('budgets:\n  system_prompt: other\n')))
+          ?.message,
+      'tool/agentctl/config.yaml: budgets.system_prompt must be append or '
+      'replace',
+    );
+  });
+
+  test('gateTimeout picks workspace minutes for chain-gate and bench, step '
+      'minutes otherwise (A11)', () {
+    const b = Budgets(stepGateMinutes: 20, workspaceGateMinutes: 60);
+    expect(b.gateTimeout('chain-gate'), const Duration(minutes: 60));
+    expect(b.gateTimeout('bench'), const Duration(minutes: 60));
+    expect(b.gateTimeout('green'), const Duration(minutes: 20));
+    expect(b.gateTimeout('anything'), const Duration(minutes: 20));
+  });
+
+  test('Budgets.load reads the worktree file through the shim and returns '
+      'defaults without one (A11)', () {
+    final dir = Directory.systemTemp.createTempSync('agentctl_budgets_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final ws = Workspace(dir.path, const IoShell());
+    Budgets load() => ConfigRepository(ws.abs(_p)).budgets().orThrow();
+    expect(load(), const Budgets());
+    ws.write(_p, 'budgets:\n  run_tokens: 300000\n  max_turns: 20\n');
+    expect(load(), const Budgets(runTokens: 300000, maxTurns: 20));
+  });
+}

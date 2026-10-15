@@ -3,8 +3,11 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform;
 
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../commands/deps.dart' show markResolved;
@@ -88,7 +91,7 @@ Future<GateResult> featureStart(
   final branch = featureBranch(topic);
   await repo.fetch();
 
-  if (!Directory(wt).existsSync()) {
+  if (!ws.files.exists(wt)) {
     final remote = await repo.remoteBranchExists(branch);
     final local = await repo.gitRepository.branchExists(branch).orThrow();
     await repo.gitRepository.out([
@@ -108,7 +111,7 @@ Future<GateResult> featureStart(
   } else {
     say('• worktree $wt already exists');
   }
-  final wtWs = Workspace(wt, ws.shell);
+  final wtWs = Workspace(wt, ws.shell, files: ws.files);
   final wtRepo = repoFor(wtWs);
 
   final spec = Plan.dirOf(topic);
@@ -245,7 +248,7 @@ List<String> copyLocalEnv(Workspace from, Workspace to) {
     done.add('$env from .env.example (dummy values: ${from.root} has none)');
   }
   if (from.exists(tlsDir)) {
-    _copyDir(from.abs(tlsDir), to.abs(tlsDir));
+    _copyDir(from.files, from.abs(tlsDir), to.abs(tlsDir));
     done.add('$tlsDir from ${from.root}');
   }
   return done;
@@ -315,22 +318,19 @@ Future<bool> moveSpec(
   String dir, {
   required RepoFor repoFor,
 }) async {
-  _copyDir(from.abs(dir), to.abs(dir));
+  _copyDir(from.files, from.abs(dir), to.abs(dir));
   final tracked = await repoFor(from).gitRepository
       .run(['ls-files', '--', dir])
       .orThrow();
   if (tracked.stdout.trim().isNotEmpty) return false;
-  Directory(from.abs(dir)).deleteSync(recursive: true);
+  from.files.delete(from.abs(dir), recursive: true).orThrow();
   return true;
 }
 
-void _copyDir(String from, String to) {
-  for (final e in Directory(from).listSync(recursive: true)) {
-    final rel = p.relative(e.path, from: from);
-    if (e is File) {
-      final target = File(p.join(to, rel))..parent.createSync(recursive: true);
-      e.copySync(target.path);
-    }
+void _copyDir(FileStore files, String from, String to) {
+  for (final e in files.list(from, recursive: true).orThrow()) {
+    if (e.type != EntryType.file) continue;
+    files.copy(e.path, p.join(to, p.relative(e.path, from: from))).orThrow();
   }
 }
 
@@ -347,6 +347,7 @@ Future<GateResult> publishPlan(
   Board? board,
   AgentctlConfig? config,
   String Function(String rel)? read,
+  Clock clock = const SystemClock(),
 }) async {
   final plan = Plan.load(ws, topic);
   final issues = planIssues(ws, plan);
@@ -483,7 +484,7 @@ Future<GateResult> publishPlan(
   if (board != null) {
     await board.setStatus(feature, BoardStatus.ready).orThrow();
     if (plannedDays != null) {
-      final today = DateTime.now();
+      final today = clock.now();
       final existing = await board.startDate(feature).orThrow();
       final start =
           existing ?? DateTime.utc(today.year, today.month, today.day);
@@ -643,7 +644,7 @@ Future<GateResult> rollback(
       '${dropped.first.sha}^',
     ]).orThrow();
     await repo.push(branch, force: true);
-    InProgress.clear(StatePaths.forTopic(topic).inProgress);
+    InProgress.clear(StatePaths.forTopic(topic).inProgress, files: ws.files);
     return GateResult(
       'rollback',
       ok: true,
@@ -737,8 +738,8 @@ Future<GateResult> featureFinish(
     );
   }
   final wt = worktreePathFor(ws.root, topic);
-  final wtWs = Workspace(wt, ws.shell);
-  final plan = Directory(wt).existsSync() ? Plan.load(wtWs, topic) : null;
+  final wtWs = Workspace(wt, ws.shell, files: ws.files);
+  final plan = ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
   final chains = plan?.chains.map((c) => c.tag).toList() ?? <String>[];
   final branches = [for (final c in chains) chainBranch(topic, c), feat];
   say('Finishing $topic (${pr.url}):');
@@ -753,7 +754,7 @@ Future<GateResult> featureFinish(
     );
   }
 
-  if (Directory(wt).existsSync() &&
+  if (ws.files.exists(wt) &&
       (await repoFor(
         wtWs,
       ).pending()).any((c) => !c.path.startsWith('$specsRoot/'))) {
@@ -787,7 +788,7 @@ Future<GateResult> featureFinish(
       }
     }
   }
-  if (Directory(wt).existsSync()) {
+  if (ws.files.exists(wt)) {
     await git.run(['worktree', 'remove', '--force', wt]).orThrow();
   }
   for (final b in branches) {
@@ -795,7 +796,7 @@ Future<GateResult> featureFinish(
     await git.run(['push', 'origin', '--delete', b]).orThrow();
   }
   final stateDir = state ?? StatePaths.forTopic(topic);
-  final saved = saveRunRecords(stateDir, [
+  final saved = saveRunRecords(stateDir, files: ws.files, [
     ws.abs(Plan.dirOf(topic)),
     wtWs.abs(Plan.dirOf(topic)),
   ], into: ws.abs(runsDir(Plan.dirOf(topic))));
@@ -806,7 +807,7 @@ Future<GateResult> featureFinish(
       'the branch you keep docs on.',
     );
   }
-  if (Directory(stateDir.trustedDir).existsSync()) {
+  if (ws.files.exists(stateDir.trustedDir)) {
     await git.run([
       'worktree',
       'remove',
@@ -814,8 +815,7 @@ Future<GateResult> featureFinish(
       stateDir.trustedDir,
     ]).orThrow();
   }
-  final stateFolder = Directory(stateDir.dir);
-  if (stateFolder.existsSync()) stateFolder.deleteSync(recursive: true);
+  ws.files.delete(stateDir.dir, recursive: true).orThrow();
   await git.run(['worktree', 'prune']).orThrow();
   return GateResult('feature-finish', ok: true, summary: '$topic finished');
 }
@@ -828,24 +828,22 @@ Future<GateResult> featureFinish(
 List<String> saveRunRecords(
   StatePaths state,
   List<String> planDirs, {
+  required FileStore files,
   required String into,
 }) {
   bool committed(String rel) =>
-      planDirs.any((d) => File(p.join(runsDir(d), rel)).existsSync());
+      planDirs.any((d) => files.exists(p.join(runsDir(d), rel)));
   final saved = <String>[];
   void copy(String from, String rel) {
-    if (!File(from).existsSync() || committed(rel)) return;
-    File(p.join(into, rel))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(File(from).readAsStringSync());
+    if (!files.exists(from) || committed(rel)) return;
+    files.write(p.join(into, rel), files.read(from).orThrow()).orThrow();
     saved.add(rel);
   }
 
-  final dir = Directory(state.dir);
-  if (!dir.existsSync()) return saved;
+  if (!files.exists(state.dir)) return saved;
   final chains = [
-    for (final e in dir.listSync())
-      if (e is File)
+    for (final e in files.list(state.dir).orThrow())
+      if (e.type == EntryType.file)
         if (RegExp(r'^chain-(\d+)\.jsonl$').firstMatch(p.basename(e.path))
             case final m?)
           m[1]!,
@@ -872,13 +870,14 @@ GateResult envCheck(Workspace ws) {
   ];
   final path = 'packages/core/$file';
   final values = <String, String>{};
-  if (ws.exists(path)) {
-    for (final line in const LineSplitter().convert(ws.read(path))) {
+  final envText = ws.files.read(ws.abs(path)).toNullable();
+  if (envText != null) {
+    for (final line in const LineSplitter().convert(envText)) {
       final m = RegExp(r'^\s*([A-Z0-9_]+)\s*=\s*(.*)$').firstMatch(line);
       if (m != null) values[m[1]!] = m[2]!.trim();
     }
   }
-  final generated = ws.exists(envGenerated) ? ws.read(envGenerated) : '';
+  final generated = ws.files.read(ws.abs(envGenerated)).getOrElse((_) => '');
   final rows = [
     for (final k in keys)
       '$k: ${values.containsKey(k) ? (values[k]!.isEmpty ? 'empty' : 'set, ${values[k]!.length} chars') : 'not in $file (default)'}',
@@ -889,9 +888,9 @@ GateResult envCheck(Workspace ws) {
   ];
   return GateResult(
     'env-check',
-    ok: ws.exists(path) && generated.contains('class _Env'),
+    ok: envText != null && generated.contains('class _Env'),
     summary:
-        'ENV=$envName · $path ${ws.exists(path) ? 'exists' : 'MISSING'} · '
+        'ENV=$envName · $path ${envText != null ? 'exists' : 'MISSING'} · '
         'env.g.dart ${generated.contains('class _Env') ? 'generated' : 'MISSING — run just codegen'}',
     data: {'env': envName, 'keys': rows, 'defaulted': missing},
   );

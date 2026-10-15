@@ -4,7 +4,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
 
 import '../core/failure_bridge.dart';
 import '../orchestrator/briefs.dart';
@@ -16,6 +15,8 @@ import '../orchestrator/state_file.dart';
 import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import '../workspace/data/io_file_store.dart';
+import '../workspace/domain/file_store.dart';
 
 /// `append` is today's launch; `replace` swaps Claude Code's system prompt for
 /// `_base.md` and the role's; `replace-nosettings` also reads no setting source.
@@ -124,17 +125,18 @@ Future<String> probeContext(
   required String stepId,
   String roleName = 'implementer',
   String model = 'haiku',
+  FileStore files = const IoFileStore(),
 }) async {
   final agentRole =
       roles[roleName] ?? (throw GateError('unknown role $roleName'));
   final plan = Plan.load(ws, topic);
   final step = plan.step(stepId);
   final sdk = await resolveFlutterSdk(ws.shell);
-  final state = Directory.systemTemp.createTempSync('agentctl_probe_');
-  final paths = StatePaths(state.path)..ensure();
+  final state = files.createTemp('agentctl_probe_').orThrow();
+  final paths = StatePaths(state, files: files)..ensure();
   try {
     await snapshotTooling(ws, paths);
-    writeSettings(paths, await sandboxLayout(ws, sdk));
+    writeSettings(paths, await sandboxLayout(ws, sdk), files: files);
     final context = stepContext(ws, plan, step, agentRole);
     final brief = sections([
       ('', 'You are the **${agentRole.name}** for step $stepId of **$topic**.'),
@@ -195,12 +197,12 @@ Future<String> probeContext(
       results.add(
         probeResult(
           variant,
-          File(paths.log(id)).readAsLinesSync(encoding: utf8),
+          const LineSplitter().convert(files.read(paths.log(id)).orThrow()),
         ),
       );
     }
     return probeTable(results);
   } finally {
-    state.deleteSync(recursive: true);
+    files.delete(state, recursive: true);
   }
 }

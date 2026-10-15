@@ -1,14 +1,16 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../chain/domain/entities/ledger_row.dart';
 import '../core/failure_bridge.dart';
 import '../dart_source.dart' show isGenerated;
 import '../protected_paths.dart' show isProtectedPath, protectedPaths;
 import '../result.dart';
 import '../workspace.dart';
+import '../workspace/data/io_file_store.dart';
 import '../workspace/domain/entities/git_entities.dart';
+import '../workspace/domain/file_store.dart';
 import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'retry.dart';
 import 'secrets.dart';
@@ -72,25 +74,23 @@ bool neverStaged(String path) =>
 
 /// The git dir `<root>/.git` leads to, symlinks resolved: the directory
 /// itself, or a `.git` file's `gitdir:` target. Null when there is none.
-String? gitDirOf(String root) {
+String? gitDirOf(String root, {FileStore files = const IoFileStore()}) {
   final dotGit = p.join(root, '.git');
   final String dir;
-  switch (FileSystemEntity.typeSync(dotGit, followLinks: false)) {
-    case FileSystemEntityType.directory:
+  switch (files.type(dotGit, followLinks: false)) {
+    case EntryType.directory:
       dir = dotGit;
-    case FileSystemEntityType.file:
+    case EntryType.file:
       final m = RegExp(
         r'^gitdir:\s*(.+?)\s*$',
         multiLine: true,
-      ).firstMatch(File(dotGit).readAsStringSync());
+      ).firstMatch(files.read(dotGit).orThrow());
       if (m == null) return null;
       dir = p.normalize(p.join(root, m[1]!));
     default:
       return null;
   }
-  return Directory(dir).existsSync()
-      ? Directory(dir).resolveSymbolicLinksSync()
-      : null;
+  return files.exists(dir) ? files.resolveLinks(dir).orThrow() : null;
 }
 
 /// What one phase commit may contain.
@@ -130,7 +130,7 @@ class Repo {
   final GitRepositoryInterface gitRepository;
   final Templates templates;
   final void Function(String line)? log;
-  final void Function(Map<String, Object?> record)? record;
+  final void Function(LedgerRow row)? record;
 
   /// Loaded on the first commit unless given; reloaded when `.env.dev` changes.
   SecretSet? secrets;
@@ -181,7 +181,7 @@ class Repo {
         changed.add(e.trim());
       }
     }
-    if (ws.gitDir != null && gitDirOf(ws.root) != ws.gitDir) {
+    if (ws.gitDir != null && gitDirOf(ws.root, files: ws.files) != ws.gitDir) {
       changed.add('.git');
     }
     return changed;
@@ -231,7 +231,7 @@ class Repo {
     for (final path in drift) {
       log?.call('  restored $path: out of scope, drift from a tool');
     }
-    record?.call({'kind': 'reverted', 'paths': drift.toList()});
+    record?.call(LedgerRow.reverted(paths: drift.toList()));
   }
 
   /// Commits what [scope] allows with `Agent-*` [trailers]; an empty commit
@@ -351,9 +351,9 @@ class Repo {
   /// What a commit adds to [path]: the added diff lines, or the whole file
   /// when it is new or binary. Links are not followed: git stores the target.
   Future<String> _addedText(String path, Set<String> untracked) async {
-    final file = File(ws.abs(path));
-    String whole() => FileSystemEntity.isFileSync(file.path)
-        ? utf8.decode(file.readAsBytesSync(), allowMalformed: true)
+    final abs = ws.abs(path);
+    String whole() => ws.files.type(abs) == EntryType.file
+        ? utf8.decode(ws.files.readBytes(abs).orThrow(), allowMalformed: true)
         : '';
     if (untracked.contains(path)) return whole();
     final r = await ws.git([

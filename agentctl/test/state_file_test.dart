@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -72,6 +73,15 @@ void main() {
       expect(names(), hasLength(2));
     });
 
+    test('a file that is not valid UTF-8 is quarantined', () {
+      File(path)
+        ..parent.createSync(recursive: true)
+        ..writeAsBytesSync([0xff, 0xfe, 0xc3, 0x28]);
+      expect(readJson(path, count), isNull);
+      expect(File(path).existsSync(), isFalse);
+      expect(names().single, startsWith('state.json.corrupt-'));
+    });
+
     test('a quarantined file never blocks the next write', () {
       File(path)
         ..parent.createSync(recursive: true)
@@ -111,6 +121,17 @@ void main() {
         ..remove('savedAt');
       File(path).writeAsStringSync(jsonEncode(old));
       expect(InProgress.load(path)!.savedAt, isNull);
+    });
+
+    test('refresh and clear go through the injected store', () {
+      final files = MemoryFileStore();
+      record(savedAt: DateTime.utc(2026)).save('/s/p.json', files: files);
+      final at = DateTime.utc(2026, 10, 5);
+      InProgress.refresh('/s/p.json', at, files: files);
+      expect(InProgress.load('/s/p.json', files: files)!.savedAt, at);
+      InProgress.clear('/s/p.json', files: files);
+      expect(files.exists('/s/p.json'), isFalse);
+      expect(dir.listSync(), isEmpty);
     });
 
     test('refresh moves savedAt and nothing else', () {

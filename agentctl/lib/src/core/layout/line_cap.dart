@@ -10,7 +10,6 @@ const lineCapAllowlist = <String>{
   'lib/src/commands/plan_check.dart',
   'lib/agentctl.dart',
   'lib/src/orchestrator/briefs.dart',
-  'lib/src/config.dart',
 };
 
 /// Package-relative `lib/` path → line count.

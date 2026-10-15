@@ -1,5 +1,5 @@
-import 'dart:io';
-
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../result.dart';
@@ -12,19 +12,19 @@ const _shared = '.dart_tool/hooks_runner/shared';
 /// so a worktree gets it by copying the main checkout's cache: a plain file
 /// copy, no network, no code run.
 Future<void> seedNativeAssets(Workspace ws) async {
-  if (_hasDownloads(ws.abs(_shared))) return;
+  if (_hasDownloads(ws.files, ws.abs(_shared))) return;
   final source = (await mainCheckouts(ws))
       .map((root) => p.join(root, _shared))
-      .where(_hasDownloads)
+      .where((dir) => _hasDownloads(ws.files, dir))
       .firstOrNull;
-  if (source == null || !_hasDownloads(source)) {
+  if (source == null || !_hasDownloads(ws.files, source)) {
     throw GateError(
       'no native-asset cache to seed the sandbox from. Run '
       '`cd packages/flash_card && flutter test` once in the main checkout '
       '(it downloads sqlite), then re-run.',
     );
   }
-  _copy(Directory(source), ws.abs(_shared));
+  _copy(ws.files, source, ws.abs(_shared));
 }
 
 /// Where the main checkout's working tree may be: the first `git worktree
@@ -52,21 +52,22 @@ Future<List<String>> mainCheckouts(Workspace ws) async {
   return out;
 }
 
-bool _hasDownloads(String dir) {
-  final d = Directory(dir);
-  if (!d.existsSync()) return false;
-  return d
-      .listSync(recursive: true)
-      .any((e) => e is Directory && p.basename(e.path).startsWith('download-'));
+bool _hasDownloads(FileStore files, String dir) {
+  if (files.type(dir) != EntryType.directory) return false;
+  return files
+      .list(dir, recursive: true)
+      .orThrow()
+      .any(
+        (e) =>
+            e.type == EntryType.directory &&
+            p.basename(e.path).startsWith('download-'),
+      );
 }
 
-void _copy(Directory from, String to) {
-  for (final e in from.listSync(recursive: true)) {
-    final rel = p.relative(e.path, from: from.path);
-    if (e is File && p.basename(e.path) != '.lock') {
-      e.copySync(
-        (File(p.join(to, rel))..parent.createSync(recursive: true)).path,
-      );
+void _copy(FileStore files, String from, String to) {
+  for (final e in files.list(from, recursive: true).orThrow()) {
+    if (e.type == EntryType.file && p.basename(e.path) != '.lock') {
+      files.copy(e.path, p.join(to, p.relative(e.path, from: from))).orThrow();
     }
   }
 }

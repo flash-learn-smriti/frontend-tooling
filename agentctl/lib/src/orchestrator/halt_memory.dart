@@ -1,6 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/failure_bridge.dart';
@@ -10,51 +12,46 @@ import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'repo.dart';
 import 'state_file.dart';
 
+part 'halt_memory.freezed.dart';
+
 /// What a halt was about and what the tree looked like when it was reported,
 /// kept in [StatePaths.halt]. A re-run that finds the same head, tree and plan
 /// would only halt again, so it stops before spending anything.
-class HaltRecord {
-  HaltRecord({
-    required this.key,
-    required this.where,
-    required this.reason,
-    required this.head,
-    required this.tree,
-    required this.plan,
-    required this.report,
-    required this.exhausted,
-    this.overridable = false,
-  });
+@Freezed(fromJson: false, toJson: false)
+abstract class HaltRecord with _$HaltRecord {
+  const HaltRecord._();
+
+  const factory HaltRecord({
+    /// The unit of work last started.
+    required String key,
+
+    /// What the halt named: the ladder's unit for a spent ladder.
+    required String where,
+    required String reason,
+    required String head,
+    required String tree,
+    required String plan,
+    required String report,
+
+    /// The halted unit climbed its whole ladder on this tree.
+    required bool exhausted,
+
+    /// A gate's verdict caused the halt, so a human may replace it
+    /// ([GateOverride]).
+    @Default(false) bool overridable,
+  }) = _HaltRecord;
 
   factory HaltRecord.fromJson(Map<String, Object?> j) => HaltRecord(
-    key: j['key']! as String,
-    where: j['where']! as String,
-    reason: j['reason']! as String,
-    head: j['head']! as String,
-    tree: j['tree']! as String,
-    plan: j['plan']! as String,
-    report: j['report']! as String,
+    key: j['key'] as String,
+    where: j['where'] as String,
+    reason: j['reason'] as String,
+    head: j['head'] as String,
+    tree: j['tree'] as String,
+    plan: j['plan'] as String,
+    report: j['report'] as String,
     exhausted: j['exhausted'] == true,
     overridable: j['overridable'] == true,
   );
-
-  /// The unit of work last started.
-  final String key;
-
-  /// What the halt named: the ladder's unit for a spent ladder.
-  final String where;
-  final String reason;
-  final String head;
-  final String tree;
-  final String plan;
-  final String report;
-
-  /// The halted unit climbed its whole ladder on this tree.
-  final bool exhausted;
-
-  /// A gate's verdict caused the halt, so a human may replace it
-  /// ([GateOverride]).
-  final bool overridable;
 
   Map<String, Object?> toJson() => {
     'key': key,
@@ -68,10 +65,14 @@ class HaltRecord {
     'overridable': overridable,
   };
 
-  void save(String path) => writeAtomic(path, jsonEncode(toJson()));
+  void save(String path, {FileStore files = const IoFileStore()}) =>
+      writeAtomic(path, jsonEncode(toJson()), files: files);
 
-  static HaltRecord? load(String path, {void Function(String)? log}) =>
-      readJson(path, HaltRecord.fromJson, log: log);
+  static HaltRecord? load(
+    String path, {
+    void Function(String)? log,
+    FileStore files = const IoFileStore(),
+  }) => readJson(path, HaltRecord.fromJson, log: log, files: files);
 
   /// Whether the repository is exactly as this halt left it.
   bool matches(HaltState now) =>
@@ -122,8 +123,8 @@ Future<String> _treeHash(Workspace ws, GitRepositoryInterface git) async {
     for (final path in untracked.stdout.split('\x00'))
       if (path.isNotEmpty) ...[
         utf8.encode(path),
-        if (File(ws.abs(path)).existsSync())
-          File(ws.abs(path)).readAsBytesSync(),
+        if (ws.files.type(ws.abs(path)) == EntryType.file)
+          ws.files.readBytes(ws.abs(path)).orThrow(),
       ],
   ]);
 }
@@ -134,18 +135,18 @@ String _planHash(Workspace ws, Chain chain, String key) {
   if (step != null && ws.exists(step.path)) {
     return sha256OfText(ws.read(step.path));
   }
-  final dir = Directory(ws.abs(chain.dir));
-  final files = dir.existsSync()
+  final dir = ws.abs(chain.dir);
+  final files = ws.files.exists(dir)
       ? [
-          for (final e in dir.listSync(recursive: true))
-            if (e is File) e.path,
+          for (final e in ws.files.list(dir, recursive: true).orThrow())
+            if (e.type == EntryType.file) e.path,
         ]
       : <String>[];
   files.sort();
   return sha256Of([
     for (final f in files) ...[
-      utf8.encode(p.relative(f, from: dir.path)),
-      File(f).readAsBytesSync(),
+      utf8.encode(p.relative(f, from: dir)),
+      ws.files.readBytes(f).orThrow(),
     ],
   ]);
 }

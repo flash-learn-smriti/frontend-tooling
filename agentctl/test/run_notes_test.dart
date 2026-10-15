@@ -68,6 +68,16 @@ Map<String, Object?> _gateRun(String gate, int seconds, {bool ok = true}) => {
   'seconds': seconds,
 };
 
+List<RunFailure> _failuresIn(
+  List<Map<String, Object?>> records, {
+  required String topic,
+  required String chain,
+}) => failuresIn(
+  records.map(LedgerRow.fromJson).toList(),
+  topic: topic,
+  chain: chain,
+);
+
 String _noteOf(Ledger ledger, {Map<String, ReviewTally> review = const {}}) =>
     chainRunNote(
       topic: 't',
@@ -75,7 +85,7 @@ String _noteOf(Ledger ledger, {Map<String, ReviewTally> review = const {}}) =>
       finished: DateTime.utc(2026, 10, 4, 12),
       ledger: ledger,
       costTable: '| cost table |',
-      failures: failuresIn(ledger.read(), topic: 't', chain: '05'),
+      failures: failuresIn(ledger.rows(), topic: 't', chain: '05'),
       review: review,
       now: _t0.add(const Duration(hours: 5)),
     );
@@ -83,7 +93,7 @@ String _noteOf(Ledger ledger, {Map<String, ReviewTally> review = const {}}) =>
 void main() {
   group('failuresIn', () {
     test('groups failed gates by gate and unit, keeping the first cause', () {
-      final f = failuresIn(
+      final f = _failuresIn(
         [
           _gate('check t 05-02', summary: '1 planned case(s) missing'),
           _gate('check t 05-02', summary: '1 planned case(s) missing'),
@@ -105,7 +115,7 @@ void main() {
     });
 
     test('names a goal by its id and a chain-wide gate "chain"', () {
-      final f = failuresIn(
+      final f = _failuresIn(
         [
           _gate('goal t 05 G1 --base=abc'),
           _gate('chain-gate t 05 --base=abc'),
@@ -121,7 +131,7 @@ void main() {
     });
 
     test('places a gate by its recorded unit of work', () {
-      final f = failuresIn(
+      final f = _failuresIn(
         [
           {
             ..._gate('pin t packages/demo --base=abc'),
@@ -146,7 +156,7 @@ void main() {
     });
 
     test('lists every halt after the gates, with its reason', () {
-      final f = failuresIn(
+      final f = _failuresIn(
         [
           {'kind': 'halt', 'where': '05-02/check', 'reason': 'out of scope'},
           _gate('red t 05-01'),
@@ -166,20 +176,25 @@ void main() {
     final dir = Directory.systemTemp.createTempSync('run_notes_');
     addTearDown(() => dir.deleteSync(recursive: true));
     final ledger = Ledger(p.join(dir.path, 'chain-05.jsonl'));
-    void agent(String key, String model, double cost) => ledger.append({
-      'kind': 'agent',
-      'key': key,
-      'model': model,
-      'cost_usd': cost,
-      'usage': const Usage(input: 1000000, output: 250000).toJson(),
-    });
+    void agent(String key, String model, double cost) => ledger.record(
+      LedgerRow.fromJson({
+        'kind': 'agent',
+        'key': key,
+        'turns': 1,
+        'model': model,
+        'cost_usd': cost,
+        'usage': const Usage(input: 1000000, output: 250000).toJson(),
+      }),
+    );
     agent('05-01/red', 'sonnet', 0.5);
     agent('05-01/red/diagnosis', 'opus', 1.25);
     agent('review/spec/05-01', 'sonnet', 0.25);
     ledger
-      ..append({'kind': 'pass', 'key': '05-01/red', 'rung': 5})
-      ..append(_gate('red t 05-01'));
-    final failures = failuresIn(ledger.read(), topic: 't', chain: '05');
+      ..record(
+        LedgerRow.fromJson({'kind': 'pass', 'key': '05-01/red', 'rung': 5}),
+      )
+      ..record(LedgerRow.fromJson(_gate('red t 05-01')));
+    final failures = failuresIn(ledger.rows(), topic: 't', chain: '05');
     final note = chainRunNote(
       topic: 't',
       chain: '05',
@@ -223,7 +238,7 @@ void main() {
       topic: 't',
       chain: '05',
       finished: DateTime.utc(2026, 9, 30),
-      failures: failuresIn(
+      failures: _failuresIn(
         [
           _gate('polish t 05-01 --verify', summary: 'says: "x" | y'),
           {'kind': 'halt', 'where': '05-02/check', 'reason': 'a'},
@@ -266,7 +281,7 @@ void main() {
         (90, {'kind': 'run_start'}),
         (120, {'kind': 'run_end', 'exit': 0}),
       ]);
-      final t = runTimes(ledger.read());
+      final t = runTimes(ledger.rows());
       expect(t.runs, 2);
       expect(t.halted, const Duration(minutes: 60));
       expect(t.slept, const Duration(minutes: 5));
@@ -284,7 +299,7 @@ void main() {
         (200, {'kind': 'run_start'}),
         (230, {'kind': 'run_end', 'exit': 0}),
       ]);
-      final t = runTimes(ledger.read());
+      final t = runTimes(ledger.rows());
       expect(t.active, const Duration(minutes: 50));
       expect(t.halted, const Duration(minutes: 180));
     });
@@ -295,7 +310,7 @@ void main() {
         (10, _gateRun('red', 30)),
       ]);
       final t = runTimes(
-        ledger.read(),
+        ledger.rows(),
         now: _t0.add(const Duration(minutes: 45)),
       );
       expect(t.active, const Duration(minutes: 45));
@@ -303,7 +318,7 @@ void main() {
 
     test('a ledger from before run records has none', () {
       final ledger = _ledgerOf(dir, [(0, _gateRun('red', 30))]);
-      expect(runTimes(ledger.read()).runs, 0);
+      expect(runTimes(ledger.rows()).runs, 0);
     });
   });
 
@@ -482,7 +497,7 @@ void main() {
       topic: 't',
       chain: '05',
       finished: DateTime.utc(2026, 9, 30),
-      failures: failuresIn(
+      failures: _failuresIn(
         [
           {'kind': 'halt', 'where': '', 'reason': 'a'},
           {'kind': 'halt', 'where': '', 'reason': 'b'},
@@ -502,7 +517,7 @@ void main() {
         (0, _launch('05-01/red', 'test-writer')),
         (1, _gateRun('red t 05-01', 30)),
       ]);
-      final text = haltTelemetry(ledger.read());
+      final text = haltTelemetry(ledger.rows());
       expect(text, startsWith('<details>'));
       expect(text, endsWith('</details>'));
       expect(text, contains('| 05-01/red | test-writer |'));

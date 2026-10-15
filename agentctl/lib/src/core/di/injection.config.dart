@@ -19,11 +19,15 @@ import 'package:agentctl/src/orchestrator/paths.dart' as _i561;
 import 'package:agentctl/src/orchestrator/retry.dart' as _i129;
 import 'package:agentctl/src/shell.dart' as _i427;
 import 'package:agentctl/src/workspace.dart' as _i30;
+import 'package:agentctl/src/workspace/data/io_file_store.dart' as _i824;
+import 'package:agentctl/src/workspace/data/io_lock_store.dart' as _i88;
 import 'package:agentctl/src/workspace/data/io_process_control.dart' as _i636;
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart'
     as _i909;
 import 'package:agentctl/src/workspace/data/system_clock.dart' as _i742;
 import 'package:agentctl/src/workspace/domain/clock.dart' as _i1015;
+import 'package:agentctl/src/workspace/domain/file_store.dart' as _i117;
+import 'package:agentctl/src/workspace/domain/lock_store.dart' as _i967;
 import 'package:agentctl/src/workspace/domain/process_control.dart' as _i611;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart'
     as _i811;
@@ -44,10 +48,12 @@ extension GetItInjectableX on _i174.GetIt {
       () =>
           _i558.GitHubRepository(gh<_i30.Workspace>(), gh<_i129.InfraRetry>()),
     );
+    gh.lazySingleton<_i117.FileStore>(() => const _i824.IoFileStore());
     gh.factory<_i768.SandboxLauncher>(
       () => _i653.RunShLauncher(gh<_i427.Shell>(), gh<_i561.StatePaths>()),
     );
     gh.lazySingleton<_i1015.Clock>(() => const _i742.SystemClock());
+    gh.lazySingleton<_i967.LockStore>(() => const _i88.IoLockStore());
     gh.lazySingleton<_i611.ProcessControl>(
       () => _i636.IoProcessControl(gh<_i1015.Clock>()),
     );

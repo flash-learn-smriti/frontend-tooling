@@ -1,50 +1,44 @@
-import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show pid;
 
+import '../core/failure_bridge.dart';
 import '../result.dart';
+import '../workspace/data/io_lock_store.dart';
+import '../workspace/data/system_clock.dart';
+import '../workspace/domain/clock.dart';
+import '../workspace/domain/entities/lock_record.dart';
+import '../workspace/domain/lock_store.dart';
 
 /// An exclusive OS lock on a file, held until [release] or the process dies.
 /// The OS drops it with the process, so a crash leaves no stale lock to clean
 /// up. The file holds the holder's pid and start time for the error message.
-///
-/// fcntl locks belong to the process: another lock on the file inside it
-/// succeeds, and closing *any* descriptor of the file frees the lock. So the
-/// holder never reads its own lock file.
 class RunLock {
-  RunLock._(this.path, this._file);
+  RunLock._(this._held);
 
-  final String path;
-  final RandomAccessFile _file;
+  final HeldLock _held;
+
+  String get path => _held.path;
 
   /// Takes the lock without waiting; [GateError] when another process holds it.
-  static RunLock acquire(String path) {
-    final file = File(path)..parent.createSync(recursive: true);
-    final raf = file.openSync(mode: FileMode.append);
-    try {
-      raf.lockSync(FileLock.exclusive);
-    } on FileSystemException {
-      raf.closeSync();
-      throw GateError('another chain run holds $path (pid ${_holder(path)})');
-    }
-    raf
-      ..truncateSync(0)
-      ..writeStringSync(
-        jsonEncode({
-          'pid': pid,
-          'started': DateTime.now().toUtc().toIso8601String(),
-        }),
-      )
-      ..flushSync();
-    return RunLock._(path, raf);
+  static RunLock acquire(
+    String path, {
+    LockStore locks = const IoLockStore(),
+    Clock clock = const SystemClock(),
+  }) {
+    final record = LockRecord(pid: pid, started: clock.now());
+    return RunLock._(locks.acquire(path, record).orThrow());
   }
 
   /// Takes every lock in [paths] in order, or none: a failure releases the
   /// ones already held.
-  static List<RunLock> acquireAll(List<String> paths) {
+  static List<RunLock> acquireAll(
+    List<String> paths, {
+    LockStore locks = const IoLockStore(),
+    Clock clock = const SystemClock(),
+  }) {
     final held = <RunLock>[];
     try {
       for (final path in paths) {
-        held.add(acquire(path));
+        held.add(acquire(path, locks: locks, clock: clock));
       }
     } on Object {
       for (final lock in held) {
@@ -55,14 +49,5 @@ class RunLock {
     return held;
   }
 
-  static String _holder(String path) {
-    try {
-      final info = jsonDecode(File(path).readAsStringSync());
-      return '${(info as Map)['pid']}';
-    } on Object {
-      return 'unknown';
-    }
-  }
-
-  void release() => _file.closeSync();
+  void release() => _held.release();
 }

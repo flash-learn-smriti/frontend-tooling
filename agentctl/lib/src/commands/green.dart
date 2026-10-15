@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
 import '../core/failure_bridge.dart';
@@ -8,6 +6,7 @@ import '../flutter_tests.dart';
 import '../result.dart';
 import '../shell.dart';
 import '../step_context.dart';
+import '../workspace/domain/file_store.dart';
 
 /// Green: the pinned tests pass untouched, no stub is left, and the step's own
 /// verify commands succeed.
@@ -46,11 +45,11 @@ Future<GateResult> green(StepContext ctx) async {
 
   final stubs = <String>[];
   for (final dir in ctx.packageDirs) {
-    final lib = Directory(ctx.ws.abs('$dir/lib'));
-    if (!lib.existsSync()) continue;
-    for (final f in lib.listSync(recursive: true).whereType<File>()) {
-      if (!f.path.endsWith('.dart')) continue;
-      if (stubCount(f.readAsStringSync()) > 0) {
+    final lib = ctx.ws.abs('$dir/lib');
+    if (!ctx.ws.files.exists(lib)) continue;
+    for (final f in ctx.ws.files.list(lib, recursive: true).orThrow()) {
+      if (f.type != EntryType.file || !f.path.endsWith('.dart')) continue;
+      if (stubCount(ctx.ws.files.read(f.path).orThrow()) > 0) {
         stubs.add(p.relative(f.path, from: ctx.ws.root).replaceAll(r'\', '/'));
       }
     }

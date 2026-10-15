@@ -1628,8 +1628,8 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
 
     test('read skips a half-written last line and counts it', () {
       ledger
-        ..append({'kind': 'sleep', 'seconds': 5})
-        ..append({'kind': 'sleep', 'seconds': 7});
+        ..record(LedgerRow.fromJson({'kind': 'sleep', 'seconds': 5}))
+        ..record(LedgerRow.fromJson({'kind': 'sleep', 'seconds': 7}));
       File(ledger.path).writeAsStringSync(
         '{"kind":"agent","key":"01-01/',
         mode: FileMode.append,
@@ -1640,14 +1640,14 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     });
 
     test('read skips a line of the wrong shape', () {
-      ledger.append({'kind': 'sleep', 'seconds': 5});
+      ledger.record(LedgerRow.fromJson({'kind': 'sleep', 'seconds': 5}));
       File(ledger.path).writeAsStringSync('[1]\n', mode: FileMode.append);
       expect(ledger.read(), hasLength(1));
       expect(ledger.skippedLines, 1);
     });
 
     test('a ledger that is whole skips nothing', () {
-      ledger.append({'kind': 'sleep', 'seconds': 5});
+      ledger.record(LedgerRow.fromJson({'kind': 'sleep', 'seconds': 5}));
       ledger.read();
       expect(ledger.skippedLines, 0);
     });

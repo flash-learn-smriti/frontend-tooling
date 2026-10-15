@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:agentctl/src/core/layout/construction_rules.dart';
+import 'package:agentctl/src/core/layout/direct_io_rules.dart';
 import 'package:agentctl/src/core/layout/layout_rules.dart';
 import 'package:agentctl/src/core/layout/line_cap.dart';
 import 'package:test/test.dart';
@@ -49,5 +50,14 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('no lib file outside workspace/data touches dart:io files or '
+      'DateTime.now (A7)', () {
+    _expectNone(directIoIssues(_sources));
+  });
+
+  test('config.dart is off the line-cap allowlist (A12)', () {
+    expect(lineCapAllowlist, isNot(contains('lib/src/config.dart')));
   });
 }

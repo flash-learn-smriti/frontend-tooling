@@ -4,8 +4,9 @@
 /// findings" in `docs/workflow/workflow_sandbox_findings.md` before changing any hole.
 library;
 
-import 'dart:io';
-
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../protected_paths.dart';
@@ -87,10 +88,13 @@ class SandboxLayout {
 }
 
 /// [sdk]'s top-level and `bin/` entries, for [SandboxLayout.sdkEntries].
-List<String> listSdkEntries(String sdk) => [
+List<String> listSdkEntries(
+  String sdk, {
+  FileStore files = const IoFileStore(),
+}) => [
   for (final dir in ['', 'bin'])
-    if (Directory(p.join(sdk, dir)).existsSync())
-      for (final e in Directory(p.join(sdk, dir)).listSync())
+    if (files.type(p.join(sdk, dir)) == EntryType.directory)
+      for (final e in files.list(p.join(sdk, dir)).orThrow())
         p.join(dir, p.basename(e.path)),
 ]..sort();
 
@@ -129,11 +133,11 @@ bool needsUnixSocketWorkaround(
 /// What stays denied of `tool/` under self hosting: every child of it but
 /// `agentctl`, read from disk, and agentctl's analyzer config. A child created
 /// later is not denied here; `Repo.protectedChanges` halts on it.
-List<String> _toolDenies(String wt) {
-  final tool = Directory(p.join(wt, 'tool'));
+List<String> _toolDenies(String wt, FileStore files) {
+  final tool = p.join(wt, 'tool');
   return [
-    if (tool.existsSync())
-      for (final e in tool.listSync()..sort((a, b) => a.path.compareTo(b.path)))
+    if (files.type(tool) == EntryType.directory)
+      for (final e in files.list(tool).orThrow())
         if (p.basename(e.path) != 'agentctl') e.path,
     p.join(wt, 'tool/agentctl/analysis_options.yaml'),
   ];
@@ -147,12 +151,13 @@ Map<String, Object?> agentSettings(
   Role role, {
   required String tooling,
   bool selfHosting = false,
+  FileStore files = const IoFileStore(),
 }) {
   final wt = l.worktree;
   String abs(String rel) => p.join(wt, rel);
   final protectedAbs = [
     for (final rel in [...protectedPaths, '.git'])
-      if (selfHosting && rel == 'tool') ..._toolDenies(wt) else abs(rel),
+      if (selfHosting && rel == 'tool') ..._toolDenies(wt, files) else abs(rel),
   ];
   String hook(String name) => '"${p.join(tooling, name)}"';
 

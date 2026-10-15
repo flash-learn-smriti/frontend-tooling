@@ -1,5 +1,5 @@
-import 'dart:io';
-
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -218,12 +218,14 @@ class Plan {
     }
 
     final chains = <Chain>[];
-    final chainsDir = Directory(ws.abs('$dir/chains'));
-    if (!chainsDir.existsSync()) {
+    final chainsDir = '$dir/chains';
+    if (!ws.exists(chainsDir)) {
       issues.add('$dir/chains/ is missing');
     } else {
-      final dirs = chainsDir.listSync().whereType<Directory>().toList()
-        ..sort((a, b) => a.path.compareTo(b.path));
+      final dirs = ws.files
+          .list(ws.abs(chainsDir))
+          .orThrow()
+          .where((e) => e.type == EntryType.directory);
       for (final d in dirs) {
         final name = p.basename(d.path);
         final m = _chainDir.firstMatch(name);
@@ -231,8 +233,10 @@ class Plan {
           issues.add('chain dir "$name" is not NN-slug');
           continue;
         }
-        final files = d.listSync().whereType<File>().toList()
-          ..sort((a, b) => a.path.compareTo(b.path));
+        final files = ws.files
+            .list(d.path)
+            .orThrow()
+            .where((e) => e.type == EntryType.file);
         final steps = <Step>[];
         for (final f in files) {
           final base = p.basename(f.path);
@@ -242,7 +246,7 @@ class Plan {
             issues.add('$rel: step file is not CC-SS-slug.md');
             continue;
           }
-          steps.add(Step.parse(rel, f.readAsStringSync()));
+          steps.add(Step.parse(rel, ws.files.read(f.path).orThrow()));
         }
         chains.add(Chain(int.parse(m[1]!), '$dir/chains/$name', steps));
       }

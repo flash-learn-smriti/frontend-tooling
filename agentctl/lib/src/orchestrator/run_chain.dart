@@ -24,7 +24,9 @@ import '../result.dart';
 import '../shell.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import '../workspace/data/io_file_store.dart';
 import '../workspace/domain/clock.dart';
+import '../workspace/domain/file_store.dart';
 import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'agentctl_codegen.dart';
 import 'board.dart';
@@ -273,7 +275,11 @@ class ChainRun {
            StatusFile(
              paths.status,
              clock: clock,
-             onWrite: () => InProgress.refresh(paths.inProgress, clock.now()),
+             onWrite: () => InProgress.refresh(
+               paths.inProgress,
+               clock.now(),
+               files: ws.files,
+             ),
            ) {
     this.resolveDependencies = resolveDependencies ?? _pubGet;
     this.checkSdk = checkSdk ?? () => verifySdk(ws.shell, sdk);
@@ -456,14 +462,17 @@ class ChainRun {
   /// Brackets the run on the ledger, so active time is the sum of the spans
   /// and halted time the gaps between them. A kill leaves no `run_end`.
   Future<int> run() async {
-    await _quiet('the run record', () => ledger.append({'kind': 'run_start'}));
+    await _quiet(
+      'the run record',
+      () => ledger.record(const LedgerRow.runStart()),
+    );
     int? exit;
     try {
       return exit = await _run();
     } finally {
       await _quiet(
         'the run record',
-        () => ledger.append({'kind': 'run_end', 'exit': ?exit}),
+        () => ledger.record(LedgerRow.runEnd(exit: exit)),
       );
     }
   }
@@ -474,7 +483,7 @@ class ChainRun {
       reconcileLedger();
       if (!await preflight()) return restartCode;
       preflighted = true;
-      if (File(paths.needsSync).existsSync()) await syncGitHub('running');
+      if (ws.files.exists(paths.needsSync)) await syncGitHub('running');
       for (final s in chain.steps) {
         await runStep(s);
       }
@@ -530,8 +539,9 @@ class ChainRun {
     try {
       final stamp = clock.now().toUtc().toIso8601String().replaceAll(':', '-');
       where = '${paths.dir}/crash-$stamp.log';
-      writeAtomic(where, '${error.runtimeType}: $error\n\n$stack\n');
-    } on FileSystemException {
+      // A failed write is ignored: the report still carries the error.
+      ws.files.writeAtomic(where, '${error.runtimeType}: $error\n\n$stack\n');
+    } on GateError {
       // The report still carries the error.
     }
     return Halt(
@@ -547,7 +557,7 @@ class ChainRun {
   void recordInterrupt() {
     if (_interruptRecorded) return;
     _interruptRecorded = true;
-    ledger.append({'kind': 'interrupted', 'key': _key});
+    ledger.record(LedgerRow.interrupted(key: _key));
     status.update(chain: tag, state: 'interrupted');
   }
 
@@ -595,7 +605,7 @@ class ChainRun {
     paths.ensure();
 
     final current = await git.branch().orThrow();
-    final record = InProgress.load(paths.inProgress);
+    final record = InProgress.load(paths.inProgress, files: ws.files);
     final dirty = await repo.pending();
     // feature-run ends chain N on its branch and starts N+1 from there.
     final onChainBranch = RegExp('^${RegExp.escape(featBranch)}--\\d+\$')
@@ -766,8 +776,7 @@ class ChainRun {
       });
     }
     if (_haltStale || _retryUnit != null || _override != null) {
-      final remembered = File(paths.halt(tag));
-      if (remembered.existsSync()) remembered.deleteSync();
+      ws.files.delete(paths.halt(tag));
     }
     final next = nextUnit();
     if (record != null && record.chain == tag && !record.key.startsWith(next)) {
@@ -787,7 +796,7 @@ class ChainRun {
   /// head, the uncommitted tree and the plan are what the halt left. `--retry`
   /// runs on, and a halt over a spent ladder is then retried at its last rung.
   Future<void> _checkHaltMemory() async {
-    final halt = HaltRecord.load(paths.halt(tag), log: log);
+    final halt = HaltRecord.load(paths.halt(tag), log: log, files: ws.files);
     final wanted = gateOverride;
     if (wanted != null) {
       // The override is the change: it replaces the verdict the halt keeps
@@ -821,29 +830,20 @@ class ChainRun {
   /// shows. Several launches of one session share a transcript, so each is
   /// charged what the session's earlier records did not cover.
   void reconcileLedger() {
-    final records = ledger.read();
-    final launched = {
-      for (final r in records)
-        if (r['kind'] == 'agent' && r['launch'] != null) '${r['launch']}',
-    };
+    final rows = ledger.rows();
+    final launched = {for (final r in rows.whereType<AgentRow>()) r.launch};
     final recorded = <String, Usage>{};
-    for (final r in records) {
-      final usage = r['usage'];
-      if (r['kind'] == 'agent' && usage is Map<String, Object?>) {
-        final session = '${r['session']}';
-        recorded[session] =
-            (recorded[session] ?? const Usage()) + Usage.fromJson(usage);
-      }
+    for (final r in rows.whereType<AgentRow>()) {
+      recorded[r.session] = (recorded[r.session] ?? const Usage()) + r.usage;
     }
-    for (final r in records) {
-      if (r['kind'] != 'launch' || launched.contains('${r['launch']}')) {
-        continue;
-      }
-      final session = '${r['session']}';
-      final transcript = File(paths.log(session));
-      if (!transcript.existsSync()) continue;
+    for (final r in rows.whereType<LaunchRow>()) {
+      if (launched.contains(r.launch)) continue;
+      final session = r.session;
+      if (!ws.files.exists(paths.log(session))) continue;
       final parser = StreamParser(session);
-      transcript.readAsLinesSync().forEach(parser.add);
+      const LineSplitter()
+          .convert(ws.files.read(paths.log(session)).orThrow())
+          .forEach(parser.add);
       final seen = recorded[session] ?? const Usage();
       final streamed = parser.streamed;
       int over(int total, int counted) => total > counted ? total - counted : 0;
@@ -853,22 +853,24 @@ class ChainRun {
         cacheRead: over(streamed.cacheRead, seen.cacheRead),
         cacheWrite: over(streamed.cacheWrite, seen.cacheWrite),
       );
-      ledger.append({
-        'kind': 'agent',
-        'key': r['key'],
-        'role': r['role'],
-        'rung': r['rung'],
-        'attempt': r['attempt'],
-        'model': r['model'],
-        'effort': r['effort'],
-        'session': session,
-        'launch': r['launch'],
-        'subtype': 'interrupted',
-        'usage': usage.toJson(),
-        'cost_usd': 0,
-        'calls': parser.calls,
-      });
-      launched.add('${r['launch']}');
+      ledger.record(
+        LedgerRow.agent(
+          reconciled: true,
+          key: r.key,
+          role: r.role,
+          rung: r.rung,
+          attempt: r.attempt,
+          model: r.model,
+          effort: r.effort,
+          session: session,
+          launch: r.launch,
+          subtype: 'interrupted',
+          usage: usage,
+          costUsd: 0,
+          calls: parser.calls,
+        ),
+      );
+      launched.add(r.launch);
       recorded[session] = seen + usage;
     }
   }
@@ -1121,11 +1123,9 @@ class ChainRun {
         );
       }
       final verdict = await arbitrate(s, dispute);
-      ledger.append({
-        'kind': 'ruling',
-        'step': s.id,
-        'verdict': '${verdict['verdict']}',
-      });
+      ledger.record(
+        LedgerRow.ruling(step: s.id, verdict: '${verdict['verdict']}'),
+      );
       disputes[s.id] = [
         ...((disputes[s.id] as List?) ?? const []),
         {'dispute': dispute, 'ruling': verdict},
@@ -1197,7 +1197,7 @@ class ChainRun {
 
   Future<void> phasePolish(Step s, {bool gateFirst = false}) async {
     final key = '${s.id}/polish';
-    final record = InProgress.load(paths.inProgress);
+    final record = InProgress.load(paths.inProgress, files: ws.files);
     final verify = ['polish', topic, s.id, '--verify'];
     // Re-snapshot the tests only if the lint-fixer hasn't started editing.
     // Polish verifies in the same invocation when it leaves nothing to fix;
@@ -1300,7 +1300,7 @@ class ChainRun {
       s.id,
       if (selfHosting) '--config=${p.join(paths.binDir, 'config.yaml')}',
     ];
-    final record = InProgress.load(paths.inProgress);
+    final record = InProgress.load(paths.inProgress, files: ws.files);
     GateOutcome? g;
     if (record == null || record.key != key || record.role == 'gate') {
       _markGatePhase(key);
@@ -1409,11 +1409,11 @@ class ChainRun {
   /// Report-only benchmark medians for the PR body. Kept in the state dir, not
   /// committed: a timing is a fact about this machine, not about the code.
   Future<void> runBench() async {
-    if (File(paths.bench(tag)).existsSync()) return;
+    if (ws.files.exists(paths.bench(tag))) return;
     log('▶ bench  report-only timings');
     final g = await runGate(['bench', topic]);
     if (g.broken) return;
-    writeAtomic(paths.bench(tag), jsonEncode(g.json));
+    writeAtomic(paths.bench(tag), jsonEncode(g.json), files: ws.files);
   }
 
   /// PNGs the chain's snap commits wrote, as links for the PR body.
@@ -1434,7 +1434,7 @@ class ChainRun {
   /// Runs [gate]; while it's red, the fixer climbs the ladder. Returns the
   /// rung that got it green (0 when it already was).
   Future<int> _greenOrFix(String key, List<String> gate, String what) async {
-    final record = InProgress.load(paths.inProgress);
+    final record = InProgress.load(paths.inProgress, files: ws.files);
     GateOutcome? g;
     if (record == null || record.key != key || record.role == 'gate') {
       _markGatePhase(key);
@@ -1566,8 +1566,11 @@ class ChainRun {
   Future<void> runReview(String stage) async {
     if (has('review', review: stage)) return;
     log('▶ review  $stage');
-    void save(ReviewState state) =>
-        writeAtomic(paths.review(tag, stage), jsonEncode(state.toJson()));
+    void save(ReviewState state) => writeAtomic(
+      paths.review(tag, stage),
+      jsonEncode(state.toJson()),
+      files: ws.files,
+    );
     final state = _reviewState(stage) ?? ReviewState([]);
     if (!state.complete) await conductReview(stage, state, save);
     await challengeFindings(stage, state, save);
@@ -1870,13 +1873,14 @@ class ChainRun {
       ..refuted = refuted
       ..skeptic = reasoning
       ..challenged = true;
-    ledger.append({
-      'kind': 'verdict',
-      'stage': stage,
-      'id': f.id,
-      'refuted': refuted,
-      'source': f.source,
-    });
+    ledger.record(
+      LedgerRow.verdict(
+        stage: stage,
+        id: f.id,
+        refuted: refuted,
+        source: f.source,
+      ),
+    );
   }
 
   String _skepticBrief(
@@ -2028,7 +2032,9 @@ class ChainRun {
     final head = await git.head().orThrow();
     // Not a gate argument, so a fixer can't name its own exceptions.
     final allowFile = removable.isEmpty ? null : paths.allowRemoved(tag, f.id);
-    if (allowFile != null) writeAtomic(allowFile, jsonEncode(removable));
+    if (allowFile != null) {
+      writeAtomic(allowFile, jsonEncode(removable), files: ws.files);
+    }
     final check = [
       'quick',
       topic,
@@ -2119,12 +2125,7 @@ class ChainRun {
       trailers: trailersFor('review-defer', review: stage, finding: f.id),
       scope: CommitScope(allowed: _inAnyPackage),
     );
-    ledger.append({
-      'kind': 'deferred',
-      'stage': stage,
-      'id': f.id,
-      'reason': h.reason,
-    });
+    ledger.record(LedgerRow.deferred(stage: stage, id: f.id, reason: h.reason));
     f
       ..deferred = true
       ..deferReason = h.reason;
@@ -2244,6 +2245,7 @@ class ChainRun {
         'tokens': ledger.usage.total,
         'cost_usd': ledger.costUsd,
       }),
+      files: ws.files,
     );
     log('✔ chain $tag ready for review: ${pr?.url ?? branch}');
     log(
@@ -2255,7 +2257,7 @@ class ChainRun {
   /// the ledger of every run of this chain.
   void _writeRunNotes() {
     final dir = runsDir(plan.dir);
-    final failures = failuresIn(ledger.read(), topic: topic, chain: tag);
+    final failures = failuresIn(ledger.rows(), topic: topic, chain: tag);
     final finished = clock.now();
     ws.write(
       '$dir/chain-$tag.md',
@@ -2270,8 +2272,7 @@ class ChainRun {
         now: finished,
       ),
     );
-    final notes = Directory(ws.abs('$dir/chain-$tag'));
-    if (notes.existsSync()) notes.deleteSync(recursive: true);
+    ws.files.delete(ws.abs('$dir/chain-$tag'), recursive: true);
     failureNotes(
       topic: topic,
       chain: tag,
@@ -2282,7 +2283,7 @@ class ChainRun {
     // context and tool counts are what budget tuning reads.
     ws.write(
       '$dir/assets/chain-$tag.jsonl',
-      File(ledger.path).readAsStringSync(),
+      ws.files.read(ledger.path).orThrow(),
     );
   }
 
@@ -2366,9 +2367,9 @@ class ChainRun {
   Future<String> appendLessons() async {
     final disputes = _disputes();
     final hard = [
-      for (final r in ledger.read())
-        if (r['kind'] == 'pass' && ((r['rung'] as num?) ?? 0) >= 3)
-          '${r['key']} needed rung ${r['rung']}: ${r['last_failure'] ?? ''}',
+      for (final r in ledger.rows().whereType<PassRow>())
+        if (r.rung >= 3)
+          '${r.key} needed rung ${r.rung}: ${r.lastFailure ?? ''}',
     ];
     final findings = [
       for (final stage in ['spec', 'quality'])
@@ -2406,7 +2407,7 @@ class ChainRun {
       if (!lessonAudiences.contains(audience)) {
         final reason = 'unknown audience `$audience`';
         log('  lesson dropped: $reason — ${e['rule']}');
-        ledger.append({'kind': 'lesson_dropped', 'reason': reason, 'entry': e});
+        ledger.record(LedgerRow.lessonDropped(reason: reason, entry: e));
         continue;
       }
       final lessonTag = '${e['tag']}';
@@ -2535,20 +2536,21 @@ class ChainRun {
     log('⛔ halted at ${h.where}: ${h.reason}');
     stdout.writeln(report);
     await _quiet('the halt record', () {
-      ledger.append({
-        'kind': 'halt',
-        'where': h.where,
-        'reason': h.reason,
-        'step': h.step,
-        if (h.infra) 'infra': true,
-      });
+      ledger.record(
+        LedgerRow.halt(
+          where: h.where,
+          reason: h.reason,
+          step: h.step,
+          infra: h.infra,
+        ),
+      );
     });
     // A halt a human fixes ends the phase: a re-run after the fix starts from
     // its gate, not by resuming the agent that failed. An infrastructure halt
     // keeps the record, so the re-run resumes where it stopped.
     if (!h.infra) {
       await _quiet('the in-progress record', () {
-        InProgress.clear(paths.inProgress);
+        InProgress.clear(paths.inProgress, files: ws.files);
       });
       await _quiet('the halt memory', () async {
         final state = await HaltState.read(ws, repo, chain, _where);
@@ -2562,13 +2564,13 @@ class ChainRun {
           report: report,
           exhausted: h.exhausted,
           overridable: h.overridable,
-        ).save(paths.halt(tag));
+        ).save(paths.halt(tag), files: ws.files);
       });
     }
     await _quiet('the status file', () {
       status.update(chain: tag, state: 'github');
     });
-    final records = ledger.read();
+    final rows = ledger.rows();
     await _quiet('the run note', () {
       final now = clock.now();
       writeAtomic(
@@ -2579,17 +2581,18 @@ class ChainRun {
           finished: now,
           ledger: ledger,
           costTable: costReport(repo.templates, ledger, _started, now),
-          failures: failuresIn(records, topic: topic, chain: tag),
+          failures: failuresIn(rows, topic: topic, chain: tag),
           review: _reviewTallies(),
           now: now,
         ),
+        files: ws.files,
       );
     });
     if (pr != null) {
       await _display(
         'the halt report',
         () => github
-            .commentPr(pr!.number, '$report\n\n${haltTelemetry(records)}')
+            .commentPr(pr!.number, '$report\n\n${haltTelemetry(rows)}')
             .orThrow(),
       );
       await _quiet('the PR', () => syncGitHub('halted at ${h.where}'));
@@ -2746,13 +2749,14 @@ class ChainRun {
           )
           .firstOrNull;
       final halting = seen >= budgets.stuckAfter || other == null;
-      ledger.append({
-        'kind': 'no_progress',
-        'key': key,
-        'rung': rung.number,
-        'fingerprint': fingerprint,
-        'action': halting ? 'halt' : 'skip',
-      });
+      ledger.record(
+        LedgerRow.noProgress(
+          key: key,
+          rung: rung.number,
+          fingerprint: fingerprint,
+          action: halting ? 'halt' : 'skip',
+        ),
+      );
       if (halting) {
         throw Halt(
           key,
@@ -2803,7 +2807,7 @@ class ChainRun {
     var from = lastRungOnly ? lastRung : firstRung;
     final attemptsPerRung = lastRungOnly ? 1 : budgets.attemptsPerRung;
     var attempt = 0;
-    final record = InProgress.load(paths.inProgress);
+    final record = InProgress.load(paths.inProgress, files: ws.files);
     if (record != null && record.key == key && record.role == role.name) {
       final rung = rungs[min(record.rung, rungs.length) - 1];
       attempt = record.attempt;
@@ -3035,8 +3039,7 @@ class ChainRun {
       );
     }
     if (o.subtype == 'budget_exceeded') {
-      final overruns = _runs(key)
-          .where((r) => r['subtype'] == 'budget_exceeded');
+      final overruns = _runs(key).where((r) => r.subtype == 'budget_exceeded');
       if (overruns.length >= budgets.overruns) {
         throw _tooBig(
           key,
@@ -3063,15 +3066,12 @@ class ChainRun {
     return null;
   }
 
-  /// Ledger records of the agent runs for [key].
-  Iterable<Map<String, Object?>> _runs(String key) =>
-      ledger.agentRuns.where((r) => r['key'] == key);
+  /// Ledger rows of the agent runs for [key].
+  Iterable<AgentRow> _runs(String key) =>
+      ledger.agentRows.where((r) => r.key == key);
 
   /// Tokens the runs for [key] processed so far.
-  int _spent(String key) => _runs(key).fold(
-    0,
-    (sum, r) => sum + Usage.fromJson(r['usage']! as Map<String, Object?>).total,
-  );
+  int _spent(String key) => _runs(key).fold(0, (sum, r) => sum + r.usage.total);
 
   /// A step whose phase can't finish inside its budget: a bigger model
   /// doesn't shrink it, a re-plan does.
@@ -3088,12 +3088,13 @@ class ChainRun {
   );
 
   LadderResult _passed(String key, int rung, List<GateOutcome> failures) {
-    ledger.append({
-      'kind': 'pass',
-      'key': key,
-      'rung': rung,
-      if (failures.isNotEmpty) 'last_failure': failures.last.summary,
-    });
+    ledger.record(
+      LedgerRow.pass(
+        key: key,
+        rung: rung,
+        lastFailure: failures.isEmpty ? null : failures.last.summary,
+      ),
+    );
     return LadderResult(rung);
   }
 
@@ -3143,7 +3144,7 @@ class ChainRun {
     required String brief,
     List<String> inlined = const [],
   }) async {
-    final record = InProgress.load(paths.inProgress);
+    final record = InProgress.load(paths.inProgress, files: ws.files);
     final interrupted =
         record != null && record.key == key && record.role == role.name;
     final resume = interrupted && _warm(record);
@@ -3168,7 +3169,7 @@ class ChainRun {
         ? _freshSession(launch, 'when the previous run ended')
         : launch;
     final o = await runAgent(spec, key: key, rung: 0, attempt: 1);
-    InProgress.clear(paths.inProgress);
+    InProgress.clear(paths.inProgress, files: ws.files);
     if (o.structured == null) {
       throw Halt(
         key,
@@ -3286,47 +3287,51 @@ class ChainRun {
       );
       // Before the run, so a kill still leaves what it spent to be counted.
       final launchId = uuid();
-      ledger.append({
-        'kind': 'launch',
-        'key': key,
-        'role': spec.role,
-        'rung': rung,
-        'attempt': attempt,
-        'model': spec.model,
-        'effort': spec.effort,
-        'session': current.sessionId,
-        'launch': launchId,
-      });
+      ledger.record(
+        LedgerRow.launch(
+          key: key,
+          role: spec.role,
+          rung: rung,
+          attempt: attempt,
+          model: spec.model,
+          effort: spec.effort,
+          session: current.sessionId,
+          launch: launchId,
+        ),
+      );
       final o = await runner.run(current).orThrow();
-      ledger.append({
-        'kind': 'agent',
-        'launch': launchId,
-        'key': key,
-        'role': spec.role,
-        'rung': rung,
-        'attempt': attempt,
-        'model': spec.model,
-        'effort': spec.effort,
-        'session': o.sessionId,
-        'subtype': o.subtype,
-        'status': o.status,
-        'turns': o.turns,
-        'duration_ms': o.durationMs,
-        'usage': o.usage.toJson(),
-        'cost_usd': o.costUsd,
-        'calls': o.calls,
-        'context': {'first': o.firstContext, 'peak': o.peakContext},
-        if (o.tools.isNotEmpty) 'tools': o.tools,
-        if (o.denials.isNotEmpty) 'denials': o.denials.take(10).toList(),
-      });
+      ledger.record(
+        LedgerRow.agent(
+          launch: launchId,
+          key: key,
+          role: spec.role,
+          rung: rung,
+          attempt: attempt,
+          model: spec.model,
+          effort: spec.effort,
+          session: o.sessionId,
+          subtype: o.subtype,
+          status: o.status,
+          turns: o.turns,
+          durationMs: o.durationMs,
+          usage: o.usage,
+          costUsd: o.costUsd,
+          calls: o.calls,
+          firstContext: o.firstContext,
+          peakContext: o.peakContext,
+          tools: o.tools,
+          denials: o.denials.take(10).toList(),
+        ),
+      );
       if (o.subtype == 'timeout') {
-        ledger.append({
-          'kind': 'watchdog',
-          'key': key,
-          'role': spec.role,
-          'limit': o.watchdog ?? '',
-          'session': o.sessionId,
-        });
+        ledger.record(
+          LedgerRow.watchdog(
+            key: key,
+            role: spec.role,
+            limit: o.watchdog ?? '',
+            session: o.sessionId,
+          ),
+        );
       }
       await _requireProtected(key, step: spec.env['AGENT_STEP'] ?? key);
       log(
@@ -3360,7 +3365,7 @@ class ChainRun {
         log(
           '  ⏸ usage limit — sleeping until ${clock.now().add(wait).toLocal()}',
         );
-        ledger.append({'kind': 'sleep', 'key': key, 'seconds': wait.inSeconds});
+        ledger.record(LedgerRow.sleep(key: key, seconds: wait.inSeconds));
         await _sleep(wait, key: key);
         // The prompt cache is long gone: resuming would pay for the whole
         // conversation again. A fresh session starts from the brief.
@@ -3459,7 +3464,7 @@ class ChainRun {
       model: spec.model,
       effort: spec.effort,
       savedAt: clock.now(),
-    ).save(paths.inProgress);
+    ).save(paths.inProgress, files: ws.files);
   }
 
   /// A sleep the status file explains, so nobody takes it for a hang.
@@ -3494,7 +3499,7 @@ class ChainRun {
   }
 
   void _checkBudget(String key) {
-    final budget = tokenBudget(historyPath);
+    final budget = tokenBudget(historyPath, files: ws.files);
     if (budget == null) return;
     final used = ledger.usage.total;
     if (used > budget) {
@@ -3511,11 +3516,16 @@ class ChainRun {
 
   /// [budgetFactor] × the median of finished chains' totals; none until two
   /// exist.
-  static int? tokenBudget(String historyPath) {
-    final f = File(historyPath);
-    if (!f.existsSync()) return null;
+  static int? tokenBudget(
+    String historyPath, {
+    FileStore files = const IoFileStore(),
+  }) {
+    if (!files.exists(historyPath)) return null;
     final totals = <int>[];
-    for (final l in f.readAsLinesSync()) {
+    final lines = const LineSplitter().convert(
+      files.read(historyPath).orThrow(),
+    );
+    for (final l in lines) {
       if (l.trim().isEmpty) continue;
       try {
         totals.add(
@@ -3577,7 +3587,7 @@ class ChainRun {
     if (o == null || o.key != key) return null;
     _override = null;
     _overrideReason = o.reason;
-    ledger.append({'kind': 'override', 'key': key, 'reason': o.reason});
+    ledger.record(LedgerRow.override(key: key, reason: o.reason));
     log('    gate ${args.first}: overridden by a human — ${o.reason}');
     _key = key;
     return GateOutcome(0, {
@@ -3622,18 +3632,20 @@ class ChainRun {
         );
       }
     }
-    ledger.append({
-      'kind': 'gate',
-      'gate': args.join(' '),
-      if (key.isNotEmpty) 'key': key,
-      'ok': g.ok,
-      'exit': g.exitCode,
-      'summary': g.summary,
-      'seconds': clock.now().difference(started).inSeconds,
-      if (g.json['packages_run'] is int) 'packages_run': g.json['packages_run'],
-      if (g.json['cached'] is List)
-        'packages_cached': (g.json['cached']! as List).length,
-    });
+    final packagesRun = g.json['packages_run'];
+    final cached = g.json['cached'];
+    ledger.record(
+      LedgerRow.gate(
+        gate: args.join(' '),
+        key: key,
+        ok: g.ok,
+        exit: g.exitCode,
+        summary: g.summary,
+        seconds: clock.now().difference(started).inSeconds,
+        packagesRun: packagesRun is int ? packagesRun : null,
+        packagesCached: cached is List ? cached.length : null,
+      ),
+    );
     log('    gate ${args.first}: ${g.ok ? '✔' : '✘'} ${g.summary}');
     if (!g.ok) g.evidence = _evidence(g);
     return g;
@@ -3644,8 +3656,8 @@ class ChainRun {
   /// ledger, re-runs may skip the packages that passed on the same inputs.
   List<String> _cacheFlag(List<String> args) {
     if (args.first != 'chain-gate') return const [];
-    final ran = ledger.read().any(
-      (r) => r['kind'] == 'gate' && '${r['gate']}'.startsWith('chain-gate '),
+    final ran = ledger.rows().any(
+      (r) => r is GateRow && r.gate.startsWith('chain-gate '),
     );
     return ran ? const [] : const ['--no-cache'];
   }
@@ -3668,13 +3680,13 @@ class ChainRun {
     final started = clock.now();
     final g = await gates.run([...args, ..._cacheFlag(args)]);
     if (g.timedOut) {
-      ledger.append({
-        'kind': 'watchdog',
-        'key': key,
-        'limit': 'gate',
-        'gate': args.join(' '),
-        'seconds': clock.now().difference(started).inSeconds,
-      });
+      ledger.record(
+        LedgerRow.gateWatchdog(
+          key: key,
+          gate: args.join(' '),
+          seconds: clock.now().difference(started).inSeconds,
+        ),
+      );
     }
     await _requireProtected(where);
     return g;
@@ -3703,7 +3715,7 @@ class ChainRun {
     session: '',
     model: '',
     effort: '',
-  ).save(paths.inProgress);
+  ).save(paths.inProgress, files: ws.files);
 
   Future<String> commitPhase({
     required String subject,
@@ -3736,7 +3748,7 @@ class ChainRun {
       scope: scope,
     );
     _overrideReason = null;
-    InProgress.clear(paths.inProgress);
+    InProgress.clear(paths.inProgress, files: ws.files);
     await refreshCommits();
     await repo.push(branch);
     return sha;
@@ -3766,12 +3778,16 @@ class ChainRun {
 
   /// The saved review of [stage], or null: a damaged file is set aside and
   /// that review runs again.
-  ReviewState? _reviewState(String stage) =>
-      readJson(paths.review(tag, stage), ReviewState.fromJson, log: log);
+  ReviewState? _reviewState(String stage) => readJson(
+    paths.review(tag, stage),
+    ReviewState.fromJson,
+    log: log,
+    files: ws.files,
+  );
 
   /// Every chain's disputes, as one file keeps them.
   Map<String, Object?> _allDisputes() =>
-      readJson(paths.disputes, (j) => j, log: log) ?? {};
+      readJson(paths.disputes, (j) => j, log: log, files: ws.files) ?? {};
 
   Map<String, Object?> _disputes() =>
       ((_allDisputes()[tag] as Map?) ?? {}).cast<String, Object?>();
@@ -3779,7 +3795,7 @@ class ChainRun {
   void _saveDisputes(Map<String, Object?> chainDisputes) {
     final all = _allDisputes();
     all[tag] = chainDisputes;
-    writeAtomic(paths.disputes, jsonEncode(all));
+    writeAtomic(paths.disputes, jsonEncode(all), files: ws.files);
   }
 
   // ---------------------------------------------------------------- PR body
@@ -3803,7 +3819,7 @@ class ChainRun {
         stack: stackLine,
         lessons: lessonsAdded,
         goldens: await goldenLinks(),
-        bench: readJson(paths.bench(tag), (j) => j, log: log),
+        bench: readJson(paths.bench(tag), (j) => j, log: log, files: ws.files),
         started: _started,
         now: clock.now(),
       );
@@ -3821,7 +3837,7 @@ class ChainRun {
     final ready = status == 'ready for review';
     final overridden =
         commits.any((c) => c.trailers.containsKey('Override')) ||
-        ledger.read().any((r) => r['kind'] == 'override');
+        ledger.rows().any((r) => r is OverrideRow);
     final deferred = [
       for (final stage in ['spec', 'quality']) ?_reviewState(stage),
     ].any((r) => r.deferred.isNotEmpty);
@@ -3866,8 +3882,7 @@ class ChainRun {
             }
           });
     if (shown && tracked) {
-      final flag = File(paths.needsSync);
-      if (flag.existsSync()) flag.deleteSync();
+      if (ws.files.exists(paths.needsSync)) ws.files.delete(paths.needsSync);
     }
   }
 
@@ -3883,7 +3898,7 @@ class ChainRun {
     } on FormatException catch (e) {
       log('  (could not update $what: ${e.message})');
     }
-    writeAtomic(paths.needsSync, '');
+    writeAtomic(paths.needsSync, '', files: ws.files);
     return false;
   }
 }

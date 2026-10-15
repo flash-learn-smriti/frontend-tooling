@@ -1,6 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 /// A gate's verdict. [data] is printed (keep it small — an agent relays it);
@@ -45,12 +47,20 @@ class GateError implements Exception {
 
 /// Writes the full result to `.agent/runs/<topic>/<name>.json` and returns the
 /// relative path.
-String writeReport(String root, String topic, String name, GateResult r) {
+String writeReport(
+  String root,
+  String topic,
+  String name,
+  GateResult r, {
+  FileStore files = const IoFileStore(),
+}) {
   final rel = p.posix.join('.agent', 'runs', topic, '$name.json');
-  final file = File(p.join(root, rel))..parent.createSync(recursive: true);
-  file.writeAsStringSync(
-    const JsonEncoder.withIndent('  ')
-        .convert({...r.toJson(), 'details': r.details}),
-  );
+  files
+      .write(
+        p.join(root, rel),
+        const JsonEncoder.withIndent('  ')
+            .convert({...r.toJson(), 'details': r.details}),
+      )
+      .orThrow();
   return rel;
 }

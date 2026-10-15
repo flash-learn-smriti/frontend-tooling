@@ -1,19 +1,26 @@
 import 'dart:convert';
 
 import '../config.dart';
+import '../core/failure_bridge.dart';
 import '../dart_source.dart' show isGenerated;
 import '../orchestrator/briefs.dart'
     show briefTokens, markdownSection, testWriterBriefTokens;
 import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import '../workspace/data/repositories/config_repository.dart';
 
 final _commitSubject = RegExp(
   r'^(feat|fix|refactor|test|docs|chore|perf|style|build)(\([a-z0-9_,-]+\))?!?: \S.*$',
 );
 
 /// Every problem that would stop the workflow from running [plan] mechanically.
-List<String> planIssues(Workspace ws, Plan plan, {Budgets? budgets}) {
+List<String> planIssues(
+  Workspace ws,
+  Plan plan, {
+  Budgets? budgets,
+  ConfigRepository? config,
+}) {
   final issues = [...plan.issues];
   if (plan.chains.isEmpty) issues.add('${plan.dir}: no chains');
   if (plan.format < 2 && ws.exists('${plan.dir}/plan.md')) {
@@ -23,11 +30,8 @@ List<String> planIssues(Workspace ws, Plan plan, {Budgets? budgets}) {
   }
   issues.addAll(runnerIssues(plan));
   issues.addAll(identifierIssues(ws, plan));
-  try {
-    ForbidRule.load(ws);
-  } on GateError catch (e) {
-    issues.add(e.message);
-  }
+  config ??= planConfig(ws);
+  config.forbidGlobal().match((f) => issues.add(f.message), (_) {});
 
   for (final (i, chain) in plan.chains.indexed) {
     if (chain.number != i + 1) {
@@ -38,7 +42,9 @@ List<String> planIssues(Workspace ws, Plan plan, {Budgets? budgets}) {
       final expected = '${chain.tag}-${(j + 1).toString().padLeft(2, '0')}';
       issues.addAll(stepIssues(ws, plan, step, expectedId: expected));
       if (!step.isHuman && step.fields.isNotEmpty) {
-        issues.addAll(sizeIssues(ws, plan, step, budgets ?? Budgets.load(ws)));
+        issues.addAll(
+          sizeIssues(ws, plan, step, budgets ?? config.budgets().orThrow()),
+        );
       }
     }
   }
@@ -485,9 +491,19 @@ String snakeCase(String identifier) => identifier
     .replaceAll(RegExp(r'(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])'), '_')
     .toLowerCase();
 
+/// The workspace's `tool/agentctl/config.yaml`.
+ConfigRepository planConfig(Workspace ws) =>
+    ConfigRepository(ws.abs('tool/agentctl/config.yaml'), files: ws.files);
+
 GateResult planCheck(Workspace ws, String topic) {
   final plan = Plan.load(ws, topic);
-  final issues = planIssues(ws, plan, budgets: Budgets.load(ws));
+  final config = planConfig(ws);
+  final issues = planIssues(
+    ws,
+    plan,
+    budgets: config.budgets().orThrow(),
+    config: config,
+  );
   final steps = plan.chains.fold(0, (n, c) => n + c.steps.length);
   return GateResult(
     'plan-check',

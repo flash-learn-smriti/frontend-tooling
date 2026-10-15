@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:fpdart/fpdart.dart';
 
+import '../chain/domain/entities/ledger_row.dart';
 import '../core/failure.dart';
 import '../result.dart';
 import '../workspace/data/system_clock.dart';
@@ -121,7 +122,7 @@ class InfraRetry {
 
   /// Gets `{kind: retry, what, attempts, seconds}` for a call that needed
   /// a retry.
-  final void Function(Map<String, Object?> record)? record;
+  final void Function(LedgerRow row)? record;
 
   /// Tries a display write gets (W63): it never holds a run up.
   static const displayAttempts = 2;
@@ -149,12 +150,13 @@ class InfraRetry {
     budget: budget,
     maxAttempts: inDisplay ? displayAttempts : null,
     log: log,
-    onRetried: (attempts, waited) => record?.call({
-      'kind': 'retry',
-      'what': what,
-      'attempts': attempts,
-      'seconds': waited.inSeconds,
-    }),
+    onRetried: (attempts, waited) => record?.call(
+      LedgerRow.retry(
+        what: what,
+        attempts: attempts,
+        seconds: waited.inSeconds,
+      ),
+    ),
   );
 
   /// [op] again after a transient Left, with [run]'s delays, budget, display

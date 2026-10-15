@@ -1,6 +1,8 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
@@ -87,13 +89,13 @@ Future<String> inputHash(
       if (f.isNotEmpty &&
           !isGateIgnored(f) &&
           !f.contains('.dart_tool/') &&
-          ws.exists(f))
+          ws.files.exists(ws.abs(f)))
         f,
   }.toList()..sort();
   final lines = StringBuffer();
   for (final f in files) {
     final hash = memo[f] ??= sha256
-        .convert(File(ws.abs(f)).readAsBytesSync())
+        .convert(ws.files.readBytes(ws.abs(f)).orThrow())
         .toString();
     lines.write('$f\x00$hash\n');
   }
@@ -125,7 +127,7 @@ class CacheEntry {
 /// A file that is missing or damaged is an empty cache: the worst it costs is
 /// a full run.
 class GateCache {
-  GateCache(this.dir, this.chain) {
+  GateCache(this.dir, this.chain, {this.files = const IoFileStore()}) {
     if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(chain)) {
       throw GateError('cache: "$chain" is not a chain tag');
     }
@@ -133,12 +135,13 @@ class GateCache {
 
   final String dir;
   final String chain;
+  final FileStore files;
 
   String get _file => p.join(dir, '$chain.json');
 
   Map<String, CacheEntry> load() {
     try {
-      final json = jsonDecode(File(_file).readAsStringSync());
+      final json = jsonDecode(files.read(_file).getOrElse((_) => ''));
       return {
         for (final MapEntry(:key, :value) in (json as Map).entries)
           '$key': CacheEntry(
@@ -155,6 +158,7 @@ class GateCache {
   void save(Map<String, CacheEntry> entries) => writeAtomic(
     _file,
     jsonEncode({for (final e in entries.entries) e.key: e.value.toJson()}),
+    files: files,
   );
 
   /// The saved report of [entry]; null when it has none, or the file is gone
@@ -164,15 +168,14 @@ class GateCache {
     if (rel == null) return null;
     final path = p.normalize(p.join(dir, rel));
     if (!p.isWithin(dir, path)) return null;
-    final file = File(path);
-    return file.existsSync() ? file.readAsStringSync() : null;
+    if (!files.exists(path)) return null;
+    return files.read(path).toNullable();
   }
 
   /// Saves [lcov] for [packageDir]; returns the path to record in its entry.
   String storeLcov(String packageDir, String lcov) {
     final rel = p.join(chain, '${packageDir.replaceAll('/', '_')}.lcov');
-    final file = File(p.join(dir, rel))..parent.createSync(recursive: true);
-    file.writeAsStringSync(lcov);
+    files.write(p.join(dir, rel), lcov).orThrow();
     return rel;
   }
 }

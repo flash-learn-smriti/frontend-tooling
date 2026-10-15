@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/github/data/repositories/github_repository.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
@@ -518,7 +519,7 @@ void main() {
               slept.add(d);
               clock = clock.add(d);
             }),
-            record: records.add,
+            record: (row) => records.add(row.toJson()),
           ),
         ),
       );

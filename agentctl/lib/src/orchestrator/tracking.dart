@@ -9,6 +9,8 @@ import '../milestone.dart' show daysFor, sizeFor;
 import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import '../workspace/data/system_clock.dart';
+import '../workspace/domain/clock.dart';
 import 'board.dart';
 import 'feature.dart' show RepoFor, createChainIssue;
 import 'github.dart';
@@ -216,10 +218,11 @@ Future<(List<ChainSlot>?, String?)> chainFields(
   Board? board,
   Plan plan,
   int feature,
-  AgentctlConfig? config,
-) async {
+  AgentctlConfig? config, {
+  Clock clock = const SystemClock(),
+}) async {
   if (board == null || config == null) return (null, null);
-  final today = DateTime.now();
+  final today = clock.now();
   final start =
       await board.startDate(feature).orThrow() ??
       DateTime.utc(today.year, today.month, today.day);

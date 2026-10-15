@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform, stderr, stdout;
 
 import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
@@ -16,10 +16,13 @@ import '../result.dart';
 import '../shell.dart';
 import '../spec.dart' show selfHostingAtHead;
 import '../workspace.dart';
+import '../workspace/data/io_file_store.dart';
 import '../workspace/data/io_process_control.dart';
+import '../workspace/data/repositories/config_repository.dart';
 import '../workspace/data/repositories/git_repository.dart';
 import '../workspace/data/system_clock.dart';
 import '../workspace/domain/clock.dart';
+import '../workspace/domain/file_store.dart';
 import '../workspace/domain/process_control.dart';
 import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'agent_settings.dart';
@@ -101,7 +104,7 @@ Future<void> requireTools(Workspace ws) async {
       '${missing.contains('gh') ? '\n  gh: install it (e.g. `mise use -g gh`), then `gh auth login`' : ''}',
     );
   }
-  final off = toolsOffSandboxPath((path) => File(path).existsSync());
+  final off = toolsOffSandboxPath(ws.files.exists);
   if (off.isNotEmpty) {
     throw GateError(
       'not installed system-wide: ${off.join(', ')}. The sandboxes hide '
@@ -143,14 +146,14 @@ const minBubblewrap = '0.11';
 /// rewrote later can't redirect the orchestrator's git. A `.git` file whose
 /// target lies inside the worktree is refused: agents could have written it.
 Workspace pinGitDir(Workspace ws) {
-  final root = Directory(ws.root).resolveSymbolicLinksSync();
-  final dotGit = File(p.join(root, '.git'));
-  final dir = gitDirOf(root);
-  if (dir == null) throw GateError('${dotGit.path} leads to no git dir');
-  if (FileSystemEntity.isFileSync(dotGit.path) &&
+  final root = ws.files.resolveLinks(ws.root).orThrow();
+  final dotGit = p.join(root, '.git');
+  final dir = gitDirOf(root, files: ws.files);
+  if (dir == null) throw GateError('$dotGit leads to no git dir');
+  if (ws.files.type(dotGit) == EntryType.file &&
       (dir == root || p.isWithin(root, dir))) {
     throw GateError(
-      '${dotGit.path} points inside the worktree ($dir); a worktree\'s git '
+      '$dotGit points inside the worktree ($dir); a worktree\'s git '
       'dir lives in the main checkout\'s',
     );
   }
@@ -178,9 +181,9 @@ Future<void> snapshotTooling(
   TrustedRoot? root,
 }) async {
   final trusted = root != null && root.ref != null;
-  final dir = Directory(paths.toolingDir);
-  if (dir.existsSync()) dir.deleteSync(recursive: true);
-  dir.createSync(recursive: true);
+  final dir = paths.toolingDir;
+  ws.files.delete(dir, recursive: true).orThrow();
+  ws.files.createDir(dir).orThrow();
   final written = <String>[];
   for (final rel in [
     'tool/agentctl/sandbox/run.sh',
@@ -194,8 +197,8 @@ Future<void> snapshotTooling(
       if (!r.ok) throw GateError('git show HEAD:$rel failed: ${r.stderr}');
       text = r.stdout;
     }
-    final path = p.join(dir.path, p.basename(rel));
-    writeAtomic(path, text);
+    final path = p.join(dir, p.basename(rel));
+    writeAtomic(path, text, files: ws.files);
     written.add(path);
   }
   final r = await ws.shell.run('chmod', ['0755', ...written]);
@@ -206,6 +209,7 @@ Future<void> snapshotTooling(
     writeAtomic(
       p.join(paths.binDir, 'config.yaml'),
       root.read('tool/agentctl/config.yaml'),
+      files: ws.files,
     );
   }
 }
@@ -224,23 +228,24 @@ Future<void> compileAgentctl(
     return;
   }
   final sources = [
-    for (final e in Directory(
-      ws.abs('tool/agentctl/lib'),
-    ).listSync(recursive: true))
-      if (e is File && e.path.endsWith('.dart')) e,
-    File(ws.abs('tool/agentctl/bin/agentctl.dart')),
-  ]..sort((a, b) => a.path.compareTo(b.path));
+    for (final e
+        in ws.files
+            .list(ws.abs('tool/agentctl/lib'), recursive: true)
+            .orThrow())
+      if (e.type == EntryType.file && e.path.endsWith('.dart')) e.path,
+    ws.abs('tool/agentctl/bin/agentctl.dart'),
+  ]..sort();
   var h = 0x811c9dc5;
   for (final f in sources) {
-    for (final b in f.readAsBytesSync()) {
+    for (final b in ws.files.readBytes(f).orThrow()) {
       h = ((h ^ b) * 0x01000193) & 0xffffffff;
     }
   }
   final hash = h.toRadixString(16);
-  final stamp = File('${paths.agentctlBin}.stamp');
-  if (File(paths.agentctlBin).existsSync() &&
-      stamp.existsSync() &&
-      stamp.readAsStringSync() == hash) {
+  final stamp = '${paths.agentctlBin}.stamp';
+  if (ws.files.exists(paths.agentctlBin) &&
+      ws.files.exists(stamp) &&
+      ws.files.read(stamp).getOrElse((_) => '') == hash) {
     return;
   }
   stdout.writeln('… compiling agentctl for the gate sandbox');
@@ -252,7 +257,7 @@ Future<void> compileAgentctl(
     paths.agentctlBin,
   ]);
   if (!r.ok) throw GateError('dart compile exe failed:\n${r.output}');
-  writeAtomic(stamp.path, hash);
+  writeAtomic(stamp, hash, files: ws.files);
 }
 
 Future<void> _compileTrusted(
@@ -261,20 +266,21 @@ Future<void> _compileTrusted(
   TrustedRoot root,
   String ref,
 ) async {
-  final stamp = File('${paths.agentctlBin}.stamp');
+  final stamp = '${paths.agentctlBin}.stamp';
   final mark = 'trusted:$ref';
-  if (File(paths.agentctlBin).existsSync() &&
-      stamp.existsSync() &&
-      stamp.readAsStringSync() == mark) {
+  final files = ws.files;
+  if (files.exists(paths.agentctlBin) &&
+      files.exists(stamp) &&
+      files.read(stamp).getOrElse((_) => '') == mark) {
     return;
   }
-  final launcherSha = File('${paths.trustedBin}.sha');
-  if (File(paths.trustedBin).existsSync() &&
-      launcherSha.existsSync() &&
-      launcherSha.readAsStringSync().trim() == ref) {
+  final launcherSha = '${paths.trustedBin}.sha';
+  if (files.exists(paths.trustedBin) &&
+      files.exists(launcherSha) &&
+      files.read(launcherSha).getOrElse((_) => '').trim() == ref) {
     final tmp = '${paths.agentctlBin}.tmp';
-    File(paths.trustedBin).copySync(tmp);
-    File(tmp).renameSync(paths.agentctlBin);
+    files.copy(paths.trustedBin, tmp).orThrow();
+    files.rename(tmp, paths.agentctlBin).orThrow();
   } else {
     stdout.writeln('… compiling agentctl from the trusted root');
     final r = await ws.shell.run('dart', [
@@ -286,7 +292,7 @@ Future<void> _compileTrusted(
     ], cwd: root.dir);
     if (!r.ok) throw GateError('dart compile exe failed:\n${r.output}');
   }
-  writeAtomic(stamp.path, mark);
+  writeAtomic(stamp, mark, files: files);
 }
 
 Future<SandboxLayout> sandboxLayout(
@@ -297,25 +303,28 @@ Future<SandboxLayout> sandboxLayout(
   final common = (await ws.git(['rev-parse', '--git-common-dir'])).stdout
       .trim();
   final uid = await control.userId().orThrow();
-  final tmp = Directory('/tmp');
-  final tmpNames = tmp.existsSync()
-      ? [for (final e in tmp.listSync()) p.basename(e.path)]
+  final tmpNames = ws.files.exists('/tmp')
+      ? [
+          for (final e in ws.files.list('/tmp').getOrElse((_) => []))
+            p.basename(e.path),
+        ]
       : <String>[];
-  final sysctl = File('/proc/sys/kernel/apparmor_restrict_unprivileged_userns');
+  final sysctl = ws.files.read(
+    '/proc/sys/kernel/apparmor_restrict_unprivileged_userns',
+  );
   return SandboxLayout(
     worktree: ws.root,
-    gitCommonDir: Directory(p.isAbsolute(common) ? common : ws.abs(common))
-        .resolveSymbolicLinksSync(),
+    gitCommonDir: ws.files
+        .resolveLinks(p.isAbsolute(common) ? common : ws.abs(common))
+        .orThrow(),
     sdk: sdk,
     home: Platform.environment['HOME']!,
     hostSockets: [
       for (final path in hostSocketCandidates(uid, tmpNames))
-        if (FileSystemEntity.typeSync(path, followLinks: false) !=
-            FileSystemEntityType.notFound)
-          path,
+        if (ws.files.type(path, followLinks: false) != EntryType.notFound) path,
     ],
     allowAllUnixSockets: needsUnixSocketWorkaround(
-      sysctl.existsSync() ? sysctl.readAsStringSync() : null,
+      sysctl.fold((_) => null, (v) => v),
       nestedUsernsBlocked: await control.nestedUsernsBlocked(),
     ),
     sdkEntries: listSdkEntries(sdk),
@@ -327,6 +336,7 @@ Future<SandboxLayout> sandboxLayout(
 void writeSettings(
   StatePaths paths,
   SandboxLayout layout, {
+  FileStore files = const IoFileStore(),
   bool selfHosting = false,
 }) {
   for (final r in roles.values) {
@@ -340,6 +350,7 @@ void writeSettings(
           selfHosting: selfHosting,
         ),
       ),
+      files: files,
     );
   }
 }
@@ -353,11 +364,17 @@ typedef RunConfig = ({
 
 /// The `config.yaml` loads of a chain run, read through [root]: under self
 /// hosting nothing an agent wrote in it steers the run.
-RunConfig loadRunConfig(Workspace ws, TrustedRoot root) => (
-  board: AgentctlConfig.load(ws, read: root.read),
-  budgets: Budgets.load(ws, read: root.read),
-  ladder: LadderConfig.load(ws, read: root.read),
-);
+RunConfig loadRunConfig(Workspace ws, TrustedRoot root) {
+  final config = ConfigRepository(
+    p.join(root.dir, 'tool/agentctl/config.yaml'),
+    files: ws.files,
+  );
+  return (
+    board: config.board().orThrow(),
+    budgets: config.budgets().orThrow(),
+    ladder: config.ladder().orThrow(),
+  );
+}
 
 /// The root a command about [topic] reads agentctl's own files from: the
 /// worktree, or under self hosting the launcher's trusted root. [env] is for
@@ -473,7 +490,12 @@ Future<int> _runChain(
   await requireSdkUnchanged(ws.shell, sdk);
   await requireGateSandbox(ws, sdk, launcher);
   await compileAgentctl(ws, paths, root: root);
-  writeSettings(paths, await sandboxLayout(ws, sdk), selfHosting: selfHosting);
+  writeSettings(
+    paths,
+    await sandboxLayout(ws, sdk),
+    files: ws.files,
+    selfHosting: selfHosting,
+  );
 
   final common = commonEnv(
     topic: topic,
@@ -487,20 +509,27 @@ Future<int> _runChain(
   final (board: config, :budgets, :ladder) = loadRunConfig(ws, root);
   // Everything sent to GitHub passes this; Repo.commit scans with the same set.
   final secrets = SecretSet.load(ws);
+  final getIt = GetIt.instance;
+  configureDependencies(getIt);
+  final clock = getIt<Clock>();
   final status = StatusFile(
     paths.status,
-    onWrite: () => InProgress.refresh(paths.inProgress, DateTime.now()),
+    clock: clock,
+    onWrite: () => InProgress.refresh(
+      paths.inProgress,
+      clock.now(),
+      files: ws.files,
+      clock: clock,
+    ),
   );
   final tag = chain.toString().padLeft(2, '0');
-  final ledger = Ledger(paths.ledger(tag));
+  final ledger = Ledger(paths.ledger(tag), files: ws.files, clock: clock);
   // gh retries an outage the same way ChainRun's git and pub get do.
   final retry = InfraRetry(
     budget: budgets.infraRetry,
     log: stdout.writeln,
-    record: ledger.append,
+    record: ledger.record,
   );
-  final getIt = GetIt.instance;
-  configureDependencies(getIt);
   return withRunScope(
     getIt,
     ws: ws,
@@ -526,7 +555,7 @@ Future<int> _runChain(
           git: getIt<GitRepositoryInterface>(),
           secrets: secrets,
           log: stdout.writeln,
-          record: ledger.append,
+          record: ledger.record,
           read: root.read,
         ),
         ledger: ledger,
@@ -540,6 +569,7 @@ Future<int> _runChain(
           transcriptPath: paths.log,
           clock: const SystemClock(),
           control: const IoProcessControl(SystemClock()),
+          files: ws.files,
           log: stdout.writeln,
           idleLimit: budgets.agentIdle,
           maxLimit: budgets.agentMax,

@@ -1,9 +1,10 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import '../core/failure_bridge.dart';
 import '../result.dart';
 import '../workspace.dart';
 
@@ -90,22 +91,23 @@ Future<GateResult> docsCheck(Workspace ws) async {
 /// Vault-relative files, hidden folders skipped; unknown top-level folders
 /// are reported.
 List<String> _vaultFiles(Workspace ws, List<String> issues) {
-  final root = Directory(ws.abs(vaultRoot));
-  if (!root.existsSync()) return const [];
+  final root = ws.abs(vaultRoot);
+  if (ws.files.type(root) != EntryType.directory) return const [];
   final out = <String>[];
-  for (final e in root.listSync()) {
+  for (final e in ws.files.list(root).orThrow()) {
     final name = p.basename(e.path);
     if (name.startsWith('.')) continue;
-    if (e is File) {
+    if (e.type == EntryType.file) {
       out.add('$vaultRoot/$name');
-    } else if (e is Directory) {
+    } else if (e.type == EntryType.directory) {
       if (!_topFolders.contains(name)) {
         issues.add(
           '$vaultRoot/$name: unknown top-level folder '
           '(allowed: ${(_topFolders.toList()..sort()).join(', ')})',
         );
       }
-      for (final f in e.listSync(recursive: true).whereType<File>()) {
+      for (final f in ws.files.list(e.path, recursive: true).orThrow()) {
+        if (f.type != EntryType.file) continue;
         final rel = p.posix.joinAll(p.split(p.relative(f.path, from: ws.root)));
         if (!p.split(rel).any((s) => s.startsWith('.'))) out.add(rel);
       }

@@ -1,3 +1,4 @@
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:test/test.dart';
@@ -226,7 +227,7 @@ void main() {
       final records = <Map<String, Object?>>[];
       final retry = InfraRetry(
         clock: FunctionClock(clock.now, clock.sleep),
-        record: records.add,
+        record: (row) => records.add(row.toJson()),
       );
       var calls = 0;
       final got = await retry.run('gh pr view', () async {

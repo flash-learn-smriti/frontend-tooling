@@ -1,9 +1,12 @@
 import 'dart:io';
 
 import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 const _yaml = '''
@@ -14,6 +17,9 @@ board:
   statuses: {backlog: Backlog, draft: Draft, ready: Ready, in_progress: In progress, in_review: In review, done: Done}
 steps_per_day: 10
 ''';
+
+ConfigRepository _repo(String root) =>
+    ConfigRepository(p.join(root, 'tool/agentctl/config.yaml'));
 
 void main() {
   late Directory dir;
@@ -28,7 +34,7 @@ void main() {
 
   test('loads the Smriti board and steps_per_day from config.yaml', () {
     writeConfig(_yaml);
-    final config = AgentctlConfig.load(ws)!;
+    final config = _repo(ws.root).board().orThrow()!;
     expect(config.stepsPerDay, 10);
     expect(config.board.owner, 'Shakleen');
     expect(config.board.number, 8);
@@ -45,13 +51,13 @@ void main() {
   });
 
   test('returns null when config.yaml is missing', () {
-    expect(AgentctlConfig.load(ws), isNull);
+    expect(_repo(ws.root).board().orThrow(), isNull);
   });
 
   test('fails naming a missing key', () {
     writeConfig(_yaml.replaceAll('steps_per_day: 10', ''));
     expect(
-      () => AgentctlConfig.load(ws),
+      () => _repo(ws.root).board().orThrow(),
       throwsA(
         isA<GateError>().having(
           (e) => e.message,
@@ -63,7 +69,7 @@ void main() {
 
     writeConfig(_yaml.replaceAll('draft: Draft, ', ''));
     expect(
-      () => AgentctlConfig.load(ws),
+      () => _repo(ws.root).board().orThrow(),
       throwsA(
         isA<GateError>().having(
           (e) => e.message,
@@ -76,7 +82,7 @@ void main() {
 
   test('maps in_progress and in_review to their option names', () {
     writeConfig(_yaml);
-    final statuses = AgentctlConfig.load(ws)!.board.statuses;
+    final statuses = _repo(ws.root).board().orThrow()!.board.statuses;
     expect(statuses[BoardStatus.inProgress], 'In progress');
     expect(statuses[BoardStatus.inReview], 'In review');
   });
@@ -84,15 +90,15 @@ void main() {
   group('budgets', () {
     test('default when config.yaml has no budgets block', () {
       writeConfig(_yaml);
-      final b = Budgets.load(ws);
+      final b = _repo(ws.root).budgets().orThrow();
       expect(b.runTokens, 500000);
       expect(b.maxTurns, 30);
-      expect(Budgets.load(Workspace(dir.path, const IoShell())).overruns, 2);
+      expect(_repo(dir.path).budgets().orThrow().overruns, 2);
     });
 
     test('override only the keys given', () {
       writeConfig('$_yaml\nbudgets:\n  run_tokens: 300000\n  max_turns: 20\n');
-      final b = Budgets.load(ws);
+      final b = _repo(ws.root).budgets().orThrow();
       expect(b.runTokens, 300000);
       expect(b.maxTurns, 20);
       expect(b.phaseTokens, 1500000);
@@ -100,14 +106,17 @@ void main() {
 
     test('system_prompt is append or replace', () {
       writeConfig('$_yaml\nbudgets:\n  system_prompt: replace\n');
-      expect(Budgets.load(ws).systemPrompt, 'replace');
+      expect(_repo(ws.root).budgets().orThrow().systemPrompt, 'replace');
       writeConfig('$_yaml\nbudgets:\n  system_prompt: other\n');
-      expect(() => Budgets.load(ws), throwsA(isA<GateError>()));
+      expect(
+        () => _repo(ws.root).budgets().orThrow(),
+        throwsA(isA<GateError>()),
+      );
     });
 
     test('the watchdog limits default, load and pick a limit per gate', () {
       writeConfig(_yaml);
-      final d = Budgets.load(ws);
+      final d = _repo(ws.root).budgets().orThrow();
       expect(d.agentIdleMinutes, 15);
       expect(d.agentMaxMinutes, 45);
       expect(d.stepGateMinutes, 15);
@@ -133,7 +142,7 @@ void main() {
         '$_yaml\nbudgets:\n  agent_idle_minutes: 12\n  agent_max_minutes: 30\n'
         '  step_gate_minutes: 20\n  workspace_gate_minutes: 60\n',
       );
-      final b = Budgets.load(ws);
+      final b = _repo(ws.root).budgets().orThrow();
       expect(b.agentIdleMinutes, 12);
       expect(b.agentMaxMinutes, 30);
       expect(b.gateTimeout('green'), const Duration(minutes: 20));
@@ -150,7 +159,7 @@ void main() {
         for (final bad in ['0', '-5', 'soon']) {
           writeConfig('$_yaml\nbudgets:\n  $key: $bad\n');
           expect(
-            () => Budgets.load(ws),
+            () => _repo(ws.root).budgets().orThrow(),
             throwsA(
               isA<GateError>().having(
                 (e) => e.message,
@@ -167,11 +176,11 @@ void main() {
     test('disputes_per_step defaults to 2 and is configurable', () {
       expect(const Budgets().disputesPerStep, 2);
       writeConfig('$_yaml\nbudgets:\n  disputes_per_step: 3\n');
-      expect(Budgets.load(ws).disputesPerStep, 3);
+      expect(_repo(ws.root).budgets().orThrow().disputesPerStep, 3);
       for (final bad in ['0', '-1', 'many']) {
         writeConfig('$_yaml\nbudgets:\n  disputes_per_step: $bad\n');
         expect(
-          () => Budgets.load(ws),
+          () => _repo(ws.root).budgets().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -186,11 +195,11 @@ void main() {
     test('lessons_max defaults to 8 and is configurable', () {
       expect(const Budgets().lessonsMax, 8);
       writeConfig('$_yaml\nbudgets:\n  lessons_max: 3\n');
-      expect(Budgets.load(ws).lessonsMax, 3);
+      expect(_repo(ws.root).budgets().orThrow().lessonsMax, 3);
       for (final bad in ['0', '-1', 'many']) {
         writeConfig('$_yaml\nbudgets:\n  lessons_max: $bad\n');
         expect(
-          () => Budgets.load(ws),
+          () => _repo(ws.root).budgets().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -206,11 +215,14 @@ void main() {
       expect(const Budgets().infraRetryMinutes, 30);
       expect(const Budgets().infraRetry, const Duration(minutes: 30));
       writeConfig('$_yaml\nbudgets:\n  infra_retry_minutes: 5\n');
-      expect(Budgets.load(ws).infraRetry, const Duration(minutes: 5));
+      expect(
+        _repo(ws.root).budgets().orThrow().infraRetry,
+        const Duration(minutes: 5),
+      );
       for (final bad in ['0', '-1', 'long']) {
         writeConfig('$_yaml\nbudgets:\n  infra_retry_minutes: $bad\n');
         expect(
-          () => Budgets.load(ws),
+          () => _repo(ws.root).budgets().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -227,11 +239,14 @@ void main() {
       expect(const Budgets().resumeWithinMinutes, 5);
       expect(const Budgets().resumeWithin, const Duration(minutes: 5));
       writeConfig('$_yaml\nbudgets:\n  resume_within_minutes: 10\n');
-      expect(Budgets.load(ws).resumeWithin, const Duration(minutes: 10));
+      expect(
+        _repo(ws.root).budgets().orThrow().resumeWithin,
+        const Duration(minutes: 10),
+      );
       for (final bad in ['0', '-1', 'warm']) {
         writeConfig('$_yaml\nbudgets:\n  resume_within_minutes: $bad\n');
         expect(
-          () => Budgets.load(ws),
+          () => _repo(ws.root).budgets().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -246,7 +261,10 @@ void main() {
 
     test('reject a value that is not a positive int', () {
       writeConfig('$_yaml\nbudgets:\n  run_tokens: lots\n');
-      expect(() => Budgets.load(ws), throwsA(isA<GateError>()));
+      expect(
+        () => _repo(ws.root).budgets().orThrow(),
+        throwsA(isA<GateError>()),
+      );
     });
   });
 
@@ -254,13 +272,13 @@ void main() {
     test('defaults to 3 and loads a positive int', () {
       expect(const Budgets().stuckAfter, 3);
       writeConfig(_yaml);
-      expect(Budgets.load(ws).stuckAfter, 3);
+      expect(_repo(ws.root).budgets().orThrow().stuckAfter, 3);
       writeConfig('$_yaml\nbudgets:\n  stuck_after: 5\n');
-      expect(Budgets.load(ws).stuckAfter, 5);
+      expect(_repo(ws.root).budgets().orThrow().stuckAfter, 5);
       for (final bad in ['0', '-1', 'x']) {
         writeConfig('$_yaml\nbudgets:\n  stuck_after: $bad\n');
         expect(
-          () => Budgets.load(ws),
+          () => _repo(ws.root).budgets().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -278,13 +296,13 @@ void main() {
     test('defaults to 2 and loads a positive int', () {
       expect(const Budgets().reviewMaxRung, 2);
       writeConfig(_yaml);
-      expect(Budgets.load(ws).reviewMaxRung, 2);
+      expect(_repo(ws.root).budgets().orThrow().reviewMaxRung, 2);
       writeConfig('$_yaml\nbudgets:\n  review_max_rung: 3\n');
-      expect(Budgets.load(ws).reviewMaxRung, 3);
+      expect(_repo(ws.root).budgets().orThrow().reviewMaxRung, 3);
       for (final bad in ['0', '-1', 'x']) {
         writeConfig('$_yaml\nbudgets:\n  review_max_rung: $bad\n');
         expect(
-          () => Budgets.load(ws),
+          () => _repo(ws.root).budgets().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -302,13 +320,13 @@ void main() {
     test('defaults to 8 and loads a positive int', () {
       expect(const Budgets().skepticBatch, 8);
       writeConfig(_yaml);
-      expect(Budgets.load(ws).skepticBatch, 8);
+      expect(_repo(ws.root).budgets().orThrow().skepticBatch, 8);
       writeConfig('$_yaml\nbudgets:\n  skeptic_batch: 3\n');
-      expect(Budgets.load(ws).skepticBatch, 3);
+      expect(_repo(ws.root).budgets().orThrow().skepticBatch, 3);
       for (final bad in ['0', '-1', 'x']) {
         writeConfig('$_yaml\nbudgets:\n  skeptic_batch: $bad\n');
         expect(
-          () => Budgets.load(ws),
+          () => _repo(ws.root).budgets().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -331,7 +349,10 @@ ladder:
 ''';
 
     test('defaults to today\'s five rungs from rung 1 to rung 5', () {
-      for (final l in [const LadderConfig(), LadderConfig.load(ws)]) {
+      for (final l in [
+        const LadderConfig(),
+        _repo(ws.root).ladder().orThrow(),
+      ]) {
         expect(
           [for (final r in l.rungs) '${r.number} ${r.model} ${r.effort}'],
           [
@@ -346,7 +367,7 @@ ladder:
         expect(l.maxRung('implementer'), 5);
       }
       writeConfig(_yaml);
-      expect(LadderConfig.load(ws).rungs, hasLength(5));
+      expect(_repo(ws.root).ladder().orThrow().rungs, hasLength(5));
     });
 
     test('loads the rung list and a start and top rung per role', () {
@@ -357,7 +378,7 @@ ladder:
         '  fixer: {max_rung: 2}\n'
         '  implementer: {start_rung: 2, max_rung: 3}\n',
       );
-      final l = LadderConfig.load(ws);
+      final l = _repo(ws.root).ladder().orThrow();
       expect(l.rungs.map((r) => r.number), [1, 2, 3]);
       expect(l.rungs.last.model, 'opus');
       expect(l.startRung('test-writer'), 2);
@@ -391,7 +412,7 @@ ladder:
       for (final MapEntry(key: yaml, value: named) in bad.entries) {
         writeConfig('$_yaml\n$yaml\n');
         expect(
-          () => LadderConfig.load(ws),
+          () => _repo(ws.root).ladder().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,
@@ -407,7 +428,7 @@ ladder:
     test('a role may not start or end beyond the configured rung list', () {
       writeConfig('$_yaml\n${rungs}roles: {fixer: {max_rung: 4}}\n');
       expect(
-        () => LadderConfig.load(ws),
+        () => _repo(ws.root).ladder().orThrow(),
         throwsA(
           isA<GateError>().having(
             (e) => e.message,
@@ -421,18 +442,18 @@ ladder:
 
   group('forbid_global', () {
     test('is empty when config.yaml is absent or has no list', () {
-      expect(ForbidRule.load(ws), isEmpty);
+      expect(_repo(dir.path).forbidGlobal().orThrow(), isEmpty);
       writeConfig(_yaml);
-      expect(ForbidRule.load(ws), isEmpty);
+      expect(_repo(dir.path).forbidGlobal().orThrow(), isEmpty);
       writeConfig('$_yaml\nforbid_global: []\n');
-      expect(ForbidRule.load(ws), isEmpty);
+      expect(_repo(dir.path).forbidGlobal().orThrow(), isEmpty);
     });
 
     test('loads pattern and why', () {
       writeConfig(
         '$_yaml\nforbid_global:\n  - {pattern: "any\\\\(", why: "no mocktail any"}\n',
       );
-      final rules = ForbidRule.load(ws);
+      final rules = _repo(dir.path).forbidGlobal().orThrow();
       expect(rules, hasLength(1));
       expect(rules.single.pattern, 'any\\(');
       expect(rules.single.why, 'no mocktail any');
@@ -449,7 +470,7 @@ ladder:
       ]) {
         writeConfig('$_yaml\n$bad\n');
         expect(
-          () => ForbidRule.load(ws),
+          () => _repo(dir.path).forbidGlobal().orThrow(),
           throwsA(
             isA<GateError>().having(
               (e) => e.message,

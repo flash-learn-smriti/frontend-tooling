@@ -4,8 +4,10 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../result.dart';
@@ -28,20 +30,25 @@ const sdkManifestEntries = [
 ];
 
 /// SHA-256 of every existing [sdkManifestEntries] file, by relative path.
-Future<Map<String, String>> sdkManifest(Shell shell, String sdk) async {
+Future<Map<String, String>> sdkManifest(
+  Shell shell,
+  String sdk, {
+  FileStore files = const IoFileStore(),
+}) async {
   Iterable<String> filesOf(String rel) {
     final path = p.join(sdk, rel);
-    if (FileSystemEntity.isFileSync(path)) return [rel];
-    if (!FileSystemEntity.isDirectorySync(path)) return const [];
+    final type = files.type(path);
+    if (type == EntryType.file) return [rel];
+    if (type != EntryType.directory) return const [];
     return [
-      for (final e in Directory(path).listSync(recursive: true))
-        if (e is File) p.relative(e.path, from: sdk),
+      for (final e in files.list(path, recursive: true).orThrow())
+        if (e.type == EntryType.file) p.relative(e.path, from: sdk),
     ];
   }
 
-  final files = sdkManifestEntries.expand(filesOf).toList()..sort();
-  if (files.isEmpty) return {};
-  final r = await shell.run('sha256sum', ['--', ...files], cwd: sdk);
+  final names = sdkManifestEntries.expand(filesOf).toList()..sort();
+  if (names.isEmpty) return {};
+  final r = await shell.run('sha256sum', ['--', ...names], cwd: sdk);
   if (!r.ok) {
     throw GateError('sha256sum over the Flutter SDK failed: ${r.output}');
   }
@@ -54,10 +61,10 @@ Future<Map<String, String>> sdkManifest(Shell shell, String sdk) async {
 
 /// The `frameworkVersion` the SDK reports in `bin/cache/flutter.version.json`;
 /// agents cannot write that file.
-String flutterVersionOf(String sdk) {
-  final f = File(p.join(sdk, 'bin', 'cache', 'flutter.version.json'));
+String flutterVersionOf(String sdk, {FileStore files = const IoFileStore()}) {
+  final f = p.join(sdk, 'bin', 'cache', 'flutter.version.json');
   try {
-    final v = (jsonDecode(f.readAsStringSync()) as Map)['frameworkVersion'];
+    final v = (jsonDecode(files.read(f).orThrow()) as Map)['frameworkVersion'];
     if (v is String && RegExp(r'^[\w.+-]+$').hasMatch(v)) return v;
   } on Object {
     // Fall through: an SDK that never ran has no version file yet.
@@ -71,20 +78,22 @@ Future<List<String>> verifySdk(
   Shell shell,
   String sdk, {
   String? manifestPath,
+  FileStore files = const IoFileStore(),
 }) async {
-  final file = File(
-    manifestPath ?? StatePaths.sdkManifest(flutterVersionOf(sdk)),
-  );
-  final now = await sdkManifest(shell, sdk);
-  if (!file.existsSync()) {
+  final file =
+      manifestPath ??
+      StatePaths.sdkManifest(flutterVersionOf(sdk, files: files));
+  final now = await sdkManifest(shell, sdk, files: files);
+  if (!files.exists(file)) {
     writeAtomic(
-      file.path,
+      file,
       const JsonEncoder.withIndent('  ').convert({'sdk': sdk, 'files': now}),
+      files: files,
     );
     return [];
   }
   final recorded = Map<String, Object?>.from(
-    (jsonDecode(file.readAsStringSync()) as Map)['files'] as Map,
+    (jsonDecode(files.read(file).orThrow()) as Map)['files'] as Map,
   );
   return [
     for (final rel in {...recorded.keys, ...now.keys})

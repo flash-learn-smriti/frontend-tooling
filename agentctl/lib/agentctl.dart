@@ -6,6 +6,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:get_it/get_it.dart';
+import 'package:path/path.dart' as p;
 
 import 'src/commands/agent_tools.dart';
 import 'src/commands/bench.dart';
@@ -20,9 +21,9 @@ import 'src/commands/probe_context.dart';
 import 'src/commands/red.dart';
 import 'src/commands/snap.dart';
 import 'src/commands/spec_docs.dart';
-import 'src/config.dart';
 import 'src/core/di/injection.dart';
 import 'src/core/di/run_scope.dart';
+import 'src/core/failure_bridge.dart';
 import 'src/estimates.dart';
 import 'src/gate_cache.dart';
 import 'src/github/data/repositories/board_repository.dart';
@@ -51,8 +52,10 @@ import 'src/spec.dart';
 import 'src/step_context.dart';
 import 'src/workspace.dart';
 import 'src/workspace/data/io_process_control.dart';
+import 'src/workspace/data/repositories/config_repository.dart';
 import 'src/workspace/data/repositories/git_repository.dart';
 import 'src/workspace/data/system_clock.dart';
+import 'src/workspace/domain/clock.dart';
 import 'src/workspace/domain/repositories/git_repository_interface.dart';
 
 const usage = '''
@@ -135,7 +138,9 @@ Future<int> run(List<String> argv) async {
   var scopePushed = false;
   try {
     final ws = await Workspace.discover(const IoShell());
-    final now = DateTime.now();
+    configureDependencies(GetIt.instance);
+    final clock = GetIt.instance<Clock>();
+    final now = clock.now();
     Future<StepContext> step() => StepContext.load(
       ws,
       arg(0, 'topic'),
@@ -148,15 +153,19 @@ Future<int> run(List<String> argv) async {
     String name = command;
     // Under self hosting these read config.yaml and the templates from the
     // trusted root.
-    final ConfigReader? agentctlRead = _topicCommands.contains(command)
-        ? (await topicRoot(ws, arg(0, 'topic'))).read
+    final root = _topicCommands.contains(command)
+        ? await topicRoot(ws, arg(0, 'topic'))
         : null;
+    final String Function(String)? read = root?.read;
+    final config = ConfigRepository(
+      p.join(root?.dir ?? ws.root, 'tool/agentctl/config.yaml'),
+      files: ws.files,
+    );
     // Lazy: a bad `budgets:` only matters to a command that talks to GitHub.
     late final retry = InfraRetry(
-      budget: Budgets.load(ws, read: agentctlRead).infraRetry,
+      budget: config.budgets().orThrow().infraRetry,
       log: say,
     );
-    configureDependencies(GetIt.instance);
     // Git resolves the container's retry; only `gh()` keeps the strict one.
     pushRunScope(
       GetIt.instance,
@@ -198,8 +207,9 @@ Future<int> run(List<String> argv) async {
                   worktree: worktree,
                   baseEnv: baseEnv,
                   transcriptPath: transcriptPath,
-                  clock: const SystemClock(),
+                  clock: clock,
                   control: const IoProcessControl(SystemClock()),
+                  files: ws.files,
                   log: log,
                 ),
             topic: arg(0, 'topic'),
@@ -216,7 +226,7 @@ Future<int> run(List<String> argv) async {
             (throw GateError('no run has written a status yet: $file'));
         final report = renderStatus(
           record,
-          now: DateTime.now().toUtc(),
+          now: clock.now().toUtc(),
           alive: const IoProcessControl(SystemClock()).isAlive,
         );
         stdout.writeln(report.text);
@@ -233,7 +243,7 @@ Future<int> run(List<String> argv) async {
         );
       case 'feature-run':
         arg(0, 'topic');
-        final runConfig = AgentctlConfig.load(ws, read: agentctlRead);
+        final runConfig = config.board().orThrow();
         return await featureRun(
           ws,
           topic,
@@ -248,7 +258,7 @@ Future<int> run(List<String> argv) async {
       case 'restack':
         await requireTools(ws);
         arg(0, 'topic');
-        final restackConfig = AgentctlConfig.load(ws, read: agentctlRead);
+        final restackConfig = config.board().orThrow();
         final List<String> lines;
         final restackLock = _lockTopic(topic);
         try {
@@ -272,7 +282,7 @@ Future<int> run(List<String> argv) async {
         );
       case 'gh-sync':
         await requireTools(ws);
-        final syncConfig = AgentctlConfig.load(ws, read: agentctlRead);
+        final syncConfig = config.board().orThrow();
         result = await ghSync(
           ws,
           arg(0, 'topic'),
@@ -282,13 +292,13 @@ Future<int> run(List<String> argv) async {
               ? null
               : BoardRepository(ws, syncConfig.board, retry: retry),
           config: syncConfig,
-          read: agentctlRead,
+          read: read,
           repoFor: repoFor,
         );
       case 'publish-milestone':
         await requireTools(ws);
-        final config =
-            AgentctlConfig.load(ws) ??
+        final boardConfig =
+            config.board().orThrow() ??
             (throw GateError(
               'tool/agentctl/config.yaml not found — publish-milestone needs the board config',
             ));
@@ -296,14 +306,14 @@ Future<int> run(List<String> argv) async {
           ws,
           arg(0, 'slug'),
           gh: gh(),
-          board: BoardRepository(ws, config.board, retry: retry),
-          config: config,
+          board: BoardRepository(ws, boardConfig.board, retry: retry),
+          config: boardConfig,
           repo: repoFor(ws),
           say: say,
         );
       case 'feature-start':
         await requireTools(ws);
-        final startConfig = AgentctlConfig.load(ws);
+        final startConfig = config.board().orThrow();
         final startSdk = await resolveFlutterSdk(ws.shell);
         // Records the SDK's manifest the first time this version is seen.
         await requireSdkUnchanged(ws.shell, startSdk);
@@ -323,7 +333,7 @@ Future<int> run(List<String> argv) async {
         );
       case 'publish-plan':
         await requireTools(ws);
-        final planConfig = AgentctlConfig.load(ws, read: agentctlRead);
+        final planConfig = config.board().orThrow();
         result = await publishPlan(
           ws,
           arg(0, 'topic'),
@@ -333,8 +343,9 @@ Future<int> run(List<String> argv) async {
               ? null
               : BoardRepository(ws, planConfig.board, retry: retry),
           config: planConfig,
-          read: agentctlRead,
+          read: read,
           repoFor: repoFor,
+          clock: clock,
         );
       case 'rollback':
         await requireTools(ws);
@@ -354,7 +365,7 @@ Future<int> run(List<String> argv) async {
         }
       case 'feature-finish':
         await requireTools(ws);
-        final finishConfig = AgentctlConfig.load(ws, read: agentctlRead);
+        final finishConfig = config.board().orThrow();
         final finishLock = _lockTopic(arg(0, 'topic'));
         try {
           result = await featureFinish(
@@ -374,7 +385,7 @@ Future<int> run(List<String> argv) async {
       case 'estimates':
         result = estimates(
           ws,
-          configured: AgentctlConfig.load(ws)?.stepsPerDay ?? 10,
+          configured: config.board().orThrow()?.stepsPerDay ?? 10,
         );
       case 'env-check':
         result = envCheck(ws);
@@ -404,7 +415,7 @@ Future<int> run(List<String> argv) async {
           flag('base'),
           cache: cacheDir == null || cacheDir.isEmpty
               ? null
-              : GateCache(cacheDir, arg(1, 'chain')),
+              : GateCache(cacheDir, arg(1, 'chain'), files: ws.files),
           noCache: flags.contains('--no-cache'),
         );
       case 'quick':
@@ -478,7 +489,7 @@ Future<int> run(List<String> argv) async {
         throw GateError('unknown command "$command"\n$usage');
     }
     final report = ws.exists(Plan.dirOf(topic))
-        ? writeReport(ws.root, topic, name, result)
+        ? writeReport(ws.root, topic, name, result, files: ws.files)
         : null;
     stdout.writeln(jsonEncode(result.toJson(report: report)));
     return result.ok ? 0 : 1;

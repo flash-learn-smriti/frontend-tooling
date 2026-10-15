@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agentctl/src/commands/deps.dart';
+import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/orchestrator/ledger.dart';
+import 'package:agentctl/src/orchestrator/locks.dart';
+import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:agentctl/src/orchestrator/tracking.dart';
+import 'package:agentctl/src/spec.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../_fixture.dart';
+import '../support/fake_board.dart';
+import '../support/fake_clock.dart';
+
+void main() {
+  late Directory dir;
+  late FakeClock clock;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('agentctl_clock_sites_');
+    clock = FakeClock(start: DateTime.utc(2026, 3, 4, 5, 6, 7));
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  test("readJson quarantines a damaged file under the FakeClock's microseconds (A8)", () {
+    final path = p.join(dir.path, 'state.json');
+    File(path).writeAsStringSync('{"n": ');
+    expect(readJson(path, (j) => j['n'], clock: clock, log: (_) {}), isNull);
+    final stamp = DateTime.utc(2026, 3, 4, 5, 6, 7).microsecondsSinceEpoch;
+    expect(File(path).existsSync(), isFalse);
+    expect(File('$path.corrupt-$stamp').readAsStringSync(), '{"n": ');
+  });
+
+  test('RunLock.acquire writes started from the FakeClock (A8)', () {
+    final path = p.join(dir.path, 'run.lock');
+    final lock = RunLock.acquire(path, clock: clock);
+    addTearDown(lock.release);
+    final record =
+        jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
+    expect(record['started'], '2026-03-04T05:06:07.000Z');
+  });
+
+  test('InProgress.refresh writes savedAt from the given now (A8)', () {
+    final path = p.join(dir.path, 'current.json');
+    InProgress(
+      chain: '01',
+      key: '01-01/green',
+      role: 'implementer',
+      rung: 1,
+      attempt: 1,
+      session: 's',
+      model: 'sonnet',
+      effort: 'medium',
+      savedAt: DateTime.utc(2020),
+    ).save(path);
+    InProgress.refresh(path, clock.now());
+    expect(InProgress.load(path)!.savedAt, DateTime.utc(2026, 3, 4, 5, 6, 7));
+  });
+
+  test("the default chain start in tracking is the FakeClock's day at UTC "
+      'midnight (A8)', () async {
+    final f = await Fixture.create();
+    addTearDown(() => f.dir.deleteSync(recursive: true));
+    final (slots, _) = await chainFields(
+      FakeBoard(),
+      Plan.load(f.ws, 'topic'),
+      7,
+      const AgentctlConfig(
+        board: BoardConfig(owner: 'o', number: 1, fields: {}, statuses: {}),
+        stepsPerDay: 100,
+      ),
+      clock: clock,
+    );
+    expect(slots!.first.start, DateTime.utc(2026, 3, 4));
+  });
+
+  test(
+    "deps markResolved sets the lock's mtime to the FakeClock's now (A8)",
+    () async {
+      final f = await Fixture.create();
+      addTearDown(() => f.dir.deleteSync(recursive: true));
+      final lock = File(f.ws.abs('pubspec.lock'))..writeAsStringSync('');
+      markResolved(f.ws, clock: clock);
+      expect(
+        lock.lastModifiedSync().toUtc(),
+        DateTime.utc(2026, 3, 4, 5, 6, 7),
+      );
+    },
+  );
+}

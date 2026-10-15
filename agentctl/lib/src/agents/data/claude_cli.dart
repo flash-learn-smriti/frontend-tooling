@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:fpdart/fpdart.dart';
 
 import '../../core/failure.dart';
+import '../../core/failure_bridge.dart';
 import '../../orchestrator/supervisor.dart';
 import '../../workspace/domain/clock.dart';
+import '../../workspace/domain/file_store.dart';
 import '../../workspace/domain/process_control.dart';
 import '../domain/agent_runner.dart';
 import 'stream_parser.dart';
@@ -24,6 +26,7 @@ class ClaudeCli implements AgentRunner {
     required this.transcriptPath,
     required this.clock,
     required this.control,
+    required this.files,
     this.log,
     this.executable = 'claude',
     this.idleLimit,
@@ -38,6 +41,7 @@ class ClaudeCli implements AgentRunner {
   final String Function(String session) transcriptPath;
   final Clock clock;
   final ProcessControl control;
+  final FileStore files;
   final void Function(String line)? log;
 
   /// The program to launch; tests point it at a script.
@@ -87,9 +91,7 @@ class ClaudeCli implements AgentRunner {
     }
     supervisor?.register(process.pid);
     unawaited(process.stdin.close());
-    final transcript = File(transcriptPath(spec.sessionId))
-      ..parent.createSync(recursive: true);
-    final sink = transcript.openWrite(mode: FileMode.append);
+    final sink = files.openAppend(transcriptPath(spec.sessionId)).orThrow();
     final parser = StreamParser(
       spec.sessionId,
       root: worktree,

@@ -6,16 +6,20 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform;
 
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import '../core/failure_bridge.dart';
 import '../orchestrator/native_assets.dart';
 import '../orchestrator/retry.dart' show transientText;
 import '../result.dart';
 import '../shell.dart';
 import '../workspace.dart';
+import '../workspace/data/system_clock.dart';
+import '../workspace/domain/clock.dart';
+import '../workspace/domain/file_store.dart';
 
 const _sections = ['dependencies', 'dev_dependencies', 'dependency_overrides'];
 
@@ -31,7 +35,7 @@ Future<List<String>> pubspecProblems(
   String base = 'HEAD',
   bool selfHosting = false,
 }) async {
-  final root = Directory(ws.root).resolveSymbolicLinksSync();
+  final root = ws.files.resolveLinks(ws.root).orThrow();
   final inside = [
     for (final d in ['packages', 'apps']) p.join(root, d),
   ];
@@ -47,9 +51,10 @@ Future<List<String>> pubspecProblems(
     '.',
     if (selfHosting) 'tool/agentctl',
     for (final d in ['packages', 'apps'])
-      if (Directory(ws.abs(d)).existsSync())
-        for (final e in Directory(ws.abs(d)).listSync())
-          if (e is Directory) p.posix.join(d, p.basename(e.path)),
+      if (ws.files.exists(ws.abs(d)))
+        for (final e in ws.files.list(ws.abs(d)).orThrow())
+          if (e.type == EntryType.directory)
+            p.posix.join(d, p.basename(e.path)),
   ];
   final seen = <String>{};
   while (queue.isNotEmpty) {
@@ -65,7 +70,7 @@ Future<List<String>> pubspecProblems(
     final was = await atBase(rel);
     if (now == was) {
       // Unchanged, but a path target's own pubspec may not be.
-      queue.addAll(_pathTargets(_parse(now), dir, root, inside));
+      queue.addAll(_pathTargets(ws.files, _parse(now), dir, root, inside));
       continue;
     }
     if (dir == '.') {
@@ -93,7 +98,7 @@ Future<List<String>> pubspecProblems(
           ? before[section] as Map
           : const <Object?, Object?>{};
       for (final MapEntry(:key, :value) in entries.entries) {
-        final target = _pathTarget(value, dir, root, inside);
+        final target = _pathTarget(ws.files, value, dir, root, inside);
         if (target != null) queue.add(target);
         if (old.containsKey(key) && jsonEncode(old[key]) == jsonEncode(value)) {
           continue;
@@ -141,21 +146,23 @@ String? _refused(Object? value, String? target) {
 /// [value]'s `path:` as a directory relative to the root, when it resolves
 /// (symlinks followed) inside [inside]; else null.
 String? _pathTarget(
+  FileStore files,
   Object? value,
   String dir,
   String root,
   List<String> inside,
 ) {
   if (value is! Map || value['path'] is! String) return null;
-  final from = Directory(p.join(root, dir)).resolveSymbolicLinksSync();
+  final from = files.resolveLinks(p.join(root, dir)).orThrow();
   final abs = p.normalize(p.join(from, value['path'] as String));
-  if (!Directory(abs).existsSync()) return null;
-  final real = Directory(abs).resolveSymbolicLinksSync();
+  if (files.type(abs) != EntryType.directory) return null;
+  final real = files.resolveLinks(abs).orThrow();
   if (!inside.any((d) => p.isWithin(d, real))) return null;
   return p.relative(real, from: root);
 }
 
 Iterable<String> _pathTargets(
+  FileStore files,
   Map<Object?, Object?>? pubspec,
   String dir,
   String root,
@@ -165,7 +172,7 @@ Iterable<String> _pathTargets(
     final entries = pubspec?[section];
     if (entries is! Map) continue;
     for (final value in entries.values) {
-      final target = _pathTarget(value, dir, root, inside);
+      final target = _pathTarget(files, value, dir, root, inside);
       if (target != null) yield target;
     }
   }
@@ -178,6 +185,7 @@ Future<GateResult> deps(
   Workspace ws, {
   String? sdk,
   bool selfHosting = false,
+  Clock clock = const SystemClock(),
 }) async {
   final problems = await pubspecProblems(ws, selfHosting: selfHosting);
   if (problems.isNotEmpty) {
@@ -204,7 +212,7 @@ Future<GateResult> deps(
       },
     );
   }
-  markResolved(ws);
+  markResolved(ws, clock: clock);
   await seedNativeAssets(ws);
   return GateResult('deps', ok: true, summary: 'Dependencies resolved.');
 }
@@ -213,15 +221,15 @@ Future<GateResult> deps(
 /// resolution didn't change, and `dart run` re-resolves (online) while a
 /// pubspec is newer than the lock or the lock newer than the config. After a
 /// successful get the resolution is current, so say so.
-void markResolved(Workspace ws) {
-  final now = DateTime.now();
+void markResolved(Workspace ws, {Clock clock = const SystemClock()}) {
+  final now = clock.now();
   for (final f in [
     'pubspec.lock',
     '.dart_tool/package_config.json',
     '.dart_tool/package_graph.json',
   ]) {
-    final file = File(ws.abs(f));
-    if (file.existsSync()) file.setLastModifiedSync(now);
+    final path = ws.abs(f);
+    if (ws.files.exists(path)) ws.files.setModified(path, now).orThrow();
   }
 }
 
@@ -229,24 +237,21 @@ void markResolved(Workspace ws) {
 /// — pub's own rule for re-resolving, which a gate sandbox without network
 /// can't do.
 bool dependenciesStale(Workspace ws) {
-  final config = File(ws.abs('.dart_tool/package_config.json'));
-  if (!config.existsSync()) return true;
-  final resolved = config.lastModifiedSync();
+  final config = ws.files.stat(ws.abs('.dart_tool/package_config.json'));
+  if (config.type == EntryType.notFound) return true;
   final specs = [
-    File(ws.abs('pubspec.yaml')),
-    File(ws.abs('pubspec.lock')),
+    ws.abs('pubspec.yaml'),
+    ws.abs('pubspec.lock'),
     for (final dir in ['packages', 'apps'])
-      if (Directory(ws.abs(dir)).existsSync())
-        for (final pkg in Directory(
-          ws.abs(dir),
-        ).listSync().whereType<Directory>())
-          File('${pkg.path}/pubspec.yaml'),
-    for (final member in _workspaceMembers(ws))
-      File(ws.abs('$member/pubspec.yaml')),
+      if (ws.files.exists(ws.abs(dir)))
+        for (final pkg in ws.files.list(ws.abs(dir)).orThrow())
+          if (pkg.type == EntryType.directory) '${pkg.path}/pubspec.yaml',
+    for (final member in _workspaceMembers(ws)) ws.abs('$member/pubspec.yaml'),
   ];
-  return specs.any(
-    (f) => f.existsSync() && f.lastModifiedSync().isAfter(resolved),
-  );
+  return specs.any((path) {
+    final s = ws.files.stat(path);
+    return s.type != EntryType.notFound && s.modified.isAfter(config.modified);
+  });
 }
 
 /// The root pubspec's `workspace:` entries — `tool/agentctl` is one, outside

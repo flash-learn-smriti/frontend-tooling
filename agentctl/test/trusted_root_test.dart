@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/orchestrator/entry.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/trusted_root.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -215,8 +217,13 @@ ladder:
         env: {'AGENT_TRUSTED_ROOT': dir},
       );
 
-      expect(AgentctlConfig.load(f.ws, read: root.read)!.board.number, 7);
-      expect(AgentctlConfig.load(f.ws)!.board.number, 99);
+      const rel = 'tool/agentctl/config.yaml';
+      final trusted = ConfigRepository(p.join(root.dir, rel));
+      expect(trusted.board().orThrow()!.board.number, 7);
+      expect(
+        ConfigRepository(f.ws.abs(rel)).board().orThrow()!.board.number,
+        99,
+      );
     });
 
     test('topicRoot under the flag needs the launcher', () async {
@@ -242,7 +249,10 @@ ladder:
       expect(root.ref, isNull);
       expect(run.budgets.runTokens, 111);
       expect(run.board!.board.number, 99);
-      expect(AgentctlConfig.load(f.ws, read: root.read)!.board.number, 99);
+      final repo = ConfigRepository(
+        p.join(root.dir, 'tool/agentctl/config.yaml'),
+      );
+      expect(repo.board().orThrow()!.board.number, 99);
     });
   });
 

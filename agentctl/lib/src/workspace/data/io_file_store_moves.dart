@@ -1,0 +1,43 @@
+part of 'io_file_store.dart';
+
+extension on IoFileStore {
+  Either<Failure, Unit> _rename(String from, String to) {
+    try {
+      if (FileSystemEntity.typeSync(from, followLinks: false) ==
+          FileSystemEntityType.directory) {
+        Directory(from).renameSync(to);
+      } else {
+        File(from).renameSync(to);
+      }
+      return const Right(unit);
+    } on FileSystemException catch (e) {
+      return Left(_failure(from, e));
+    }
+  }
+
+  Either<Failure, Unit> _copy(String from, String to) {
+    try {
+      Directory(p.dirname(to)).createSync(recursive: true);
+      File(from).copySync(to);
+      return const Right(unit);
+    } on FileSystemException catch (e) {
+      return Left(_failure(from, e));
+    }
+  }
+
+  Either<Failure, String> _resolveLinks(String path) {
+    try {
+      return Right(File(path).resolveSymbolicLinksSync());
+    } on FileSystemException catch (e) {
+      return Left(_failure(path, e));
+    }
+  }
+
+  Either<Failure, String> _createTemp(String prefix) {
+    try {
+      return Right(Directory.systemTemp.createTempSync(prefix).path);
+    } on FileSystemException catch (e) {
+      return Left(_failure(prefix, e));
+    }
+  }
+}

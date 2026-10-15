@@ -23,12 +23,10 @@ class RunTimes {
   final Duration slept;
 }
 
-DateTime? _stamp(Map<String, Object?> r) => DateTime.tryParse('${r['ts']}');
-
 /// [records] of one chain's ledger as [RunTimes]. A run that died has no
 /// `run_end`: it ends at the last record before the next run starts. The last
 /// run, still going, ends at [now] when given, else at the last record.
-RunTimes runTimes(List<Map<String, Object?>> records, {DateTime? now}) {
+RunTimes runTimes(List<LedgerRow> records, {DateTime? now}) {
   var runs = 0;
   DateTime? open;
   DateTime? last;
@@ -46,18 +44,20 @@ RunTimes runTimes(List<Map<String, Object?>> records, {DateTime? now}) {
   }
 
   for (final r in records) {
-    final ts = _stamp(r);
-    if (r['kind'] == 'sleep') slept += (r['seconds'] as num?)?.toInt() ?? 0;
+    final ts = r.ts;
+    if (r is SleepRow) slept += r.seconds;
     if (ts == null) continue;
-    switch (r['kind']) {
-      case 'run_start':
+    switch (r) {
+      case RunStartRow():
         if (open != null) close(last ?? ts);
         final end = lastEnd;
         if (end != null && ts.isAfter(end)) halted += ts.difference(end);
         open = ts;
         runs++;
-      case 'run_end':
+      case RunEndRow():
         close(ts);
+      default:
+        break;
     }
     last = ts;
   }
@@ -74,20 +74,18 @@ RunTimes runTimes(List<Map<String, Object?>> records, {DateTime? now}) {
 
 /// One agent launch, from an `agent` record.
 class Launch {
-  Launch(Map<String, Object?> r)
-    : key = '${r['key']}',
-      role = '${r['role']}',
-      model = '${r['model'] ?? ''}',
-      effort = '${r['effort'] ?? ''}',
-      rung = (r['rung'] as num?)?.toInt() ?? 0,
-      attempt = (r['attempt'] as num?)?.toInt() ?? 0,
-      subtype = '${r['subtype'] ?? ''}',
-      turns = (r['turns'] as num?)?.toInt() ?? 0,
-      usage = r['usage'] is Map<String, Object?>
-          ? Usage.fromJson(r['usage']! as Map<String, Object?>)
-          : const Usage(),
-      peakContext = ((r['context'] as Map?)?['peak'] as num?)?.toInt() ?? 0,
-      time = Duration(milliseconds: (r['duration_ms'] as num?)?.toInt() ?? 0);
+  Launch(AgentRow r)
+    : key = r.key,
+      role = r.role,
+      model = r.model,
+      effort = r.effort,
+      rung = r.rung,
+      attempt = r.attempt,
+      subtype = r.subtype,
+      turns = r.turns,
+      usage = r.usage,
+      peakContext = r.peakContext,
+      time = Duration(milliseconds: r.durationMs);
 
   final String key;
   final String role;
@@ -102,9 +100,8 @@ class Launch {
   final Duration time;
 }
 
-List<Launch> launchesIn(List<Map<String, Object?>> records) => [
-  for (final r in records)
-    if (r['kind'] == 'agent') Launch(r),
+List<Launch> launchesIn(List<LedgerRow> records) => [
+  for (final r in records.whereType<AgentRow>()) Launch(r),
 ];
 
 /// What one gate cost across a chain.
@@ -125,20 +122,19 @@ class GateStat {
 
 /// Every `gate` record of [records], passes included, per gate in order of
 /// first appearance.
-List<GateStat> gateStatsIn(List<Map<String, Object?>> records) {
+List<GateStat> gateStatsIn(List<LedgerRow> records) {
   final stats = <String, GateStat>{};
-  for (final r in records) {
-    if (r['kind'] != 'gate') continue;
-    final name = '${r['gate']}'.split(' ').first;
+  for (final r in records.whereType<GateRow>()) {
+    final name = r.gate.split(' ').first;
     final s = stats.putIfAbsent(name, () => GateStat(name));
-    final took = Duration(seconds: (r['seconds'] as num?)?.toInt() ?? 0);
+    final took = Duration(seconds: r.seconds);
     s
       ..runs += 1
-      ..failures += r['ok'] == true ? 0 : 1
+      ..failures += r.ok ? 0 : 1
       ..total += took;
     if (took > s.longest) s.longest = took;
-    final run = (r['packages_run'] as num?)?.toInt();
-    final cached = (r['packages_cached'] as num?)?.toInt();
+    final run = r.packagesRun;
+    final cached = r.packagesCached;
     if (run != null) s.packagesRun = (s.packagesRun ?? 0) + run;
     if (cached != null) s.packagesCached = (s.packagesCached ?? 0) + cached;
   }
@@ -166,15 +162,11 @@ class ReviewTally {
 /// An arbiter's ruling on a step's test dispute.
 typedef Ruling = ({String step, String verdict});
 
-List<Ruling> rulingsIn(List<Map<String, Object?>> records) => [
-  for (final r in records)
-    if (r['kind'] == 'ruling')
-      (step: '${r['step']}', verdict: '${r['verdict']}'),
+List<Ruling> rulingsIn(List<LedgerRow> records) => [
+  for (final r in records.whereType<RulingRow>())
+    (step: r.step, verdict: r.verdict),
 ];
 
 /// The highest rung a unit of work passed at (0: none needed an agent).
-int maxPassedRung(List<Map<String, Object?>> records) =>
-    records.where((r) => r['kind'] == 'pass').fold(0, (m, r) {
-      final rung = (r['rung'] as num?)?.toInt() ?? 0;
-      return rung > m ? rung : m;
-    });
+int maxPassedRung(List<LedgerRow> records) =>
+    records.whereType<PassRow>().fold(0, (m, r) => r.rung > m ? r.rung : m);

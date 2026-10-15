@@ -1,6 +1,6 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -48,11 +48,12 @@ class Diagnostic {
 Map<String, Map<String, Object>> testSnapshot(Workspace ws, List<String> dirs) {
   final out = <String, Map<String, Object>>{};
   for (final dir in dirs) {
-    final test = Directory(ws.abs('$dir/test'));
-    if (!test.existsSync()) continue;
-    for (final f in test.listSync(recursive: true).whereType<File>()) {
+    final test = ws.abs('$dir/test');
+    if (ws.files.type(test) != EntryType.directory) continue;
+    for (final f in ws.files.list(test, recursive: true).orThrow()) {
+      if (f.type != EntryType.file) continue;
       if (!f.path.endsWith('.dart') || isGenerated(f.path)) continue;
-      final src = f.readAsStringSync();
+      final src = ws.files.read(f.path).orThrow();
       out[p.relative(f.path, from: ws.root).replaceAll(r'\', '/')] = {
         'tests': testDeclarations(src),
         'assertions': assertionCount(src),
@@ -268,9 +269,10 @@ List<String> directDependents(Workspace ws, List<String> dirs) {
   final names = {for (final d in dirs) ?nameOf(d)};
   final out = <String>[];
   for (final root in ['packages', 'apps']) {
-    final parent = Directory(ws.abs(root));
-    if (!parent.existsSync()) continue;
-    for (final d in parent.listSync().whereType<Directory>()) {
+    final parent = ws.abs(root);
+    if (ws.files.type(parent) != EntryType.directory) continue;
+    for (final d in ws.files.list(parent).orThrow()) {
+      if (d.type != EntryType.directory) continue;
       final dir = '$root/${p.basename(d.path)}';
       if (dirs.contains(dir) || !ws.exists('$dir/pubspec.yaml')) continue;
       final yaml = loadYaml(ws.read('$dir/pubspec.yaml'));

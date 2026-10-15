@@ -24,11 +24,14 @@ import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/orchestrator/supervisor.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/orchestrator/trusted_root.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:fpdart/fpdart.dart' show Either, Unit;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -197,13 +200,13 @@ Future<(Fixture, Directory)> chainFixture() async {
     clock: clock,
     budget: budgets.infraRetry,
     log: log,
-    record: ledger.append,
+    record: ledger.record,
   );
   final repo = Repo(
     ws,
     git: gitFor(ws),
     log: log,
-    record: ledger.append,
+    record: ledger.record,
     read: (root?.read ?? ws.read),
   );
   return (repo: repo, ledger: ledger, infra: infra);
@@ -494,6 +497,41 @@ void main() {
         (await chainCommits(f)).map((c) => c.phase),
         isNot(contains('green')),
       );
+    });
+
+    test('the in-progress and halt records go through ws.files', () async {
+      final spy = _SpyFileStore();
+      final ws = Workspace(f.dir.path, f.ws.shell, files: spy);
+      final clock = FunctionClock(DateTime.now, (_) async {});
+      final parts = chainParts(ws, paths, clock: clock, log: (_) {});
+      final run = ChainRun(
+        ws: ws,
+        git: gitFor(ws),
+        launcher: RunShLauncher(ws.shell, paths),
+        repo: parts.repo,
+        ledger: parts.ledger,
+        infra: parts.infra,
+        topic: 'topic',
+        chainNumber: 1,
+        paths: paths,
+        github: FakeGitHub(),
+        runner: FakeRunner((spec) {
+          if (spec.role == 'implementer') {
+            f.write('packages/demo/test/goldens/linux/tile.png', 'forced');
+          }
+          return defaultAgent(f, spec);
+        }),
+        gates: FakeGates(),
+        sdk: '/sdk',
+        log: (_) {},
+        clock: clock,
+        resolveDependencies: () async {},
+        checkSdk: () async => [],
+        historyPath: p.join(paths.dir, 'history.jsonl'),
+      );
+      expect(await run.run(), 1);
+      expect(spy.writes, contains(paths.inProgress));
+      expect(spy.writes, contains(paths.halt('01')));
     });
   });
 
@@ -1458,10 +1496,11 @@ void main() {
         gates: FakeGates(),
         gh: FakeGitHub(),
       ).run();
-      final first = Ledger(paths.ledger('01')).agentRuns.first;
-      expect(first['calls'], 4);
-      expect(first['context'], {'first': 9000, 'peak': 21000});
-      expect(first['tools'], {'Read': 2});
+      final first = Ledger(paths.ledger('01')).agentRows.first;
+      expect(first.calls, 4);
+      expect(first.firstContext, 9000);
+      expect(first.peakContext, 21000);
+      expect(first.tools, {'Read': 2});
     });
   });
 
@@ -4008,6 +4047,33 @@ void main() {
     });
 
     test(
+      'a crash log that cannot be written still reports the crash',
+      () async {
+        final at = DateTime.utc(2026, 1, 2, 3, 4, 5);
+        final stamp = at.toIso8601String().replaceAll(':', '-');
+        Directory('${paths.dir}/crash-$stamp.log').createSync(recursive: true);
+        final gates = FakeGates()
+          ..onRun = (args) {
+            if (args.first == 'red') throw StateError('boom');
+          };
+        final code = await chainRun(
+          f,
+          paths,
+          runner: agents(),
+          gates: gates,
+          gh: FakeGitHub(),
+          now: () => at,
+        ).run();
+        expect(code, 3);
+        expect(
+          halts().single['reason'],
+          contains('orchestrator error: StateError'),
+        );
+        expect(halts().single, containsPair('infra', true));
+      },
+    );
+
+    test(
       'an error for a human mid-run is a halt too, not an infra one',
       () async {
         final gates = FakeGates()
@@ -5022,72 +5088,77 @@ void main() {
 
     test('a launch with a transcript and no agent record is counted', () {
       final run = plain();
-      run.ledger.append(launch('s1'));
+      run.ledger.record(LedgerRow.fromJson(launch('s1')));
       transcript('s1', stream);
       run.reconcileLedger();
-      final runs = run.ledger.agentRuns.toList();
+      final runs = run.ledger.agentRows.toList();
       expect(runs, hasLength(1));
-      expect(runs.single['subtype'], 'interrupted');
-      expect(runs.single['key'], '01-01/red');
-      expect(runs.single['role'], 'test-writer');
-      expect(runs.single['rung'], 1);
-      expect(runs.single['session'], 's1');
+      expect(runs.single.subtype, 'interrupted');
+      expect(runs.single.key, '01-01/red');
+      expect(runs.single.role, 'test-writer');
+      expect(runs.single.rung, 1);
+      expect(runs.single.session, 's1');
       expect(run.ledger.usage.total, 230);
     });
 
     test('reconciling twice counts a launch once', () {
       final run = plain();
-      run.ledger.append(launch('s1'));
+      run.ledger.record(LedgerRow.fromJson(launch('s1')));
       transcript('s1', stream);
       run
         ..reconcileLedger()
         ..reconcileLedger();
-      expect(run.ledger.agentRuns, hasLength(1));
+      expect(run.ledger.agentRows, hasLength(1));
     });
 
     test('a launch with an agent record, or no transcript, is left alone', () {
       final run = plain();
       run.ledger
-        ..append(launch('s1'))
-        ..append({
-          'kind': 'agent',
-          'key': '01-01/red',
-          'session': 's1',
-          'launch': 'l-s1',
-          'usage': const Usage(input: 5).toJson(),
-        })
-        ..append(launch('s2'));
+        ..record(LedgerRow.fromJson(launch('s1')))
+        ..record(
+          LedgerRow.fromJson({
+            'kind': 'agent',
+            'key': '01-01/red',
+            'session': 's1',
+            'launch': 'l-s1',
+            'usage': const Usage(input: 5).toJson(),
+          }),
+        )
+        ..record(LedgerRow.fromJson(launch('s2')));
       transcript('s1', stream);
       run.reconcileLedger();
-      expect(run.ledger.agentRuns, hasLength(1));
+      expect(run.ledger.agentRows, hasLength(1));
       expect(run.ledger.usage.total, 5);
     });
 
     test('a resumed session is charged only what earlier launches did not', () {
       final run = plain();
       run.ledger
-        ..append(launch('s1', id: 'first'))
-        ..append({
-          'kind': 'agent',
-          'key': '01-01/red',
-          'session': 's1',
-          'launch': 'first',
-          'usage': const Usage(input: 100, output: 40, cacheRead: 60).toJson(),
-        })
-        ..append(launch('s1', id: 'second'));
+        ..record(LedgerRow.fromJson(launch('s1', id: 'first')))
+        ..record(
+          LedgerRow.fromJson({
+            'kind': 'agent',
+            'key': '01-01/red',
+            'session': 's1',
+            'launch': 'first',
+            'usage': const Usage(
+              input: 100,
+              output: 40,
+              cacheRead: 60,
+            ).toJson(),
+          }),
+        )
+        ..record(LedgerRow.fromJson(launch('s1', id: 'second')));
       transcript('s1', stream);
       run.reconcileLedger();
-      final interrupted = run.ledger.agentRuns.last;
-      expect(interrupted['subtype'], 'interrupted');
-      expect(
-        Usage.fromJson(interrupted['usage']! as Map<String, Object?>).total,
-        30,
-      );
+      final interrupted = run.ledger.agentRows.last;
+      expect(interrupted.subtype, 'interrupted');
+      expect(interrupted.usage.total, 30);
     });
 
     test('the interrupted tokens count against the phase budget', () async {
       final run = plain(budgets: const Budgets(phaseTokens: 200));
-      run.ledger.append(launch('s1'));
+      run.ledger.record(LedgerRow.fromJson(launch('s1')));
       transcript('s1', stream);
       final runner = FakeRunner((spec) => defaultAgent(f, spec));
       final code = await plain(
@@ -5101,7 +5172,7 @@ void main() {
 
     test('an interrupted run is not an overrun', () async {
       final run = plain(budgets: const Budgets(overruns: 1));
-      run.ledger.append(launch('s1'));
+      run.ledger.record(LedgerRow.fromJson(launch('s1')));
       transcript('s1', stream);
       expect(
         await plain(budgets: const Budgets(overruns: 1)).run(),
@@ -5121,10 +5192,10 @@ void main() {
         return defaultAgent(f, spec);
       });
       expect(await plain(runner: runner).run(), 3);
-      expect(Ledger(paths.ledger('01')).agentRuns, isEmpty);
+      expect(Ledger(paths.ledger('01')).agentRows, isEmpty);
       expect(await plain(runner: runner).run(), 0);
-      final interrupted = Ledger(paths.ledger('01')).agentRuns
-          .where((r) => r['subtype'] == 'interrupted');
+      final interrupted = Ledger(paths.ledger('01')).agentRows
+          .where((r) => r.subtype == 'interrupted');
       expect(interrupted, hasLength(1));
     });
   });
@@ -5504,8 +5575,8 @@ void main() {
         expect(next.prompt, contains('Work so far'));
         expect(next.prompt, contains('half done'));
         final attempts = [
-          for (final r in Ledger(paths.ledger('01')).agentRuns)
-            if (r['session'] == next.sessionId) r['attempt'],
+          for (final r in Ledger(paths.ledger('01')).agentRows)
+            if (r.session == next.sessionId) r.attempt,
         ];
         expect(attempts, [record.attempt], reason: 'the attempt is not spent');
       },
@@ -6086,4 +6157,17 @@ void main() {
       );
     });
   });
+}
+
+/// Records the paths written through [writeAtomic].
+class _SpyFileStore extends IoFileStore {
+  _SpyFileStore();
+
+  final writes = <String>[];
+
+  @override
+  Either<Failure, Unit> writeAtomic(String path, String text) {
+    writes.add(path);
+    return super.writeAtomic(path, text);
+  }
 }

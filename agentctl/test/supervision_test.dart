@@ -12,6 +12,7 @@ import 'package:agentctl/src/orchestrator/status.dart';
 import 'package:agentctl/src/orchestrator/supervisor.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io_process_control.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:path/path.dart' as p;
@@ -241,6 +242,7 @@ void main() {
       transcriptPath: (s) => p.join(dir.path, '$s.jsonl'),
       clock: const SystemClock(),
       control: const IoProcessControl(SystemClock()),
+      files: const IoFileStore(),
       executable: executable,
       idleLimit: idle,
       maxLimit: max,

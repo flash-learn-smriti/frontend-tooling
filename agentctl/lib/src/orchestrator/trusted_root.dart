@@ -1,10 +1,11 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
+import '../core/failure_bridge.dart';
 import '../result.dart';
 import '../shell.dart';
 import '../workspace.dart';
+import '../workspace/data/io_file_store.dart';
+import '../workspace/domain/file_store.dart';
 
 /// The trusted root is not at the merge-base the run needs: exit 75, so the
 /// launcher moves it.
@@ -21,15 +22,17 @@ class RestartNeeded implements Exception {
 /// self hosting a clean checkout of the merge-base of `HEAD` with `origin/dev`
 /// that `tool/agentctl_trusted.sh` prepared. Dart only verifies it.
 class TrustedRoot {
-  TrustedRoot(this.dir, this.ref);
+  TrustedRoot(this.dir, this.ref, {this.files = const IoFileStore()});
 
   final String dir;
+
+  final FileStore files;
 
   /// The merge-base commit [dir] is at; null without self hosting.
   final String? ref;
 
   /// The text of a repository-relative file.
-  String read(String rel) => File(p.join(dir, rel)).readAsStringSync();
+  String read(String rel) => files.read(p.join(dir, rel)).orThrow();
 
   static Future<TrustedRoot> resolve(
     Workspace ws, {

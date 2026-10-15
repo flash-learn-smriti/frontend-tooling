@@ -1,6 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform, pid;
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../result.dart';
@@ -11,7 +14,7 @@ import 'state_file.dart';
 /// in-progress record, per-launch settings and briefs, and the compiled gate
 /// binary. It lives outside the worktree, so the sandbox hides it from agents.
 class StatePaths {
-  StatePaths(this.dir);
+  StatePaths(this.dir, {this.files = const IoFileStore()});
 
   factory StatePaths.forTopic(String topic) =>
       StatePaths(p.join(_base(), 'agentctl', topic));
@@ -31,6 +34,7 @@ class StatePaths {
   static String machineLock() => p.join(_base(), 'agentctl', 'machine.lock');
 
   final String dir;
+  final FileStore files;
 
   String ledger(String chain) => p.join(dir, 'chain-$chain.jsonl');
 
@@ -79,10 +83,11 @@ class StatePaths {
 
   /// Writes [text] as the brief of [session], and [inlined] beside it.
   void writeBrief(String session, String text, List<String> inlined) {
-    writeAtomic(brief(session), text);
+    writeAtomic(brief(session), text, files: files);
     writeAtomic(
       this.inlined(session),
       [for (final f in inlined) '$f\n'].join(),
+      files: files,
     );
   }
 
@@ -110,7 +115,7 @@ class StatePaths {
       'gate-cache',
       'tooling',
     ]) {
-      Directory(p.join(dir, d)).createSync(recursive: true);
+      files.createDir(p.join(dir, d)).orThrow();
     }
   }
 }
@@ -122,7 +127,10 @@ String _home() =>
 /// mise's `latest` symlink, so agents and gates get the real path on PATH.
 /// Asked of `flutter` itself: the first `flutter` on PATH may be a shim or a
 /// wrapper (mise, snap, the AUR package) living outside the SDK.
-Future<String> resolveFlutterSdk(Shell shell) async {
+Future<String> resolveFlutterSdk(
+  Shell shell, {
+  FileStore files = const IoFileStore(),
+}) async {
   final override = Platform.environment['AGENT_FLUTTER_SDK'];
   final String root;
   if (override != null && override.isNotEmpty) {
@@ -136,8 +144,8 @@ Future<String> resolveFlutterSdk(Shell shell) async {
           '${tail(r.output, 10)}',
         ));
   }
-  final resolved = Directory(root).resolveSymbolicLinksSync();
-  final problem = flutterSdkProblem(resolved);
+  final resolved = files.resolveLinks(root).orThrow();
+  final problem = flutterSdkProblem(resolved, files: files);
   if (problem != null) {
     throw GateError(
       'Flutter SDK $resolved: $problem. The sandboxes need a plain, '
@@ -162,22 +170,20 @@ String? flutterRootFrom(String output) {
 
 /// Why [root] can't serve as the sandboxes' SDK, or null. Flutter writes its
 /// own `bin/cache` on every call (finding 4).
-String? flutterSdkProblem(String root) {
-  if (!File(p.join(root, 'bin', 'flutter')).existsSync()) {
+String? flutterSdkProblem(
+  String root, {
+  FileStore files = const IoFileStore(),
+}) {
+  if (!files.exists(p.join(root, 'bin', 'flutter'))) {
     return 'no bin/flutter';
   }
   final cache = p.join(root, 'bin', 'cache');
-  if (!Directory(p.join(cache, 'dart-sdk')).existsSync()) {
+  if (!files.exists(p.join(cache, 'dart-sdk'))) {
     return 'no bin/cache/dart-sdk (run flutter once)';
   }
-  final probe = File(p.join(cache, '.agentctl-probe-$pid'));
-  try {
-    probe.createSync();
-    probe.deleteSync();
-  } on FileSystemException {
-    return 'bin/cache is not writable';
-  }
-  return null;
+  final probe = p.join(cache, '.agentctl-probe-$pid');
+  final probed = files.write(probe, '').flatMap((_) => files.delete(probe));
+  return probed.isLeft() ? 'bin/cache is not writable' : null;
 }
 
 /// `…/smriti-mono/frontend` → `…/smriti-mono/frontend-wk-<topic>`.

@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/commands/plan_check.dart';
 import 'package:agentctl/src/commands/spec_docs.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -12,6 +13,7 @@ import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -334,7 +336,7 @@ void main() {
         git: gitFor(f.ws),
         secrets: SecretSet.load(f.ws, environment: const {}),
         log: logged.add,
-        record: recorded.add,
+        record: (row) => recorded.add(row.toJson()),
       );
     });
 
@@ -477,6 +479,18 @@ void main() {
           .writeAsStringSync('gitdir: ${common.path}\n');
       final ws = pinGitDir(Workspace(wt.path, const IoShell()));
       expect(ws.gitDir, common.resolveSymbolicLinksSync());
+    });
+
+    test('pins the git dir through the workspace file store', () {
+      final files = MemoryFileStore(
+        files: {
+          '/w/.git': 'gitdir: /main/.git/worktrees/w\n',
+          '/main/.git/x': '',
+        },
+      );
+      files.createDir('/main/.git/worktrees/w');
+      final ws = pinGitDir(Workspace('/w', RecordingShell(), files: files));
+      expect(ws.gitDir, '/main/.git/worktrees/w');
     });
 
     test('every orchestrator git call is pinned, with hooks and fsmonitor '

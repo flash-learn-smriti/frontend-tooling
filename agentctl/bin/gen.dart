@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/commands/gen.dart';
+import 'package:path/path.dart' as p;
 
 /// `dart run tool/agentctl/bin/gen.dart <package>`, from the repo root: what
 /// `agentctl gen` does, compiling only the gen command (see `gen.dart`).
@@ -29,3 +30,20 @@ Future<void> main(List<String> args) async {
     exitCode = 2;
   }
 }
+
+/// [generatePackage] on the real disk under [root].
+Future<GenOutcome> generateOnDisk(String root, String package) =>
+    generatePackage(
+      package,
+      exists: (path) => File(p.join(root, path)).existsSync(),
+      read: (path) => File(p.join(root, path)).readAsStringSync(),
+      run: (exe, args, cwd) async {
+        final r = await Process.run(
+          exe,
+          args,
+          workingDirectory: p.join(root, cwd),
+        );
+        return (exitCode: r.exitCode, output: '${r.stdout}${r.stderr}');
+      },
+      env: Platform.environment['ENV'] ?? 'dev',
+    );

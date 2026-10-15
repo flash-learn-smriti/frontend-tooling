@@ -1,5 +1,6 @@
-import 'dart:io';
-
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -8,10 +9,18 @@ import 'shell.dart';
 
 /// The frontend repository: its root, git, and package directories.
 class Workspace {
-  Workspace(this.root, this.shell, {this.gitDir});
+  Workspace(
+    this.root,
+    this.shell, {
+    this.gitDir,
+    this.files = const IoFileStore(),
+  });
 
   final String root;
   final Shell shell;
+
+  /// The filesystem every [exists], [read] and [write] goes through.
+  final FileStore files;
 
   /// The git dir every [git] call is pinned to, resolved once by the
   /// orchestrator; null leaves git to find it through `.git`.
@@ -25,14 +34,12 @@ class Workspace {
 
   String abs(String rel) => p.normalize(p.join(root, rel));
 
-  bool exists(String rel) =>
-      FileSystemEntity.typeSync(abs(rel)) != FileSystemEntityType.notFound;
+  bool exists(String rel) => files.exists(abs(rel));
 
-  String read(String rel) => File(abs(rel)).readAsStringSync();
+  String read(String rel) => files.read(abs(rel)).orThrow();
 
-  void write(String rel, String content) => (File(
-    abs(rel),
-  )..parent.createSync(recursive: true)).writeAsStringSync(content);
+  void write(String rel, String content) =>
+      files.write(abs(rel), content).orThrow();
 
   /// `feature_deck` → `packages/feature_deck`; `smriti` or `apps/smriti` →
   /// `apps/smriti`. Null when no such package exists.

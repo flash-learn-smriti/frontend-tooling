@@ -30,7 +30,7 @@ String renderChainPr({
   required DateTime started,
   required DateTime now,
 }) {
-  final records = ledger.read();
+  final records = ledger.rows();
   bool done(String phase, {String? step}) => commits.any(
     (c) =>
         c.chain == chain.tag &&
@@ -59,13 +59,12 @@ String renderChainPr({
   ].join('\n');
 
   final chainGate = records
-      .where(
-        (r) => r['kind'] == 'gate' && '${r['gate']}'.startsWith('chain-gate '),
-      )
+      .whereType<GateRow>()
+      .where((r) => r.gate.startsWith('chain-gate '))
       .lastOrNull;
   final gates = chainGate == null
       ? '_No workspace gate has run yet._'
-      : '- chain: ${chainGate['ok'] == true ? '✅' : '❌'} ${chainGate['summary']}';
+      : '- chain: ${chainGate.ok ? '✅' : '❌'} ${chainGate.summary}';
 
   final review = reviews.isEmpty
       ? '_Not reviewed yet._'
@@ -107,8 +106,8 @@ String renderChainPr({
         ].join('\n');
 
   final overrides = [
-    for (final r in records)
-      if (r['kind'] == 'override') '- `${r['key']}`: ${r['reason']}',
+    for (final r in records.whereType<OverrideRow>())
+      '- `${r.key}`: ${r.reason}',
   ];
   final overridesText = overrides.isEmpty
       ? '_None._'
@@ -190,7 +189,7 @@ String costReport(
   DateTime started,
   DateTime now,
 ) {
-  final runs = ledger.agentRuns.toList();
+  final runs = ledger.agentRows.toList();
   if (runs.isEmpty) return '_No agent has run yet._';
   final rows = <String, (int, double)>{};
   final split = <String, Usage>{};
@@ -199,20 +198,18 @@ String costReport(
   final shape = <String, (int, int, int)>{};
   final byRole = <String, (int, double)>{};
   for (final r in runs) {
-    final tokens = ((r['usage']! as Map)['total'] as num).toInt();
-    final cost = (r['cost_usd'] as num?)?.toDouble() ?? 0;
-    final key = '${r['key']}|${r['role']}|${r['rung']}';
+    final tokens = r.usage.total;
+    final cost = r.costUsd;
+    final key = '${r.key}|${r.role}|${r.rung}';
     final prev = rows[key] ?? (0, 0.0);
     rows[key] = (prev.$1 + tokens, prev.$2 + cost);
-    split[key] =
-        (split[key] ?? const Usage()) +
-        Usage.fromJson((r['usage']! as Map).cast<String, Object?>());
-    final calls = (r['calls'] as num?)?.toInt() ?? 0;
-    final peak = ((r['context'] as Map?)?['peak'] as num?)?.toInt() ?? 0;
+    split[key] = (split[key] ?? const Usage()) + r.usage;
+    final calls = r.calls;
+    final peak = r.peakContext;
     final s = shape[key] ?? (0, 0, 0);
     shape[key] = (s.$1 + 1, s.$2 + calls, peak > s.$3 ? peak : s.$3);
-    final role = byRole['${r['role']}'] ?? (0, 0.0);
-    byRole['${r['role']}'] = (role.$1 + tokens, role.$2 + cost);
+    final role = byRole[r.role] ?? (0, 0.0);
+    byRole[r.role] = (role.$1 + tokens, role.$2 + cost);
   }
   String money(double d) => '\$${d.toStringAsFixed(2)}';
   String k(int n) => n >= 1000000
@@ -233,7 +230,7 @@ String costReport(
             '${k(u.cacheRead + u.cacheWrite)} | ${money(e.value.$2)} |';
       }(),
   ].join('\n');
-  final times = runTimes(ledger.read(), now: now);
+  final times = runTimes(ledger.rows(), now: now);
   String dur(Duration d) => '${d.inHours}h ${d.inMinutes.remainder(60)}m';
   // A ledger from before run records: the clock of this run is all there is.
   final active = times.runs == 0 ? now.difference(started) : times.active;

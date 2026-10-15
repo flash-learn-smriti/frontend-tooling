@@ -1,8 +1,11 @@
 import 'dart:convert';
 import 'dart:io' as io;
 
+import '../chain/domain/entities/status_record.dart';
+import '../workspace/data/io_file_store.dart';
 import '../workspace/data/system_clock.dart';
 import '../workspace/domain/clock.dart';
+import '../workspace/domain/file_store.dart';
 import 'state_file.dart';
 
 /// States after which a dead pid is expected.
@@ -14,6 +17,7 @@ class StatusFile {
   StatusFile(
     this.path, {
     this.clock = const SystemClock(),
+    this.files = const IoFileStore(),
     int? pid,
     this.onWrite,
   }) : _pid = pid ?? io.pid;
@@ -26,11 +30,10 @@ class StatusFile {
   /// Called when [touch] wrote: the agent's stream is alive.
   final void Function()? onWrite;
   final Clock clock;
+  final FileStore files;
   final int _pid;
-  final _fields = <String, Object?>{};
+  StatusRecord? _record;
   DateTime? _written;
-
-  String _iso(DateTime t) => t.toUtc().toIso8601String();
 
   /// Sets the given fields and rewrites the file. A field not given keeps its
   /// value, except `until`, which only a sleep has.
@@ -43,38 +46,42 @@ class StatusFile {
     DateTime? until,
   }) {
     final t = clock.now();
-    _fields
-      ..['pid'] = _pid
-      ..['since'] = _iso(t)
-      ..remove('until');
-    for (final (k, v) in [
-      ('chain', chain),
-      ('key', key),
-      ('role', role),
-      ('model', model),
-      ('state', state),
-    ]) {
-      if (v != null) _fields[k] = v;
-    }
-    if (until != null) _fields['until'] = _iso(until);
+    final previous = _record;
+    _record = StatusRecord(
+      pid: _pid,
+      since: t,
+      chain: chain ?? previous?.chain,
+      key: key ?? previous?.key,
+      role: role ?? previous?.role,
+      model: model ?? previous?.model,
+      state: state ?? previous?.state,
+      until: until,
+      lastEvent: t,
+    );
     _write(t);
   }
 
   /// A sign of life from the stream; writes at most every [heartbeat].
   void touch() {
     final last = _written;
-    if (_fields.isEmpty || last == null) return;
+    final record = _record;
+    if (record == null || last == null) return;
     final t = clock.now();
     if (t.difference(last) < heartbeat) return;
+    _record = record.copyWith(lastEvent: t);
     _write(t);
     onWrite?.call();
   }
 
   void _write(DateTime t) {
-    _fields['last_event'] = _iso(t);
-    writeAtomic(path, jsonEncode(_fields));
+    writeAtomic(path, jsonEncode(_record!.toJson()), files: files);
     _written = t;
   }
+
+  static StatusRecord? load(
+    String path, {
+    FileStore files = const IoFileStore(),
+  }) => readJson(path, StatusRecord.fromJson, files: files);
 
   static Map<String, Object?>? read(String path) => readJson(path, (j) => j);
 }

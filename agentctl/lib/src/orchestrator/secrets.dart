@@ -1,13 +1,15 @@
 import 'dart:convert';
-import 'dart:io';
+import 'dart:io' show Platform;
 
 import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
 
 import '../core/failure.dart';
+import '../core/failure_bridge.dart';
 import '../github/domain/repositories/git_hub_repository_interface.dart';
 import '../result.dart';
 import '../workspace.dart';
+import '../workspace/domain/file_store.dart';
 import 'feature.dart' show envDir, tlsDir;
 import 'github.dart';
 import 'ledger.dart';
@@ -86,22 +88,22 @@ class SecretSet {
 String get _envPath => '$envDir/.env.dev';
 
 String? _envStamp(Workspace ws) {
-  final stat = File(ws.abs(_envPath)).statSync();
-  return stat.type == FileSystemEntityType.notFound
+  final stat = ws.files.stat(ws.abs(_envPath));
+  return stat.type == EntryType.notFound
       ? null
       : '${stat.modified.microsecondsSinceEpoch}:${stat.size}';
 }
 
-String _readText(File file) {
-  try {
-    return utf8.decode(file.readAsBytesSync(), allowMalformed: true);
-  } on FileSystemException catch (e) {
-    // Fail closed: an unreadable file must not silently empty the set.
-    throw GateError(
-      'cannot read ${file.path} for the secret scan: ${e.message}',
+String _readText(FileStore files, String path) => files
+    .readBytes(path)
+    .fold(
+      // Fail closed: an unreadable file must not silently empty the set.
+      (f) => throw GateError(
+        'cannot read $path for the secret scan: '
+        '${f is FileSystemFailure ? f.reason : f.message}',
+      ),
+      (bytes) => utf8.decode(bytes, allowMalformed: true),
     );
-  }
-}
 
 Map<String, String> _parseEnv(String text) {
   final out = <String, String>{};
@@ -120,13 +122,13 @@ Map<String, String> _parseEnv(String text) {
 }
 
 Iterable<(String, String)> _envFileValues(Workspace ws) sync* {
-  final file = File(ws.abs(_envPath));
-  if (!file.existsSync()) return;
-  final example = File(ws.abs('$envDir/.env.example'));
-  final shipped = example.existsSync()
-      ? _parseEnv(_readText(example))
+  final file = ws.abs(_envPath);
+  if (!ws.files.exists(file)) return;
+  final example = ws.abs('$envDir/.env.example');
+  final shipped = ws.files.exists(example)
+      ? _parseEnv(_readText(ws.files, example))
       : const <String, String>{};
-  for (final e in _parseEnv(_readText(file)).entries) {
+  for (final e in _parseEnv(_readText(ws.files, file)).entries) {
     if (_secretKey.hasMatch(e.key) &&
         e.value.length >= minSecretLength &&
         e.value != shipped[e.key]) {
@@ -136,13 +138,16 @@ Iterable<(String, String)> _envFileValues(Workspace ws) sync* {
 }
 
 Iterable<(String, String)> _tlsValues(Workspace ws) sync* {
-  final dir = Directory(ws.abs(tlsDir));
-  if (!dir.existsSync()) return;
-  for (final e in dir.listSync(recursive: true, followLinks: false)) {
-    if (e is! File) continue;
-    final text = _readText(e);
+  final dir = ws.abs(tlsDir);
+  if (!ws.files.exists(dir)) return;
+  final entries = ws.files
+      .list(dir, recursive: true, followLinks: false)
+      .orThrow();
+  for (final e in entries) {
+    if (e.type != EntryType.file) continue;
+    final text = _readText(ws.files, e.path);
     if (!text.contains('PRIVATE KEY')) continue;
-    final name = p.relative(e.path, from: dir.path);
+    final name = p.relative(e.path, from: dir);
     for (final line in const LineSplitter().convert(text)) {
       final body = line.trim();
       if (body.length >= _minPemLine &&
@@ -179,11 +184,7 @@ class RedactingGitHub implements GitHubRepositoryInterface {
       return await send(clean);
     } finally {
       if (names.isNotEmpty) {
-        _ledger.append({
-          'kind': 'redacted',
-          'where': where,
-          'names': names.toList(),
-        });
+        _ledger.record(LedgerRow.redacted(where: where, names: names.toList()));
       }
     }
   }

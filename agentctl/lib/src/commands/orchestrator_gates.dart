@@ -4,7 +4,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
@@ -21,6 +20,9 @@ import '../result.dart';
 import '../shell.dart';
 import '../step_context.dart';
 import '../workspace.dart';
+import '../workspace/data/io_file_store.dart';
+import '../workspace/data/repositories/config_repository.dart';
+import '../workspace/domain/file_store.dart';
 import '../workspace/domain/repositories/git_repository_interface.dart';
 import 'docs_check.dart';
 import 'polish.dart';
@@ -131,21 +133,19 @@ Future<GateResult> check(
     }
   }
   // `forbid_global:` of config.yaml holds for the lib/ code of every step.
-  final trustedConfig = configPath == null ? null : File(configPath);
+  final noConfig = configPath == null || !ctx.ws.files.exists(configPath);
   final List<ForbidRule> globalRules;
-  if (selfHosting && !(trustedConfig?.existsSync() ?? false)) {
+  if (selfHosting && noConfig) {
     problems.add(
       'forbid_global unreadable: the trusted config.yaml '
       '(${configPath ?? 'no --config'}) is missing',
     );
     globalRules = const [];
   } else {
-    globalRules = ForbidRule.load(
-      ctx.ws,
-      read: trustedConfig == null
-          ? null
-          : (_) => trustedConfig.readAsStringSync(),
-    );
+    globalRules = ConfigRepository(
+      configPath ?? ctx.ws.abs('tool/agentctl/config.yaml'),
+      files: ctx.ws.files,
+    ).forbidGlobal().orThrow();
   }
   for (final rule in globalRules) {
     final re = rule.regExp;
@@ -267,13 +267,16 @@ Future<Map<String, String>> _sourcesAt(
 
 /// The same files of the working tree.
 Map<String, String> _sourcesNow(Workspace ws, String dir, String sub) {
-  final root = Directory(ws.abs('$dir/$sub'));
-  if (!root.existsSync()) return const {};
+  final root = ws.abs('$dir/$sub');
+  if (!ws.files.exists(root)) return const {};
   return {
-    for (final f in root.listSync(recursive: true).whereType<File>())
-      if (f.path.endsWith('.dart') && !isGenerated(f.path))
-        p.relative(f.path, from: ws.abs(dir)).replaceAll(r'\', '/'): f
-            .readAsStringSync(),
+    for (final f in ws.files.list(root, recursive: true).orThrow())
+      if (f.type == EntryType.file &&
+          f.path.endsWith('.dart') &&
+          !isGenerated(f.path))
+        p.relative(f.path, from: ws.abs(dir)).replaceAll(r'\', '/'): ws.files
+            .read(f.path)
+            .orThrow(),
   };
 }
 
@@ -480,12 +483,14 @@ Future<GateResult> workspaceGate(
         continue;
       }
     }
-    final lcovFile = File(ws.abs('$dir/coverage/lcov.info'));
-    if (coverage && lcovFile.existsSync()) lcovFile.deleteSync();
+    final lcovPath = ws.abs('$dir/coverage/lcov.info');
+    if (coverage && ws.files.exists(lcovPath)) {
+      ws.files.delete(lcovPath).orThrow();
+    }
     ran++;
     final tests = await runPackageTests(ws, dir, coverage: coverage);
-    final lcov = coverage && lcovFile.existsSync()
-        ? lcovFile.readAsStringSync()
+    final lcov = coverage && ws.files.exists(lcovPath)
+        ? ws.files.read(lcovPath).orThrow()
         : '';
     if (coverage) lcovs[dir] = lcov;
     if (tests.allPassed) {
@@ -688,13 +693,15 @@ bool _gainedTest(Map<String, Object?> before, Map<String, Object?> now) {
 
 /// The test names and test file paths a finding's `remove_tests` allows
 /// removing, from the JSON list the orchestrator wrote at [path].
-Set<String> readAllowRemoved(String path) {
-  final file = File(path);
-  if (!file.existsSync()) {
+Set<String> readAllowRemoved(
+  String path, {
+  FileStore files = const IoFileStore(),
+}) {
+  if (!files.exists(path)) {
     throw GateError('--allow-removed: $path does not exist');
   }
   try {
-    final json = jsonDecode(file.readAsStringSync());
+    final json = jsonDecode(files.read(path).orThrow());
     if (json is List && json.every((e) => e is String)) {
       return json.cast<String>().toSet();
     }

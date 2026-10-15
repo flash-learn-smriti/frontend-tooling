@@ -3,9 +3,11 @@
 library;
 
 import '../config.dart';
+import '../core/failure_bridge.dart';
 import '../protected_paths.dart';
 import '../spec.dart';
 import '../workspace.dart';
+import '../workspace/data/repositories/config_repository.dart';
 import 'gate_runner.dart';
 import 'roles.dart';
 
@@ -324,7 +326,13 @@ StepBrief stepContext(
         ws,
         role,
         tags: lessonTags(role, tdd: step.tdd),
-        max: (budgets ?? Budgets.load(ws)).lessonsMax,
+        max:
+            (budgets ??
+                    ConfigRepository(
+                      ws.abs('tool/agentctl/config.yaml'),
+                      files: ws.files,
+                    ).budgets().orThrow())
+                .lessonsMax,
       ),
     ),
   ]);

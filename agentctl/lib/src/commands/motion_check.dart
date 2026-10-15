@@ -1,9 +1,9 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
+import '../core/failure_bridge.dart';
 import '../result.dart';
 import '../workspace.dart';
+import '../workspace/domain/file_store.dart';
 
 final _animation = RegExp(
   r'Animated(?!Builder\()\w+\(|AnimationController\(|TweenAnimationBuilder'
@@ -62,18 +62,18 @@ bool _flagged(List<String> sources) {
 Iterable<String> _libFiles(Workspace ws) sync* {
   final roots = <String>[];
   for (final top in ['packages', 'apps']) {
-    final dir = Directory(ws.abs(top));
-    if (!dir.existsSync()) continue;
-    for (final pkg in dir.listSync().whereType<Directory>()) {
-      roots.add(p.posix.join(top, p.basename(pkg.path), 'lib'));
+    if (!ws.files.exists(ws.abs(top))) continue;
+    for (final e in ws.files.list(ws.abs(top)).orThrow()) {
+      if (e.type != EntryType.directory) continue;
+      roots.add(p.posix.join(top, p.basename(e.path), 'lib'));
     }
   }
   for (final root in roots..sort()) {
-    final dir = Directory(ws.abs(root));
-    if (!dir.existsSync()) continue;
+    if (!ws.files.exists(ws.abs(root))) continue;
     final files = [
-      for (final f in dir.listSync(recursive: true).whereType<File>())
-        p.posix.joinAll(p.split(p.relative(f.path, from: ws.root))),
+      for (final e in ws.files.list(ws.abs(root), recursive: true).orThrow())
+        if (e.type == EntryType.file)
+          p.posix.joinAll(p.split(p.relative(e.path, from: ws.root))),
     ]..sort();
     for (final f in files) {
       if (!f.endsWith('.dart')) continue;

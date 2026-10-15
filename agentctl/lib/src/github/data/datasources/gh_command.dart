@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:fpdart/fpdart.dart';
 
 import '../../../core/failure.dart';
@@ -23,16 +21,15 @@ Future<Either<Failure, String>> ghCommand(
     if (input == null) {
       r = await shell.run('gh', args, cwd: cwd);
     } else {
-      final inputPath =
-          '${Directory.systemTemp.createTempSync('agentctl_gh_').path}/in';
+      final dir = createTempDir('agentctl_gh_');
+      final inputPath = '$dir/in';
       writeAtomic(inputPath, input);
-      final file = File(inputPath);
       try {
         r = await shell.run('gh', [
-          ...args.map((a) => a == '@INPUT' ? file.path : a),
+          ...args.map((a) => a == '@INPUT' ? inputPath : a),
         ], cwd: cwd);
       } finally {
-        file.parent.deleteSync(recursive: true);
+        deleteTree(dir);
       }
     }
     if (!r.ok) {

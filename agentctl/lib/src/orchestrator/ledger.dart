@@ -1,86 +1,60 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+import '../chain/domain/entities/ledger_row.dart';
+import '../chain/domain/entities/usage.dart';
 import 'state_file.dart';
 
-/// Token usage of one `claude -p` run.
-class Usage {
-  const Usage({
-    this.input = 0,
-    this.output = 0,
-    this.cacheRead = 0,
-    this.cacheWrite = 0,
-  });
+export '../chain/domain/entities/ledger_row.dart';
+export '../chain/domain/entities/usage.dart';
 
-  factory Usage.fromResult(Map<String, Object?>? usage) {
-    int n(String k) => (usage?[k] as num?)?.toInt() ?? 0;
-    return Usage(
-      input: n('input_tokens'),
-      output: n('output_tokens'),
-      cacheRead: n('cache_read_input_tokens'),
-      cacheWrite: n('cache_creation_input_tokens'),
-    );
-  }
-
-  factory Usage.fromJson(Map<String, Object?> j) => Usage(
-    input: (j['input'] as num?)?.toInt() ?? 0,
-    output: (j['output'] as num?)?.toInt() ?? 0,
-    cacheRead: (j['cache_read'] as num?)?.toInt() ?? 0,
-    cacheWrite: (j['cache_write'] as num?)?.toInt() ?? 0,
-  );
-
-  final int input;
-  final int output;
-  final int cacheRead;
-  final int cacheWrite;
-
-  /// Every token the run processed, cache reads included.
-  int get total => input + output + cacheRead + cacheWrite;
-
-  /// The context one API call sent: everything but its output.
-  int get context => input + cacheRead + cacheWrite;
-
-  Usage operator +(Usage o) => Usage(
-    input: input + o.input,
-    output: output + o.output,
-    cacheRead: cacheRead + o.cacheRead,
-    cacheWrite: cacheWrite + o.cacheWrite,
-  );
-
-  Map<String, Object?> toJson() => {
-    'input': input,
-    'output': output,
-    'cache_read': cacheRead,
-    'cache_write': cacheWrite,
-    'total': total,
-  };
-}
+part 'ledger.freezed.dart';
 
 /// Append-only JSONL log of every agent run and gate of one chain on this
 /// machine. Git trailers, not the ledger, decide what is done.
 class Ledger {
-  Ledger(this.path);
+  Ledger(
+    this.path, {
+    this.files = const IoFileStore(),
+    this.clock = const SystemClock(),
+  });
 
   final String path;
+  final FileStore files;
+  final Clock clock;
 
   /// Lines the last [read] could not decode: a kill mid-append leaves a
   /// half line, and a ledger is worth reading around it.
   int skippedLines = 0;
 
-  void append(Map<String, Object?> record) => appendLine(
+  void record(LedgerRow row) => appendLine(
     path,
-    jsonEncode({'ts': DateTime.now().toUtc().toIso8601String(), ...record}),
+    jsonEncode({'ts': clock.now().toUtc().toIso8601String(), ...row.toJson()}),
+    files: files,
   );
 
-  List<Map<String, Object?>> read() {
+  List<LedgerRow> rows() => _decode(LedgerRow.fromJson);
+
+  Iterable<AgentRow> get agentRows => rows().whereType<AgentRow>();
+
+  List<Map<String, Object?>> read() => _decode((j) => j);
+
+  List<T> _decode<T>(T Function(Map<String, Object?>) parse) {
     skippedLines = 0;
-    final file = File(path);
-    if (!file.existsSync()) return const [];
-    final records = <Map<String, Object?>>[];
-    for (final line in file.readAsLinesSync()) {
+    if (!files.exists(path)) return const [];
+    final records = <T>[];
+    for (final line in const LineSplitter().convert(
+      files.read(path).orThrow(),
+    )) {
       if (line.trim().isEmpty) continue;
       try {
-        records.add(jsonDecode(line) as Map<String, Object?>);
+        records.add(parse(jsonDecode(line) as Map<String, Object?>));
       } on FormatException {
         skippedLines++;
       } on TypeError {
@@ -90,38 +64,36 @@ class Ledger {
     return records;
   }
 
-  Iterable<Map<String, Object?>> get agentRuns =>
-      read().where((r) => r['kind'] == 'agent');
+  Usage get usage => agentRows.fold(const Usage(), (sum, r) => sum + r.usage);
 
-  Usage get usage => agentRuns.fold(
-    const Usage(),
-    (sum, r) => sum + Usage.fromJson(r['usage']! as Map<String, Object?>),
-  );
+  double get costUsd => agentRows.fold(0, (sum, r) => sum + r.costUsd);
 
-  double get costUsd => agentRuns.fold(
-    0,
-    (sum, r) => sum + ((r['cost_usd'] as num?)?.toDouble() ?? 0),
-  );
-
-  int get sleptSeconds => read()
-      .where((r) => r['kind'] == 'sleep')
-      .fold(0, (sum, r) => sum + ((r['seconds'] as num?)?.toInt() ?? 0));
+  int get sleptSeconds =>
+      rows().whereType<SleepRow>().fold(0, (sum, r) => sum + r.seconds);
 }
 
 /// What was running when the orchestrator last stopped, so a re-run resumes
 /// the same agent session instead of starting over.
-class InProgress {
-  InProgress({
-    required this.chain,
-    required this.key,
-    required this.role,
-    required this.rung,
-    required this.attempt,
-    required this.session,
-    required this.model,
-    required this.effort,
-    this.savedAt,
-  });
+@Freezed(fromJson: false, toJson: false)
+abstract class InProgress with _$InProgress {
+  const InProgress._();
+
+  const factory InProgress({
+    required String chain,
+
+    /// The unit of work, e.g. `01-03/green`, `chain-gate`, `review/spec/S2-fix`.
+    required String key,
+    required String role,
+    required int rung,
+    required int attempt,
+    required String session,
+    required String model,
+    required String effort,
+
+    /// When the session last showed a sign of life; the prompt cache outlives
+    /// that by minutes only. Null in a record written before it existed.
+    DateTime? savedAt,
+  }) = _InProgress;
 
   factory InProgress.fromJson(Map<String, Object?> j) => InProgress(
     chain: '${j['chain']}',
@@ -136,47 +108,30 @@ class InProgress {
   );
 
   /// Null when [path] is missing or damaged (a damaged one is set aside).
-  static InProgress? load(String path) => readJson(path, InProgress.fromJson);
+  static InProgress? load(
+    String path, {
+    FileStore files = const IoFileStore(),
+    Clock clock = const SystemClock(),
+  }) => readJson(path, InProgress.fromJson, files: files, clock: clock);
 
   /// Marks the record at [path] as alive at [now]: the session behind it
   /// just made an API call, so its prompt cache is warm.
-  static void refresh(String path, DateTime now) {
-    final record = load(path);
+  static void refresh(
+    String path,
+    DateTime now, {
+    FileStore files = const IoFileStore(),
+    Clock clock = const SystemClock(),
+  }) {
+    final record = load(path, files: files, clock: clock);
     if (record == null) return;
-    InProgress(
-      chain: record.chain,
-      key: record.key,
-      role: record.role,
-      rung: record.rung,
-      attempt: record.attempt,
-      session: record.session,
-      model: record.model,
-      effort: record.effort,
-      savedAt: now,
-    ).save(path);
+    record.copyWith(savedAt: now).save(path, files: files);
   }
 
-  final String chain;
+  void save(String path, {FileStore files = const IoFileStore()}) =>
+      writeAtomic(path, jsonEncode(toJson()), files: files);
 
-  /// The unit of work, e.g. `01-03/green`, `chain-gate`, `review/spec/S2-fix`.
-  final String key;
-  final String role;
-  final int rung;
-  final int attempt;
-  final String session;
-  final String model;
-  final String effort;
-
-  /// When the session last showed a sign of life; the prompt cache outlives
-  /// that by minutes only. Null in a record written before it existed.
-  final DateTime? savedAt;
-
-  void save(String path) => writeAtomic(path, jsonEncode(toJson()));
-
-  static void clear(String path) {
-    final f = File(path);
-    if (f.existsSync()) f.deleteSync();
-  }
+  static void clear(String path, {FileStore files = const IoFileStore()}) =>
+      files.delete(path).orThrow();
 
   Map<String, Object?> toJson() => {
     'chain': chain,

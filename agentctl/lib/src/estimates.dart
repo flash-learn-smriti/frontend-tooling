@@ -2,8 +2,7 @@
 /// milestone estimate; the rules are in the spec note `estimates`.
 library;
 
-import 'dart:io';
-
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import 'core/failure_bridge.dart';
@@ -100,16 +99,16 @@ Future<DateTime?> featureStartedAt(Repo repo, String topic) async {
 /// The median `steps_per_day_actual` over the finished features' specs; from
 /// three on it is what to plan with, before that [configured] stands.
 GateResult estimates(Workspace ws, {required int configured}) {
-  final root = Directory(ws.abs(specsRoot));
   final found = <double>[];
-  if (root.existsSync()) {
-    for (final dir in root.listSync().whereType<Directory>()) {
-      final file = File(p.join(dir.path, 'requirements.md'));
-      if (!file.existsSync()) continue;
-      final v = frontmatterNumber(
-        file.readAsStringSync(),
-        'steps_per_day_actual',
-      );
+  if (ws.exists(specsRoot)) {
+    final dirs = ws.files
+        .list(ws.abs(specsRoot))
+        .orThrow()
+        .where((e) => e.type == EntryType.directory);
+    for (final dir in dirs) {
+      final rel = '$specsRoot/${p.basename(dir.path)}/requirements.md';
+      if (!ws.exists(rel)) continue;
+      final v = frontmatterNumber(ws.read(rel), 'steps_per_day_actual');
       if (v != null) found.add(v);
     }
   }

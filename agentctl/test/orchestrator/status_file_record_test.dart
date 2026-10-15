@@ -1,0 +1,93 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../support/function_clock.dart';
+
+void main() {
+  late Directory dir;
+  late String path;
+  var now = DateTime.utc(2026, 10, 4, 12);
+
+  setUp(() {
+    now = DateTime.utc(2026, 10, 4, 12);
+    dir = Directory.systemTemp.createTempSync('agentctl_status_record_');
+    path = p.join(dir.path, 'status.json');
+  });
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  StatusFile newFile() =>
+      StatusFile(path, clock: FunctionClock(() => now, (_) async {}), pid: 42);
+
+  Map<String, Object?> raw() =>
+      jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
+
+  test("after update(chain, state) then update(key, role, model) the file's keys are pid, since, chain, key, role, model, state, last_event (A15)", () {
+    newFile()
+      ..update(chain: '01', state: 'agent')
+      ..update(key: '01-01/green', role: 'implementer', model: 'sonnet');
+    expect(raw().keys.toList(), [
+      'pid',
+      'since',
+      'chain',
+      'key',
+      'role',
+      'model',
+      'state',
+      'last_event',
+    ]);
+  });
+
+  test('until is written only by the update that gives it and dropped by the next (A15)', () {
+    final status = newFile()..update(chain: '01', state: 'agent');
+    expect(raw(), isNot(contains('until')));
+    status.update(state: 'sleeping', until: now.add(const Duration(hours: 1)));
+    expect(raw()['until'], '2026-10-04T13:00:00.000Z');
+    expect(raw().keys.toList(), [
+      'pid',
+      'since',
+      'chain',
+      'state',
+      'until',
+      'last_event',
+    ]);
+    status.update(state: 'gate');
+    expect(raw(), isNot(contains('until')));
+  });
+
+  test('load reads back the record update wrote (A15)', () {
+    newFile().update(
+      chain: '01',
+      key: '01-01/green',
+      role: 'implementer',
+      model: 'sonnet',
+      state: 'agent',
+    );
+    final r = StatusFile.load(path)!;
+    expect(r.pid, 42);
+    expect(r.since, now);
+    expect(r.chain, '01');
+    expect(r.key, '01-01/green');
+    expect(r.role, 'implementer');
+    expect(r.model, 'sonnet');
+    expect(r.state, 'agent');
+    expect(r.until, isNull);
+    expect(r.lastEvent, now);
+  });
+
+  test('touch rewrites only last_event, at most every heartbeat (A15)', () {
+    final status = newFile()..update(chain: '01', key: 'k', state: 'agent');
+    final before = raw();
+    now = now.add(const Duration(seconds: 10));
+    status.touch();
+    expect(raw(), before);
+    now = now.add(const Duration(seconds: 25));
+    status.touch();
+    expect(raw(), {...before, 'last_event': '2026-10-04T12:00:35.000Z'});
+    expect(raw().keys.toList(), before.keys.toList());
+    expect(StatusFile.load(path)!.lastEvent, now);
+  });
+}

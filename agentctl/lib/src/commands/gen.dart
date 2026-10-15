@@ -9,7 +9,6 @@
 library;
 
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
@@ -72,23 +71,6 @@ Future<GenOutcome> generatePackage(
     errors: errors.take(30).toList(),
   );
 }
-
-/// [generatePackage] on the real disk under [root].
-Future<GenOutcome> generateOnDisk(String root, String package) =>
-    generatePackage(
-      package,
-      exists: (path) => File(p.join(root, path)).existsSync(),
-      read: (path) => File(p.join(root, path)).readAsStringSync(),
-      run: (exe, args, cwd) async {
-        final r = await Process.run(
-          exe,
-          args,
-          workingDirectory: p.join(root, cwd),
-        );
-        return (exitCode: r.exitCode, output: '${r.stdout}${r.stderr}');
-      },
-      env: Platform.environment['ENV'] ?? 'dev',
-    );
 
 final _error = RegExp(r'SEVERE|\berror\b|Error:', caseSensitive: false);
 

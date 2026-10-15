@@ -1,17 +1,29 @@
 import 'dart:convert';
-import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:crypto/crypto.dart';
 
 /// Writes [text] to [path] so a reader, or a kill mid-write, sees the old
 /// content or the new one, never half of it.
-void writeAtomic(String path, String text) {
-  final tmp = File('$path.tmp')..parent.createSync(recursive: true);
-  tmp.writeAsStringSync(text, flush: true);
-  tmp.renameSync(path);
-}
+void writeAtomic(
+  String path,
+  String text, {
+  FileStore files = const IoFileStore(),
+}) => files.writeAtomic(path, text).orThrow();
+
+/// A fresh temp directory named from [prefix], returned as its path.
+String createTempDir(String prefix, {FileStore files = const IoFileStore()}) =>
+    files.createTemp(prefix).orThrow();
+
+/// Deletes [path] and everything under it.
+void deleteTree(String path, {FileStore files = const IoFileStore()}) =>
+    files.delete(path, recursive: true).orThrow();
 
 /// A random version-4 UUID: a session or launch id.
 String uuid() {
@@ -27,13 +39,11 @@ String uuid() {
 }
 
 /// Appends one [line] to [path], flushed: damage stays within that line.
-void appendLine(String path, String line) {
-  (File(path)..parent.createSync(recursive: true)).writeAsStringSync(
-    '$line\n',
-    mode: FileMode.append,
-    flush: true,
-  );
-}
+void appendLine(
+  String path,
+  String line, {
+  FileStore files = const IoFileStore(),
+}) => files.append(path, line).orThrow();
 
 /// The JSON object at [path] as [parse] reads it; null when the file is
 /// missing. A file that is not valid JSON or not shaped as [parse] expects is
@@ -43,22 +53,27 @@ T? readJson<T>(
   String path,
   T Function(Map<String, Object?>) parse, {
   void Function(String line)? log,
+  FileStore files = const IoFileStore(),
+  Clock clock = const SystemClock(),
 }) {
-  final file = File(path);
-  if (!file.existsSync()) return null;
+  if (!files.exists(path)) return null;
+  // An unreadable (e.g. not UTF-8) file is a Left: damaged like bad JSON.
+  final text = files.read(path).fold((_) => null, (t) => t);
   try {
-    return parse(jsonDecode(file.readAsStringSync()) as Map<String, Object?>);
+    if (text != null) {
+      return parse(jsonDecode(text) as Map<String, Object?>);
+    }
   } on FormatException {
     // Falls through to the quarantine.
   } on TypeError {
     // Falls through to the quarantine.
   }
-  final stamp = DateTime.now().microsecondsSinceEpoch;
+  final stamp = clock.now().microsecondsSinceEpoch;
   var moved = '$path.corrupt-$stamp';
-  for (var n = 2; File(moved).existsSync(); n++) {
+  for (var n = 2; files.exists(moved); n++) {
     moved = '$path.corrupt-$stamp-$n';
   }
-  file.renameSync(moved);
+  files.rename(path, moved).orThrow();
   log?.call('  (state file $path was damaged; moved to $moved)');
   return null;
 }

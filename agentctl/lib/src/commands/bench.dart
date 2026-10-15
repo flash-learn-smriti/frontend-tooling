@@ -1,8 +1,9 @@
 import 'dart:convert';
-import 'dart:io';
 
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
+import '../core/failure_bridge.dart';
 import '../result.dart';
 import '../shell.dart';
 import '../workspace.dart';
@@ -21,14 +22,15 @@ String baselineOf(String dir) => '$dir/benchmark/baseline.json';
 Map<String, List<String>> benchmarkFiles(Workspace ws) {
   final out = <String, List<String>>{};
   for (final parent in ['packages', 'apps']) {
-    final root = Directory(ws.abs(parent));
-    if (!root.existsSync()) continue;
-    for (final pkg in root.listSync().whereType<Directory>()) {
-      final dir = Directory(p.join(pkg.path, 'benchmark'));
-      if (!dir.existsSync()) continue;
+    final root = ws.abs(parent);
+    if (ws.files.type(root) != EntryType.directory) continue;
+    for (final pkg in ws.files.list(root).orThrow()) {
+      if (pkg.type != EntryType.directory) continue;
+      final dir = p.join(pkg.path, 'benchmark');
+      if (ws.files.type(dir) != EntryType.directory) continue;
       final files = [
-        for (final f in dir.listSync(recursive: true).whereType<File>())
-          if (f.path.endsWith('_benchmark.dart'))
+        for (final f in ws.files.list(dir, recursive: true).orThrow())
+          if (f.type == EntryType.file && f.path.endsWith('_benchmark.dart'))
             p.relative(f.path, from: pkg.path).replaceAll(r'\', '/'),
       ]..sort();
       if (files.isNotEmpty) out['$parent/${p.basename(pkg.path)}'] = files;
