@@ -350,15 +350,14 @@ graph and queryable frontmatter while staying plain markdown for agents. Researc
 
 ## W51: Worktrees get the checkout's .env.dev and TLS certificate
 
-*U · accepted · 2026-10-04*
+*U · accepted, read rule amended by [[workflow_decisions#W74: Agents may read .env.dev|W74]] · 2026-10-04*
 
 `feature-start` copies the main checkout's real `packages/core/env/.env.dev` and
 `apps/smriti/tls/` into the worktree, replacing whatever is there, so the worktree bakes and
 serves what the developer's checkout does. Without a real `.env.dev` it falls back to the
 [[workflow_decisions#W21: Worktrees get a dummy .env.dev|W21]] dummy. Agents still can't edit
-env files (`pre_edit.sh`), `Read` deny rules cover `.env.dev` and `tls/`, and `neverStaged`
-keeps both out of every commit. The sandbox can't deny reading `.env.dev` or `env.g.dart`: the
-compiler needs them.
+env files (`pre_edit.sh`), a `Read` deny rule covers `tls/`, and `neverStaged` keeps both out
+of every commit. Agents may read `.env.dev` ([[workflow_decisions#W74: Agents may read .env.dev|W74]]).
 
 **Why:** the dummy bake pointed every URL at `example.invalid`, so a worktree couldn't run the
 app against the dev backend or serve `run-web` over HTTPS.
@@ -933,3 +932,17 @@ were invisible, and a chain that never reached wrap-up left no note at all.
 **Why:** tuning ladders, budgets and gates needs where the tokens and the time went, per launch and per gate, for the chains
 that halted as much as for the ones that finished.
 
+## W74: Agents may read .env.dev
+
+*U · accepted · 2026-10-15*
+
+The `Read(**/env/.env.dev)` deny in the agent settings went: Claude Code turns a `Read` deny
+into a sandbox read-deny, so inside the sandbox `.env.dev` was `/dev/null`. Envied then failed,
+the failed build deleted the worktree's `env.g.dart`, and no agent could regenerate `core` (an
+injectable registration in `core` halted export_data 02-04/green). `.env.dev` holds dev values
+only, meant for dev work. `.env.prod`, `.env.staging` and `tls/` stay denied, `pre_edit.sh`
+still blocks editing env files, and `Repo.commit` still halts on any commit carrying a
+`.env.dev` value ([[workflow_decisions#W61: Nothing the orchestrator publishes may contain a dev secret|W61]]).
+
+**Why:** codegen in `core` bakes `env.g.dart` from `.env.dev`; an agent that can't read it can't run
+codegen there.

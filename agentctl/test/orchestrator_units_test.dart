@@ -564,6 +564,24 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       );
     });
 
+    test('agents read .env.dev, never prod, staging or tls', () {
+      final s = agentSettings(
+        layout,
+        role('implementer'),
+        tooling: '/state/tooling',
+      );
+      final deny = (s['permissions']! as Map)['deny']! as List;
+      expect(deny.where((r) => '$r'.contains('.env.dev')), isEmpty);
+      expect(
+        deny,
+        containsAll([
+          'Read(**/.env.prod)',
+          'Read(**/.env.staging)',
+          'Read(**/tls/**)',
+        ]),
+      );
+    });
+
     test('the gate sandbox mounts exactly the protected paths read-only', () {
       final script = File('sandbox/run.sh').readAsStringSync();
       final list = RegExp(

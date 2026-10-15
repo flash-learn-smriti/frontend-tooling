@@ -201,7 +201,8 @@ Map<String, Object?> agentSettings(
       'deny': [
         'Read(**/.env.prod)',
         'Read(**/.env.staging)',
-        'Read(**/env/.env.dev)',
+        // Not .env.dev: Claude Code turns a Read deny into a sandbox read-deny,
+        // and codegen needs the file to bake env.g.dart (W74).
         'Read(**/tls/**)',
         // Gate reports are long; writers get the gist in their brief (W54).
         if (role.writes) 'Read(/$wt/.agent/runs/**)',
