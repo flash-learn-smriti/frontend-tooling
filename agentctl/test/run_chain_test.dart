@@ -3051,6 +3051,43 @@ void main() {
     },
   );
 
+  test(
+    'a successful agent that mentions a usage limit does not sleep',
+    () async {
+      final slept = <Duration>[];
+      final runner = FakeRunner((spec) {
+        final o = defaultAgent(f, spec);
+        return spec.role == 'test-writer'
+            ? o.copyWith(text: 'reviewed: a usage limit sleeps until the reset')
+            : o;
+      });
+      final clock = FunctionClock(DateTime.now, (d) async => slept.add(d));
+      final parts = chainParts(f.ws, paths, clock: clock, log: (_) {});
+      final run = ChainRun(
+        ws: f.ws,
+        git: gitFor(f.ws),
+        launcher: RunShLauncher(f.ws.shell, paths),
+        repo: parts.repo,
+        ledger: parts.ledger,
+        infra: parts.infra,
+        topic: 'topic',
+        chainNumber: 1,
+        paths: paths,
+        github: FakeGitHub(),
+        runner: runner,
+        gates: FakeGates(),
+        sdk: '/sdk',
+        log: (_) {},
+        clock: clock,
+        resolveDependencies: () async {},
+        checkSdk: () async => [],
+        historyPath: p.join(paths.dir, 'history.jsonl'),
+      );
+      expect(await run.run(), 0);
+      expect(slept, isEmpty);
+    },
+  );
+
   group('the watchdog', () {
     List<Map<String, Object?>> watchdogs() => [
       for (final r in Ledger(paths.ledger('01')).read())
