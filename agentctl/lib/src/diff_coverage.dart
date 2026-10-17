@@ -22,6 +22,14 @@ bool hasCode(String src) {
   ).hasMatch(code);
 }
 
+/// True when a Dart file imports a browser-only library (`dart:js_interop`,
+/// `package:web`): the VM test run can never load it, so diff coverage skips
+/// it. ponytail: such files are checked by hand in a browser, not measured.
+bool webOnly(String src) => RegExp(
+  r"""^\s*import\s+['"](dart:js_interop|package:web/)""",
+  multiLine: true,
+).hasMatch(stripComments(src));
+
 /// Line numbers of [diff] (`git diff -U0`) that exist after the change, per
 /// new-side path.
 Map<String, Set<int>> addedLineNumbers(String diff) {
@@ -161,9 +169,10 @@ DiffCoverage coverageFromLcov(
       final lines = changed[f]!;
       final missed = <int>[];
       if (hits == null) {
-        // No test loaded the file: every changed line of code is uncovered.
+        // No test loaded the file: every changed line of code is uncovered,
+        // unless only a browser could load it.
         final src = ws.read(f);
-        if (!hasCode(src)) continue;
+        if (!hasCode(src) || webOnly(src)) continue;
         final text = src.split('\n');
         for (final n in lines) {
           if (n <= text.length && looksExecutable(text[n - 1])) missed.add(n);
