@@ -3355,8 +3355,9 @@ class ChainRun {
         r"hit your .*limit|usage limit",
         caseSensitive: false,
       ).hasMatch(o.text);
+      // The text alone never counts: a successful agent may quote the words.
       if ((limited != null || limitText) &&
-          (o.isError || o.subtype == 'crash' || limitText)) {
+          (o.isError || o.subtype == 'crash')) {
         final until = limited ?? clock.now().add(const Duration(minutes: 15));
         var wait = until.difference(clock.now()) + const Duration(seconds: 90);
         if (wait < const Duration(minutes: 1)) {
