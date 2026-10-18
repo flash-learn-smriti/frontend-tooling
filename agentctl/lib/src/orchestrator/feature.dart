@@ -10,6 +10,8 @@ import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
+import '../chain/domain/chain_titles.dart'
+    show chainIssueTitle, featureIssueNumber, titleOfChain;
 import '../commands/deps.dart' show markResolved;
 import '../commands/plan_check.dart';
 import '../commands/spec_docs.dart' show setFrontmatterValue;
@@ -29,7 +31,6 @@ import 'native_assets.dart';
 import 'paths.dart';
 import 'pr_body.dart';
 import 'repo.dart';
-import 'run_chain.dart' show chainIssueTitle, featureIssueNumber, titleOfChain;
 import 'run_notes.dart' show runsDir;
 import 'templates.dart';
 import 'tracking.dart';

@@ -7,7 +7,7 @@ import 'package:agentctl/src/result.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import 'run_chain_test.dart' show chainFixture;
+import 'support/chain_run_harness.dart' show chainFixture;
 import 'support/fake_board.dart';
 import 'support/fake_github.dart';
 

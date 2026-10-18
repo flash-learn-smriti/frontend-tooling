@@ -3,7 +3,6 @@ import '../../dart_source.dart' show isGenerated;
 const lineCap = 400;
 
 const lineCapAllowlist = <String>{
-  'lib/src/orchestrator/run_chain.dart',
   'lib/src/orchestrator/feature.dart',
   'lib/src/commands/orchestrator_gates.dart',
   'lib/src/orchestrator/entry.dart',

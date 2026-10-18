@@ -88,6 +88,22 @@ void main() {
     expect(r.data['uncovered'], ['packages/demo/lib/demo.dart: 3']);
   });
 
+  test(
+    'an unloaded browser-only file is not uncovered, a plain one is',
+    () async {
+      g.write(
+        'packages/demo/lib/web_demo.dart',
+        "import 'dart:js_interop';\n$_demo",
+      );
+      g.write('packages/demo/lib/demo.dart', _demo);
+      g.shell.lcov['packages/demo'] = '';
+
+      final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+
+      expect(r.data['uncovered'], ['packages/demo/lib/demo.dart: 1-4']);
+    },
+  );
+
   test('a touched package whose tests fail is a coverage failure', () async {
     g.write('packages/demo/lib/demo.dart', _demo);
     g.shell.failing['packages/demo'] = ['demo works'];

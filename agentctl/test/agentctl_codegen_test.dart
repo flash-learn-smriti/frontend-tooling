@@ -1,10 +1,10 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/presentation/chain_run.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/orchestrator/agentctl_codegen.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/run_chain.dart';
 import 'package:agentctl/src/orchestrator/trusted_root.dart';
 import 'package:agentctl/src/shell.dart' show ProcResult;
 import 'package:agentctl/src/workspace.dart';
@@ -13,8 +13,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import 'run_chain_test.dart'
-    show FakeGates, chainFixture, chainParts, defaultAgent, result;
+import 'support/chain_run_harness.dart'
+    show FakeGates, chainFixture, chainRun, defaultAgent, result;
 import 'support/fake_github.dart';
 import 'support/fake_runner.dart';
 import 'support/function_clock.dart';
@@ -180,34 +180,18 @@ void main() {
         InfraRetry(clock: FunctionClock(DateTime.now, (_) async {})),
       );
       final clock = FunctionClock(DateTime.now, (_) async {});
-      final parts = chainParts(
-        ws,
+      return chainRun(
+        f,
         paths,
-        clock: clock,
-        log: (l) => log?.add(l),
-        root: TrustedRoot(f.dir.path, base),
-      );
-      return ChainRun(
-        ws: ws,
-        git: git,
-        launcher: RunShLauncher(shell, paths),
-        repo: parts.repo,
-        ledger: parts.ledger,
-        infra: parts.infra,
-        selfHosting: true,
-        root: TrustedRoot(f.dir.path, base),
-        topic: 'topic',
-        chainNumber: 1,
-        paths: paths,
-        github: FakeGitHub(),
         runner: runner,
         gates: FakeGates(),
-        sdk: '/sdk',
-        log: (l) => log?.add(l),
+        gh: FakeGitHub(),
+        log: log,
+        ws: ws,
+        git: git,
         clock: clock,
-        resolveDependencies: () async {},
-        checkSdk: () async => [],
-        historyPath: p.join(paths.dir, 'history.jsonl'),
+        selfHosting: true,
+        root: TrustedRoot(f.dir.path, base),
       );
     }
 

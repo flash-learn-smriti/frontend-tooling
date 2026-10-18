@@ -8,6 +8,7 @@ import 'dart:io';
 import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
 
+import 'src/chain/presentation/chain_run.dart' show ChainRun;
 import 'src/commands/agent_tools.dart';
 import 'src/commands/bench.dart';
 import 'src/commands/deps.dart';
@@ -40,7 +41,6 @@ import 'src/orchestrator/paths.dart';
 import 'src/orchestrator/repo.dart' show Repo;
 import 'src/orchestrator/retry.dart';
 import 'src/orchestrator/roles.dart';
-import 'src/orchestrator/run_chain.dart' show ChainRun;
 import 'src/orchestrator/sdk_manifest.dart';
 import 'src/orchestrator/stack.dart';
 import 'src/orchestrator/status.dart';

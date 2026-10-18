@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/package_paths.dart';
+import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/commands/bench.dart';
 import 'package:agentctl/src/commands/deps.dart';
 import 'package:agentctl/src/commands/plan_check.dart';
@@ -17,10 +19,10 @@ import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/pr_body.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/orchestrator/run_chain.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/step_context.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:test/test.dart';
 
@@ -1031,49 +1033,6 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     });
   });
 
-  group('findings', () {
-    test('keep the reviewer unit they came from', () {
-      final f = Finding('S1', {'title': 't'}, source: '01-01');
-      expect(Finding.fromJson(f.toJson()).source, '01-01');
-    });
-
-    test('from a state file without a source have none', () {
-      final j = Finding('S1', {'title': 't'}, source: '01-01').toJson()
-        ..remove('source');
-      expect(Finding.fromJson(j).source, '');
-    });
-  });
-
-  group('review batches', () {
-    test('keep a package whole when it fits and split one that does not', () {
-      final batches = reviewBatches({
-        'packages/a/lib/x.dart': 10,
-        'packages/a/test/x_test.dart': 15,
-        'packages/b/lib/y.dart': 20,
-        'packages/c/lib/1.dart': 30,
-        'packages/c/lib/2.dart': 30,
-        'docs/x.md': 5,
-      }, limit: 50);
-      expect(batches, [
-        [
-          'docs/x.md',
-          'packages/a/lib/x.dart',
-          'packages/a/test/x_test.dart',
-          'packages/b/lib/y.dart',
-        ],
-        ['packages/c/lib/1.dart'],
-        ['packages/c/lib/2.dart'],
-      ]);
-    });
-
-    test('a single file over the limit is a batch of its own', () {
-      expect(reviewBatches({'packages/a/lib/big.dart': 99}, limit: 50), [
-        ['packages/a/lib/big.dart'],
-      ]);
-      expect(reviewBatches({}, limit: 50), isEmpty);
-    });
-  });
-
   group('briefs', () {
     test('pull the cited Decisions and acceptance examples', () {
       const plan =
@@ -1672,30 +1631,14 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
   });
 
   group('chain helpers', () {
-    test('feature issue number and chain issue titles', () {
+    test('the token budget is null without a history file', () {
       expect(
-        featureIssueNumber('| **GitHub issue** | [#42](https://x/42) |'),
-        42,
+        BudgetGuard.tokenBudget(
+          '/nonexistent/history.jsonl',
+          files: const IoFileStore(),
+        ),
+        isNull,
       );
-      expect(featureIssueNumber('| **GitHub issue** | _none_ |'), isNull);
-      expect(
-        chainIssueTitle('t', '02', 'Home deck'),
-        '[t] Chain 02: Home deck',
-      );
-      expect(ChainRun.tokenBudget('/nonexistent/history.jsonl'), isNull);
-    });
-
-    test('the token budget is 10 × the median, from two chains on', () {
-      final dir = Directory.systemTemp.createTempSync('budget');
-      addTearDown(() => dir.deleteSync(recursive: true));
-      final history = File('${dir.path}/history.jsonl')
-        ..writeAsStringSync('{"tokens":1000}\n');
-      expect(ChainRun.tokenBudget(history.path), isNull);
-      history.writeAsStringSync(
-        '{"tokens":3000}\n{"tokens":9000}\n',
-        mode: FileMode.append,
-      );
-      expect(ChainRun.tokenBudget(history.path), 30000);
     });
 
     test('a newer pubspec of any workspace member makes deps stale', () async {

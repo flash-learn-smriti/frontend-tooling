@@ -4,6 +4,10 @@ import 'dart:io' show Platform, stderr, stdout;
 import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
 
+import '../chain/domain/entities/run_context.dart';
+import '../chain/domain/entities/run_state.dart';
+import '../chain/presentation/chain_run.dart';
+import '../chain/presentation/run/chain_run_scope.dart';
 import '../config.dart';
 import '../core/di/injection.dart';
 import '../core/di/run_scope.dart';
@@ -35,7 +39,6 @@ import 'paths.dart';
 import 'repo.dart';
 import 'retry.dart';
 import 'roles.dart';
-import 'run_chain.dart';
 import 'sdk_manifest.dart';
 import 'secrets.dart';
 import 'state_file.dart';
@@ -537,14 +540,32 @@ Future<int> _runChain(
     paths: paths,
     ledger: ledger,
     body: () async {
-      final run = ChainRun(
-        ws: ws,
+      final ctx = RunContext(
         topic: topic,
         chainNumber: chain,
-        paths: paths,
+        selfHosting: selfHosting,
+        budgets: budgets,
+        ladderConfig: ladder,
+        sdk: sdk,
+        retry: retryHalt,
+        historyPath: StatePaths.history(),
+        log: stdout.writeln,
+        started: clock.now(),
+        gateOverride: gateOverride,
+        root: root,
+        board: config == null
+            ? null
+            : BoardRepository(ws, config.board, retry: retry),
+        supervisor: supervisor,
+      );
+      pushChainRunScope(
+        getIt,
+        ctx: ctx,
+        initial: RunState(
+          baseRef: 'origin/${ctx.featBranch}',
+          prBase: ctx.featBranch,
+        ),
         git: getIt<GitRepositoryInterface>(),
-        launcher: launcher,
-        clock: getIt<Clock>(),
         github: RedactingGitHub(
           getIt<GitHubRepositoryInterface>(),
           secrets,
@@ -558,11 +579,6 @@ Future<int> _runChain(
           record: ledger.record,
           read: root.read,
         ),
-        ledger: ledger,
-        infra: retry,
-        board: config == null
-            ? null
-            : BoardRepository(ws, config.board, retry: retry),
         runner: ClaudeCli(
           worktree: ws.root,
           baseEnv: env,
@@ -583,17 +599,11 @@ Future<int> _runChain(
           env: {...common, 'AGENT_CACHE_DIR': paths.gateCacheDir},
           budgets: budgets,
         ),
-        sdk: sdk,
-        log: stdout.writeln,
-        budgets: budgets,
-        ladderConfig: ladder,
+        launcher: launcher,
         status: status,
-        supervisor: supervisor,
-        retry: retryHalt,
-        gateOverride: gateOverride,
-        selfHosting: selfHosting,
-        root: root,
+        clock: clock,
       );
+      final run = getIt<ChainRun>();
       return await runInterruptible(
         supervisor: supervisor,
         body: run.run,

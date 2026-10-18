@@ -3,6 +3,8 @@
 /// chain issue's step checklist. Every function is safe to re-run.
 library;
 
+import '../chain/domain/chain_titles.dart'
+    show chainIssueTitle, featureIssueNumber, titleOfChain;
 import '../config.dart';
 import '../core/failure_bridge.dart';
 import '../milestone.dart' show daysFor, sizeFor;
@@ -17,7 +19,6 @@ import 'github.dart';
 import 'paths.dart';
 import 'pr_body.dart' show renderFeaturePr;
 import 'repo.dart';
-import 'run_chain.dart' show chainIssueTitle, featureIssueNumber, titleOfChain;
 import 'templates.dart';
 import 'trailers.dart';
 

@@ -1,3 +1,6 @@
+import '../chain/domain/chain_titles.dart'
+    show chainIssueTitle, featureIssueNumber;
+import '../chain/presentation/chain_run.dart' show ChainRun;
 import '../config.dart' show BoardStatus;
 import '../core/failure_bridge.dart';
 import '../estimates.dart';
@@ -8,7 +11,6 @@ import 'board.dart';
 import 'github.dart';
 import 'paths.dart';
 import 'repo.dart';
-import 'run_chain.dart' show ChainRun, chainIssueTitle, featureIssueNumber;
 import 'tracking.dart';
 
 /// Where chain [tag] branches from and what its PR targets, given the

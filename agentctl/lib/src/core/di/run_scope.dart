@@ -6,6 +6,7 @@ import '../../orchestrator/retry.dart';
 import '../../result.dart';
 import '../../shell.dart';
 import '../../workspace.dart';
+import 'injection.config.dart';
 
 /// The container's retry: [strict] when it builds, a default [InfraRetry]
 /// when it throws a [GateError] (a bad `budgets:`), so a git-only gate never
@@ -29,7 +30,8 @@ void pushRunScope(
   Ledger? ledger,
 }) {
   getIt
-    ..pushNewScope(scopeName: 'run')
+    ..enableRegisteringMultipleInstancesOfOneType()
+    ..initRunScope()
     ..registerSingleton<Workspace>(ws)
     ..registerSingleton<Shell>(ws.shell)
     ..registerLazySingleton<InfraRetry>(retry);

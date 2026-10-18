@@ -2,10 +2,11 @@
 /// ledger and review state; only the narrative paragraph is written by Haiku.
 library;
 
+import '../chain/domain/chain_titles.dart' show titleOfChain;
+import '../chain/domain/entities/review_state.dart';
 import '../spec.dart';
 import '../workspace.dart';
 import 'ledger.dart';
-import 'run_chain.dart' show ReviewState, titleOfChain;
 import 'run_stats.dart';
 import 'templates.dart';
 import 'trailers.dart';

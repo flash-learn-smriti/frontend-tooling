@@ -11,6 +11,10 @@ stay as they are.
 - **`core/`** — flat, not an area, no layers: `failure.dart`, `di/`, `layout/`. Imports no area.
 - **Areas** — `plan`, `gates`, `chain`, `agents`, `github`, `workspace`, `reporting`. Each is
   split into `domain/`, `data/`, `presentation/`.
+- **`chain/` holds the chain run** — entities in `chain/domain/`, `ChainRun` and its collaborators
+  in `chain/presentation/` (`run/`, `phases/`, `agents/`, `gates/`, `review/`, `report/`). Add a
+  phase as one file with `@LazySingleton(as: Phase, scope: 'run')`. Chain-run tests share
+  `test/support/chain_run_harness.dart`.
 - **Legacy, unjudged** — `commands/`, `orchestrator/` and the `.dart` files directly in
   `lib/src/`. Area files may import them and `core/`; new code does not go there.
 

@@ -12,7 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '_fixture.dart';
-import 'run_chain_test.dart'
+import 'support/chain_run_harness.dart'
     show FakeGates, chainFixture, chainRun, defaultAgent;
 import 'support/fake_github.dart';
 import 'support/fake_runner.dart';
