@@ -100,12 +100,14 @@ Future<GateResult> check(
 
   // A step that lists its files (format 2) changes no other hand-written
   // lib/ file (any hand-written file in tool/agentctl): the barrel and
-  // generated or l10n output aside.
+  // generated or l10n output aside, and in a refactor an import-only edit.
   final outsideFiles = step.files.isEmpty
       ? const <String>[]
       : [
           for (final c in changes)
-            if (_handWritten(ctx, c.path) && !step.files.contains(c.path))
+            if (_handWritten(ctx, c.path) &&
+                !step.files.contains(c.path) &&
+                !(step.tdd == 'refactor' && await _importsOnly(ctx, base, c)))
               c.toString(),
         ];
   if (outsideFiles.isNotEmpty) {
@@ -362,6 +364,16 @@ Future<List<String>> _addedIn(StepContext ctx, String base, String dir) => ctx
       ),
     )
     .orThrow();
+
+/// [c] changed nothing but `import`/`export` directives since [base].
+Future<bool> _importsOnly(StepContext ctx, String base, Change c) async {
+  if (c.status != 'M' || !c.isDart || !ctx.ws.exists(c.path)) return false;
+  final before = await ctx.gitRepository.out(['show', '$base:${c.path}']);
+  return before.fold(
+    (_) => false,
+    (src) => withoutDirectives(src) == withoutDirectives(ctx.ws.read(c.path)),
+  );
+}
 
 /// A hand-written file of the step's packages: a `lib/` file that isn't
 /// generated, l10n output or the package's barrel (`lib/<name>.dart`); in
