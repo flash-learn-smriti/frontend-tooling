@@ -67,27 +67,48 @@ features:
       allowlist. Pure refactor; leaves out new behaviour, the gate commands and the test
       pyramid.
   - topic: agentctl_commands
-    title: Commands, gates and the remaining modules in place
+    title: Commands, gates and the oversized files in place
+    issue: 262
     priority: P1
-    steps: [20, 30]
+    steps: [50, 55]
     depends_on: [agentctl_chain_run_split]
     brief: |
       Moves the hand-rolled dispatch in `lib/agentctl.dart` onto `package:args`
-      `CommandRunner` in the presentation layer, one `Command` class per subcommand resolved
-      from the container, so a new command is a new file. Gate commands (red, green, polish,
-      check, quick, plan-check, docs-check, deps, …) share one gate interface and a freezed
-      result, and the chain's gate runner from the split calls them through it. Moves every
-      module the other features don't (spec, milestone, config, estimates, diff coverage,
-      flutter tests, gate cache, docs check, board, briefs, feature lifecycle, entry) into
-      its area's layers, splitting `github.dart`, `feature.dart`, `board.dart`, `entry.dart`,
-      `briefs.dart`, `plan_check.dart` and `orchestrator_gates.dart` by responsibility, and
-      deletes the 400-line allowlist: after this feature no `lib/` file is over the cap.
-      Also removes what `agentctl_data_layer` left on purpose: the `GitHub`/`Board`
-      typedefs, the raw `ws.git` calls in `gate_cache`, `spec`, `trusted_root`,
-      `native_assets`, `deps`, `docs_check`, `entry` and `Workspace.discover`, the `const`
-      system-adapter defaults, and the `Platform.environment` reads.
-      Steps are `tdd: refactor`. Command names, flags, JSON output and exit codes stay
-      exactly as they are, since `justfile` recipes and hooks call them. Pure refactor.
+      `CommandRunner`: one `AgentctlCommand` class per subcommand in its area's
+      `presentation/commands/`, resolved from the container, so a new command is a new
+      file. Every verdict command extends `GateCommand`, which owns the report file, the one
+      JSON line and the exit code; `GateResult` is freezed with today's JSON. Gates still run
+      sandboxed as subprocesses: the chain asks for them through a typed `GateCall` whose
+      `toArgs()` is today's argv. Splits the six oversized files by responsibility into their
+      areas (`orchestrator_gates.dart` into `gates/`, `briefs.dart` into `plan/domain` and
+      `agents/domain`, `plan_check.dart` into `plan/`, `feature.dart` into a new `feature`
+      area, `entry.dart` down to the run-chain composition) and deletes the 400-line
+      allowlist. The CLI is pinned through the real binary first; command names, flags, JSON
+      and exit codes stay, except that an unknown flag is now an error and the usage text is
+      generated. Needs a `check` change on `dev` first (import-only edits outside `files:`
+      don't count). Planned at 55 steps in nine agent chains
+      (`docs/specs/agentctl_commands/`). Leaves the other legacy modules to
+      `agentctl_modules`.
+  - topic: agentctl_modules
+    title: The remaining legacy modules in their areas
+    priority: P2
+    steps: [45, 60]
+    depends_on: [agentctl_commands]
+    brief: |
+      Moves the ~40 legacy modules `agentctl_commands` leaves (`lib/src/*.dart`,
+      `commands/`, `orchestrator/`) into their areas' layers in dependency order, breaking
+      the cycles that keep `paths`, `supervisor`, `gate_override`, `trailers` and `roles` out
+      of a domain layer (`chain/domain` already imports them). Deletes the re-export barrels
+      (`config.dart`, `shell.dart`, `git.dart`, `orchestrator/claude.dart`, `board.dart`,
+      `github.dart`), which hide `data/` imports from the boundary check, and the
+      `GitHub`/`Board` typedefs; gives the raw `ws.git` calls in `gate_cache`, `spec`,
+      `trusted_root`, `native_assets`, `deps`, `docs_check`, `entry` and `Workspace.discover`
+      methods on `GitRepositoryInterface`; drops the remaining `const` system-adapter defaults
+      and the `Platform.environment` reads; moves `result.dart` (`GateError` and `GateResult`
+      into `core/`) and `entry.dart`'s composition; and removes `legacyFolders`, so the
+      placement rule rejects any file outside `core/` and the areas. Uses the import-only
+      `check` rule `agentctl_commands` added. Pure refactor: every test keeps its name and
+      assertions.
   - topic: declared_dependencies
     title: Dependencies and version bumps by the orchestrator only
     priority: P1
@@ -240,6 +261,7 @@ features:
     steps: [8, 15]
     depends_on:
       - '#258'
+      - agentctl_modules
       - declared_dependencies
       - dependency_upgrades
       - agentctl_test_pyramid
@@ -351,9 +373,18 @@ Takes `run_chain.dart` off the allowlist.
 
 ### agentctl_commands
 
-`CommandRunner` with one class per command, a shared gate interface the split's gate runner
-calls, and every remaining module moved into its area's layers. Deletes the allowlist. CLI
-contract unchanged.
+`CommandRunner` with one class per command, `GateCommand` and a freezed `GateResult`, a typed
+`GateCall` the chain's gate runner sends to the sandboxed gates, and the six oversized files
+split into their areas. Deletes the allowlist. CLI contract unchanged but for unknown flags
+and the generated usage. Planned at 55 steps (cut in two while planning: the module moves are
+`agentctl_modules`); needs the import-only `check` change on `dev` before chain 01.
+
+### agentctl_modules
+
+Split off `agentctl_commands` while planning it: the other legacy modules into their areas,
+the barrels and typedefs gone, the raw git calls, `const` adapter defaults and
+`Platform.environment` reads replaced, and `legacyFolders` removed, so nothing lives outside
+`core/` and the areas.
 
 ### declared_dependencies
 
@@ -405,18 +436,20 @@ features, but the rule keeps 10 until three have finished), strictly in order:
 | agentctl_data_layer | P0 | XL | 6 | 10-08 → 10-13 |
 | agentctl_files_and_dtos | P0 | L | 4 | 10-14 → 10-17 |
 | agentctl_chain_run_split | P0 | XL | 5 | 10-18 → 10-22 |
-| agentctl_commands | P1 | L | 3 | 10-23 → 10-25 |
-| declared_dependencies | P1 | M | 2 | 10-26 → 10-27 |
-| agentctl_test_pyramid | P1 | L | 4 | 10-28 → 10-31 |
-| linked_plan_notes | P1 | L | 3 | 11-01 → 11-03 |
-| plan_amendment | P1 | M | 2 | 11-04 → 11-05 |
-| dependency_upgrades | P2 | M | 2 | 11-06 → 11-07 |
-| spec_notes_migration | P2 | M | 2 | 11-08 → 11-09 |
-| agentctl_docs | P2 | M | 2 | 11-10 → 11-11 |
+| agentctl_commands | P1 | XL | 6 | 10-23 → 10-28 |
+| declared_dependencies | P1 | M | 2 | 10-29 → 10-30 |
+| agentctl_test_pyramid | P1 | L | 4 | 10-31 → 11-03 |
+| linked_plan_notes | P1 | L | 3 | 11-04 → 11-06 |
+| plan_amendment | P1 | M | 2 | 11-07 → 11-08 |
+| agentctl_modules | P2 | XL | 6 | 11-09 → 11-14 |
+| dependency_upgrades | P2 | M | 2 | 11-15 → 11-16 |
+| spec_notes_migration | P2 | M | 2 | 11-17 → 11-18 |
+| agentctl_docs | P2 | M | 2 | 11-19 → 11-20 |
 
 `agentctl_self_hosting` and `agentctl_foundation` are done and off the schedule, which restarts
-on 2026-10-08. Milestone due 2026-11-11 (was 11-09: the data layer is planned at 56 steps
-and its split-off half adds four days). The human-only feature (`agentctl_docs`)
+on 2026-10-08. Milestone due 2026-11-20 (was 11-11: `agentctl_commands` is planned at 55
+steps, three days more, and its split-off half `agentctl_modules` adds six; before that, 11-09
+grew to 11-11 when the data layer was planned at 56 steps and split). The human-only feature (`agentctl_docs`)
 has no `planned_steps` on the board, so its days are an estimate only.
 
 ## Out of scope
