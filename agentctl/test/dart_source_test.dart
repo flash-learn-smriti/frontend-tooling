@@ -104,6 +104,18 @@ UnimplementedError('tdd-stub')
     );
   });
 
+  test('withoutDirectives drops imports, exports with their show lines, and '
+      'blank lines', () {
+    const src =
+        "import 'a.dart';\n"
+        "export 'b.dart'\n    show B,\n        C;\n\n"
+        "// imports a\nvoid importAll() {\n  export(1);\n}\n";
+    expect(
+      withoutDirectives(src),
+      '// imports a\nvoid importAll() {\n  export(1);\n}',
+    );
+  });
+
   test('isIgnoreComment spots ignore and ignore_for_file', () {
     expect(isIgnoreComment('  // ignore: avoid_print'), isTrue);
     expect(isIgnoreComment('// ignore_for_file: type=lint'), isTrue);

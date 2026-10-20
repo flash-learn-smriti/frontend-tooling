@@ -549,6 +549,77 @@ void main() {
       final r = await run(shell: FlutterShell(['answers 42', 'answers 43']));
       expect(r.data['test_drift'], isEmpty);
     });
+
+    group('an edit outside files: that only changes imports', () {
+      const user = 'packages/demo/lib/src/user.dart';
+      const body = 'int user() => answer();\n';
+      const repointed =
+          "import 'package:path/path.dart'\n    show join, basename;\n\n"
+          "import '../demo.dart';\n\n";
+
+      Future<List<Object?>> outsideFiles() async {
+        final r = await run(shell: FlutterShell(['answers 42', 'answers 43']));
+        return r.data['outside_files']! as List<Object?>;
+      }
+
+      Future<void> withUser() async {
+        await refactorStep();
+        f.write(
+          user,
+          "import 'package:demo/demo.dart';\n"
+          "import 'package:path/path.dart'\n    show join, basename;\n\n$body",
+        );
+        await f.git(['add', '.']);
+        await f.git(['commit', '-q', '-m', 'user']);
+      }
+
+      test('is not reported when an import is repointed', () async {
+        await withUser();
+        f.write(user, '$repointed$body');
+        expect(await outsideFiles(), isEmpty);
+      });
+
+      test(
+        'is not reported when a show list is rewrapped over lines',
+        () async {
+          await withUser();
+          f.write(
+            user,
+            "import 'package:demo/demo.dart';\n"
+            "import 'package:path/path.dart'\n    show\n        basename,\n"
+            '        join;\n\n$body',
+          );
+          expect(await outsideFiles(), isEmpty);
+        },
+      );
+
+      test('is reported with one changed body line', () async {
+        await withUser();
+        f.write(user, '${repointed}int user() => answer() + 1;\n');
+        expect(await outsideFiles(), ['M $user']);
+      });
+
+      test('is reported for a new or a deleted file', () async {
+        await withUser();
+        f.delete(user);
+        f.write('packages/demo/lib/src/extra.dart', "import '../demo.dart';\n");
+        expect(
+          await outsideFiles(),
+          unorderedEquals(['D $user', 'A packages/demo/lib/src/extra.dart']),
+        );
+      });
+
+      test('is reported in a step that is not tdd: refactor', () async {
+        await withUser();
+        f.write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(fields: {'tdd': 'none', 'tests': '', 'stubs': ''}),
+        );
+        await f.git(['commit', '-qam', 'not a refactor']);
+        f.write(user, '$repointed$body');
+        expect(await outsideFiles(), ['M $user']);
+      });
+    });
   });
 
   group('a case the static scan cannot name', () {

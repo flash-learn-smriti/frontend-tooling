@@ -119,3 +119,17 @@ bool isGenerated(String path) =>
     RegExp(r'\.(g|freezed|config|module|mocks|gr)\.dart$').hasMatch(path) ||
     RegExp(r'\.pb\w*\.dart$').hasMatch(path) ||
     path.contains('/lib/l10n/');
+
+final _directive = RegExp(
+  r'''^[ \t]*(?:import|export)\s+['"][^;]*;''',
+  multiLine: true,
+);
+
+/// [src] without its `import`/`export` directives (`show`/`hide` lines
+/// included) and blank lines: what an edit that only repoints imports leaves
+/// unchanged.
+String withoutDirectives(String src) => src
+    .replaceAll(_directive, '')
+    .split('\n')
+    .where((line) => line.trim().isNotEmpty)
+    .join('\n');
