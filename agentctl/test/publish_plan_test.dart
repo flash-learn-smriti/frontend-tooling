@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:agentctl/src/config.dart';
-import 'package:agentctl/src/orchestrator/feature.dart';
+import 'package:agentctl/src/feature/presentation/publish_plan.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -85,6 +87,8 @@ void main() {
     board: board,
     config: _config,
     repoFor: repoFor,
+    configFiles: IoConfigFiles(f.ws.files),
+    clock: const SystemClock(),
   );
 
   Future<String> published(String path) =>

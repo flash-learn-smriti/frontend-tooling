@@ -9,7 +9,6 @@ import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
@@ -17,6 +16,7 @@ import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
 import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
 

@@ -3,25 +3,43 @@ import 'dart:convert';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:path/path.dart' as p;
+
+part 'result.freezed.dart';
 
 /// A gate's verdict. [data] is printed (keep it small — an agent relays it);
 /// [details] only goes to the report file an agent can read on demand.
-class GateResult {
-  GateResult(
-    this.gate, {
-    required this.ok,
-    required this.summary,
+@Freezed(
+  fromJson: false,
+  toJson: false,
+  map: FreezedMapOptions.none,
+  when: FreezedWhenOptions.none,
+)
+abstract class GateResult with _$GateResult {
+  const GateResult._();
+
+  const factory GateResult._of(
+    String gate, {
+    required bool ok,
+    required String summary,
+    required Map<String, Object?> data,
+    required Map<String, Object?> details,
+  }) = _GateResult;
+
+  factory GateResult(
+    String gate, {
+    required bool ok,
+    required String summary,
     Map<String, Object?>? data,
     Map<String, Object?>? details,
-  }) : data = data ?? {},
-       details = details ?? {};
-
-  final String gate;
-  final bool ok;
-  final String summary;
-  final Map<String, Object?> data;
-  final Map<String, Object?> details;
+  }) => GateResult._of(
+    gate,
+    ok: ok,
+    summary: summary,
+    data: data ?? const {},
+    details: details ?? const {},
+  );
 
   Map<String, Object?> toJson({String? report}) => {
     'gate': gate,

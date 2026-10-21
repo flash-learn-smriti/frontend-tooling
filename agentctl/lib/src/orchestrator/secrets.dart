@@ -6,11 +6,11 @@ import 'package:path/path.dart' as p;
 
 import '../core/failure.dart';
 import '../core/failure_bridge.dart';
+import '../feature/domain/local_env.dart' show envDir, tlsDir;
 import '../github/domain/repositories/git_hub_repository_interface.dart';
 import '../result.dart';
 import '../workspace.dart';
 import '../workspace/domain/file_store.dart';
-import 'feature.dart' show envDir, tlsDir;
 import 'github.dart';
 import 'ledger.dart';
 

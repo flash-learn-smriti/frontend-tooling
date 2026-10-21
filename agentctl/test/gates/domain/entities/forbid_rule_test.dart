@@ -35,6 +35,14 @@ void main() {
     );
   });
 
+  test('parseForbidGlobal returns an unmodifiable list', () {
+    final rules = _parse('forbid_global:\n  - {pattern: "a", why: "b"}\n');
+    expect(
+      () => rules.getRight().toNullable()!.add(const ForbidRule('c', 'd')),
+      throwsUnsupportedError,
+    );
+  });
+
   test("a node that is not a list fails with 'tool/agentctl/config.yaml: "
       "forbid_global is not a list' (A11)", () {
     final result = _parse('forbid_global: x');

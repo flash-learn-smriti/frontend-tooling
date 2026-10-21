@@ -1,9 +1,10 @@
 import 'dart:io';
 
-import 'package:agentctl/src/commands/orchestrator_gates.dart';
+import 'package:agentctl/src/gates/presentation/quick_gate.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -228,17 +229,23 @@ void main() {
 
     test('reads the list of names and paths', () {
       file.writeAsStringSync('["adds", "packages/demo/test/b_test.dart"]');
-      expect(readAllowRemoved(file.path), {'adds', _bPath});
+      expect(readAllowRemoved(file.path, files: IoFileStore()), {
+        'adds',
+        _bPath,
+      });
     });
 
     test('a file that is not a list of strings is an error', () {
       file.writeAsStringSync('{"adds": true}');
-      expect(() => readAllowRemoved(file.path), throwsA(isA<GateError>()));
+      expect(
+        () => readAllowRemoved(file.path, files: IoFileStore()),
+        throwsA(isA<GateError>()),
+      );
     });
 
     test('a missing file is an error, not an empty list', () {
       expect(
-        () => readAllowRemoved('${f.dir.path}/nope.json'),
+        () => readAllowRemoved('${f.dir.path}/nope.json', files: IoFileStore()),
         throwsA(isA<GateError>()),
       );
     });

@@ -1,3 +1,5 @@
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
@@ -7,13 +9,14 @@ import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart' show GateOutcome;
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope;
 import 'package:agentctl/src/orchestrator/roles.dart' show role;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
 
@@ -55,19 +58,17 @@ class PolishPhase with RunAccess implements Phase {
   Future<void> run(Step s, {bool gateFirst = false}) async {
     final key = '${s.id}/polish';
     final record = InProgress.load(paths.inProgress, files: ws.files);
-    final verify = ['polish', topic, s.id, '--verify'];
+    final verify = GateCall.polish(topic, s.id, verify: true).toArgs();
     // Re-snapshot the tests only if the lint-fixer hasn't started editing.
     // Polish verifies in the same invocation when it leaves nothing to fix;
     // otherwise the verify gate runs after the lint-fixer.
     final GateOutcome v;
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
-      v = await gateRunner.runGate([
-        'polish',
-        topic,
-        s.id,
-        '--then-verify',
-      ], key: key);
+      v = await gateRunner.runGate(
+        GateCall.polish(topic, s.id, thenVerify: true).toArgs(),
+        key: key,
+      );
     } else {
       v = await gateRunner.runGate(verify, key: key);
     }

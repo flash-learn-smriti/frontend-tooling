@@ -10,6 +10,7 @@ const areas = [
   'github',
   'workspace',
   'reporting',
+  'feature',
 ];
 
 const _layers = ['domain', 'data', 'presentation'];

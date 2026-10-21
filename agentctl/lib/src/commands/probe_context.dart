@@ -5,17 +5,23 @@ library;
 
 import 'dart:convert';
 
+import '../agents/domain/agent_env.dart';
+import '../agents/domain/brief_fragments.dart';
+import '../agents/domain/step_brief.dart';
 import '../core/failure_bridge.dart';
-import '../orchestrator/briefs.dart';
+import '../gates/domain/gate_tooling.dart';
 import '../orchestrator/claude.dart';
-import '../orchestrator/entry.dart';
 import '../orchestrator/paths.dart';
 import '../orchestrator/roles.dart';
 import '../orchestrator/state_file.dart';
+import '../plan/domain/spec_text.dart';
 import '../result.dart';
 import '../spec.dart';
 import '../workspace.dart';
 import '../workspace/data/io_file_store.dart';
+import '../workspace/data/io_process_control.dart';
+import '../workspace/data/repositories/config_repository.dart';
+import '../workspace/data/system_clock.dart';
 import '../workspace/domain/file_store.dart';
 
 /// `append` is today's launch; `replace` swaps Claude Code's system prompt for
@@ -136,8 +142,25 @@ Future<String> probeContext(
   final paths = StatePaths(state, files: files)..ensure();
   try {
     await snapshotTooling(ws, paths);
-    writeSettings(paths, await sandboxLayout(ws, sdk), files: files);
-    final context = stepContext(ws, plan, step, agentRole);
+    writeSettings(
+      paths,
+      await sandboxLayout(
+        ws,
+        sdk,
+        control: const IoProcessControl(SystemClock()),
+      ),
+      files: files,
+    );
+    final context = stepContext(
+      ws,
+      plan,
+      step,
+      agentRole,
+      budgets: ConfigRepository(
+        ws.abs('tool/agentctl/config.yaml'),
+        files: ws.files,
+      ).budgets().orThrow(),
+    );
     final brief = sections([
       ('', 'You are the **${agentRole.name}** for step $stepId of **$topic**.'),
       (

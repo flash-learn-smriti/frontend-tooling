@@ -4,11 +4,11 @@ import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
 import 'package:agentctl/src/chain/presentation/run/chain_run_scope.dart';
-import 'package:agentctl/src/commands/orchestrator_gates.dart' show check;
 import 'package:agentctl/src/config.dart' show Budgets, LadderConfig;
 import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
+import 'package:agentctl/src/gates/presentation/check_gate.dart' show check;
 import 'package:agentctl/src/orchestrator/board.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/gate_override.dart';
@@ -24,6 +24,7 @@ import 'package:agentctl/src/orchestrator/trusted_root.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:get_it/get_it.dart';
@@ -92,6 +93,7 @@ class CheckGates extends FakeGates {
     calls.add(args.join(' '));
     final r = await check(
       await StepContext.load(ws, args[1], args[2], git: gitFor(ws)),
+      configFiles: IoConfigFiles(ws.files),
       configPath: config,
       selfHosting: true,
     );

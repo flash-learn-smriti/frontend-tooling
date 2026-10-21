@@ -250,12 +250,14 @@ Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
     problems,
     lint ?? await _lint(ctx),
   );
-  result.data['failing_tests'] = failing.take(20).toList();
-  if (broken.isNotEmpty) {
-    result.data['dependent_errors'] = broken.take(20).toList();
-  }
-  result.details.addAll(details);
-  return result;
+  return result.copyWith(
+    data: {
+      ...result.data,
+      'failing_tests': failing.take(20).toList(),
+      if (broken.isNotEmpty) 'dependent_errors': broken.take(20).toList(),
+    },
+    details: {...result.details, ...details},
+  );
 }
 
 /// Workspace packages (`packages/*`, `apps/*`) outside [dirs] whose pubspec

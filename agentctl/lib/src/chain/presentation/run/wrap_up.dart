@@ -14,7 +14,6 @@ import 'package:agentctl/src/commands/spec_docs.dart'
     show setFrontmatterStatus, setFrontmatterValue;
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/estimates.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
@@ -25,6 +24,7 @@ import 'package:agentctl/src/orchestrator/run_notes.dart';
 import 'package:agentctl/src/orchestrator/stack.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:injectable/injectable.dart';

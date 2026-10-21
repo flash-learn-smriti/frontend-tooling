@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math' hide log;
 
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
@@ -9,16 +10,16 @@ import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/commands/orchestrator_gates.dart'
-    show humanOnlyFailures;
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:injectable/injectable.dart';
@@ -55,12 +56,11 @@ class ChainGate with RunAccess {
   Future<void> runChainGate() async {
     if (has('chain-gate')) return;
     log('▶ chain gate  whole chain diff');
-    final gate = [
-      'chain-gate',
+    final gate = GateCall.chainGate(
       topic,
       tag,
-      '--base=${await committer.chainBase()}',
-    ];
+      base: await committer.chainBase(),
+    ).toArgs();
     final rung = await greenOrFix('chain-gate', gate, 'chain $tag');
     await committer.commitPhase(
       subject: 'chore($topic): chain $tag green',
@@ -74,7 +74,7 @@ class ChainGate with RunAccess {
   Future<void> runBench() async {
     if (ws.files.exists(paths.bench(tag))) return;
     log('▶ bench  report-only timings');
-    final g = await gateRunner.runGate(['bench', topic]);
+    final g = await gateRunner.runGate(GateCall.bench(topic).toArgs());
     if (g.broken) return;
     writeAtomic(paths.bench(tag), jsonEncode(g.json), files: ws.files);
   }
@@ -168,7 +168,7 @@ class ChainGate with RunAccess {
       final r = await ladder.climb(
         key: '$key/${dir.split('/').last}',
         role: role('fixer'),
-        gate: ['quick', topic, '--since=$head'],
+        gate: GateCall.quick(topic, since: head).toArgs(),
         phase: 'fix',
         step: key,
         packages: dir,

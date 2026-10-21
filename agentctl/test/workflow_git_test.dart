@@ -1,19 +1,23 @@
 import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
-import 'package:agentctl/src/commands/plan_check.dart';
 import 'package:agentctl/src/commands/spec_docs.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/feature/presentation/feature_start.dart';
+import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/orchestrator/entry.dart';
-import 'package:agentctl/src/orchestrator/feature.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/orchestrator/secrets.dart';
+import 'package:agentctl/src/plan/domain/identifier_rules.dart';
+import 'package:agentctl/src/plan/presentation/plan_check.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -27,7 +31,14 @@ void main() {
 
   group('plan-check', () {
     test('accepts a well-formed plan', () {
-      expect(planCheck(f.ws, 'topic').data['issues'], isEmpty);
+      expect(
+        planCheck(
+          f.ws,
+          'topic',
+          configFiles: IoConfigFiles(f.ws.files),
+        ).data['issues'],
+        isEmpty,
+      );
     });
 
     test('reports every malformed field', () {
@@ -41,7 +52,7 @@ void main() {
               'commit: "did stuff [x]"',
             ),
       );
-      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      final issues = planIssuesOf(f).join('\n');
       expect(issues, contains('id "01-03" should be "01-02"'));
       expect(issues, contains('tdd must be one of'));
       expect(issues, contains('unknown package "nope"'));
@@ -53,14 +64,14 @@ void main() {
       final noTests = stepFile2(id: '01-02', fields: {'tests': ''});
       f.write('docs/specs/topic/chains/01-first/01-02-b.md', noTests);
       expect(
-        planIssues(f.ws, Plan.load(f.ws, 'topic')).join(),
+        planIssuesOf(f).join(),
         contains('needs at least one tests entry'),
       );
       f.write(
         'docs/specs/topic/chains/01-first/01-02-b.md',
         noTests.replaceFirst('tdd: strict', 'tdd: none'),
       );
-      expect(planIssues(f.ws, Plan.load(f.ws, 'topic')), isEmpty);
+      expect(planIssuesOf(f), isEmpty);
     });
 
     void humanStep(String id, String file, {String runner = 'human'}) =>
@@ -72,12 +83,12 @@ void main() {
     test('accepts a chain whose steps are all runner human (A8)', () {
       humanStep('01-01', '01-01-a.md');
       humanStep('01-02', '01-02-b.md');
-      expect(planIssues(f.ws, Plan.load(f.ws, 'topic')), isEmpty);
+      expect(planIssuesOf(f), isEmpty);
     });
 
     test('rejects a chain that mixes runner human and agent steps (A8)', () {
       humanStep('01-01', '01-01-a.md');
-      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      final issues = planIssuesOf(f).join('\n');
       expect(
         issues,
         contains(
@@ -89,7 +100,7 @@ void main() {
 
     test('rejects a runner value other than agent or human', () {
       humanStep('01-01', '01-01-a.md', runner: 'robot');
-      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      final issues = planIssuesOf(f).join('\n');
       expect(issues, contains('runner must be one of agent|human'));
     });
 
@@ -101,13 +112,13 @@ void main() {
     test('plan-check accepts a characterize step with tests and no stubs '
         '(A49)', () {
       characterizeStep();
-      expect(planIssues(f.ws, Plan.load(f.ws, 'topic')), isEmpty);
+      expect(planIssuesOf(f), isEmpty);
     });
 
     test('plan-check rejects a characterize step that declares stubs '
         '(A49)', () {
       characterizeStep(stubs: 'int answer();');
-      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      final issues = planIssuesOf(f).join('\n');
       expect(
         issues,
         contains(
@@ -148,10 +159,7 @@ void main() {
       expect(out, contains(planDoc));
       expect(out, contains(step1));
       expect(out, contains('no note specs/topic/notes/foo_bar is linked'));
-      expect(
-        planIssues(f.ws, Plan.load(f.ws, 'topic')).join(),
-        contains('FooBar'),
-      );
+      expect(planIssuesOf(f).join(), contains('FooBar'));
     });
 
     test('an identifier with a note linked from one of its files passes '

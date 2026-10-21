@@ -1,9 +1,10 @@
 import 'dart:io';
 
-import 'package:agentctl/src/commands/orchestrator_gates.dart';
+import 'package:agentctl/src/gates/presentation/check_gate.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -48,7 +49,7 @@ void main() {
   test('passes when cases exist, scope holds and tests are intact', () async {
     await commitRed();
     f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
-    final r = await check(await ctx());
+    final r = await check(await ctx(), configFiles: IoConfigFiles(f.ws.files));
     expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
   });
 
@@ -71,7 +72,10 @@ void main() {
         await commitRed();
         await humanCommit();
         f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
-        final r = await check(await ctx());
+        final r = await check(
+          await ctx(),
+          configFiles: IoConfigFiles(f.ws.files),
+        );
         expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
         expect(r.data['outside_packages'], isEmpty);
       },
@@ -87,7 +91,10 @@ void main() {
         '-m',
         'green\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: green',
       ]);
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['outside_packages'], ['A apps/smriti/lib/x.dart']);
     });
 
@@ -95,7 +102,10 @@ void main() {
       await commitRed();
       f.write('tool/x', 'edited\n');
       f.write('docs/specs/topic/requirements.md', 'edited\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['outside_packages'], isEmpty);
     });
 
@@ -105,7 +115,10 @@ void main() {
       f.write('.bashrc', '');
       f.write('.claude/settings.json', '{}');
       f.write('packages/other/lib/x.dart', 'void x() {}\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['outside_packages'], ['A packages/other/lib/x.dart']);
     });
   });
@@ -142,13 +155,19 @@ void main() {
 
     test('a pattern that only a test file matches passes', () async {
       await step(forbid: pattern);
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['forbidden'], isEmpty, reason: '${r.data}');
     });
 
     test('the same pattern in forbid_tests fails', () async {
       await step(forbidTests: pattern);
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.ok, isFalse);
       expect(r.data['forbidden'], [contains('Colors')]);
     });
@@ -156,14 +175,20 @@ void main() {
     test('a pattern that a lib/ line matches fails', () async {
       await step(forbid: pattern);
       f.write('packages/demo/lib/demo.dart', 'final c = Colors.blue;\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['forbidden'], [contains('Colors.blue')]);
     });
 
     test('forbid_tests also holds in lib/', () async {
       await step(forbidTests: pattern);
       f.write('packages/demo/lib/demo.dart', 'final c = Colors.blue;\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['forbidden'], isNotEmpty);
     });
 
@@ -178,7 +203,10 @@ void main() {
           await step();
           f.write('tool/agentctl/config.yaml', config);
           f.write('packages/demo/lib/demo.dart', 'final c = Colors.blue;\n');
-          final r = await check(await ctx());
+          final r = await check(
+            await ctx(),
+            configFiles: IoConfigFiles(f.ws.files),
+          );
           expect(r.ok, isFalse);
           expect(r.summary, contains('forbid pattern'));
           expect(r.data['forbidden'], [
@@ -190,23 +218,41 @@ void main() {
       test('it does not match test files', () async {
         await step();
         f.write('tool/agentctl/config.yaml', config);
-        final r = await check(await ctx());
+        final r = await check(
+          await ctx(),
+          configFiles: IoConfigFiles(f.ws.files),
+        );
         expect(r.data['forbidden'], isEmpty, reason: '${r.data}');
       });
 
       test('an empty or absent list changes nothing', () async {
         await step();
         f.write('packages/demo/lib/demo.dart', 'final c = Colors.blue;\n');
-        expect((await check(await ctx())).data['forbidden'], isEmpty);
+        expect(
+          (await check(
+            await ctx(),
+            configFiles: IoConfigFiles(f.ws.files),
+          )).data['forbidden'],
+          isEmpty,
+        );
         f.write('tool/agentctl/config.yaml', 'forbid_global: []\n');
-        expect((await check(await ctx())).data['forbidden'], isEmpty);
+        expect(
+          (await check(
+            await ctx(),
+            configFiles: IoConfigFiles(f.ws.files),
+          )).data['forbidden'],
+          isEmpty,
+        );
       });
     });
 
     test('generated lib/ files are never matched', () async {
       await step(forbid: pattern);
       f.write('packages/demo/lib/demo.g.dart', 'final c = Colors.blue;\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['forbidden'], isEmpty);
     });
   });
@@ -223,7 +269,7 @@ void main() {
       '-m',
       'red\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: red',
     ]);
-    final r = await check(await ctx());
+    final r = await check(await ctx(), configFiles: IoConfigFiles(f.ws.files));
     expect(r.data['missing_cases'], isEmpty);
   });
 
@@ -245,6 +291,7 @@ void main() {
       final ws = Workspace(f.dir.path, FlutterShell(['answers something']));
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+        configFiles: IoConfigFiles(ws.files),
       );
       expect(r.ok, isFalse);
       expect(r.data['missing_cases'], [contains('"answers 42"')]);
@@ -265,7 +312,7 @@ void main() {
       'packages/demo/pubspec.yaml',
       'name: demo\nversion: 0.1.1\n$flutterPackageDeps',
     );
-    final r = await check(await ctx());
+    final r = await check(await ctx(), configFiles: IoConfigFiles(f.ws.files));
     expect(r.ok, isFalse);
     expect(r.data['outside_files'], ['A packages/demo/lib/src/extra.dart']);
     expect(r.summary, contains('lib/ files outside files:'));
@@ -279,7 +326,7 @@ void main() {
     await f.git(['commit', '-qam', 'no files']);
     await commitRed();
     f.write('packages/demo/lib/src/extra.dart', 'void extra() {}\n');
-    final r = await check(await ctx());
+    final r = await check(await ctx(), configFiles: IoConfigFiles(f.ws.files));
     expect(r.data['outside_files'], isEmpty);
   });
 
@@ -319,7 +366,10 @@ void main() {
         'config.yaml (A14)', () async {
       await agentctlStep();
       f.write(config, 'budgets: {}\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.ok, isFalse);
       expect(r.data['outside_files'], ['A $config']);
     });
@@ -327,7 +377,10 @@ void main() {
     test('check passes when config.yaml is listed in files (A14)', () async {
       await agentctlStep(files: [lib, config]);
       f.write(config, 'budgets: {}\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(r.data['outside_files'], isEmpty);
     });
@@ -338,7 +391,10 @@ void main() {
       f.write('tool/agentctl/lib/src/a.g.dart', '// generated\n');
       f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\nversion: 0.1.1\n');
       f.write('tool/agentctl/test/a_test.dart', 'void main() {}\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['outside_files'], isEmpty, reason: '${r.data}');
     });
 
@@ -346,7 +402,10 @@ void main() {
         'check (A31)', () async {
       await agentctlStep(forbid: r'curl\\s');
       f.write('tool/agentctl/hooks/pre_bash.sh', 'curl http://x\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.ok, isFalse);
       expect(r.data['forbidden'], [contains('curl http://x')]);
     });
@@ -369,6 +428,7 @@ void main() {
         f.write('tool/agentctl/hooks/h.sh', 'curl http://x\n');
         final r = await check(
           await ctx(),
+          configFiles: IoConfigFiles(f.ws.files),
           configPath: trusted(strict).path,
           selfHosting: true,
         );
@@ -384,6 +444,7 @@ void main() {
         for (final path in [null, '${f.dir.path}/absent.yaml']) {
           final r = await check(
             await ctx(),
+            configFiles: IoConfigFiles(f.ws.files),
             configPath: path,
             selfHosting: true,
           );
@@ -397,7 +458,10 @@ void main() {
         await agentctlStep(files: [lib, config, 'tool/agentctl/hooks/h.sh']);
         f.write(config, strict);
         f.write('tool/agentctl/hooks/h.sh', 'curl http://x\n');
-        final r = await check(await ctx());
+        final r = await check(
+          await ctx(),
+          configFiles: IoConfigFiles(f.ws.files),
+        );
         expect(r.data['forbidden'], [contains('no network')]);
       });
     });
@@ -413,7 +477,10 @@ void main() {
       f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
       f.write('packages/demo/lib/src/extra.dart', 'void extra() {}\n');
       f.write(config, 'budgets: {}\n');
-      final r = await check(await ctx());
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.data['outside_files'], ['A packages/demo/lib/src/extra.dart']);
     });
   });
@@ -450,6 +517,7 @@ void main() {
       final ws = shell == null ? f.ws : Workspace(f.dir.path, shell);
       return check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+        configFiles: IoConfigFiles(ws.files),
       );
     }
 
@@ -652,6 +720,7 @@ void main() {
       final ws = Workspace(f.dir.path, shell);
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+        configFiles: IoConfigFiles(ws.files),
       );
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(
@@ -665,6 +734,7 @@ void main() {
       final ws = Workspace(f.dir.path, FlutterShell(['answers 41']));
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+        configFiles: IoConfigFiles(ws.files),
       );
       expect(r.data['missing_cases'], [contains('"answers 42"')]);
     });
@@ -675,6 +745,7 @@ void main() {
       final ws = Workspace(f.dir.path, shell);
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+        configFiles: IoConfigFiles(ws.files),
       );
       expect(r.data['missing_cases'], isEmpty);
       expect(shell.flutterCalls, isEmpty);
@@ -698,11 +769,11 @@ void main() {
     f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
     f.write('packages/demo/test/goldens/linux/tile.png', 'png');
     f.write('packages/demo/test/goldens/ci/tile.png', 'png');
-    final ok = await check(await ctx());
+    final ok = await check(await ctx(), configFiles: IoConfigFiles(f.ws.files));
     expect(ok.ok, isTrue, reason: '${ok.summary} ${ok.data}');
 
     f.write('packages/demo/test/goldens/linux/other.png', 'png');
-    final r = await check(await ctx());
+    final r = await check(await ctx(), configFiles: IoConfigFiles(f.ws.files));
     expect(r.ok, isFalse);
     expect(r.data['undeclared_images'], [
       'A packages/demo/test/goldens/linux/other.png',

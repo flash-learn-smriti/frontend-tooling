@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/commands/polish.dart';
@@ -245,6 +246,23 @@ void main() {
 
       expect(r.gate, 'polish');
       expect(calls('flutter', 'test'), isEmpty);
+    });
+
+    test("a clean polish-verify's data keys are diagnostics, "
+        'boundary_violations, then failing_tests (A6)', () async {
+      final r = await polish(ctx, thenVerify: true);
+
+      expect(r.gate, 'polish-verify');
+      expect(r.data.keys.toList(), [
+        'diagnostics',
+        'boundary_violations',
+        'failing_tests',
+      ]);
+      final json = jsonEncode(r.toJson());
+      expect(
+        json.indexOf('"failing_tests"'),
+        greaterThan(json.indexOf('"boundary_violations"')),
+      );
     });
   });
   group('polish --then-verify in tool/agentctl', () {

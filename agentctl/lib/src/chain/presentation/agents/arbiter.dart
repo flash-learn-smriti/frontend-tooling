@@ -1,15 +1,18 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
@@ -102,10 +105,10 @@ class Arbiter with RunAccess {
     // from the orchestrator's own run.
     final owned = [for (final t in s.tests) t.file];
     final named = '${dispute['test_file'] ?? ''}';
-    final run = await gateRunner.runGate([
-      't',
-      ...owned.contains(named) ? [named] : owned,
-    ], key: '${s.id}/green/arbiter');
+    final run = await gateRunner.runGate(
+      GateCall.tests(owned.contains(named) ? [named] : owned).toArgs(),
+      key: '${s.id}/green/arbiter',
+    );
     final ctx = stepContext(ws, plan, s, role('arbiter'), budgets: budgets);
     final o = await agents.runFixed(
       key: '${s.id}/green/arbiter',

@@ -1,11 +1,11 @@
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/run_env.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/commands/snap.dart' show isGoldenImage;
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
 import 'package:agentctl/src/orchestrator/agentctl_codegen.dart';
-import 'package:agentctl/src/orchestrator/entry.dart' show commonEnv;
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart';

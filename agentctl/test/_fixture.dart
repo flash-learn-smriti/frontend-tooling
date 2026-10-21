@@ -1,9 +1,14 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/plan/domain/plan_rules.dart';
 import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:path/path.dart' as p;
 
@@ -19,6 +24,24 @@ GitRepository gitFor(Workspace ws) => GitRepository(
 /// A [Repo] over [ws] backed by [gitFor]; [read] overrides file reads.
 Repo repoFor(Workspace ws, {String Function(String rel)? read}) =>
     Repo(ws, git: gitFor(ws), read: read);
+
+/// The budgets [f]'s workspace config declares.
+Budgets budgetsOf(Fixture f) => ConfigRepository(
+  f.ws.abs('tool/agentctl/config.yaml'),
+  files: f.ws.files,
+).budgets().orThrow();
+
+/// The issues [planIssues] finds in [f]'s `topic` plan; [budgets] overrides the
+/// config's.
+List<String> planIssuesOf(Fixture f, {Budgets? budgets}) => planIssues(
+  f.ws,
+  Plan.load(f.ws, 'topic'),
+  budgets: budgets,
+  config: ConfigRepository(
+    f.ws.abs('tool/agentctl/config.yaml'),
+    files: f.ws.files,
+  ),
+);
 
 /// What makes a fixture package a Flutter one, so the gates run `flutter test`
 /// (the fake shells answer) and not `dart test`.

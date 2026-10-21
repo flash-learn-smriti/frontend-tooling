@@ -1,4 +1,5 @@
-import 'package:agentctl/src/commands/orchestrator_gates.dart';
+import 'package:agentctl/src/gates/domain/human_only_failures.dart';
+import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';

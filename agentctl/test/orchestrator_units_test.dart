@@ -1,18 +1,21 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/lessons_file.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/package_paths.dart';
+import 'package:agentctl/src/chain/domain/run_env.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/commands/bench.dart';
 import 'package:agentctl/src/commands/deps.dart';
-import 'package:agentctl/src/commands/plan_check.dart';
 import 'package:agentctl/src/commands/red.dart';
 import 'package:agentctl/src/commands/snap.dart';
 import 'package:agentctl/src/diff_coverage.dart';
+import 'package:agentctl/src/feature/domain/local_env.dart';
+import 'package:agentctl/src/feature/presentation/local_env_files.dart';
+import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/orchestrator/agent_settings.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/entry.dart';
-import 'package:agentctl/src/orchestrator/feature.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
@@ -20,10 +23,12 @@ import 'package:agentctl/src/orchestrator/pr_body.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -1124,6 +1129,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         plan,
         plan.step('01-01'),
         role('implementer'),
+        budgets: budgetsOf(f),
       ).text;
     }
 
@@ -1225,6 +1231,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         plan,
         plan.step('01-01'),
         role('implementer'),
+        budgets: budgetsOf(f),
       ).inlined;
     }
 
@@ -1272,7 +1279,13 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     }) {
       f.write(stepPath, stepFile(id: '01-01', tdd: tdd, extra: extra));
       final plan = Plan.load(f.ws, 'topic');
-      return stepContext(f.ws, plan, plan.step('01-01'), role(roleName)).text;
+      return stepContext(
+        f.ws,
+        plan,
+        plan.step('01-01'),
+        role(roleName),
+        budgets: budgetsOf(f),
+      ).text;
     }
 
     test('the test-writer brief inlines the exemplar and the harness section; '
@@ -1420,7 +1433,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       'docs/specs/topic/chains/01-first/01-01-a.md',
       stepFile(id: '01-01', extra: 'forbid: ["(unclosed"]\n'),
     );
-    final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+    final issues = planIssuesOf(f).join('\n');
     expect(issues, contains('does not compile'));
   });
 
@@ -1432,7 +1445,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         'docs/specs/topic/chains/01-first/01-01-a.md',
         stepFile(id: '01-01', extra: extra),
       );
-      return planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      return planIssuesOf(f).join('\n');
     }
 
     expect(issues('forbid_tests: ["Colors\\\\."]\n'), isEmpty);
@@ -1464,7 +1477,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
           extra: 'goldens: [packages/demo/test/goldens/a_golden_test.dart]\n',
         ),
       );
-      final issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      final issues = planIssuesOf(f).join('\n');
       expect(
         issues,
         contains(
@@ -1496,7 +1509,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
               '"cd packages/demo && flutter test test/goldens"]',
         ),
       );
-      var issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      var issues = planIssuesOf(f).join('\n');
       expect(
         issues,
         contains(
@@ -1531,7 +1544,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
           runner: 'runner: human\n',
         ),
       );
-      issues = planIssues(f.ws, Plan.load(f.ws, 'topic')).join('\n');
+      issues = planIssuesOf(f).join('\n');
       expect(issues, isNot(contains('runs the declared goldens')));
     });
 
@@ -1696,7 +1709,13 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     StepBrief brief(String roleName, {Map<String, String> fields = const {}}) {
       f.write(stepPath, stepFile2(fields: fields));
       final plan = Plan.load(f.ws, 'topic');
-      return stepContext(f.ws, plan, plan.step('01-01'), role(roleName));
+      return stepContext(
+        f.ws,
+        plan,
+        plan.step('01-01'),
+        role(roleName),
+        budgets: budgetsOf(f),
+      );
     }
 
     List<String> abs(List<String> rel) => [for (final r in rel) f.ws.abs(r)];
@@ -1749,6 +1768,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         plan,
         plan.step('01-01'),
         role('implementer'),
+        budgets: budgetsOf(f),
       );
       expect(
         b.inlined,

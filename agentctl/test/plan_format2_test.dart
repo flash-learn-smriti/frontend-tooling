@@ -1,10 +1,12 @@
 import 'dart:convert';
 
-import 'package:agentctl/src/commands/plan_check.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/config.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/plan/presentation/plan_check.dart';
 import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -21,7 +23,7 @@ void main() {
 
   List<String> issuesFor(String step, {Budgets budgets = const Budgets()}) {
     f.write('docs/specs/topic/chains/01-first/01-01-a.md', step);
-    return planIssues(f.ws, Plan.load(f.ws, 'topic'), budgets: budgets);
+    return planIssuesOf(f, budgets: budgets);
   }
 
   test('a step inside every limit passes', () {
@@ -34,7 +36,11 @@ void main() {
         '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n';
     for (final plan in [decisions, '---\nformat: 1\n---\n$decisions']) {
       f.write('docs/specs/topic/plan.md', plan);
-      final r = planCheck(f.ws, 'topic');
+      final r = planCheck(
+        f.ws,
+        'topic',
+        configFiles: IoConfigFiles(f.ws.files),
+      );
       expect(r.ok, isFalse);
       expect(
         r.data['issues'],
@@ -459,12 +465,19 @@ void main() {
         plan,
         step,
         role('implementer'),
+        budgets: budgetsOf(f),
       ).text;
       expect(implementer, contains('the part'));
       expect(implementer, isNot(contains('no\n')));
       expect(implementer, contains('void main() {}'));
       expect(implementer, contains('`packages/demo/lib/demo.dart`'));
-      final writer = stepContext(f.ws, plan, step, role('test-writer')).text;
+      final writer = stepContext(
+        f.ws,
+        plan,
+        step,
+        role('test-writer'),
+        budgets: budgetsOf(f),
+      ).text;
       expect(writer, contains('the part'));
       expect(writer, isNot(contains('void main() {}')));
     });

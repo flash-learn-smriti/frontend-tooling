@@ -1,13 +1,15 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/presentation/run/run_config.dart';
 import 'package:agentctl/src/config.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/entry.dart';
+import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/trusted_root.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -161,7 +163,11 @@ ladder:
         config(tokens: 111, model: 'sonnet'),
       );
 
-      final run = loadRunConfig(f.ws, root);
+      final run = loadRunConfig(
+        f.ws,
+        root,
+        configFiles: IoConfigFiles(f.ws.files),
+      );
 
       expect(run.budgets.runTokens, 222);
       expect(run.ladder.rungs.single.model, 'opus');
@@ -174,7 +180,11 @@ ladder:
       f.write('tool/agentctl/config.yaml', config(tokens: 111));
       final root = await resolve(env: {'AGENT_TRUSTED_ROOT': dir});
 
-      final run = loadRunConfig(f.ws, root);
+      final run = loadRunConfig(
+        f.ws,
+        root,
+        configFiles: IoConfigFiles(f.ws.files),
+      );
 
       expect(run.board, isNull);
       expect(run.budgets.runTokens, const Budgets().runTokens);
@@ -244,7 +254,11 @@ ladder:
         'topic',
         env: const <String, String>{},
       );
-      final run = loadRunConfig(f.ws, root);
+      final run = loadRunConfig(
+        f.ws,
+        root,
+        configFiles: IoConfigFiles(f.ws.files),
+      );
 
       expect(root.ref, isNull);
       expect(run.budgets.runTokens, 111);

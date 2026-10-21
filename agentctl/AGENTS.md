@@ -8,13 +8,16 @@ stay as they are.
 
 ## Layout (`lib/src/`)
 
-- **`core/`** — flat, not an area, no layers: `failure.dart`, `di/`, `layout/`. Imports no area.
-- **Areas** — `plan`, `gates`, `chain`, `agents`, `github`, `workspace`, `reporting`. Each is
+- **`core/`** — flat, not an area, no layers: `failure.dart`, `cli/` (the command base classes and runner), `di/`, `layout/`. Imports no area.
+- **Areas** — `plan`, `gates`, `chain`, `agents`, `github`, `workspace`, `reporting`, `feature` (`feature_start`,
+  `feature_finish`, `publish_plan`, `rollback`, `chain_issue`, `local_env`, `local_env_files`). Each is
   split into `domain/`, `data/`, `presentation/`.
 - **`chain/` holds the chain run** — entities in `chain/domain/`, `ChainRun` and its collaborators
   in `chain/presentation/` (`run/`, `phases/`, `agents/`, `gates/`, `review/`, `report/`). Add a
   phase as one file with `@LazySingleton(as: Phase, scope: 'run')`. Chain-run tests share
   `test/support/chain_run_harness.dart`.
+- **Commands** — each is one class in `<area>/presentation/commands/<name>_command.dart`, registered
+  with `@Injectable(as: AgentctlCommand)`, so a new command is a new file.
 - **Legacy, unjudged** — `commands/`, `orchestrator/` and the `.dart` files directly in
   `lib/src/`. Area files may import them and `core/`; new code does not go there.
 
@@ -34,10 +37,8 @@ nothing enforces the rules.
 
 ## Line cap
 
-Hand-written `lib/` files stay at or under 400 lines. `lineCapAllowlist` (in
-`lib/src/core/layout/line_cap.dart`) lists the oversized legacy files; an entry for a file that is
-now within the cap, or gone, is stale and fails the test — drop it in the change that shrinks the
-file. Never add to it.
+Hand-written `lib/` files stay at or under 400 lines, with no exceptions (`lineCapIssues` in
+`lib/src/core/layout/line_cap.dart`). Split a file in the change that would push it over.
 
 ## Errors
 

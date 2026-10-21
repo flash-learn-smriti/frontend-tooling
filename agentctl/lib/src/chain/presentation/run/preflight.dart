@@ -8,7 +8,6 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/commands/plan_check.dart';
 import 'package:agentctl/src/config.dart' show BoardStatus;
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
@@ -19,9 +18,11 @@ import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/orchestrator/stack.dart';
 import 'package:agentctl/src/orchestrator/tracking.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
+import 'package:agentctl/src/plan/domain/plan_rules.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:injectable/injectable.dart';
 
@@ -41,6 +42,7 @@ class Preflight with RunAccess {
     required this.committer,
     required this.dependencies,
     required this.reporter,
+    required this.configFiles,
   });
 
   @override
@@ -56,6 +58,8 @@ class Preflight with RunAccess {
   final Committer committer;
   final Dependencies dependencies;
   final GitHubReporter reporter;
+
+  final ConfigFiles configFiles;
 
   /// Whether [branch] already carries step commits of this chain.
   Future<bool> _hasStepCommits() async {
@@ -84,7 +88,12 @@ class Preflight with RunAccess {
   /// False when agentctl must restart before the chain can run.
   Future<bool> preflight() async {
     plan = Plan.load(ws, topic);
-    final issues = planIssues(ws, plan, budgets: budgets);
+    final issues = planIssues(
+      ws,
+      plan,
+      budgets: budgets,
+      config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
+    );
     if (issues.isNotEmpty) {
       throw GateError(
         'plan-check failed:\n${issues.take(20).map((i) => '  $i').join('\n')}',

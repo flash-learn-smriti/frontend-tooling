@@ -7,6 +7,8 @@ import '../chain/domain/chain_titles.dart'
     show chainIssueTitle, featureIssueNumber, titleOfChain;
 import '../config.dart';
 import '../core/failure_bridge.dart';
+import '../feature/domain/local_env.dart' show RepoFor;
+import '../feature/presentation/chain_issue.dart' show createChainIssue;
 import '../milestone.dart' show daysFor, sizeFor;
 import '../result.dart';
 import '../spec.dart';
@@ -14,7 +16,6 @@ import '../workspace.dart';
 import '../workspace/data/system_clock.dart';
 import '../workspace/domain/clock.dart';
 import 'board.dart';
-import 'feature.dart' show RepoFor, createChainIssue;
 import 'github.dart';
 import 'paths.dart';
 import 'pr_body.dart' show renderFeaturePr;

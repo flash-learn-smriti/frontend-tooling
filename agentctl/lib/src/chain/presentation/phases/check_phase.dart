@@ -1,3 +1,5 @@
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
@@ -8,13 +10,14 @@ import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart' show GateOutcome;
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/orchestrator/roles.dart' show role;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
@@ -72,12 +75,11 @@ class CheckPhase with RunAccess implements Phase {
     final key = '${s.id}/check';
     // Under self hosting the rules come from the trusted copy in the
     // read-only bin dir, never the worktree's config.yaml.
-    final gate = [
-      'check',
+    final gate = GateCall.check(
       topic,
       s.id,
-      if (selfHosting) '--config=${p.join(paths.binDir, 'config.yaml')}',
-    ];
+      config: selfHosting ? p.join(paths.binDir, 'config.yaml') : null,
+    ).toArgs();
     final record = InProgress.load(paths.inProgress, files: ws.files);
     GateOutcome? g;
     if (record == null || record.key != key || record.role == 'gate') {

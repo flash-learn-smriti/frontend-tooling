@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:agentctl/src/commands/orchestrator_gates.dart';
 import 'package:agentctl/src/gate_cache.dart';
+import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

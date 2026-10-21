@@ -1,3 +1,5 @@
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
@@ -5,11 +7,12 @@ import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/orchestrator/roles.dart' show role;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
 
@@ -49,7 +52,7 @@ class RedPhase with RunAccess implements Phase {
       key: '${s.id}/red',
       role: role('test-writer'),
       inlined: ctx.inlined,
-      gate: ['red', topic, s.id],
+      gate: GateCall.red(topic, s.id).toArgs(),
       phase: 'red',
       step: s.id,
       gateFirst: gateFirst,

@@ -25,12 +25,11 @@ void main() {
     _expectNone(placementIssues(_sources.keys));
   });
 
-  test('no lib file is over the line cap off the allowlist and no allowlist '
-      'entry is stale (A9)', () {
+  test('no hand-written lib file is over the line cap (A11)', () {
     final counts = {
       for (final e in _sources.entries) e.key: '\n'.allMatches(e.value).length,
     };
-    _expectNone(lineCapIssues(counts, allowlist: lineCapAllowlist));
+    _expectNone(lineCapIssues(counts));
   });
 
   test('no lib file outside data/, core/di/ and the entry points constructs an '
@@ -38,26 +37,8 @@ void main() {
     _expectNone(constructionIssues(_sources));
   });
 
-  test('claude.dart, repo.dart and github.dart are off the line-cap '
-      'allowlist (A12)', () {
-    expect(
-      lineCapAllowlist,
-      isNot(
-        anyOf(
-          contains('lib/src/orchestrator/claude.dart'),
-          contains('lib/src/orchestrator/repo.dart'),
-          contains('lib/src/orchestrator/github.dart'),
-        ),
-      ),
-    );
-  });
-
   test('no lib file outside workspace/data touches dart:io files or '
       'DateTime.now (A7)', () {
     _expectNone(directIoIssues(_sources));
-  });
-
-  test('config.dart is off the line-cap allowlist (A12)', () {
-    expect(lineCapAllowlist, isNot(contains('lib/src/config.dart')));
   });
 }

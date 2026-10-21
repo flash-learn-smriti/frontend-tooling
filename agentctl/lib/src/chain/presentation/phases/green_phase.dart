@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
@@ -11,12 +13,13 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/orchestrator/roles.dart' show role;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
 
@@ -78,7 +81,7 @@ class GreenPhase with RunAccess implements Phase {
         key: '${s.id}/green',
         role: role('implementer'),
         inlined: ctx.inlined,
-        gate: ['green', topic, s.id],
+        gate: GateCall.green(topic, s.id).toArgs(),
         arbitrated: true,
         phase: 'green',
         step: s.id,
@@ -185,7 +188,7 @@ class GreenPhase with RunAccess implements Phase {
       key: '${s.id}/green/red-fix',
       role: role('test-writer'),
       inlined: ctx.inlined,
-      gate: ['red', topic, s.id, '--fix'],
+      gate: GateCall.red(topic, s.id, fix: true).toArgs(),
       phase: 'red-fix',
       step: s.id,
       packages: dirsOf(ws, s).join(' '),

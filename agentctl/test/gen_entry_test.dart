@@ -44,7 +44,7 @@ void main() {
     final sources = [
       'AGENTS.md',
       'hooks/pre_bash.sh',
-      'lib/src/orchestrator/briefs.dart',
+      'lib/src/agents/domain/brief_fragments.dart',
       for (final f in Directory('prompts').listSync())
         if (f.path.endsWith('.md')) f.path,
     ];

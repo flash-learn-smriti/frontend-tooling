@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
@@ -17,12 +18,13 @@ import 'package:agentctl/src/chain/presentation/review/skeptic.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
-import 'package:agentctl/src/orchestrator/briefs.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
 import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
@@ -94,12 +96,15 @@ class ReviewPipeline with RunAccess {
     }
     var rung = 0;
     if (_fixedByCommit(stage)) {
-      rung = await chainGate.greenOrFix('review/$stage/gate', [
-        'chain-gate',
-        topic,
-        tag,
-        '--base=${await committer.chainBase()}',
-      ], 'chain $tag after the $stage review fixes');
+      rung = await chainGate.greenOrFix(
+        'review/$stage/gate',
+        GateCall.chainGate(
+          topic,
+          tag,
+          base: await committer.chainBase(),
+        ).toArgs(),
+        'chain $tag after the $stage review fixes',
+      );
     }
     await committer.commitPhase(
       subject: 'chore($topic): chain $tag $stage review',

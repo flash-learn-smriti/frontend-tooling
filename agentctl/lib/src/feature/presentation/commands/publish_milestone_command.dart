@@ -1,0 +1,42 @@
+import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
+import 'package:agentctl/src/github/domain/repositories/board_for.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/orchestrator/milestones.dart';
+import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/workspace/domain/host_tools.dart';
+import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
+import 'package:get_it/get_it.dart';
+import 'package:injectable/injectable.dart';
+
+/// `publish-milestone`.
+@Injectable(as: AgentctlCommand)
+class PublishMilestoneCommand extends GateCommand {
+  @override
+  String get name => 'publish-milestone';
+
+  @override
+  String get description =>
+      'commit docs/milestones/<slug>.md to dev, then milestone, issues, board (main checkout)';
+
+  @override
+  Future<GateResult> gate() async {
+    final ws = workspace;
+    await requireTools(ws);
+    final c =
+        GetIt.instance<ConfigRepositoryInterface>().board().orThrow() ??
+        (throw GateError(
+          'tool/agentctl/config.yaml not found — publish-milestone needs the board config',
+        ));
+    return publishMilestone(
+      ws,
+      arg(0, 'slug'),
+      gh: GetIt.instance<GitHubRepositoryInterface>(),
+      board: GetIt.instance<BoardFor>()(c.board),
+      config: c,
+      repo: GetIt.instance<RepoFor>()(ws),
+      say: say,
+    );
+  }
+}

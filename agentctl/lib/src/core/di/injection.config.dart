@@ -9,6 +9,10 @@
 // coverage:ignore-file
 
 // ignore_for_file: no_leading_underscores_for_library_prefixes
+import 'package:agentctl/src/agents/presentation/commands/probe_context_command.dart'
+    as _i380;
+import 'package:agentctl/src/agents/presentation/commands/sandbox_settings_command.dart'
+    as _i820;
 import 'package:agentctl/src/chain/domain/entities/run_context.dart' as _i1027;
 import 'package:agentctl/src/chain/domain/entities/run_state.dart' as _i38;
 import 'package:agentctl/src/chain/domain/phase.dart' as _i35;
@@ -22,6 +26,8 @@ import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart'
     as _i305;
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart' as _i62;
 import 'package:agentctl/src/chain/presentation/chain_run.dart' as _i1007;
+import 'package:agentctl/src/chain/presentation/commands/run_chain_command.dart'
+    as _i180;
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart' as _i283;
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart'
     as _i342;
@@ -56,8 +62,55 @@ import 'package:agentctl/src/chain/presentation/run/preflight.dart' as _i685;
 import 'package:agentctl/src/chain/presentation/run/run_records.dart' as _i1024;
 import 'package:agentctl/src/chain/presentation/run/run_support.dart' as _i265;
 import 'package:agentctl/src/chain/presentation/run/wrap_up.dart' as _i378;
+import 'package:agentctl/src/core/cli/agentctl_command.dart' as _i134;
+import 'package:agentctl/src/feature/presentation/commands/dev_env_command.dart'
+    as _i586;
+import 'package:agentctl/src/feature/presentation/commands/env_check_command.dart'
+    as _i471;
+import 'package:agentctl/src/feature/presentation/commands/feature_finish_command.dart'
+    as _i646;
+import 'package:agentctl/src/feature/presentation/commands/feature_run_command.dart'
+    as _i1039;
+import 'package:agentctl/src/feature/presentation/commands/feature_start_command.dart'
+    as _i570;
+import 'package:agentctl/src/feature/presentation/commands/gh_sync_command.dart'
+    as _i941;
+import 'package:agentctl/src/feature/presentation/commands/publish_milestone_command.dart'
+    as _i102;
+import 'package:agentctl/src/feature/presentation/commands/publish_plan_command.dart'
+    as _i1041;
+import 'package:agentctl/src/feature/presentation/commands/restack_command.dart'
+    as _i205;
+import 'package:agentctl/src/feature/presentation/commands/rollback_command.dart'
+    as _i932;
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart' as _i653;
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart' as _i768;
+import 'package:agentctl/src/gates/presentation/commands/bench_command.dart'
+    as _i476;
+import 'package:agentctl/src/gates/presentation/commands/chain_gate_command.dart'
+    as _i804;
+import 'package:agentctl/src/gates/presentation/commands/check_command.dart'
+    as _i318;
+import 'package:agentctl/src/gates/presentation/commands/deps_command.dart'
+    as _i466;
+import 'package:agentctl/src/gates/presentation/commands/docs_check_command.dart'
+    as _i892;
+import 'package:agentctl/src/gates/presentation/commands/gen_command.dart'
+    as _i640;
+import 'package:agentctl/src/gates/presentation/commands/green_command.dart'
+    as _i1057;
+import 'package:agentctl/src/gates/presentation/commands/motion_check_command.dart'
+    as _i930;
+import 'package:agentctl/src/gates/presentation/commands/polish_command.dart'
+    as _i962;
+import 'package:agentctl/src/gates/presentation/commands/quick_command.dart'
+    as _i1005;
+import 'package:agentctl/src/gates/presentation/commands/red_command.dart'
+    as _i17;
+import 'package:agentctl/src/gates/presentation/commands/snap_command.dart'
+    as _i528;
+import 'package:agentctl/src/gates/presentation/commands/test_files_command.dart'
+    as _i391;
 import 'package:agentctl/src/github/data/repositories/github_repository.dart'
     as _i558;
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart'
@@ -70,6 +123,16 @@ import 'package:agentctl/src/orchestrator/paths.dart' as _i561;
 import 'package:agentctl/src/orchestrator/repo.dart' as _i410;
 import 'package:agentctl/src/orchestrator/retry.dart' as _i129;
 import 'package:agentctl/src/orchestrator/status.dart' as _i1071;
+import 'package:agentctl/src/plan/presentation/commands/new_spec_command.dart'
+    as _i942;
+import 'package:agentctl/src/plan/presentation/commands/plan_check_command.dart'
+    as _i200;
+import 'package:agentctl/src/plan/presentation/commands/progress_command.dart'
+    as _i19;
+import 'package:agentctl/src/reporting/presentation/commands/estimates_command.dart'
+    as _i493;
+import 'package:agentctl/src/reporting/presentation/commands/status_command.dart'
+    as _i920;
 import 'package:agentctl/src/shell.dart' as _i427;
 import 'package:agentctl/src/workspace.dart' as _i30;
 import 'package:agentctl/src/workspace/data/io_file_store.dart' as _i824;
@@ -77,11 +140,15 @@ import 'package:agentctl/src/workspace/data/io_lock_store.dart' as _i88;
 import 'package:agentctl/src/workspace/data/io_process_control.dart' as _i636;
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart'
     as _i909;
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart'
+    as _i777;
 import 'package:agentctl/src/workspace/data/system_clock.dart' as _i742;
 import 'package:agentctl/src/workspace/domain/clock.dart' as _i1015;
 import 'package:agentctl/src/workspace/domain/file_store.dart' as _i117;
 import 'package:agentctl/src/workspace/domain/lock_store.dart' as _i967;
 import 'package:agentctl/src/workspace/domain/process_control.dart' as _i611;
+import 'package:agentctl/src/workspace/domain/repositories/config_files.dart'
+    as _i609;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart'
     as _i811;
 import 'package:get_it/get_it.dart' as _i174;
@@ -95,6 +162,10 @@ extension GetItInjectableX on _i174.GetIt {
   }) {
     this.enableRegisteringMultipleInstancesOfOneType();
     final gh = _i526.GetItHelper(this, environment, environmentFilter);
+    gh.factory<_i134.AgentctlCommand>(() => _i19.ProgressCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i200.PlanCheckCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i380.ProbeContextCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i205.RestackCommand());
     gh.factory<_i811.GitRepositoryInterface>(
       () => _i909.GitRepository(gh<_i30.Workspace>(), gh<_i129.InfraRetry>()),
     );
@@ -102,12 +173,42 @@ extension GetItInjectableX on _i174.GetIt {
       () =>
           _i558.GitHubRepository(gh<_i30.Workspace>(), gh<_i129.InfraRetry>()),
     );
+    gh.factory<_i134.AgentctlCommand>(() => _i493.EstimatesCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i528.SnapCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i1057.GreenCommand());
     gh.lazySingleton<_i117.FileStore>(() => const _i824.IoFileStore());
+    gh.factory<_i134.AgentctlCommand>(() => _i930.MotionCheckCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i586.DevEnvCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i471.EnvCheckCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i180.RunChainCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i942.NewSpecCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i1041.PublishPlanCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i102.PublishMilestoneCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i1039.FeatureRunCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i17.RedCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i1005.QuickCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i640.GenCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i962.PolishCommand());
     gh.factory<_i768.SandboxLauncher>(
       () => _i653.RunShLauncher(gh<_i427.Shell>(), gh<_i561.StatePaths>()),
     );
+    gh.factory<_i134.AgentctlCommand>(() => _i804.ChainGateCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i820.SandboxSettingsCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i476.BenchCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i932.RollbackCommand());
     gh.lazySingleton<_i1015.Clock>(() => const _i742.SystemClock());
+    gh.factory<_i134.AgentctlCommand>(() => _i892.DocsCheckCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i646.FeatureFinishCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i466.DepsCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i941.GhSyncCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i391.TestFilesCommand());
+    gh.lazySingleton<_i609.ConfigFiles>(
+      () => _i777.IoConfigFiles(gh<_i117.FileStore>()),
+    );
     gh.lazySingleton<_i967.LockStore>(() => const _i88.IoLockStore());
+    gh.factory<_i134.AgentctlCommand>(() => _i570.FeatureStartCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i318.CheckCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i920.StatusCommand());
     gh.lazySingleton<_i611.ProcessControl>(
       () => _i636.IoProcessControl(gh<_i1015.Clock>()),
     );
@@ -259,21 +360,6 @@ extension GetItInjectableX on _i174.GetIt {
             support: gh<_i265.RunSupport>(),
           ),
         );
-        gh.lazySingleton<_i685.Preflight>(
-          () => _i685.Preflight(
-            ctx: gh<_i1027.RunContext>(),
-            store: gh<_i38.RunStateStore>(),
-            ws: gh<_i30.Workspace>(),
-            paths: gh<_i561.StatePaths>(),
-            git: gh<_i811.GitRepositoryInterface>(),
-            repo: gh<_i410.Repo>(),
-            github: gh<_i43.GitHub>(),
-            support: gh<_i265.RunSupport>(),
-            committer: gh<_i89.Committer>(),
-            dependencies: gh<_i81.Dependencies>(),
-            reporter: gh<_i803.GitHubReporter>(),
-          ),
-        );
         gh.lazySingleton<_i904.Skeptic>(
           () => _i904.Skeptic(
             ctx: gh<_i1027.RunContext>(),
@@ -309,6 +395,22 @@ extension GetItInjectableX on _i174.GetIt {
             support: gh<_i265.RunSupport>(),
             committer: gh<_i89.Committer>(),
             gateRunner: gh<_i342.GateRunner>(),
+          ),
+        );
+        gh.lazySingleton<_i685.Preflight>(
+          () => _i685.Preflight(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i30.Workspace>(),
+            paths: gh<_i561.StatePaths>(),
+            git: gh<_i811.GitRepositoryInterface>(),
+            repo: gh<_i410.Repo>(),
+            github: gh<_i43.GitHub>(),
+            support: gh<_i265.RunSupport>(),
+            committer: gh<_i89.Committer>(),
+            dependencies: gh<_i81.Dependencies>(),
+            reporter: gh<_i803.GitHubReporter>(),
+            configFiles: gh<_i609.ConfigFiles>(),
           ),
         );
         gh.lazySingleton<_i159.Arbiter>(

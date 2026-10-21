@@ -11,6 +11,16 @@ class Rung {
   final int number;
   final String model;
   final String effort;
+
+  @override
+  bool operator ==(Object other) =>
+      other is Rung &&
+      other.number == number &&
+      other.model == model &&
+      other.effort == effort;
+
+  @override
+  int get hashCode => Object.hash(number, model, effort);
 }
 
 /// The default ladder: Sonnet low → medium → high → Opus medium → Opus high.
@@ -244,7 +254,8 @@ Role role(String name) =>
     roles[name] ?? (throw ArgumentError('unknown role $name'));
 
 /// What a lesson is about; a brief carries the newest few of its tags
-/// (`lessonTags` in briefs.dart). An entry with no tag reads as `general`.
+/// (`lessonTags` in agents/domain/lessons_file.dart). An entry with no tag
+/// reads as `general`.
 const lessonTagList = [
   'harness',
   'assertions',

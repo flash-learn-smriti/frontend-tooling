@@ -55,5 +55,5 @@ Either<Failure, List<ForbidRule>> parseForbidGlobal(Object? node) {
     }
     rules.add(rule);
   }
-  return Right(rules);
+  return rules.isEmpty ? const Right([]) : Right(List.unmodifiable(rules));
 }

@@ -1,7 +1,7 @@
 import 'dart:io';
 
-import 'package:agentctl/src/orchestrator/briefs.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:test/test.dart';
 
 /// The vault's own files, read from the checkout the tests run in
