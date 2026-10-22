@@ -9,7 +9,12 @@ String groundRules({
 }) => [
   '- You work in the worktree `$worktree`. Nothing outside it is reachable; '
       '`\$HOME` is an empty scratch mount whose writes vanish. There is no '
-      'network. Editing a `pubspec.yaml` resolves dependencies for you.',
+      'network. Dependencies and versions are the plan\'s: the workflow '
+      'applied the step\'s `deps:` and `version:` before you started, and no '
+      '`pubspec.yaml`, `pubspec_overrides.yaml` or `pubspec.lock` is yours to '
+      'edit. If the work needs a dependency the step doesn\'t declare, end '
+      'with `test_dispute` naming it. A **Do** bullet that bumps a version or '
+      'edits a pubspec is the workflow\'s: skip it.',
   '- Git is read-only for you and there is no `gh`: the workflow commits your '
       'work after its gate passes.',
   '- `git status` may list `.bashrc`, `.bash_profile`, `.claude/commands` and '

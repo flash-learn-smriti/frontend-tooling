@@ -184,8 +184,8 @@ Map<String, Object?> agentSettings(
         ],
       },
       'network': {
-        // No host at all (W59): `post_edit.sh` resolves dependencies through
-        // `agentctl deps`, outside the sandbox.
+        // No host at all (W59): dependencies resolve in the orchestrator's
+        // deps phase and its own `pub get`, outside the sandbox.
         'allowedDomains': <String>[],
         'strictAllowlist': true,
         'allowAllUnixSockets': l.allowAllUnixSockets,

@@ -88,7 +88,7 @@ class Preflight with RunAccess {
   /// False when agentctl must restart before the chain can run.
   Future<bool> preflight() async {
     plan = Plan.load(ws, topic);
-    final issues = planIssues(
+    final issues = await planIssuesAtBase(
       ws,
       plan,
       budgets: budgets,

@@ -1,0 +1,143 @@
+import 'package:agentctl/src/plan/domain/version_rules.dart';
+import 'package:test/test.dart';
+
+import '../../support/plan_builders.dart';
+
+void main() {
+  final demo = {'demo': baselineAt('0.1.0')};
+  final app = {'smriti': baselineAt('0.5.9+0')};
+
+  group('step version rules', () {
+    test("requires version: on a chain's first step that names a package "
+        '(A13)', () {
+      final issues = stepVersionIssues(
+        planOf([
+          [planStep(1, 1, 'demo')],
+        ]),
+        demo,
+      );
+      expect(issues, hasLength(1));
+      expect(
+        issues.single,
+        contains(
+          "docs/specs/topic/chains/01-a/01-01-a.md: version: chain 01's first "
+          'step on demo must set its version',
+        ),
+      );
+    });
+
+    test('rejects version: on a later step of the same chain (A13)', () {
+      final issues = stepVersionIssues(
+        planOf([
+          [
+            planStep(1, 1, 'demo', version: '0.2.0'),
+            planStep(1, 2, 'demo', version: '0.3.0'),
+          ],
+        ]),
+        demo,
+      );
+      expect(issues, hasLength(1));
+      expect(
+        issues.single,
+        contains(
+          "docs/specs/topic/chains/01-a/01-02-a.md: version: demo's version "
+          'is set by 01-01 in chain 01; drop it here',
+        ),
+      );
+    });
+
+    test('rejects a malformed version, including one that drops the '
+        "baseline's build number (A13, A14)", () {
+      final plain = stepVersionIssues(
+        planOf([
+          [planStep(1, 1, 'demo', version: '0.2')],
+        ]),
+        demo,
+      );
+      expect(plain, hasLength(1));
+      expect(
+        plain.single,
+        contains('version: "0.2" for demo is not major.minor.patch'),
+      );
+
+      final built = stepVersionIssues(
+        planOf([
+          [planStep(1, 1, 'smriti', version: '0.5.10')],
+        ]),
+        app,
+      );
+      expect(built, hasLength(1));
+      expect(
+        built.single,
+        contains('version: "0.5.10" for smriti is not major.minor.patch+build'),
+      );
+    });
+
+    test('measures chain 01 from the baseline and chain 02 from chain 01 '
+        '(A13)', () {
+      final issues = stepVersionIssues(
+        planOf([
+          [planStep(1, 1, 'demo', version: '0.2.0')],
+          [planStep(2, 1, 'demo', version: '0.2.0'), planStep(2, 2, 'demo')],
+        ]),
+        demo,
+      );
+      expect(issues, hasLength(1));
+      expect(
+        issues.single,
+        contains(
+          'docs/specs/topic/chains/02-a/02-01-a.md: version: demo 0.2.0 is '
+          'not one step from 0.2.0 (next patch, minor or major)',
+        ),
+      );
+
+      final skip = stepVersionIssues(
+        planOf([
+          [planStep(1, 1, 'demo', version: '0.2.0')],
+          [planStep(2, 1, 'demo', version: '0.4.0')],
+        ]),
+        demo,
+      );
+      expect(skip, hasLength(1));
+      expect(
+        skip.single,
+        contains(
+          'version: demo 0.4.0 is not one step from 0.2.0 '
+          '(next patch, minor or major)',
+        ),
+      );
+    });
+
+    test("requires the app's build number to grow by one (A14)", () {
+      final issues = stepVersionIssues(
+        planOf([
+          [planStep(1, 1, 'smriti', version: '0.5.10+0')],
+        ]),
+        app,
+      );
+      expect(issues, hasLength(1));
+      expect(
+        issues.single,
+        contains(
+          'version: smriti 0.5.10+0 must raise the build number of 0.5.9+0 '
+          'by one',
+        ),
+      );
+    });
+
+    test('accepts a plan whose versions rise one step per chain (A13)', () {
+      final issues = stepVersionIssues(
+        planOf([
+          [
+            planStep(1, 1, 'demo', version: '0.2.0'),
+            planStep(1, 2, 'smriti', version: '0.5.10+1'),
+          ],
+          [planStep(2, 1, 'demo', version: '0.3.0')],
+          [planStep(3, 1, 'demo', version: '1.0.0')],
+        ]),
+        {...demo, ...app},
+      );
+      expect(issues, isEmpty);
+    });
+  });
+}

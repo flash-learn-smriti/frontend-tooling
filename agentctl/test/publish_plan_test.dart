@@ -219,6 +219,41 @@ void main() {
     });
   });
 
+  test('publish-plan refuses a version that is not one step from the '
+      'merge-base (A13, A16)', () async {
+    await f.git(['push', '-q', 'origin', 'HEAD:dev']);
+    f.write('docs/specs/topic/requirements.md', _requirements);
+    f.write(
+      'docs/specs/topic/plan.md',
+      '${plan2.replaceFirst('format: 2', 'format: 3')}'
+          '\n## Versions\n\n| Package | From | To | Step |\n'
+          '| --- | --- | --- | --- |\n'
+          '| demo | 0.1.0 | 0.3.0 | 01-01 |\n',
+    );
+    f.write(
+      'docs/specs/topic/chains/01-first/01-01-a.md',
+      stepFile(id: '01-01', extra: 'version: 0.3.0\n'),
+    );
+    f.write(
+      'packages/demo/pubspec.yaml',
+      f.ws
+          .read('packages/demo/pubspec.yaml')
+          .replaceFirst('version: 0.1.0', 'version: 0.2.0'),
+    );
+    await f.git(['add', '-A']);
+    await f.git(['commit', '-q', '-m', 'deps']);
+
+    final result = await publish();
+
+    expect(result.ok, isFalse);
+    expect(result.summary, startsWith('plan-check failed'));
+    expect(
+      result.data['issues'],
+      contains(contains('not one step from 0.1.0')),
+    );
+    expect(gh.events, isEmpty);
+  });
+
   test('planned_steps counts only agent steps', () async {
     _writePlan(f, [(4, 'agent'), (3, 'human')]);
 

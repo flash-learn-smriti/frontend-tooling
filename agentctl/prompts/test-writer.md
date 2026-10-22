@@ -41,8 +41,9 @@ limit, and every file you read is re-sent on each later turn.
 A case written with `fuzzProperty(description, arbitrary, body)` from
 `package:fuzz_support/fuzz_support.dart`: its description is the case name verbatim. Generate
 text with `fuzzText()`, never `string()`; pass `shrink: false` for async bodies; database
-properties use `runs: 50`. No unseeded `Random()`. If the step's `pubspec.yaml` bullets add the
-`fuzz_support` dev dependency or a version bump, apply them now.
+properties use `runs: 50`. No unseeded `Random()`. The step's
+`deps:` adds `fuzz_support` where its property cases need it; if the package lacks it, end with
+`test_dispute` naming it.
 
 ## `tdd: characterize`
 

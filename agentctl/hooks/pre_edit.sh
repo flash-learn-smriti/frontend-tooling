@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # PreToolUse hook (Edit|Write|MultiEdit|NotebookEdit) for orchestrator agents: phase-aware
 # path guards. Exit 2 blocks the edit and sends the reason back.
-#   test-writer  red: tests + lib stubs + package pubspec.yaml and dart_test.yaml · red-fix: tests only
+#   test-writer  red: tests + lib stubs + dart_test.yaml · red-fix: tests only
 #   implementer  never tests (dispute instead), except under tdd: refactor
 #   lint-fixer, fixer  code and tests; their gates reject removed or weakened tests
 set -uo pipefail
@@ -19,6 +19,8 @@ rel="${path#"$wt/"}"
 
 # Under self hosting tool/agentctl is editable; every other tool/ entry stays out of reach.
 case "$rel" in
+  pubspec.yaml|*/pubspec.yaml|pubspec_overrides.yaml|*/pubspec_overrides.yaml|pubspec.lock|*/pubspec.lock)
+    deny "dependencies and versions are the plan's: the workflow applied this step's deps: and version:. If the work needs a dependency the step doesn't declare, end with test_dispute naming it" ;;
   docs/specs/*) deny "the plan is read-only; a wrong test or spec is a TEST_DISPUTE, not an edit" ;;
   analysis_options.yaml|*/analysis_options.yaml) deny "workflow tooling, docs and analyzer config are out of scope" ;;
   */env/.env*|.env*|*lib/src/config/env/env.g.dart) deny "env files are off limits" ;;
@@ -29,7 +31,7 @@ case "$rel" in
     [[ "${AGENT_SELF_HOSTING:-}" == 1 ]] || deny "workflow tooling, docs and analyzer config are out of scope" ;;
   tool/*|.claude/*|.github/*|docs/*|justfile|CLAUDE.md|AGENTS.md|melos.yaml)
     deny "workflow tooling, docs and analyzer config are out of scope" ;;
-  packages/*|apps/*|pubspec.lock) ;;
+  packages/*|apps/*) ;;
   *) deny "only packages/ and apps/ are editable" ;;
 esac
 
@@ -44,7 +46,7 @@ case "$rel" in */test/*|*_test.dart) is_test=1 ;; esac
 case "$role" in
   test-writer)
     if [[ "$phase" == "red" ]]; then
-      case "$rel" in */test/*|*/lib/*|packages/*/pubspec.yaml|apps/*/pubspec.yaml|tool/agentctl/pubspec.yaml|packages/*/dart_test.yaml|apps/*/dart_test.yaml) ;; *) deny "the test-writer writes tests, lib stubs, the step's pubspec.yaml and dart_test.yaml only" ;; esac
+      case "$rel" in */test/*|*/lib/*|packages/*/dart_test.yaml|apps/*/dart_test.yaml) ;; *) deny "the test-writer writes tests, lib stubs and dart_test.yaml only" ;; esac
     else
       (( is_test )) || deny "only test files in this phase"
     fi ;;

@@ -2,29 +2,12 @@
 # PostToolUse hook (Edit|Write|MultiEdit) for orchestrator agents: analyze the edited file
 # (inside the gate sandbox) and hand errors and warnings back. It never rewrites the file —
 # that forced a re-read after every edit (W53); polish formats and fixes. Warns when a lib
-# file passes 500 lines. A package pubspec edit instead resolves dependencies: agents have
-# no network (W59), so `agentctl deps` validates the pubspecs and runs pub get outside the
-# sandbox. Nothing else runs here.
+# file passes 500 lines. Nothing else runs here.
 set -uo pipefail
 path="$(jq -r '.tool_input.file_path // empty' 2>/dev/null)"
 wt="${AGENT_WT:?}"
 rel="${path#"$wt/"}"
 say() { jq -n --arg m "$1" '{hookSpecificOutput: {hookEventName: "PostToolUse", additionalContext: $m}}'; }
-
-self_pubspec=""
-[[ "${AGENT_SELF_HOSTING:-}" == 1 ]] && self_pubspec="tool/agentctl/pubspec.yaml"
-case "$rel" in
-  packages/*/pubspec.yaml|apps/*/pubspec.yaml|packages/*/pubspec_overrides.yaml|apps/*/pubspec_overrides.yaml|"$self_pubspec")
-    out="$(cd "$wt" && PATH="${AGENT_SDK:?}/bin:/usr/bin:/bin" "${AGENT_BIN:?}" deps 2>/dev/null)"
-    say "$(jq -r '
-      if .ok then "Dependencies resolved."
-      elif .problems then (.problems | map("Dependency not allowed: \(.). Only pub.dev version constraints and workspace packages may be added.") | join("\n"))
-      elif .tail then "flutter pub get failed:\n\(.tail)"
-      else (.error // .summary // "agentctl deps printed nothing")
-      end' <<<"$out" 2>/dev/null || echo "agentctl deps failed: $out")"
-    exit 0
-    ;;
-esac
 
 [[ "$path" == *.dart && -f "$path" ]] || exit 0
 tooling="${AGENT_TOOLING:?}"

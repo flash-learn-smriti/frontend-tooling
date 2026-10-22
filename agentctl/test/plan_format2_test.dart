@@ -31,12 +31,12 @@ void main() {
     expect(issuesFor(stepFile2()), isEmpty);
   });
 
-  test('a plan without format 2 is retired', () {
+  test('a plan without format 2 is retired', () async {
     const decisions =
         '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n';
     for (final plan in [decisions, '---\nformat: 1\n---\n$decisions']) {
       f.write('docs/specs/topic/plan.md', plan);
-      final r = planCheck(
+      final r = await planCheck(
         f.ws,
         'topic',
         configFiles: IoConfigFiles(f.ws.files),

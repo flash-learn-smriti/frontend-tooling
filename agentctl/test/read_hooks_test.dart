@@ -158,5 +158,45 @@ void main() {
       }, env: env());
       expect(r.code, 0);
     });
+
+    test("denies flutter and dart pub add and remove, saying dependencies and versions are the plan's (A8)", () async {
+      for (final cmd in [
+        'flutter pub add collection',
+        'dart pub remove equatable',
+      ]) {
+        final r = await bash(cmd);
+        expect(r.code, 2, reason: cmd);
+        expect(
+          r.err,
+          contains("dependencies and versions are the plan's"),
+          reason: cmd,
+        );
+      }
+    });
+
+    test(
+      'denies pub get, upgrade and downgrade with the same message (A8)',
+      () async {
+        for (final cmd in [
+          'flutter pub get',
+          'dart pub upgrade',
+          'flutter pub downgrade',
+        ]) {
+          final r = await bash(cmd);
+          expect(r.code, 2, reason: cmd);
+          expect(
+            r.err,
+            contains("dependencies and versions are the plan's"),
+            reason: cmd,
+          );
+        }
+      },
+    );
+
+    test('denies them for a read-only role too (A8)', () async {
+      final r = await bash('dart pub add x', role: 'arbiter');
+      expect(r.code, 2);
+      expect(r.err, contains("dependencies and versions are the plan's"));
+    });
   });
 }

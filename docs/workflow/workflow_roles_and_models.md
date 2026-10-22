@@ -20,7 +20,7 @@ Which agent does what, on which model, and how a failing phase escalates. Part o
 | Role | Model | Writes | Notes |
 | --- | --- | --- | --- |
 | `test-writer` | ladder | `*/test/**`, stub signatures in `*/lib/**` | red phase and `red-fix` |
-| `implementer` | ladder | `*/lib/**`, `.arb`, `pubspec.yaml` | never tests; Stop hook: planned tests must pass |
+| `implementer` | ladder | `*/lib/**`, `.arb` (no `pubspec.yaml`: [[workflow_decisions#W75: The plan owns dependencies and versions|W75]]) | never tests; Stop hook: planned tests must pass |
 | `lint-fixer` | ladder | same as implementer, plus tests (the `polish --verify` snapshot rejects any change in their meaning) | only runs if `dart fix` leaves diagnostics |
 | `fixer` | ladder | same as implementer, and may add or strengthen tests but never weaken or delete them | red chain gate, `check` fixes, every confirmed review finding (one run each, up to rung 2) |
 | `arbiter` | Sonnet, high | nothing (read-only) | one per dispute |

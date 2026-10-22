@@ -5,14 +5,14 @@ import '../../workspace.dart';
 import '../../workspace/domain/repositories/config_files.dart';
 import '../domain/plan_rules.dart';
 
-GateResult planCheck(
+Future<GateResult> planCheck(
   Workspace ws,
   String topic, {
   required ConfigFiles configFiles,
-}) {
+}) async {
   final plan = Plan.load(ws, topic);
   final config = configFiles.at(ws.abs('tool/agentctl/config.yaml'));
-  final issues = planIssues(
+  final issues = await planIssuesAtBase(
     ws,
     plan,
     budgets: config.budgets().orThrow(),

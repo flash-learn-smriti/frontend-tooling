@@ -18,3 +18,7 @@ orchestrator's own: you cannot run tests, so rule on that output, never on a gue
 - `reasoning` — why, quoting it.
 - `instructions` — precise and actionable for whoever acts next: the test-writer (exactly what
   to change in which test) or the implementer (what the spec actually requires).
+
+A dispute that the step needs a dependency its `deps:` does not declare is `spec_wrong` when the
+planned behaviour cannot be built without it (a human adds it to the plan), and
+`implementer_wrong` when it can — say how in `instructions`.

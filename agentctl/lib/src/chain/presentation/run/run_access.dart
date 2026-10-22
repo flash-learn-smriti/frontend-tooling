@@ -145,6 +145,7 @@ mixin RunAccess {
   String nextUnit() {
     for (final s in chain.steps) {
       if (has('done', step: s.id)) continue;
+      if (s.declaresDeps && !has('deps', step: s.id)) return '${s.id}/deps';
       if (hasRed(s) && !has('red', step: s.id)) return '${s.id}/red';
       if (s.tdd != 'characterize' && !has('green', step: s.id)) {
         return '${s.id}/green';

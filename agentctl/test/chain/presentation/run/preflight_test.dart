@@ -10,6 +10,7 @@ import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/orchestrator/trusted_root.dart';
 import 'package:agentctl/src/result.dart';
 import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -17,6 +18,7 @@ import '../../../_fixture.dart';
 import '../../../support/chain_run_harness.dart';
 import '../../../support/fake_github.dart';
 import '../../../support/fake_runner.dart';
+import '../../../support/recording_shell.dart';
 
 void main() {
   late Fixture f;
@@ -70,6 +72,64 @@ void main() {
       expect(await f.git(['rev-parse', 'HEAD']), head);
     },
   );
+
+  group('a format 3 plan whose chain 01 bumped the pubspec', () {
+    Future<void> planVersions(String to) async {
+      await f.git(['push', '-q', 'origin', 'HEAD:dev']);
+      f.write(
+        'docs/specs/topic/plan.md',
+        '${plan2.replaceFirst('format: 2', 'format: 3')}'
+            '\n## Versions\n\n| Package | From | To | Step |\n'
+            '| --- | --- | --- | --- |\n'
+            '| demo | 0.1.0 | $to | 01-01 |\n',
+      );
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile(id: '01-01', extra: 'version: $to\n'),
+      );
+      f.write(
+        'packages/demo/pubspec.yaml',
+        f.ws
+            .read('packages/demo/pubspec.yaml')
+            .replaceFirst('version: 0.1.0', 'version: 0.2.0'),
+      );
+      await f.git(['add', '-A']);
+      await f.git(['commit', '-q', '-m', 'deps']);
+      await f.git(['push', '-q', 'origin', 'feat-topic']);
+    }
+
+    Future<int> run() => chainRun(
+      f,
+      paths,
+      runner: FakeRunner((spec) => defaultAgent(f, spec)),
+      gates: FakeGates(),
+      gh: FakeGitHub(),
+    ).run();
+
+    test("preflight accepts chain 01's version after chain 01 bumped the "
+        'pubspec on the feature branch (A16)', () async {
+      await planVersions('0.2.0');
+      expect(await run(), 0);
+    });
+
+    test('preflight refuses a version that is not one step from the '
+        'merge-base (A13, A16)', () async {
+      await planVersions('0.3.0');
+      await expectLater(
+        run(),
+        throwsA(
+          isA<GateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('plan-check failed'),
+              contains('not one step from 0.1.0'),
+            ),
+          ),
+        ),
+      );
+    });
+  });
 
   test('preflight asks GitHub for the chain PRs once', () async {
     final gh = FakeGitHub();
@@ -672,4 +732,89 @@ void main() {
       expect(File(paths.halt('02')).existsSync(), isTrue);
     });
   });
+
+  group('the next unit of a format 3 plan whose 01-01 declares a version', () {
+    Future<void> declareVersion() async {
+      f.write(
+        'docs/specs/topic/plan.md',
+        '---\nformat: 3\n---\n'
+            '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n\n'
+            '## Versions\n\n| Package | From | To | Step |\n'
+            '| --- | --- | --- | --- |\n'
+            '| demo | 0.1.0 | 0.2.0 | 01-01 |\n',
+      );
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile(id: '01-01', extra: 'version: 0.2.0\n'),
+      );
+      await f.git(['commit', '-qam', 'declare version']);
+      await f.git(['push', '-q', 'origin', 'feat-topic']);
+    }
+
+    Future<String> nextLine() async {
+      final log = <String>[];
+      await chainRun(
+        f,
+        paths,
+        runner: FakeRunner((spec) => defaultAgent(f, spec)),
+        gates: FakeGates(),
+        gh: FakeGitHub(),
+        ws: Workspace(
+          f.dir.path,
+          RecordingShell(
+            passThrough: (exe, args) =>
+                !(args.isNotEmpty && args.first == 'pub'),
+          ),
+        ),
+        log: log,
+      ).run();
+      return log
+          .expand((l) => l.split('\n'))
+          .firstWhere((l) => l.startsWith('  next: '));
+    }
+
+    test('preflight names 01-01/deps as the next unit of a step that '
+        'declares version: (A5)', () async {
+      await declareVersion();
+      expect(await nextLine(), startsWith('  next: 01-01/deps'));
+    });
+
+    test(
+      "preflight names 01-01/red once the step's deps commit exists (A5)",
+      () async {
+        await declareVersion();
+        await f.git(['switch', '-q', '-c', 'feat-topic--01']);
+        await f.git([
+          'commit',
+          '-q',
+          '--allow-empty',
+          '-m',
+          'build: 01-01 deps and version',
+          '-m',
+          'Agent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\n'
+              'Agent-Phase: deps',
+        ]);
+        expect(await nextLine(), startsWith('  next: 01-01/red'));
+      },
+    );
+  });
+
+  test(
+    'preflight names 01-01/red for a step that declares neither (A4)',
+    () async {
+      final log = <String>[];
+      await chainRun(
+        f,
+        paths,
+        runner: FakeRunner((spec) => defaultAgent(f, spec)),
+        gates: FakeGates(),
+        gh: FakeGitHub(),
+        log: log,
+      ).run();
+      final next = log
+          .expand((l) => l.split('\n'))
+          .firstWhere((l) => l.startsWith('  next: '));
+      expect(next, startsWith('  next: 01-01/red'));
+    },
+  );
 }

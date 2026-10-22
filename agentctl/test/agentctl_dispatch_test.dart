@@ -38,6 +38,7 @@ const _commands = [
   't',
   'gen',
   'deps',
+  'step-deps',
   'docs-check',
   'motion-check',
   'progress',

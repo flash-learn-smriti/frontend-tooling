@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart';
+import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/green_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/red_phase.dart';
@@ -65,10 +66,11 @@ void main() {
     ];
   }
 
-  test('the run scope holds five phases, one of each kind (A5)', () {
+  test('the run scope holds six phases, one of each kind (A5)', () {
     final phases = scope().getAll<Phase>();
-    expect(phases, hasLength(5));
+    expect(phases, hasLength(6));
     expect(phases.map((p) => p.runtimeType).toSet(), {
+      DepsPhase,
       RedPhase,
       GreenPhase,
       SnapPhase,
@@ -82,13 +84,14 @@ void main() {
     () {
       final phases = scope()<StepPipeline>().phases;
       expect(phases.map((p) => p.runtimeType).toList(), [
+        DepsPhase,
         RedPhase,
         GreenPhase,
         SnapPhase,
         PolishPhase,
         CheckPhase,
       ]);
-      expect(phases.map((p) => p.order).toList(), [10, 20, 30, 40, 50]);
+      expect(phases.map((p) => p.order).toList(), [5, 10, 20, 30, 40, 50]);
     },
   );
 

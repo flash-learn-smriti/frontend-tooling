@@ -111,19 +111,65 @@ void main() {
       expect(r.err, contains('outside this step'));
     });
 
-    test('lets the test-writer write the pubspec at red under '
-        'AGENT_SELF_HOSTING only', () async {
-      final on = await edit(
-        'tool/agentctl/pubspec.yaml',
-        env: env(role: 'test-writer', phase: 'red', selfHosting: true),
-      );
-      expect(on.code, 0, reason: on.err);
-      final off = await edit(
-        'tool/agentctl/pubspec.yaml',
-        env: env(role: 'test-writer', phase: 'red'),
-      );
-      expect(off.code, 2);
+    test('denies every writer role a package pubspec.yaml, saying '
+        "dependencies and versions are the plan's (A7)", () async {
+      for (final (role, phase) in [
+        ('test-writer', 'red'),
+        ('implementer', 'green'),
+        ('lint-fixer', 'polish'),
+        ('fixer', 'green'),
+      ]) {
+        final r = await edit(
+          'packages/demo/pubspec.yaml',
+          env: env(role: role, phase: phase, packages: 'packages/demo'),
+        );
+        expect(r.code, 2, reason: role);
+        expect(r.err, contains("dependencies and versions are the plan's"));
+      }
     });
+
+    test('denies pubspec_overrides.yaml and pubspec.lock (A7)', () async {
+      for (final rel in [
+        'packages/demo/pubspec_overrides.yaml',
+        'packages/demo/pubspec.lock',
+      ]) {
+        final r = await edit(rel, env: env(packages: 'packages/demo'));
+        expect(r.code, 2, reason: rel);
+        expect(r.err, contains("dependencies and versions are the plan's"));
+      }
+    });
+
+    test(
+      'denies tool/agentctl/pubspec.yaml under AGENT_SELF_HOSTING (A7)',
+      () async {
+        final r = await edit(
+          'tool/agentctl/pubspec.yaml',
+          env: env(
+            role: 'test-writer',
+            phase: 'red',
+            selfHosting: true,
+            packages: 'tool/agentctl',
+          ),
+        );
+        expect(r.code, 2);
+        expect(r.err, contains("dependencies and versions are the plan's"));
+      },
+    );
+
+    test(
+      'still lets the test-writer write dart_test.yaml at red (A7)',
+      () async {
+        final r = await edit(
+          'packages/demo/dart_test.yaml',
+          env: env(
+            role: 'test-writer',
+            phase: 'red',
+            packages: 'packages/demo',
+          ),
+        );
+        expect(r.code, 0, reason: r.err);
+      },
+    );
 
     test(
       'lets the implementer edit a test file when AGENT_TDD is refactor',
@@ -201,23 +247,30 @@ void main() {
       }, env: hookEnv(selfHosting: selfHosting));
     }
 
-    test('resolves tool/agentctl/pubspec.yaml through deps under '
-        'AGENT_SELF_HOSTING', () async {
-      final r = await post('tool/agentctl/pubspec.yaml', selfHosting: true);
+    test('a package pubspec save runs nothing and says nothing (A8)', () async {
+      final r = await post('packages/demo/pubspec.yaml', selfHosting: false);
       expect(r.code, 0, reason: r.err);
-      expect(File(argsFile).readAsStringSync().trim(), 'deps');
-      expect(r.out, contains('Dependencies resolved.'));
+      expect(File(argsFile).existsSync(), isFalse);
+      expect(r.out, isEmpty);
     });
 
-    test(
-      'ignores tool/agentctl/pubspec.yaml without AGENT_SELF_HOSTING',
-      () async {
-        final r = await post('tool/agentctl/pubspec.yaml', selfHosting: false);
-        expect(r.code, 0, reason: r.err);
-        expect(File(argsFile).existsSync(), isFalse);
-        expect(r.out, isEmpty);
-      },
-    );
+    test('tool/agentctl/pubspec.yaml under AGENT_SELF_HOSTING runs nothing '
+        '(A8)', () async {
+      final r = await post('tool/agentctl/pubspec.yaml', selfHosting: true);
+      expect(r.code, 0, reason: r.err);
+      expect(File(argsFile).existsSync(), isFalse);
+      expect(r.out, isEmpty);
+    });
+
+    test('a package .dart edit is still analyzed (A8)', () async {
+      stub('run.sh', 'printf "%s\\n" "\$@" >> $argsFile');
+      final r = await post('packages/demo/lib/x.dart', selfHosting: false);
+      expect(r.code, 0, reason: r.err);
+      expect(
+        File(argsFile).readAsLinesSync(),
+        contains('packages/demo/lib/x.dart'),
+      );
+    });
 
     test('analyzes a tool/agentctl lib file in its package under '
         'AGENT_SELF_HOSTING only', () async {

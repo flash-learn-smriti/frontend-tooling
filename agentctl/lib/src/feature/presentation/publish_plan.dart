@@ -36,7 +36,7 @@ Future<GateResult> publishPlan(
   required Clock clock,
 }) async {
   final plan = Plan.load(ws, topic);
-  final issues = planIssues(
+  final issues = await planIssuesAtBase(
     ws,
     plan,
     config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),

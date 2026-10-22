@@ -112,17 +112,21 @@ class StepContext {
       gitRepository.changesSince(await base()).orThrow();
 
   /// What the step's agents changed, for the scope checks: paths of the
-  /// step's commits that no human made (`Agent-Phase: human`), the tracked
+  /// step's commits that no human made (`Agent-Phase: human`) and the
+  /// orchestrator's deps commit (`Agent-Phase: deps`) did not make, the tracked
   /// changes not yet committed, and untracked files under `packages/` or
   /// `apps/` (and `tool/agentctl/` under self hosting). Protected paths are
   /// out: agents cannot write them, so a change there is a human's. Untracked files elsewhere are the sandbox's
   /// placeholders (`.bashrc`, `.claude/…`) and do not exist on the real disk.
   Future<List<Change>> agentChanges() async {
     final key = {'Topic': RegExp.escape(topic), 'Step': RegExp.escape(step.id)};
-    final humans = (await gitRepository.trailerCommits({
-      ...key,
-      'Phase': 'human',
-    }).orThrow()).toSet();
+    final humans = {
+      for (final phase in ['human', 'deps'])
+        ...await gitRepository.trailerCommits({
+          ...key,
+          'Phase': phase,
+        }).orThrow(),
+    };
     final byPath = <String, Change>{};
     // Oldest first, so a path's status is its latest one.
     for (final sha

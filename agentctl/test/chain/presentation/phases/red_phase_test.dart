@@ -82,6 +82,37 @@ void main() {
       expect(strict, contains('agentctl.dart red topic 01-02'));
     });
 
+    Future<List<String>> redBriefs() async {
+      final runner = FakeRunner((spec) => defaultAgent(f, spec));
+      await chainRun(
+        f,
+        paths,
+        runner: runner,
+        gates: FakeGates(),
+        gh: FakeGitHub(),
+      ).run();
+      return [
+        calls(runner, 'test-writer').single.prompt,
+        calls(runner, 'test-writer', '01-02').single.prompt,
+      ];
+    }
+
+    test("the test-writer's red brief asks for no pubspec change or version "
+        'bump (A19)', () async {
+      for (final brief in await redBriefs()) {
+        expect(brief, isNot(contains('`pubspec.yaml` bullets')));
+        expect(brief, isNot(contains('version bump')));
+      }
+    });
+
+    test("the test-writer's red brief says the workflow applied deps: and "
+        'version: and names test_dispute (A19)', () async {
+      for (final brief in await redBriefs()) {
+        expect(brief, contains("Dependencies and versions are the plan's"));
+        expect(brief, contains('test_dispute'));
+      }
+    });
+
     test('a failing characterize case halts the chain with its output and '
         'no implementer (A48)', () async {
       final runner = FakeRunner(

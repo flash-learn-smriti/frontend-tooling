@@ -24,11 +24,13 @@ const trailerKeys = [
 ];
 
 /// Phases a commit can record. `human` is an operator's fix after a halt;
+/// `deps` applies a step's `deps:` and `version:` before red;
 /// `goal` and `review-pin` only appear in the history of older chains;
 /// `review-defer` marks a review finding left to the reviewer.
 const phases = {
   'plan',
   'start',
+  'deps',
   'red',
   'red-fix',
   'green',

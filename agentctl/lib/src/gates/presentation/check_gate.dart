@@ -52,6 +52,21 @@ Future<GateResult> check(
     problems.add('changes outside ${step.packages.join(', ')}');
   }
 
+  final pubspecEdits = [
+    for (final c in changes)
+      if (const {
+        'pubspec.yaml',
+        'pubspec_overrides.yaml',
+      }.contains(p.basename(c.path)))
+        c.toString(),
+  ];
+  if (pubspecEdits.isNotEmpty) {
+    problems.add(
+      'pubspec files changed by agents: '
+      '${[for (final c in pubspecEdits) c.substring(2)].join(', ')}',
+    );
+  }
+
   // A step that lists its files (format 2) changes no other hand-written
   // lib/ file (any hand-written file in tool/agentctl): the barrel and
   // generated or l10n output aside, and in a refactor an import-only edit.
@@ -167,6 +182,7 @@ Future<GateResult> check(
       'missing_cases': missing,
       'outside_packages': outside,
       'outside_files': outsideFiles,
+      'pubspec_edits': pubspecEdits,
       'forbidden': forbidden,
       'undeclared_images': images,
       'test_drift': drift,

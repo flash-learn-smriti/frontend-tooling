@@ -1,6 +1,8 @@
 import 'package:freezed_annotation/freezed_annotation.dart';
 import 'package:yaml/yaml.dart';
 
+import 'package_deps.dart';
+
 part 'step.freezed.dart';
 
 /// A test file a step must start from, and the case names it must contain.
@@ -103,6 +105,29 @@ abstract class Step with _$Step {
   /// changes. Report-only: they never gate.
   List<String> get bench => _strings('bench');
 
+  /// `version:` per package.
+  Map<String, String> get versions {
+    final v = fields['version'];
+    if (v is Map) return {for (final e in v.entries) '${e.key}': '${e.value}'};
+    if (v == null || packages.length != 1) return const {};
+    return {packages.single: '$v'.trim()};
+  }
+
+  /// `deps:` per package.
+  Map<String, PackageDeps> get deps {
+    final d = fields['deps'];
+    if (d is! Map) return const {};
+    if (packages.length == 1) return {packages.single: _packageDeps(d)};
+    return {
+      for (final e in d.entries)
+        if (e.value is Map) '${e.key}': _packageDeps(e.value! as Map),
+    };
+  }
+
+  /// Whether the deps phase has anything to apply.
+  bool get declaresDeps =>
+      versions.isNotEmpty || deps.values.any((d) => !d.isEmpty);
+
   int get chain => int.tryParse(id.split('-').first) ?? -1;
 
   List<TestSpec> get tests {
@@ -134,6 +159,17 @@ abstract class Step with _$Step {
     if (v is List) return [for (final e in v) '$e'];
     return const [];
   }
+
+  static PackageDeps _packageDeps(Map<Object?, Object?> m) => PackageDeps(
+    add: [
+      if (m['add'] is List)
+        for (final e in m['add']! as List) '$e',
+    ],
+    remove: [
+      if (m['remove'] is List)
+        for (final e in m['remove']! as List) '$e',
+    ],
+  );
 
   static Object? _plain(Object? v) => switch (v) {
     YamlMap m => {for (final e in m.entries) '${e.key}': _plain(e.value)},

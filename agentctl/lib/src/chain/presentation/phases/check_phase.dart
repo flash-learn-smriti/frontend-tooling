@@ -63,11 +63,13 @@ class CheckPhase with RunAccess implements Phase {
   /// step's packages or touch a golden image outside snap.
   /// `lost_cases` and `weakened_tests` of a `tdd: refactor` step too: an agent
   /// may not decide that a case or an assertion can go.
+  /// `pubspec_edits` too: dependencies and versions are the plan's.
   static const _humanOnlyCheck = [
     'outside_packages',
     'undeclared_images',
     'lost_cases',
     'weakened_tests',
+    'pubspec_edits',
   ];
 
   @override

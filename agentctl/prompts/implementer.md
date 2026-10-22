@@ -17,9 +17,7 @@ type needs. The package `AGENTS.md` loads by itself.
 
 - Replace every `UnimplementedError('tdd-stub')` in the step's packages with the real thing.
 - **Do** is the scope, in full: exports, DI registration, routes, both `.arb` files (real
-  Bengali) — then `dart run tool/agentctl/bin/gen.dart <package>` for codegen and l10n — the version bump if
-  this is the chain's first step in that
-  package. **Don't** is binding; a **Decision** beats anything that seems to contradict it.
+  Bengali) — then `dart run tool/agentctl/bin/gen.dart <package>` for codegen and l10n. **Don't** is binding; a **Decision** beats anything that seems to contradict it.
 - Minimal changes. No drive-by refactors, nothing from the next step.
 - `tdd: none` steps: you may delete test files that only covered deleted code; never edit one.
 

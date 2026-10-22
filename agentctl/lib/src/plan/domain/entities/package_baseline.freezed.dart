@@ -1,0 +1,293 @@
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// coverage:ignore-file
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
+// ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
+
+part of 'package_baseline.dart';
+
+// **************************************************************************
+// FreezedGenerator
+// **************************************************************************
+
+// GENERATED CODE - DO NOT MODIFY BY HAND
+// dart format off
+T _$identity<T>(T value) => value;
+/// @nodoc
+mixin _$PackageBaseline {
+
+ String get version; Set<String> get deps; Set<String> get devDeps; bool get flutter;
+/// Create a copy of PackageBaseline
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PackageBaselineCopyWith<PackageBaseline> get copyWith => _$PackageBaselineCopyWithImpl<PackageBaseline>(this as PackageBaseline, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.deps, deps)&&const DeepCollectionEquality().equals(other.devDeps, devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(deps),const DeepCollectionEquality().hash(devDeps),flutter);
+
+@override
+String toString() {
+  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PackageBaselineCopyWith<$Res>  {
+  factory $PackageBaselineCopyWith(PackageBaseline value, $Res Function(PackageBaseline) _then) = _$PackageBaselineCopyWithImpl;
+@useResult
+$Res call({
+ String version, Set<String> deps, Set<String> devDeps, bool flutter
+});
+
+
+
+
+}
+/// @nodoc
+class _$PackageBaselineCopyWithImpl<$Res>
+    implements $PackageBaselineCopyWith<$Res> {
+  _$PackageBaselineCopyWithImpl(this._self, this._then);
+
+  final PackageBaseline _self;
+  final $Res Function(PackageBaseline) _then;
+
+/// Create a copy of PackageBaseline
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? version = null,Object? deps = null,Object? devDeps = null,Object? flutter = null,}) {
+  return _then(PackageBaseline(
+version: null == version ? _self.version : version // ignore: cast_nullable_to_non_nullable
+as String,deps: null == deps ? _self.deps : deps // ignore: cast_nullable_to_non_nullable
+as Set<String>,devDeps: null == devDeps ? _self.devDeps : devDeps // ignore: cast_nullable_to_non_nullable
+as Set<String>,flutter: null == flutter ? _self.flutter : flutter // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [PackageBaseline].
+extension PackageBaselinePatterns on PackageBaseline {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _PackageBaseline value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _PackageBaseline() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _PackageBaseline value)  $default,){
+final _that = this;
+switch (_that) {
+case _PackageBaseline():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _PackageBaseline value)?  $default,){
+final _that = this;
+switch (_that) {
+case _PackageBaseline() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _PackageBaseline() when $default != null:
+return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter)  $default,) {final _that = this;
+switch (_that) {
+case _PackageBaseline():
+return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter)?  $default,) {final _that = this;
+switch (_that) {
+case _PackageBaseline() when $default != null:
+return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _PackageBaseline implements PackageBaseline {
+  const _PackageBaseline({required this.version, required  Set<String> deps, required  Set<String> devDeps, required this.flutter}): _deps = deps,_devDeps = devDeps;
+  
+
+@override final  String version;
+ final  Set<String> _deps;
+@override Set<String> get deps {
+  if (_deps is EqualUnmodifiableSetView) return _deps;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableSetView(_deps);
+}
+
+ final  Set<String> _devDeps;
+@override Set<String> get devDeps {
+  if (_devDeps is EqualUnmodifiableSetView) return _devDeps;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableSetView(_devDeps);
+}
+
+@override final  bool flutter;
+
+/// Create a copy of PackageBaseline
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$PackageBaselineCopyWith<_PackageBaseline> get copyWith => __$PackageBaselineCopyWithImpl<_PackageBaseline>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other._deps, _deps)&&const DeepCollectionEquality().equals(other._devDeps, _devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter));
+}
+
+
+@override
+int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(_deps),const DeepCollectionEquality().hash(_devDeps),flutter);
+
+@override
+String toString() {
+  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$PackageBaselineCopyWith<$Res> implements $PackageBaselineCopyWith<$Res> {
+  factory _$PackageBaselineCopyWith(_PackageBaseline value, $Res Function(_PackageBaseline) _then) = __$PackageBaselineCopyWithImpl;
+@override @useResult
+$Res call({
+ String version, Set<String> deps, Set<String> devDeps, bool flutter
+});
+
+
+
+
+}
+/// @nodoc
+class __$PackageBaselineCopyWithImpl<$Res>
+    implements _$PackageBaselineCopyWith<$Res> {
+  __$PackageBaselineCopyWithImpl(this._self, this._then);
+
+  final _PackageBaseline _self;
+  final $Res Function(_PackageBaseline) _then;
+
+/// Create a copy of PackageBaseline
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? version = null,Object? deps = null,Object? devDeps = null,Object? flutter = null,}) {
+  return _then(_PackageBaseline(
+version: null == version ? _self.version : version // ignore: cast_nullable_to_non_nullable
+as String,deps: null == deps ? _self._deps : deps // ignore: cast_nullable_to_non_nullable
+as Set<String>,devDeps: null == devDeps ? _self._devDeps : devDeps // ignore: cast_nullable_to_non_nullable
+as Set<String>,flutter: null == flutter ? _self.flutter : flutter // ignore: cast_nullable_to_non_nullable
+as bool,
+  ));
+}
+
+
+}
+
+// dart format on

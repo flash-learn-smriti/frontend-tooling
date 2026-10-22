@@ -330,6 +330,63 @@ void main() {
     expect(r.data['outside_files'], isEmpty);
   });
 
+  group('pubspec files', () {
+    const demoPubspec = 'packages/demo/pubspec.yaml';
+    final edited = 'name: demo\nversion: 0.1.1\n$flutterPackageDeps';
+
+    Future<void> commitPubspecEdit(String phase) async {
+      await commitRed();
+      f.write(demoPubspec, edited);
+      await f.git(['add', '.']);
+      await f.git([
+        'commit',
+        '-q',
+        '-m',
+        'pubspec\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: $phase',
+      ]);
+    }
+
+    Future<GateResult> run() async =>
+        check(await ctx(), configFiles: IoConfigFiles(f.ws.files));
+
+    test("reports a package pubspec.yaml the step's agents changed as "
+        'pubspec_edits (A9)', () async {
+      await commitRed();
+      f.write(demoPubspec, edited);
+      final r = await run();
+      expect(
+        r.data,
+        containsPair(
+          'pubspec_edits',
+          predicate<Object?>(
+            (v) =>
+                v is List &&
+                v.length == 1 &&
+                v.single.toString().endsWith(demoPubspec),
+            'one change to $demoPubspec',
+          ),
+        ),
+      );
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('pubspec files changed by agents'));
+    });
+
+    test('does not report a pubspec changed by a deps or a human commit '
+        '(A9)', () async {
+      await commitPubspecEdit('deps');
+      expect((await run()).data, containsPair('pubspec_edits', isEmpty));
+      await f.git(['reset', '-q', '--hard', 'HEAD~2']);
+      await commitPubspecEdit('human');
+      expect((await run()).data, containsPair('pubspec_edits', isEmpty));
+    });
+
+    test('does not report pubspec.lock (A9)', () async {
+      await commitRed();
+      f.write('pubspec.lock', '# changed\n');
+      expect((await run()).data, containsPair('pubspec_edits', isEmpty));
+    });
+  });
+
   group('a tool/agentctl step under self hosting', () {
     const lib = 'tool/agentctl/lib/src/a.dart';
     const config = 'tool/agentctl/config.yaml';
@@ -361,6 +418,28 @@ void main() {
       await f.git(['commit', '-q', '-m', 'agentctl step']);
       f.write(lib, 'int a() => 2;\n');
     }
+
+    test('reports a pubspec_overrides.yaml, and tool/agentctl/pubspec.yaml '
+        'under self hosting (A9)', () async {
+      await agentctlStep();
+      f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\nversion: 0.1.1\n');
+      f.write(
+        'packages/demo/pubspec_overrides.yaml',
+        'dependency_overrides:\n',
+      );
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      final edits = r.data['pubspec_edits'];
+      expect(
+        edits is List ? [for (final e in edits) e.toString()] : edits,
+        unorderedMatches([
+          endsWith('tool/agentctl/pubspec.yaml'),
+          endsWith('packages/demo/pubspec_overrides.yaml'),
+        ]),
+      );
+    });
 
     test('check fails a tool/agentctl step whose agent changed an unlisted '
         'config.yaml (A14)', () async {

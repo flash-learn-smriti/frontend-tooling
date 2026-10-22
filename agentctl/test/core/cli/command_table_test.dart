@@ -25,6 +25,7 @@ final _rows = <String, _Row>{
   't': _none,
   'gen': _none,
   'deps': _none,
+  'step-deps': _none,
   'docs-check': _none,
   'motion-check': _none,
   'plan-check': _none,
@@ -81,9 +82,9 @@ void main() {
     }
   }
 
-  test('the container registers exactly the 31 commands of the CLI (A2)', () {
+  test('the container registers exactly the 32 commands of the CLI (A2)', () {
     expect(commands.keys.toSet(), _rows.keys.toSet());
-    expect(commands, hasLength(31));
+    expect(commands, hasLength(32));
   });
 
   test("the step gates declare today's flags and options (A5)", () {
@@ -114,6 +115,7 @@ void main() {
       'estimates',
       'sandbox-settings',
       'probe-context',
+      'step-deps',
     ]);
   });
 

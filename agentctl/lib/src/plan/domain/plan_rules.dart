@@ -1,11 +1,32 @@
+import 'package:path/path.dart' as p;
+
 import '../../config.dart';
 import '../../core/failure_bridge.dart';
 import '../../spec.dart';
 import '../../workspace.dart';
 import '../../workspace/domain/repositories/config_repository_interface.dart';
+import 'entities/package_baseline.dart';
+import 'format3_rules.dart';
 import 'identifier_rules.dart';
+import 'package_baselines.dart';
 import 'step_rules.dart';
 import 'step_size_rules.dart';
+
+/// [planIssues] measured from [packageBaselines].
+Future<List<String>> planIssuesAtBase(
+  Workspace ws,
+  Plan plan, {
+  Budgets? budgets,
+  required ConfigRepositoryInterface config,
+}) async => plan.format >= 3
+    ? planIssues(
+        ws,
+        plan,
+        budgets: budgets,
+        config: config,
+        baselines: await packageBaselines(ws, plan),
+      )
+    : planIssues(ws, plan, budgets: budgets, config: config);
 
 /// Every problem that would stop the workflow from running [plan] mechanically.
 List<String> planIssues(
@@ -13,6 +34,7 @@ List<String> planIssues(
   Plan plan, {
   Budgets? budgets,
   required ConfigRepositoryInterface config,
+  Map<String, PackageBaseline>? baselines,
 }) {
   final issues = [...plan.issues];
   if (plan.chains.isEmpty) issues.add('${plan.dir}: no chains');
@@ -40,7 +62,44 @@ List<String> planIssues(
       }
     }
   }
+  if (plan.format >= 3) {
+    issues.addAll(
+      format3Issues(
+        plan,
+        planMd: ws.read('${plan.dir}/plan.md'),
+        baselines: baselines ?? _workingTreeBaselines(ws, plan),
+        workspacePackages: {for (final m in ws.members()) p.posix.basename(m)},
+      ),
+    );
+  } else {
+    for (final chain in plan.chains) {
+      for (final step in chain.steps) {
+        if (step.fields.containsKey('version') ||
+            step.fields.containsKey('deps')) {
+          issues.add(
+            '${step.path}: version: and deps: need format: 3 in plan.md',
+          );
+        }
+      }
+    }
+  }
   return issues;
+}
+
+/// Each named package's pubspec as it is on disk.
+Map<String, PackageBaseline> _workingTreeBaselines(Workspace ws, Plan plan) {
+  final out = <String, PackageBaseline>{};
+  for (final chain in plan.chains) {
+    for (final step in chain.steps) {
+      for (final name in step.packages) {
+        final dir = ws.packageDir(name);
+        if (dir == null) continue;
+        PackageBaseline.fromPubspec(ws.read('$dir/pubspec.yaml'))
+            .fold((_) {}, (b) => out[name] = b);
+      }
+    }
+  }
+  return out;
 }
 
 /// A chain is run wholly by agents or wholly by hand.

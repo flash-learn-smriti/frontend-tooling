@@ -28,11 +28,15 @@ import 'package:agentctl/src/chain/presentation/agents/lessons.dart' as _i62;
 import 'package:agentctl/src/chain/presentation/chain_run.dart' as _i1007;
 import 'package:agentctl/src/chain/presentation/commands/run_chain_command.dart'
     as _i180;
+import 'package:agentctl/src/chain/presentation/commands/step_deps_command.dart'
+    as _i788;
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart' as _i283;
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart'
     as _i342;
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart'
     as _i230;
+import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart'
+    as _i443;
 import 'package:agentctl/src/chain/presentation/phases/green_phase.dart'
     as _i524;
 import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart'
@@ -181,6 +185,7 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i134.AgentctlCommand>(() => _i586.DevEnvCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i471.EnvCheckCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i180.RunChainCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i788.StepDepsCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i942.NewSpecCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i1041.PublishPlanCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i102.PublishMilestoneCommand());
@@ -358,6 +363,16 @@ extension GetItInjectableX on _i174.GetIt {
             repo: gh<_i410.Repo>(),
             github: gh<_i43.GitHub>(),
             support: gh<_i265.RunSupport>(),
+          ),
+        );
+        gh.lazySingleton<_i35.Phase>(
+          () => _i443.DepsPhase(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i30.Workspace>(),
+            committer: gh<_i89.Committer>(),
+            dependencies: gh<_i81.Dependencies>(),
+            infra: gh<_i129.InfraRetry>(),
           ),
         );
         gh.lazySingleton<_i904.Skeptic>(

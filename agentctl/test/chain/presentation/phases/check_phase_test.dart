@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/orchestrator/paths.dart';
@@ -112,4 +113,58 @@ void main() {
       );
     });
   }
+
+  Map<String, Object?> failureWith(String key, List<String> value) => {
+    'missing_cases': <String>[],
+    'outside_packages': <String>[],
+    'forbidden': <String>[],
+    'undeclared_images': <String>[],
+    'test_drift': <String>[],
+    key: value,
+  };
+
+  test(
+    'a check that reports pubspec_edits halts the step without a fixer (A9)',
+    () async {
+      final gates = FakeGates()
+        ..script['check'] = [false]
+        ..failure['check'] = failureWith('pubspec_edits', [
+          'M packages/demo/pubspec.yaml',
+        ]);
+      final gh = FakeGitHub();
+      final runner = FakeRunner((spec) => defaultAgent(f, spec));
+      final code = await chainRun(
+        f,
+        paths,
+        runner: runner,
+        gates: gates,
+        gh: gh,
+      ).run();
+      expect(code, 1);
+      expect(gh.events, contains('labels [agent:halted]'));
+      final halt = jsonDecode(
+        File(paths.halt('01')).readAsStringSync(),
+      ) as Map<String, Object?>;
+      expect(halt['overridable'], isFalse);
+      expect(runner.calls.where((s) => s.role == 'fixer'), isEmpty);
+    },
+  );
+
+  test(
+    'a check that reports only a forbid match still goes to the fixer',
+    () async {
+      final gates = FakeGates()
+        ..script['check'] = [false]
+        ..failure['check'] = failureWith('forbidden', ['/x/ matches: y']);
+      final runner = FakeRunner((spec) => defaultAgent(f, spec));
+      await chainRun(
+        f,
+        paths,
+        runner: runner,
+        gates: gates,
+        gh: FakeGitHub(),
+      ).run();
+      expect(runner.calls.where((s) => s.role == 'fixer'), isNotEmpty);
+    },
+  );
 }

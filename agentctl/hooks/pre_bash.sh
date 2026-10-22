@@ -17,8 +17,8 @@ fi
 if grep -qE -- "--update-goldens|--write-baseline" <<<"$cmd"; then
   deny "golden images and benchmark baselines are rendered by the workflow (snap) or a human, never by an agent."
 fi
-if grep -qE "${s}(flutter|dart)[[:space:]]+(pub|packages)[[:space:]]+(get|add|upgrade|downgrade)\b" <<<"$cmd"; then
-  deny "there is no network: dependencies resolve by themselves when you save a pubspec.yaml."
+if grep -qE "${s}(flutter|dart)[[:space:]]+(pub|packages)[[:space:]]+(get|add|remove|upgrade|downgrade)\b" <<<"$cmd"; then
+  deny "dependencies and versions are the plan's: the workflow applied this step's deps: and version:. If the work needs a dependency the step doesn't declare, end with test_dispute naming it."
 fi
 if grep -qE "ENV=(prod|staging)|--dart-define=ENV=(prod|staging)|\.env\.(prod|staging)" <<<"$cmd"; then
   deny "the prod and staging environments are off limits."

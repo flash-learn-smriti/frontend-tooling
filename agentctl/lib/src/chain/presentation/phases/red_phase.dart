@@ -69,17 +69,13 @@ class RedPhase with RunAccess implements Phase {
           characterize
               ? 'Write exactly the test cases the step lists, in the files it '
                     'names. They pin behaviour the code already has: write no '
-                    'stubs and change no `lib/` file. Apply the step\'s '
-                    '`pubspec.yaml` bullets (a dev dependency the tests need, '
-                    'the version bump). A failing case is a **finding**: '
+                    'stubs and change no `lib/` file. A failing case is a **finding**: '
                     'don\'t change its generator, assertion or name to make it '
                     'pass — finish `done` and list it in `notes`.'
               : 'Write exactly the test cases the step lists, in the '
                     'files it names, plus the stubs in `stubs:` throwing '
                     "`UnimplementedError('tdd-stub')`, so the tests compile and "
-                    'fail for the right reason. Never implement behaviour. '
-                    'Apply the step\'s `pubspec.yaml` bullets (a dev dependency '
-                    'the tests need, the version bump).',
+                    'fail for the right reason. Never implement behaviour.',
         ),
         (
           'Ground rules',

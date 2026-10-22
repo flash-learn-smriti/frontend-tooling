@@ -30,13 +30,13 @@ void main() {
   tearDown(() => f.dispose());
 
   group('plan-check', () {
-    test('accepts a well-formed plan', () {
+    test('accepts a well-formed plan', () async {
       expect(
-        planCheck(
+        (await planCheck(
           f.ws,
           'topic',
           configFiles: IoConfigFiles(f.ws.files),
-        ).data['issues'],
+        )).data['issues'],
         isEmpty,
       );
     });

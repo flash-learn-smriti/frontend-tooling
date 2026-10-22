@@ -946,3 +946,18 @@ still blocks editing env files, and `Repo.commit` still halts on any commit carr
 
 **Why:** codegen in `core` bakes `env.g.dart` from `.env.dev`; an agent that can't read it can't run
 codegen there.
+
+## W75: The plan owns dependencies and versions
+
+*U · accepted · 2026-10-22*
+
+A format 3 plan declares each step's `deps:` and `version:` and lists every version in a
+`## Versions` table; `plan-check` validates the grammar, the semver step, the first-step rule and
+the dependency state (D3–D10). The orchestrator applies them in a deps phase before red and
+commits them (`Agent-Phase: deps`); a human step does the same with `step-deps` (D2, D11). No
+agent writes a `pubspec.yaml`, `pubspec_overrides.yaml` or `pubspec.lock`: both hooks deny it,
+`check` halts on one in the agents' diff, and a missing dependency is a `test_dispute` (D12–D14).
+Format 2 plans validate as before (D5). See [[specs/agentctl_dep/plan|agentctl_dep]].
+
+**Why:** an agent that edited a pubspec could pull any dependency in and bump versions
+inconsistently; a plan that names both is reviewable before any agent runs.

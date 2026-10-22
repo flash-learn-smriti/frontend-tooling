@@ -74,12 +74,15 @@ planning** so no agent re-derives it.
 
 ## Phase 3 — Write the plan
 
-`docs/specs/<topic>/plan.md`, with `format: 2` in its frontmatter:
+`docs/specs/<topic>/plan.md`, with `format: 3` in its frontmatter:
 
 - **Decisions** — a table `| # | Topic | Decision |`, rows `D1`, `D2`, …, one per answer you
   extracted. Mark decisions *you* made without the user with *(planner)* — they will audit those.
 - **Facts found while planning** — what Phase 2 turned up, with `file:line`.
 - **Chains** — `| Chain | Directory | What | Packages |`, then one line per step file.
+- **Versions** — `## Versions`, `| Package | From | To | Step |`, one row per package per chain;
+  choose patch, minor or major per `docs/guides/code_style.md#Versioning`
+  ([[planning#Dependencies and versions]]).
 - Any feature-wide rules (performance budgets, shared naming) the steps cite.
 
 **Notes.** Create `docs/specs/<topic>/notes/<snake>.md` (frontmatter `tags: [spec-note]`,
@@ -99,7 +102,8 @@ those steps are human steps ([[planning#Self hosting]]).
 **Human steps.** A step that changes `tool/`, `.claude/`, `docs/`, `justfile` or the root
 `pubspec.yaml` gets `runner: human` — agents can never write those paths — and so does every
 other step of its chain (chains don't mix runners). Link the procedure from the plan's intro:
-`[[specs/<topic>/notes/human_chain|human chain]]`, a note holding the steps for running one.
+`[[specs/<topic>/notes/human_chain|human chain]]`, a note holding the steps for running one;
+its first command per step is `just step-deps TOPIC=<topic> STEP=<CC-SS>`.
 
 `docs/specs/<topic>/chains/NN-slug/CC-SS-slug.md` — one per step, frontmatter exactly as in
 `docs/guides/planning.md`, then `## Goal`, `## Do`, `## Don't`.
@@ -132,6 +136,9 @@ Designing a step:
   Cover error and edge paths, not just the happy path.
 - **`stubs:`** declares every new public symbol those tests touch, with exact signatures —
   it's the contract between the test-writer and the implementer.
+- **`version:`** on the chain's first step touching each package (the Versions row's `To`);
+  **`deps:`** for every dependency a test or **Do** needs (grammar in `planning.md`), including
+  `dev:fuzz_support` for property cases in a package without it. Agents never write either.
 - **`runner`:** omit it (agent) unless the step is under a protected path — see **Human steps**.
 - **Properties:** every new pure function, mapper, converter or DAO round trip gets ≥ 1
   `fuzzProperty` case (rules: `docs/guides/testing.md`, *Property tests*). Tests that pin
@@ -149,8 +156,7 @@ Designing a step:
   (green runs before snap renders the images). **Performance** requirements become count budgets in
   acceptance examples (rows, queries, builds, states), never times; optional `bench:` files
   add report-only timings.
-- **Do** is exhaustive: exports, DI registration, route entries, both `.arb` files, the version
-  bump (first step of the chain touching each package). **Don't** names the specific wrong
+- **Do** is exhaustive: exports, DI registration, route entries, both `.arb` files. **Don't** names the specific wrong
   turns an implementer would otherwise take.
 - **`verify:`** runnable commands scoped to the step: `flutter test` of the step's test files
   (never a whole package or folder), `dart analyze`. No codegen.
