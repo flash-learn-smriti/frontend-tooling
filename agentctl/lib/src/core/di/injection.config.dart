@@ -95,6 +95,8 @@ import 'package:agentctl/src/gates/presentation/commands/chain_gate_command.dart
     as _i804;
 import 'package:agentctl/src/gates/presentation/commands/check_command.dart'
     as _i318;
+import 'package:agentctl/src/gates/presentation/commands/coverage_command.dart'
+    as _i597;
 import 'package:agentctl/src/gates/presentation/commands/deps_command.dart'
     as _i466;
 import 'package:agentctl/src/gates/presentation/commands/docs_check_command.dart'
@@ -206,6 +208,7 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i134.AgentctlCommand>(() => _i646.FeatureFinishCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i466.DepsCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i941.GhSyncCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i597.CoverageCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i391.TestFilesCommand());
     gh.lazySingleton<_i609.ConfigFiles>(
       () => _i777.IoConfigFiles(gh<_i117.FileStore>()),

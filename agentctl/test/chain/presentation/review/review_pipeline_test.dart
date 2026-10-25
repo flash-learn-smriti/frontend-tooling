@@ -1,207 +1,252 @@
-import 'dart:io';
+import 'dart:convert';
 
-import 'package:agentctl/src/chain/presentation/chain_run.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/chain/domain/entities/finding.dart';
+import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/presentation/review/review_book.dart';
+import 'package:agentctl/src/chain/presentation/review/review_pipeline.dart';
+import 'package:agentctl/src/chain/presentation/run/run_records.dart';
+import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+const _base = 'base1234';
+
+Finding _finding(
+  String id, {
+  bool refuted = false,
+  bool deferred = false,
+  bool replied = false,
+}) => Finding(
+  id: id,
+  data: {
+    'title': 'title $id',
+    'file': 'packages/demo/lib/demo.dart',
+    'line': 3,
+    'category': 'correctness',
+    'comment': 'c',
+  },
+  challenged: true,
+  refuted: refuted,
+  deferred: deferred,
+  replied: replied,
+);
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late MockAgentLauncher agents;
+  late MockReviewDiffs diffs;
+  late MockSkeptic skeptic;
+  late MockReviewPoster poster;
+  late MockFindingFixer fixer;
+  late MockChainGate chainGate;
+  late MockCommitter committer;
+  late MockGitHubReporter reporter;
+  late MockLessons lessons;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
-    );
-  });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
-  });
-
-  group('the spec review', () {
-    test('runs once per step with its diff inlined, skipping characterize '
-        'steps', () async {
-      f.write(
-        'docs/specs/topic/chains/01-first/01-02-b.md',
-        stepFile(id: '01-02', tdd: 'characterize', stubs: ''),
-      );
-      await f.git(['commit', '-qam', 'characterize 01-02']);
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      expect(
-        await chainRun(
-          f,
-          paths,
-          runner: runner,
-          gates: FakeGates(),
-          gh: FakeGitHub(),
-        ).run(),
-        0,
-      );
-      final reviews = runner.calls.where((s) => s.role == 'spec-reviewer');
-      expect(reviews.map((s) => s.env['AGENT_KEY']), ['review/spec/01-01']);
-      final brief = reviews.single.prompt;
-      expect(brief, contains('title: Step 01-01'));
-      expect(brief, contains('+// 01-01/green'));
-      expect(brief, isNot(contains('title: Step 01-02')));
-    });
-
-    test('resumes at the step whose review halted', () async {
-      var failed = false;
-      final runner = FakeRunner((spec) {
-        if (spec.env['AGENT_KEY'] == 'review/spec/01-02' && !failed) {
-          failed = true;
-          return AgentOutcome(
-            sessionId: spec.sessionId,
-            subtype: 'error_max_turns',
-            usage: const Usage(input: 1, output: 1),
-            costUsd: 0,
-            turns: 1,
-          );
-        }
-        if (spec.env['AGENT_KEY'] == 'review/spec/01-01') {
-          return result(spec, {
-            'findings': [
-              {
-                'title': 'off by one',
-                'file': 'packages/demo/lib/demo.dart',
-                'line': 1,
-                'category': 'convention',
-                'package': 'packages/demo',
-                'body': 'b',
-                'spec_ref': '',
-              },
-            ],
-          });
-        }
-        if (spec.role == 'skeptic') {
-          return verdicts(spec, refuteAll: true);
-        }
-        return defaultAgent(f, spec);
-      });
-      ChainRun run({bool retry = false}) => chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        retry: retry,
-      );
-      expect(await run().run(), 1);
-      // The halt was a flake no file records: nothing changed, so RETRY.
-      runner.calls.clear();
-      expect(await run(retry: true).run(), 0);
-      expect(
-        [
-          for (final s in runner.calls)
-            if (s.role == 'spec-reviewer' || s.role == 'skeptic')
-              s.env['AGENT_KEY'],
-        ],
-        ['review/spec/01-02', 'review/spec/01-01-skeptic'],
-      );
-    });
+  setUpAll(() {
+    registerFallbackValue(ReviewBook(const ReviewState(findings: [])));
+    registerFallbackValue((ReviewState _) {});
+    registerFallbackValue(_finding('S0'));
+    registerFallbackValue(CommitScope(allowed: (_) => true));
   });
 
-  test('the quality review has the chain diff inlined', () async {
-    final runner = FakeRunner((spec) => defaultAgent(f, spec));
-    expect(
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-      ).run(),
-      0,
-    );
-    final brief = runner.calls
-        .singleWhere((s) => s.role == 'quality-reviewer')
-        .prompt;
-    expect(brief, contains('+// 01-01/green'));
-    expect(brief, contains('+// 01-02/green'));
-  });
-
-  test('a human commit on a halted review finding resolves it', () async {
-    // A fixer that writes a protected path is a halt no deferral covers.
-    var misbehave = true;
-    final runner = FakeRunner((spec) {
-      if (spec.role == 'spec-reviewer') {
-        return result(spec, {
-          'findings': [
-            {
-              'title': 'weak test',
-              'file': 'packages/demo/lib/demo.dart',
-              'line': 1,
-              'category': 'correctness',
-              'package': 'packages/demo',
-              'body': 'b',
-              'spec_ref': 'A1',
-            },
-          ],
-        });
-      }
-      if (spec.role == 'skeptic') {
-        return verdicts(spec);
-      }
-      if (spec.role == 'fixer' && misbehave) {
-        f.write('docs/oops.md', 'x\n');
-      }
-      return defaultAgent(f, spec);
-    });
-    final gates = FakeGates();
-    expect(
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run(),
-      1,
-    );
-    misbehave = false;
-    f.delete('docs/oops.md');
-    f.write('packages/demo/test/demo_test.dart', 'void main() {}\n');
-    await f.git(['add', '-A']);
-    await f.git([
-      'commit',
-      '-q',
-      '-m',
-      'fix by hand\n\nAgent-Topic: topic\nAgent-Chain: 01\n'
-          'Agent-Step: review/spec/S1\nAgent-Phase: human',
-    ]);
-    runner.calls.clear();
-    gates.calls.clear();
-    expect(
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run(),
-      0,
-    );
-    expect(
-      runner.calls.where(
-        (s) => '${s.env['AGENT_KEY']}'.startsWith('review/spec/S1'),
+  setUp(() {
+    u = RunUnit();
+    agents = MockAgentLauncher();
+    diffs = MockReviewDiffs();
+    skeptic = MockSkeptic();
+    poster = MockReviewPoster();
+    fixer = MockFindingFixer();
+    chainGate = MockChainGate();
+    committer = MockCommitter();
+    reporter = MockGitHubReporter();
+    lessons = MockLessons();
+    when(() => skeptic.challengeFindings(any(), any(), any()))
+        .thenAnswer((_) async {});
+    when(() => poster.postReview(any(), any())).thenAnswer((_) async {});
+    when(() => fixer.fixFinding(any(), any(), any(), any()))
+        .thenAnswer((_) async {});
+    when(() => fixer.replyDeferred(any(), any(), any()))
+        .thenAnswer((_) async {});
+    when(() => committer.chainBase()).thenAnswer((_) async => _base);
+    when(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+        body: any(named: 'body'),
       ),
-      isEmpty,
-      reason: 'the operator resolved S1, so no fix agent ran',
+    ).thenAnswer((_) async => 'sha');
+    when(() => reporter.syncGitHub(any())).thenAnswer((_) async {});
+  });
+
+  void seedReview(List<Finding> findings, {bool posted = true}) {
+    u.files.write(
+      u.paths.review('01', 'spec'),
+      jsonEncode(
+        ReviewState(
+          findings: findings,
+          posted: posted,
+          complete: true,
+        ).toJson(),
+      ),
     );
-    expect(
-      gates.calls,
-      contains(startsWith('chain-gate topic 01')),
-      reason: 'the post-review chain gate still verifies the hand fix',
+  }
+
+  ReviewPipeline build() => ReviewPipeline(
+    ctx: u.ctx,
+    store: u.store,
+    ws: u.ws,
+    paths: u.paths,
+    agents: agents,
+    diffs: diffs,
+    skeptic: skeptic,
+    poster: poster,
+    fixer: fixer,
+    chainGate: chainGate,
+    committer: committer,
+    records: RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths),
+    reporter: reporter,
+    lessons: lessons,
+  );
+
+  void stubGate(int rung) =>
+      when(() => chainGate.greenOrFix(any(), any(), any()))
+          .thenAnswer((_) async => rung);
+
+  ({Map<String, String> trailers, String body}) committed() {
+    final c = verify(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: captureAny(named: 'trailers'),
+        scope: any(named: 'scope'),
+        body: captureAny(named: 'body'),
+      ),
+    ).captured;
+    return (trailers: c[0] as Map<String, String>, body: c[1] as String);
+  }
+
+  test('a stage that already has a review commit does nothing (A15)', () async {
+    u.commit('aaaaaaaa1', 'chain', 'review', review: 'spec');
+
+    await build().runReview('spec');
+
+    verifyZeroInteractions(skeptic);
+    verifyZeroInteractions(poster);
+    verifyZeroInteractions(fixer);
+    verifyZeroInteractions(chainGate);
+    verifyZeroInteractions(committer);
+    verifyZeroInteractions(reporter);
+  });
+
+  test('a confirmed finding whose last commit is a human one is resolved by '
+      'hand: no fixer, the chain gate runs and its rung is the review '
+      "commit's rung trailer (A15)", () async {
+    seedReview([_finding('S1')]);
+    u.commit('aaaaaaaa1', 'review/spec/S1', 'human');
+    stubGate(2);
+
+    await build().runReview('spec');
+
+    verifyNever(() => fixer.fixFinding(any(), any(), any(), any()));
+    verify(
+      () => chainGate.greenOrFix(
+        'review/spec/gate',
+        GateCall.chainGate('topic', '01', base: _base).toArgs(),
+        'chain 01 after the spec review fixes',
+      ),
+    ).called(1);
+    expect(committed().trailers['Rung'], '2');
+  });
+
+  test(
+    'a finding with a review-fix or review-defer commit of the stage is '
+    'not fixed again, and a deferred unreplied one is answered (A15)',
+    () async {
+      final deferred = _finding('S2', deferred: true);
+      seedReview([_finding('S1'), deferred]);
+      u.commit(
+        'aaaaaaaa1',
+        '01-01',
+        'review-fix',
+        review: 'spec',
+        finding: 'S1',
+      );
+      u.commit(
+        'aaaaaaaa2',
+        '01-01',
+        'review-defer',
+        review: 'spec',
+        finding: 'S2',
+      );
+      stubGate(0);
+
+      await build().runReview('spec');
+
+      verifyNever(() => fixer.fixFinding(any(), any(), any(), any()));
+      verify(() => fixer.replyDeferred(deferred, any(), any())).called(1);
+    },
+  );
+
+  test('with only deferrals no chain gate runs and the review commit has no '
+      'rung trailer (A15)', () async {
+    seedReview([_finding('S1', deferred: true, replied: true)]);
+    u.commit(
+      'aaaaaaaa1',
+      '01-01',
+      'review-defer',
+      review: 'spec',
+      finding: 'S1',
     );
+
+    await build().runReview('spec');
+
+    verifyNever(() => chainGate.greenOrFix(any(), any(), any()));
+    expect(committed().trailers, isNot(contains('Rung')));
+  });
+
+  test('every unsettled confirmed finding goes to the fixer in order and '
+      'refuted ones never; the review commit body counts confirmed, refuted '
+      'and deferred, then GitHub is synced as running (A15)', () async {
+    seedReview([
+      _finding('S1'),
+      _finding('S2', refuted: true),
+      _finding('S3'),
+      _finding('S4', deferred: true, replied: true),
+    ]);
+    u.commit(
+      'aaaaaaaa1',
+      '01-01',
+      'review-defer',
+      review: 'spec',
+      finding: 'S4',
+    );
+
+    await build().runReview('spec');
+
+    final fixed = verify(
+      () => fixer.fixFinding('spec', captureAny(), any(), any()),
+    ).captured.cast<Finding>();
+    expect([for (final f in fixed) f.id], ['S1', 'S3']);
+    expect(committed().body, '3 confirmed, 1 refuted, 1 deferred.');
+    verify(() => reporter.syncGitHub('running')).called(1);
+  });
+
+  test('an unposted review is posted once and saved as posted; a posted one '
+      'is not posted again (A15)', () async {
+    seedReview([_finding('S1', refuted: true)], posted: false);
+
+    await build().runReview('spec');
+    await build().runReview('spec');
+
+    verify(() => poster.postReview('spec', any())).called(1);
+    final saved = jsonDecode(
+      u.files.read(u.paths.review('01', 'spec')).getRight().toNullable()!,
+    ) as Map<String, Object?>;
+    expect(saved['posted'], isTrue);
   });
 }

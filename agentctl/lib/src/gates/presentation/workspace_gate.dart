@@ -7,6 +7,7 @@ import '../../result.dart';
 import '../../shell.dart';
 import '../../workspace.dart';
 import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../domain/entities/line_coverage.dart';
 import '../domain/human_only_failures.dart';
 
 const coverageThreshold = 90;
@@ -37,6 +38,7 @@ Future<GateResult> workspaceGate(
   String base, {
   GateCache? cache,
   bool noCache = false,
+  double? coverageFloor,
 }) async {
   final checks = <String, bool>{};
   final details = <String, Object?>{};
@@ -99,18 +101,36 @@ Future<GateResult> workspaceGate(
       entries.remove(dir);
     }
   }
+  String? agentctlLcov;
   if (changes.any((c) => c.path.startsWith('$agentctlDir/'))) {
     final hash = cache == null
         ? null
         : await inputHash(ws, agentctlDir, fileHashes: fileHashes);
     final entry = entries[agentctlDir];
-    if (!noCache && entry != null && entry.hash == hash) {
+    final stored = entry == null || !entry.coverage
+        ? null
+        : cache?.readLcov(entry);
+    if (!noCache && entry != null && entry.hash == hash && stored != null) {
       cached.add(agentctlDir);
+      agentctlLcov = stored;
     } else {
       ran++;
+      final lcovPath = ws.abs('$agentctlDir/coverage/lcov.info');
+      if (ws.files.exists(lcovPath)) ws.files.delete(lcovPath).orThrow();
       final tests = await _agentctlSuite(ws);
       if (tests.allPassed) {
-        if (cache != null) entries[agentctlDir] = CacheEntry(hash!);
+        if (ws.files.exists(lcovPath)) {
+          agentctlLcov = ws.files.read(lcovPath).orThrow();
+        }
+        if (cache != null) {
+          entries[agentctlDir] = CacheEntry(
+            hash!,
+            coverage: true,
+            lcov: agentctlLcov == null
+                ? null
+                : cache.storeLcov(agentctlDir, agentctlLcov),
+          );
+        }
       } else {
         failing[agentctlDir] = tests;
         entries.remove(agentctlDir);
@@ -148,6 +168,24 @@ Future<GateResult> workspaceGate(
     details['coverage'] = {'failures': cov.failures, 'uncovered': uncovered};
   }
 
+  final agentctlCov = agentctlLcov == null
+      ? null
+      : lineCoverageOf(agentctlLcov, agentctlDir);
+  String? agentctlText;
+  var agentctlSuffix = '';
+  if (agentctlCov != null) {
+    final floor = coverageFloor?.toStringAsFixed(1);
+    final percent = agentctlCov.percent.toStringAsFixed(1);
+    if (coverageFloor != null) {
+      checks['agentctl_coverage'] = agentctlCov.meets(coverageFloor);
+    }
+    agentctlText =
+        '$percent% (${agentctlCov.hit}/${agentctlCov.executable} lines)'
+        '${floor == null ? '' : ', floor $floor%'}';
+    agentctlSuffix =
+        ', agentctl coverage $percent%${floor == null ? '' : ' (floor $floor%)'}';
+  }
+
   final failed = [
     for (final e in checks.entries)
       if (!e.value) e.key,
@@ -156,13 +194,14 @@ Future<GateResult> workspaceGate(
     name,
     ok: failed.isEmpty,
     summary: failed.isEmpty
-        ? '$name green: test, lint, format, docs, diff coverage ${cov.percent}%'
+        ? '$name green: test, lint, format, docs, diff coverage ${cov.percent}%$agentctlSuffix'
         : 'failed: ${failed.join(', ')}',
     data: {
       'checks': checks,
       'base': base,
       'diff_coverage': '${cov.percent}% (${cov.hit}/${cov.executable} lines)',
       'packages_run': ran,
+      'agentctl_coverage': ?agentctlText,
       'cached': cached,
       if (!checks['coverage']!) 'uncovered': uncovered.take(20).toList(),
       if (failing.isNotEmpty)
@@ -176,7 +215,7 @@ Future<GateResult> workspaceGate(
 }
 
 /// `tool/agentctl`'s own check: `dart analyze --fatal-infos`, then its whole
-/// suite (about nine minutes, so only once per chain). An analyzer failure
+/// suite (slow, so only once per chain, always with coverage). An analyzer failure
 /// skips the suite and comes back as a run that did not build.
 Future<TestRun> _agentctlSuite(Workspace ws) async {
   final analysis = await ws.run('dart', [
@@ -188,7 +227,7 @@ Future<TestRun> _agentctlSuite(Workspace ws) async {
       'dart analyze --fatal-infos failed',
     ], 'dart analyze --fatal-infos failed:\n${tail(analysis.output, 60)}');
   }
-  return runPackageTests(ws, agentctlDir);
+  return runPackageTests(ws, agentctlDir, coverage: true);
 }
 
 /// Each failing package with its failing tests and what they said; a package

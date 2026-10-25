@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/config.dart';
@@ -5,14 +6,31 @@ import 'package:agentctl/src/feature/presentation/feature_start.dart';
 import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/lifecycle.dart';
 import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/shell.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '_fixture.dart';
 import 'support/fake_board.dart';
 import 'support/fake_github.dart';
 import 'support/recording_shell.dart';
+
+String _events(bool pass) => [
+  {
+    'type': 'testStart',
+    'test': {'id': 1, 'name': 'a case', 'suiteID': 0},
+  },
+  if (!pass) {'type': 'error', 'testID': 1, 'error': 'Expected: 1 Actual: 2'},
+  {
+    'type': 'testDone',
+    'testID': 1,
+    'result': pass ? 'success' : 'failure',
+    'hidden': false,
+  },
+].map(jsonEncode).join('\n');
 
 void main() {
   late Fixture f;
@@ -88,14 +106,18 @@ void main() {
     const path = 'docs/specs/selfhost/requirements.md';
     late Directory origin;
     late Workspace ws;
+    late RecordingShell shell;
+    var testsPass = true;
 
     setUp(() async {
+      testsPass = true;
       origin = Directory.systemTemp.createTempSync('agentctl_origin_');
       await f.git(['init', '-q', '--bare', origin.path]);
       // receive-pack's detached `git maintenance --auto` would race the teardown's delete.
       await f.git(['-C', origin.path, 'config', 'receive.autogc', 'false']);
       await f.git(['remote', 'add', 'origin', origin.path]);
-      f.write('.gitignore', '.dart_tool/\n');
+      f.write('.gitignore', '.dart_tool/\ncoverage/\n');
+      f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\n');
       f.write(
         'tool/agentctl/templates/commit.md',
         File('templates/commit.md').readAsStringSync(),
@@ -107,10 +129,26 @@ void main() {
       f.write(path, '---\nstatus: Draft\n---\n# Selfhost\n');
       // The sqlite download the worktree is seeded with.
       f.write('.dart_tool/hooks_runner/shared/x/download-1/lib.so', 'lib');
-      ws = Workspace(
-        f.dir.path,
-        RecordingShell(passThrough: (e, _) => e == 'git'),
-      );
+      shell = RecordingShell(passThrough: (e, _) => e == 'git')
+        ..onCall((e, a) => e == 'dart' && a.contains('test'), (_) {
+          if (testsPass) {
+            // 881 of 1000 lines hit.
+            File(
+                p.join(
+                  worktreePathFor(f.dir.path, 'selfhost'),
+                  'tool/agentctl/coverage/lcov.info',
+                ),
+              )
+              ..createSync(recursive: true)
+              ..writeAsStringSync(
+                'SF:lib/a.dart\n'
+                '${[for (var i = 1; i <= 1000; i++) 'DA:$i,${i <= 881 ? 1 : 0}'].join('\n')}\n'
+                'end_of_record\n',
+              );
+          }
+          return ProcResult(testsPass ? 0 : 1, _events(testsPass), '');
+        });
+      ws = Workspace(f.dir.path, shell);
     });
 
     tearDown(() {
@@ -169,6 +207,78 @@ void main() {
       expect(doc, isNot(contains('self_hosting')));
     });
 
+    Future<void> start({bool selfHosting = true}) => featureStart(
+      ws,
+      'selfhost',
+      null,
+      '/sdk',
+      (_) {},
+      repoFor: repoFor,
+      selfHosting: selfHosting,
+    );
+
+    test("--self-hosting measures tool/agentctl's line coverage in the "
+        'worktree after pub get and writes coverage_floor into the '
+        'requirements frontmatter (A10)', () async {
+      await start();
+
+      final wt = worktreePathFor(f.dir.path, 'selfhost');
+      final i = shell.calls.indexWhere(
+        (c) => c.$1 == 'dart' && c.$2.contains('test'),
+      );
+      expect(i, isNonNegative, reason: 'no dart test run');
+      expect(shell.cwds[i], p.join(wt, 'tool/agentctl'));
+      expect(
+        shell.calls.indexWhere((c) => c.$1 == 'flutter' && c.$2.first == 'pub'),
+        lessThan(i),
+      );
+      final (doc, _) = await committed();
+      expect(frontmatterNumber(doc, 'coverage_floor'), 88.1);
+      expect(frontmatterFlag(doc, 'self_hosting'), isTrue);
+    });
+
+    test('the floor is committed as docs(selfhost): agentctl coverage floor '
+        'and pushed to feat-selfhost (A10)', () async {
+      await start();
+
+      final (_, subject) = await committed();
+      expect(subject, 'docs(selfhost): agentctl coverage floor');
+      expect(
+        await f.git(['rev-parse', 'origin/feat-selfhost']),
+        await f.git(['rev-parse', 'feat-selfhost']),
+      );
+    });
+
+    test('a failing agentctl suite stops feature-start naming the failure and '
+        'writes no floor (A10)', () async {
+      testsPass = false;
+
+      await expectLater(
+        start(),
+        throwsA(
+          isA<GateError>().having(
+            (e) => e.toString(),
+            'message',
+            contains('agentctl coverage failed'),
+          ),
+        ),
+      );
+      final (doc, _) = await committed();
+      expect(doc, isNot(contains('coverage_floor')));
+    });
+
+    test('without --self-hosting there is no coverage run and no '
+        'coverage_floor (A10)', () async {
+      await start(selfHosting: false);
+
+      expect(
+        shell.calls.where((c) => c.$1 == 'dart' && c.$2.contains('test')),
+        isEmpty,
+      );
+      final (doc, _) = await committed();
+      expect(doc, isNot(contains('coverage_floor')));
+    });
+
     test('the self_hosting key is in the requirements commit feature-start '
         'makes (A3)', () async {
       await featureStart(
@@ -181,8 +291,8 @@ void main() {
         selfHosting: true,
       );
 
-      final (_, subject) = await committed();
-      expect(subject, 'docs(selfhost): requirements');
+      final subjects = await f.git(['log', 'feat-selfhost', '--format=%s']);
+      expect(subjects, contains('docs(selfhost): requirements'));
       final wt = Workspace(worktreePathFor(f.dir.path, 'selfhost'), ws.shell);
       expect(await selfHostingAtHead(wt, 'selfhost'), isTrue);
     });

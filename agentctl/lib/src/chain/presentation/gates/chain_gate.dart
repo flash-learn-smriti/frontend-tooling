@@ -124,7 +124,10 @@ class ChainGate with RunAccess {
               'assertions; never delete a test, weaken an assertion or add '
               '`//'
               ' ignore:`. Coverage below 90 %: add tests for the uncovered '
-              'lines listed. A failure this chain did not cause: say so in '
+              'lines listed. `agentctl_coverage` red: tool/agentctl\'s line '
+              'coverage fell below its floor (`coverage_floor` in the spec\'s '
+              'requirements.md); add unit tests for the code this chain added '
+              'or left untested. Never lower `coverage_floor`. A failure this chain did not cause: say so in '
               '`notes` and leave it.',
         ),
         (

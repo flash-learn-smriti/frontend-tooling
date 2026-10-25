@@ -1,395 +1,263 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:agentctl/src/config.dart' show Budgets, LadderConfig, RoleRungs;
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/roles.dart' show Rung;
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
+import 'package:agentctl/src/orchestrator/gate_runner.dart';
+import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
+import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+const _footer = '\n\n---\nWhen you are done, return your structured result.';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late MockLadderAttempt attempts;
+  late MockArbiter arbiter;
+  late MockAgentLauncher agents;
+  late List<int> rungs;
+  late List<AgentSpec> specs;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
+  setUpAll(() {
+    registerFallbackValue(roles['implementer']!);
+    registerFallbackValue(const Rung(1, 'sonnet', 'low'));
+    registerFallbackValue(GateOutcome(1, {}, ''));
+    registerFallbackValue(const LadderResult(rung: 0));
+    registerFallbackValue(
+      const AgentSpec(
+        role: 'r',
+        model: 'm',
+        effort: 'e',
+        maxTurns: 1,
+        sessionId: 's',
+        prompt: 'p',
+        systemPrompt: 'sp',
+        settingsFile: 'f',
+      ),
     );
   });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
+
+  void stubCollaborators() {
+    attempts = MockLadderAttempt();
+    arbiter = MockArbiter();
+    agents = MockAgentLauncher();
+    when(
+      () => agents.spec(any(), any(), any(), any(), any(), any(), any(), any()),
+    ).thenAnswer((i) {
+      final a = i.positionalArguments;
+      return AgentSpec(
+        role: (a[0] as Role).name,
+        model: (a[1] as Rung).model,
+        effort: (a[1] as Rung).effort,
+        maxTurns: 30,
+        sessionId: a[5] as String,
+        prompt: a[7] as String,
+        systemPrompt: '',
+        settingsFile: '',
+      );
+    });
+    when(() => arbiter.workSoFar(any())).thenAnswer((_) async => 'WORK');
+    when(() => arbiter.diagnose(any(), any())).thenAnswer((_) async => 'DIAG');
+  }
+
+  Ladder build(RunUnit unit) {
+    return Ladder(
+      ctx: unit.ctx,
+      store: unit.store,
+      ws: unit.ws,
+      paths: unit.paths,
+      ledger: unit.ledger,
+      attempts: attempts,
+      arbiter: arbiter,
+      budgetGuard: MockBudgetGuard(),
+      agents: agents,
+      gateRunner: MockGateRunner(),
+    );
+  }
+
+  /// Stubs `attempt`: [outcomes] gives each call's failure json, or null when
+  /// that attempt passes.
+  void script(Map<String, Object?>? Function(int call) outcomes) {
+    var call = 0;
+    when(
+      () => attempts.attempt(
+        any(),
+        key: any(named: 'key'),
+        rung: any(named: 'rung'),
+        attempt: any(named: 'attempt'),
+        gate: any(named: 'gate'),
+        step: any(named: 'step'),
+        failures: any(named: 'failures'),
+        arbitrated: any(named: 'arbitrated'),
+        haltIf: any(named: 'haltIf'),
+      ),
+    ).thenAnswer((i) async {
+      final rung = i.namedArguments[#rung] as Rung;
+      final failures = i.namedArguments[#failures] as List<GateOutcome>;
+      rungs.add(rung.number);
+      specs.add(i.positionalArguments.first as AgentSpec);
+      final json = outcomes(call++);
+      if (json == null) return LadderResult(rung: rung.number);
+      failures.add(GateOutcome(1, {...json}, ''));
+      return null;
+    });
+  }
+
+  Future<LadderResult> climb(
+    Ladder ladder, {
+    String Function(int, List<GateOutcome>, String?)? brief,
+  }) => ladder.climb(
+    key: '01-01/green',
+    role: roles['implementer']!,
+    gate: ['green'],
+    phase: 'green',
+    step: '01-01',
+    brief: brief ?? (r, f, n) => 'BRIEF',
+  );
+
+  List<Map<String, Object?>> noProgress() => [
+    for (final r in u.ledger.read())
+      if (r['kind'] == 'no_progress') r,
+  ];
+
+  Map<String, Object?> differing(int n) => {'summary': 'x', 'failure_no': n};
+  const same = {'summary': 'x'};
+
+  setUp(() {
+    u = RunUnit();
+    rungs = [];
+    specs = [];
+    stubCollaborators();
   });
 
   test(
-    'a failed gate climbs the ladder and records the rung that passed',
+    'differing failures run attempts on rungs 1, 1, 2, 2, 3 and the pass of '
+    "the fifth attempt is climb's result, with no no_progress row (A12)",
     () async {
-      // Each rung gets two fresh attempts before escalating.
-      final gates = FakeGates()
-        ..script['green'] = List.filled(4, false, growable: true);
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-      final green = (await chainCommits(f))
-          .firstWhere((c) => c.step == '01-01' && c.phase == 'green');
-      expect(green.trailers['Rung'], '3');
-      final implementers = runner.calls
-          .where((s) => s.env['AGENT_KEY'] == '01-01/green')
-          .toList();
-      expect(implementers.map((s) => '${s.model} ${s.effort}'), [
-        'sonnet low',
-        'sonnet low',
-        'sonnet medium',
-        'sonnet medium',
-        'sonnet high',
-      ]);
-      expect(implementers.last.prompt, contains('green failed'));
-      expect(implementers.map((s) => s.maxTurns).toSet(), {30});
+      script((n) => n == 4 ? null : differing(n));
+      final result = await climb(build(u));
+      expect(rungs, [1, 1, 2, 2, 3]);
+      expect(result, const LadderResult(rung: 3));
+      expect(noProgress(), isEmpty);
     },
   );
 
-  test('a failed gate is retried by a fresh session with the failure and the '
-      'work so far', () async {
-    final gates = FakeGates()..script['green'] = [false];
-    final runner = FakeRunner((spec) => defaultAgent(f, spec));
-    await chainRun(
-      f,
-      paths,
-      runner: runner,
-      gates: gates,
-      gh: FakeGitHub(),
-    ).run();
-    final green = runner.calls
-        .where((s) => s.env['AGENT_KEY'] == '01-01/green')
-        .toList();
-    expect(green, hasLength(2));
-    expect(green[1].resume, isFalse);
-    expect(green[1].sessionId, isNot(green[0].sessionId));
-    expect(green[1].model, green[0].model);
-    expect(green[1].effort, green[0].effort);
-    expect(green[1].prompt, contains('green failed'));
-    expect(green[1].prompt, contains('Work so far'));
-    expect(green[1].prompt, contains('01-01/green'));
-    final commit = (await chainCommits(f))
-        .firstWhere((c) => c.step == '01-01' && c.phase == 'green');
-    expect(commit.trailers['Rung'], '1');
+  test(
+    'each attempt gets a new session whose brief is brief(rung, failures, '
+    'notes), plus the work so far once a failure exists, and whose prompt is '
+    'that text and the structured-result footer, naming no rung (A12)',
+    () async {
+      script((n) => n == 1 ? null : differing(n));
+      final briefed = <(int, int, String?)>[];
+      final result = await climb(
+        build(u),
+        brief: (r, f, n) {
+          briefed.add((r, f.length, n));
+          return 'BRIEF after ${f.length} failures';
+        },
+      );
+      expect(result, const LadderResult(rung: 1));
+      expect(briefed, [(1, 0, null), (1, 1, null)]);
+      expect(specs.map((s) => s.sessionId).toSet(), hasLength(2));
+      const first = 'BRIEF after 0 failures';
+      const second = 'BRIEF after 1 failures\n\nWORK';
+      expect(specs[0].prompt, '$first$_footer');
+      expect(specs[1].prompt, '$second$_footer');
+      expect(specs.map((s) => s.prompt), everyElement(isNot(contains('rung'))));
+      expect(
+        u.files.read(u.paths.brief(specs[0].sessionId)).toNullable(),
+        first,
+      );
+      expect(
+        u.files.read(u.paths.brief(specs[1].sessionId)).toNullable(),
+        second,
+      );
+      verify(() => arbiter.workSoFar('01-01/green')).called(1);
+    },
+  );
+
+  test('with ladder roles {test-writer: start 2} the first attempt runs on '
+      'rung 2 (A12)', () async {
+    u = RunUnit(
+      ladder: const LadderConfig(roles: {'test-writer': RoleRungs(start: 2)}),
+    );
+    script((_) => null);
+    final result = await build(u).climb(
+      key: '01-01/red',
+      role: roles['test-writer']!,
+      gate: ['red'],
+      phase: 'red',
+      step: '01-01',
+      brief: (r, f, n) => 'BRIEF',
+    );
+    expect(rungs, [2]);
+    expect(result, const LadderResult(rung: 2));
   });
 
-  test('five failed rungs halt with a report and label the PR', () async {
-    final gates = FakeGates()
-      ..script['red'] = List.filled(15, false, growable: true);
-    final gh = FakeGitHub();
-    final runner = FakeRunner((spec) => defaultAgent(f, spec));
-    final code = await chainRun(
-      f,
-      paths,
-      runner: runner,
-      gates: gates,
-      gh: gh,
-    ).run();
-    expect(code, 1);
-    expect(gh.events, contains('labels [agent:halted]'));
-    expect(gh.events.any((e) => e.startsWith('comment ## ⛔')), isTrue);
-    // Rung 5 is preceded by the read-only diagnosis.
-    expect(runner.calls.map((s) => s.role), contains('diagnostician'));
+  test('two identical failures at rung 1 record a no_progress skip and run the '
+      'next attempt on the first rung of another model; a third identical '
+      'failure halts as stuck (A12)', () async {
+    script((_) => same);
+    await expectLater(
+      climb(build(u)),
+      throwsA(
+        isA<Halt>()
+            .having((h) => h.reason, 'reason', startsWith('stuck:'))
+            .having((h) => h.reason, 'reason', contains('3 times'))
+            .having((h) => h.deferrable, 'deferrable', isTrue),
+      ),
+    );
+    expect(rungs, [1, 1, 4]);
     expect(
-      runner.calls.where((s) => s.role == 'test-writer').last.model,
-      'opus',
+      [for (final r in noProgress()) (r['action'], r['rung'])],
+      [('skip', 1), ('halt', 4)],
     );
-    expect(File(paths.inProgress).existsSync(), isFalse);
+    expect(noProgress().map((r) => r['fingerprint']).toSet(), hasLength(1));
   });
 
-  group('the ladder', () {
-    FakeRunner agents() => FakeRunner((spec) => defaultAgent(f, spec));
-
-    Future<int> runWith(
-      FakeRunner runner,
-      FakeGates gates, {
-      LadderConfig ladder = const LadderConfig(),
-      Budgets budgets = const Budgets(),
-      List<String>? log,
-    }) => chainRun(
-      f,
-      paths,
-      runner: runner,
-      gates: gates,
-      gh: FakeGitHub(),
-      ladder: ladder,
-      budgets: budgets,
-      log: log,
-    ).run();
-
-    List<String> models(FakeRunner r, String role, String key) => [
-      for (final s in r.calls)
-        if (s.role == role && s.env['AGENT_KEY'] == key)
-          '${s.model} ${s.effort}',
-    ];
-
-    List<Map<String, Object?>> noProgress() => [
-      for (final r in Ledger(paths.ledger('01')).read())
-        if (r['kind'] == 'no_progress') r,
-    ];
-
-    test('the test-writer starts at rung 2 when config says so', () async {
-      final runner = agents();
-      final code = await runWith(
-        runner,
-        FakeGates(),
-        ladder: const LadderConfig(roles: {'test-writer': RoleRungs(start: 2)}),
-      );
-      expect(code, 0);
-      expect(models(runner, 'test-writer', '01-01/red'), ['sonnet medium']);
-      expect(models(runner, 'implementer', '01-01/green'), ['sonnet low']);
-      final red = (await chainCommits(f))
-          .firstWhere((c) => c.step == '01-01' && c.phase == 'red');
-      expect(red.trailers['Rung'], '2');
-    });
-
-    test('an identical failure twice skips the rest of the model, '
-        'and the third halts as stuck', () async {
-      final gates = FakeGates()
-        ..identical.add('red')
-        ..script['red'] = List.filled(15, false, growable: true);
-      final runner = agents();
-      final gh = FakeGitHub();
-      final code = await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: gh,
-      ).run();
-      expect(code, 1);
-      expect(models(runner, 'test-writer', '01-01/red'), [
-        'sonnet low',
-        'sonnet low',
-        'opus medium',
-      ]);
-      expect(runner.calls.map((s) => s.role), isNot(contains('diagnostician')));
-      final halt = jsonDecode(
-        File(paths.halt('01')).readAsStringSync(),
-      ) as Map<String, Object?>;
-      expect(halt['reason'], startsWith('stuck:'));
-      expect(halt['reason'], contains('3 times'));
-      expect(halt['exhausted'], isFalse);
-      expect(halt['overridable'], isTrue);
-      expect(gh.events, contains('labels [agent:halted]'));
-      expect(
-        [for (final r in noProgress()) (r['action'], r['rung'])],
-        [('skip', 1), ('halt', 4)],
-      );
-      expect(noProgress().map((r) => r['fingerprint']).toSet(), hasLength(1));
-      expect(noProgress().first['key'], '01-01/red');
-    });
-
-    test('the attempt after a skip is told nothing changed, and may still '
-        'pass', () async {
-      final gates = FakeGates()
-        ..identical.add('green')
-        ..script['green'] = [false, false]
-        ..failure['green'] = {'failing_tests': 3};
-      final runner = agents();
-      expect(await runWith(runner, gates), 0);
-      expect(models(runner, 'implementer', '01-01/green'), [
-        'sonnet low',
-        'sonnet low',
-        'opus medium',
-      ]);
-      final launches = runner.calls
-          .where((s) => s.env['AGENT_KEY'] == '01-01/green')
-          .toList();
-      expect(launches[1].prompt, isNot(contains('changed nothing')));
-      expect(launches[2].prompt, contains('changed nothing the gate can see'));
-      final green = (await chainCommits(f))
-          .firstWhere((c) => c.step == '01-01' && c.phase == 'green');
-      expect(green.trailers['Rung'], '4');
-      expect(noProgress().single['action'], 'skip');
-    });
-
-    test('a gate that always answers alike costs three launches, not '
-        'eleven', () async {
-      final gates = FakeGates()
-        ..identical.add('red')
-        ..failure['red'] = {'summary': '4 planned case(s) missing'}
-        ..script['red'] = List.filled(30, false, growable: true);
-      final runner = agents();
-      expect(await runWith(runner, gates), 1);
-      expect(runner.calls.where((s) => s.role == 'test-writer'), hasLength(3));
-    });
-
-    test('with only one model there is nowhere to skip to: stuck at the '
-        'second identical failure', () async {
-      final gates = FakeGates()
-        ..identical.add('green')
-        ..script['green'] = List.filled(15, false, growable: true);
-      final runner = agents();
-      final code = await runWith(
-        runner,
-        gates,
-        ladder: const LadderConfig(
-          rungs: [Rung(1, 'sonnet', 'low'), Rung(2, 'sonnet', 'high')],
-        ),
-      );
-      expect(code, 1);
-      expect(models(runner, 'implementer', '01-01/green'), [
-        'sonnet low',
-        'sonnet low',
-      ]);
-      final halt = jsonDecode(
-        File(paths.halt('01')).readAsStringSync(),
-      ) as Map<String, Object?>;
-      expect(halt['reason'], startsWith('stuck:'));
-      expect(noProgress().single['action'], 'halt');
-    });
-
-    test('failures that differ each time climb every rung, with the '
-        'diagnosis before the last', () async {
-      final gates = FakeGates()
-        ..script['green'] = List.filled(15, false, growable: true);
-      final runner = agents();
-      expect(await runWith(runner, gates), 1);
-      expect(models(runner, 'implementer', '01-01/green'), [
-        'sonnet low',
-        'sonnet low',
-        'sonnet medium',
-        'sonnet medium',
-        'sonnet high',
-        'sonnet high',
-        'opus medium',
-        'opus medium',
-        'opus high',
-        'opus high',
-      ]);
-      final roles = runner.calls.map((s) => s.role).toList();
-      expect(roles.where((r) => r == 'diagnostician'), hasLength(1));
-      final at = roles.indexOf('diagnostician');
-      expect(
-        roles.sublist(0, at).where((r) => r == 'implementer'),
-        hasLength(8),
-      );
-      expect(
-        roles.sublist(at + 1).where((r) => r == 'implementer'),
-        hasLength(2),
-      );
-      expect(noProgress(), isEmpty);
-    });
-
-    test('a role with max_rung 2 halts after rung 2', () async {
-      final gates = FakeGates()
-        ..script['green'] = List.filled(15, false, growable: true);
-      final runner = agents();
-      final code = await runWith(
-        runner,
-        gates,
-        ladder: const LadderConfig(roles: {'implementer': RoleRungs(max: 2)}),
-      );
-      expect(code, 1);
-      expect(models(runner, 'implementer', '01-01/green'), [
-        'sonnet low',
-        'sonnet low',
-        'sonnet medium',
-        'sonnet medium',
-      ]);
-      final halt = jsonDecode(
-        File(paths.halt('01')).readAsStringSync(),
-      ) as Map<String, Object?>;
-      expect(halt['reason'], contains('after the last rung (rung 2)'));
-      expect(halt['exhausted'], isTrue);
-    });
-
-    test('a ladder of one rung runs no diagnosis', () async {
-      final gates = FakeGates()
-        ..script['green'] = List.filled(15, false, growable: true);
-      final runner = agents();
-      final code = await runWith(
-        runner,
-        gates,
-        ladder: const LadderConfig(
-          roles: {'implementer': RoleRungs(start: 3, max: 3)},
-        ),
-      );
-      expect(code, 1);
-      expect(models(runner, 'implementer', '01-01/green'), [
-        'sonnet high',
-        'sonnet high',
-      ]);
-      expect(runner.calls.map((s) => s.role), isNot(contains('diagnostician')));
-    });
+  test('when every rung is one model the second identical failure halts as '
+      'stuck with one no_progress halt row (A12)', () async {
+    u = RunUnit(
+      ladder: const LadderConfig(
+        rungs: [Rung(1, 'sonnet', 'low'), Rung(2, 'sonnet', 'high')],
+      ),
+    );
+    script((_) => same);
+    await expectLater(
+      climb(build(u)),
+      throwsA(
+        isA<Halt>().having((h) => h.reason, 'reason', startsWith('stuck:')),
+      ),
+    );
+    expect(rungs, [1, 1]);
+    expect(noProgress().single['action'], 'halt');
   });
 
-  group('a gate dispute from a non-implementer', () {
-    AgentOutcome disputing(AgentSpec spec) => result(spec, {
-      'status': 'test_dispute',
-      'summary': 'the gate misreads the test',
-      'notes': 'scanner cannot see a typed fuzzProperty',
-    });
-
-    test(
-      'halts when the next rung disputes too, without climbing further',
-      () async {
-        final gates = FakeGates()
-          ..script['check'] = List.filled(10, false, growable: true);
-        final runner = FakeRunner(
-          (spec) =>
-              spec.role == 'fixer' ? disputing(spec) : defaultAgent(f, spec),
-        );
-        final log = <String>[];
-        final code = await chainRun(
-          f,
-          paths,
-          runner: runner,
-          gates: gates,
-          gh: FakeGitHub(),
-          log: log,
-        ).run();
-        expect(code, 1);
-        expect(runner.calls.where((s) => s.role == 'fixer'), hasLength(2));
-        expect(
-          runner.calls.map((s) => s.role),
-          isNot(contains('diagnostician')),
-        );
-        expect(log.join('\n'), contains('two agents in a row dispute'));
-      },
+  test('a failure carrying agent_dispute moves the next attempt up a rung; a '
+      "second dispute in a row halts 'two agents in a row dispute the gate', "
+      'deferrable, without a diagnosis (A12)', () async {
+    script((n) => {...differing(n), Ladder.disputeKey: 'the gate misreads it'});
+    await expectLater(
+      climb(build(u)),
+      throwsA(
+        isA<Halt>()
+            .having(
+              (h) => h.reason,
+              'reason',
+              'two agents in a row dispute the gate',
+            )
+            .having((h) => h.deferrable, 'deferrable', isTrue)
+            .having(
+              (h) => h.details,
+              'details',
+              contains('the gate misreads it'),
+            ),
+      ),
     );
-
-    test(
-      'climbs on after one dispute and the next agent may still pass',
-      () async {
-        final gates = FakeGates()..script['check'] = [false, false, true];
-        var disputed = false;
-        final runner = FakeRunner((spec) {
-          if (spec.role == 'fixer' && !disputed) {
-            disputed = true;
-            return disputing(spec);
-          }
-          return defaultAgent(f, spec);
-        });
-        final code = await chainRun(
-          f,
-          paths,
-          runner: runner,
-          gates: gates,
-          gh: FakeGitHub(),
-        ).run();
-        expect(code, 0);
-        final fixers = runner.calls.where((s) => s.role == 'fixer').toList();
-        expect(fixers, hasLength(2));
-        expect(fixers.last.prompt, contains('scanner cannot see a typed'));
-      },
-    );
+    expect(rungs, [1, 2]);
+    verifyNever(() => arbiter.diagnose(any(), any()));
   });
 }

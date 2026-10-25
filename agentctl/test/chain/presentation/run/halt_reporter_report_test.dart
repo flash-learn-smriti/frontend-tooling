@@ -1,0 +1,213 @@
+import 'dart:io';
+
+import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart';
+import 'package:agentctl/src/chain/presentation/run/run_support.dart';
+import 'package:agentctl/src/orchestrator/github.dart';
+import 'package:agentctl/src/orchestrator/halt_memory.dart';
+import 'package:agentctl/src/orchestrator/ledger.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/orchestrator/run_notes.dart';
+import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:agentctl/src/orchestrator/templates.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:test/test.dart';
+
+import '../../../support/fake_github.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+void main() {
+  late RunUnit u;
+  late FakeGitHub github;
+  late MockRepo repo;
+  late MockGitRepositoryInterface git;
+  late MockGitHubReporter reporter;
+  late MockRunRecords records;
+  late HaltReporter halts;
+
+  const key = '01-01/green';
+
+  void answer(String args, String stdout) => when(
+    () =>
+        git.run(any(that: predicate<List<String>>((a) => a.join(' ') == args))),
+  ).thenAnswer((_) async => Right(ProcResult(0, stdout, '')));
+
+  Halt halt({bool infra = false}) => Halt(
+    '01-01 green',
+    'the gate failed',
+    details: 'three tests',
+    step: '01-01',
+    infra: infra,
+    exhausted: true,
+    overridable: true,
+  );
+
+  void withPr() => u.store.update(
+    (s) => s.copyWith(pr: PullRequest(7, 'https://pr/7', 'OPEN')),
+  );
+
+  setUp(() {
+    u = RunUnit();
+    github = FakeGitHub();
+    repo = MockRepo();
+    git = MockGitRepositoryInterface();
+    reporter = MockGitHubReporter();
+    records = MockRunRecords();
+    for (final name in [
+      'halt-report',
+      'halt-report-infra',
+      'cost-report',
+      'commit',
+    ]) {
+      u.files.write(
+        '/w/tool/agentctl/templates/$name.md',
+        File('templates/$name.md').readAsStringSync(),
+      );
+    }
+    u.seed(u.step('01-01'));
+    u.store.update((s) => s.copyWith(currentKey: key));
+    when(() => repo.templates).thenReturn(Templates(u.ws));
+    when(() => repo.gitRepository).thenReturn(git);
+    when(() => git.head()).thenAnswer((_) async => const Right('abc123'));
+    answer('status --porcelain=v1 -z -uall', ' M a.dart\x00');
+    answer('diff HEAD --binary', '+one');
+    answer('ls-files --others --exclude-standard -z', '');
+    when(() => reporter.syncGitHub(any())).thenAnswer((_) async {});
+    when(() => records.reviewTallies()).thenReturn({});
+    halts = HaltReporter(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      repo: repo,
+      ledger: u.ledger,
+      github: github,
+      status: u.status,
+      clock: u.clock,
+      support: RunSupport(
+        ctx: u.ctx,
+        store: u.store,
+        ws: u.ws,
+        paths: u.paths,
+        repo: repo,
+        infra: InfraRetry(clock: u.clock),
+        status: u.status,
+        clock: u.clock,
+      ),
+      records: records,
+      reporter: reporter,
+    );
+  });
+
+  test('a halt a human must fix deletes current.json and saves the chain\'s '
+      'halt record with the current key, where, reason, exhausted, '
+      'overridable, the report and the halt state (A16)', () async {
+    InProgress(
+      chain: '01',
+      key: key,
+      role: 'green',
+      rung: 1,
+      attempt: 0,
+      session: 's',
+      model: 'm',
+      effort: 'e',
+    ).save(u.paths.inProgress, files: u.files);
+
+    await halts.reportHalt(halt());
+
+    expect(u.files.exists(u.paths.inProgress), isFalse);
+    final record = HaltRecord.load(u.paths.halt('01'), files: u.files)!;
+    final state = await HaltState.read(u.ws, repo, u.store.value.chain!, key);
+    expect(record.key, key);
+    expect(record.where, '01-01 green');
+    expect(record.reason, 'the gate failed');
+    expect(record.exhausted, isTrue);
+    expect(record.overridable, isTrue);
+    expect(record.report, contains('the gate failed'));
+    expect(record.report, contains('three tests'));
+    expect(record.head, 'abc123');
+    expect(record.tree, state.tree);
+    expect(record.plan, state.plan);
+  });
+
+  test(
+    'an infra halt keeps current.json and saves no halt record (A16)',
+    () async {
+      InProgress(
+        chain: '01',
+        key: key,
+        role: 'green',
+        rung: 1,
+        attempt: 0,
+        session: 's',
+        model: 'm',
+        effort: 'e',
+      ).save(u.paths.inProgress, files: u.files);
+
+      await halts.reportHalt(halt(infra: true));
+
+      expect(u.files.exists(u.paths.inProgress), isTrue);
+      expect(u.files.exists(u.paths.halt('01')), isFalse);
+    },
+  );
+
+  test('reportHalt records a halt ledger row and writes the run note to the '
+      'state dir (A16)', () async {
+    await halts.reportHalt(halt());
+
+    final rows = u.ledger.rows().whereType<HaltRow>().toList();
+    expect(rows, hasLength(1));
+    expect(rows.single.where, '01-01 green');
+    expect(rows.single.reason, 'the gate failed');
+    expect(rows.single.step, '01-01');
+    expect(rows.single.infra, isFalse);
+    final note = u.files.read(u.paths.runNote('01')).toNullable();
+    expect(note, isNotNull);
+    expect(note, contains('the gate failed'));
+  });
+
+  test('with a PR, reportHalt comments the report followed by the collapsed '
+      'telemetry and syncs GitHub as halted at where (A16)', () async {
+    withPr();
+
+    await halts.reportHalt(halt());
+
+    final comment = github.posted.single;
+    expect(comment, contains('the gate failed'));
+    expect(comment, contains('three tests'));
+    expect(comment, endsWith(haltTelemetry(u.ledger.rows())));
+    expect(
+      comment.indexOf('the gate failed'),
+      lessThan(comment.indexOf('<details>')),
+    );
+    verify(() => reporter.syncGitHub('halted at 01-01 green')).called(1);
+  });
+
+  test(
+    'with no PR, reportHalt makes no GitHub call and no sync (A16)',
+    () async {
+      await halts.reportHalt(halt());
+
+      expect(github.calls, isEmpty);
+      verifyNever(() => reporter.syncGitHub(any()));
+    },
+  );
+
+  test('a comment that fails is logged, needs-sync is written, the status '
+      'ends halted and reportHalt returns (A16)', () async {
+    withPr();
+    github.failures['commentPr'] = 1;
+
+    await halts.reportHalt(halt());
+
+    expect(
+      u.log,
+      contains(startsWith('  (could not update the halt report: ')),
+    );
+    expect(u.files.exists(u.paths.needsSync), isTrue);
+    expect(StatusFile.load(u.paths.status, files: u.files)?.state, 'halted');
+  });
+}

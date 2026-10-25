@@ -23,6 +23,7 @@ final _rows = <String, _Row>{
   'quick': _row(options: {'since', 'require-new-test', 'allow-removed'}),
   'bench': _row(flags: {'write-baseline'}),
   't': _none,
+  'coverage': _none,
   'gen': _none,
   'deps': _none,
   'step-deps': _none,
@@ -82,9 +83,9 @@ void main() {
     }
   }
 
-  test('the container registers exactly the 32 commands of the CLI (A2)', () {
+  test('the container registers exactly the 33 commands of the CLI (A2)', () {
     expect(commands.keys.toSet(), _rows.keys.toSet());
-    expect(commands, hasLength(32));
+    expect(commands, hasLength(33));
   });
 
   test("the step gates declare today's flags and options (A5)", () {

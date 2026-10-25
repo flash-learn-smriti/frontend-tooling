@@ -1,135 +1,81 @@
-import 'dart:io';
-
-import 'package:agentctl/src/commands/green.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/step_context.dart';
+import 'package:agentctl/src/chain/presentation/phases/step_pipeline.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late List<int> runs;
+  late List<bool> gateFirsts;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
-    );
-  });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
+  setUpAll(() {
+    registerFallbackValue(RunUnit().step('01-01'));
   });
 
-  group('a refactor step', () {
-    setUp(() async {
-      f.write(
-        'docs/specs/topic/chains/01-first/01-01-a.md',
-        stepFile2(
-          fields: {
-            'tdd': 'refactor',
-            'tests': '',
-            'stubs': '',
-            'verify': '["true"]',
-          },
-        ),
-      );
-      await f.git(['commit', '-qam', 'refactor']);
-      await f.git(['push', '-q', 'origin', 'feat-topic']);
-    });
+  setUp(() {
+    u = RunUnit();
+    runs = [];
+    gateFirsts = [];
+  });
 
-    List<AgentSpec> calls(FakeRunner r, String role, [String step = '01-01']) =>
-        [
-          for (final c in r.calls)
-            if (c.role == role && c.env['AGENT_STEP'] == step) c,
-        ];
+  MockPhase phase(int order, {bool applies = true, bool done = false}) {
+    final m = MockPhase();
+    when(() => m.order).thenReturn(order);
+    when(() => m.appliesTo(any())).thenReturn(applies);
+    when(() => m.isDone(any())).thenReturn(done);
+    when(() => m.run(any(), gateFirst: any(named: 'gateFirst')))
+        .thenAnswer((i) async {
+          runs.add(order);
+          gateFirsts.add(i.namedArguments[#gateFirst]! as bool);
+        });
+    return m;
+  }
 
-    Future<(FakeRunner, FakeGates)> run() async {
-      final gates = FakeGates();
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      final code = await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-      expect(code, 0);
-      return (runner, gates);
-    }
+  Future<void> run(List<MockPhase> phases, Step s) =>
+      StepPipeline(ctx: u.ctx, store: u.store, phases: phases).run(s);
 
-    test('a refactor step skips red and runs green, polish and check '
-        '(A24)', () async {
-      final (runner, gates) = await run();
-      final phases = [
-        for (final c in await chainCommits(f))
-          if (c.step == '01-01') c.phase,
-      ];
-      expect(phases, ['green', 'polish', 'done']);
-      expect(calls(runner, 'test-writer'), isEmpty);
-      expect(calls(runner, 'implementer'), isNotEmpty);
-      expect(gates.calls, isNot(contains('red topic 01-01')));
-      expect(gates.calls, contains('green topic 01-01'));
-    });
+  test('phases given out of order run once each in ascending order, each with gateFirst false (A13)', () async {
+    await run([phase(30), phase(10), phase(20)], u.step('01-01'));
 
-    test('every agent launch of a refactor step carries AGENT_TDD=refactor '
-        '(A24)', () async {
-      final (runner, _) = await run();
-      final launches = [
-        for (final c in runner.calls)
-          if (c.env['AGENT_STEP'] == '01-01') c,
-      ];
-      expect(launches, isNotEmpty);
-      expect(launches.map((c) => c.env['AGENT_TDD']).toSet(), {'refactor'});
-      expect(
-        runner.calls
-            .where((c) => c.env['AGENT_STEP'] == '01-02')
-            .map((c) => c.env['AGENT_TDD'])
-            .toSet(),
-        {'strict'},
-      );
-    });
+    expect(runs, [10, 20, 30]);
+    expect(gateFirsts, [false, false, false]);
+  });
 
-    test('the refactor green brief allows moving and splitting tests and '
-        'forbids changing assertions (A24)', () async {
-      final (runner, _) = await run();
-      final brief = calls(runner, 'implementer').first.prompt;
-      expect(brief, contains('move'));
-      expect(brief, contains('split'));
-      expect(brief, contains('exact name'));
-      expect(brief, contains('assertion'));
-      expect(brief, isNot(contains('without touching any test')));
-      expect(brief, isNot(contains('Harness pitfalls')));
-    });
+  test(
+    'a phase whose appliesTo is false or whose isDone is true is not run (A13)',
+    () async {
+      await run([
+        phase(10, applies: false),
+        phase(20, done: true),
+        phase(30),
+      ], u.step('01-01'));
 
-    test(
-      'the green gate of a refactor step accepts test edits (A24)',
-      () async {
-        f.write('packages/demo/test/moved_test.dart', 'void main() {}\n');
-        final r = await green(
-          await StepContext.load(f.ws, 'topic', '01-01', git: gitFor(f.ws)),
-        );
-        expect(r.ok, isTrue, reason: r.summary);
-        expect(r.data['test_edits'], isEmpty);
-      },
-    );
+      expect(runs, [30]);
+    },
+  );
 
-    test('(guard) a strict step still runs red first (A28)', () async {
-      final (runner, gates) = await run();
-      final phases = [
-        for (final c in await chainCommits(f))
-          if (c.step == '01-02') c.phase,
-      ];
-      expect(phases.first, 'red');
-      expect(calls(runner, 'test-writer', '01-02'), isNotEmpty);
-      expect(gates.calls, contains('red topic 01-02'));
-    });
+  test("when the step's last commit is a human one, only the first phase run gets gateFirst true (A13)", () async {
+    u.commit('aaaaaaaa1', '01-01', 'red');
+    u.commit('bbbbbbbb2', '01-01', 'human');
+
+    await run([
+      phase(10, applies: false),
+      phase(20),
+      phase(30),
+    ], u.step('01-01'));
+
+    expect(runs, [20, 30]);
+    expect(gateFirsts, [true, false]);
+  });
+
+  test('a step with a done commit in the chain runs no phase (A13)', () async {
+    u.commit('aaaaaaaa1', '01-01', 'done');
+
+    await run([phase(10), phase(20)], u.step('01-01'));
+
+    expect(runs, isEmpty);
   });
 }

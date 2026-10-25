@@ -40,7 +40,8 @@ Look for:
    `passes_at_red:`, or one that adds behaviour; an agent step on `tool/agentctl` in a feature
    without `self_hosting: true`, or one whose `files:` omits a non-lib file it must change; an
    agentctl `verify:` that runs the whole suite (`dart test` with no `_test.dart` argument,
-   `just agentctl-test`).
+   `just agentctl-test`); an agentctl unit step that names no test files or lacks the
+   `forbid_tests` of D16.
 
 8. **Links** — an entity, component or rule repeated across files without a note in
    `notes/`; a note nobody links; a note duplicating another; a step whose **Do** needs a note's

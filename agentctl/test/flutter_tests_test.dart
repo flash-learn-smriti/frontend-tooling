@@ -80,11 +80,40 @@ void main() {
       expect(run.rawTail, contains('Got socket error'));
     });
 
-    test('runPackageTests asks dart test for no coverage', () async {
+    test('runPackageTests with coverage runs dart test '
+        '--coverage-path=coverage/lcov.info in a package without the Flutter '
+        'SDK (A3)', () async {
       final (ws, shell) = _packageWorkspace(_dartPubspec);
       await runPackageTests(ws, 'packages/x', coverage: true);
       expect(shell.calls.single.$1, 'dart');
-      expect(shell.calls.single.$2, isNot(contains('--coverage')));
+      expect(shell.calls.single.$2, [
+        'test',
+        '--reporter',
+        'json',
+        '--coverage-path=coverage/lcov.info',
+      ]);
+    });
+
+    test('runPackageTests without coverage passes no coverage flag to dart '
+        'test (A3)', () async {
+      final (ws, shell) = _packageWorkspace(_dartPubspec);
+      await runPackageTests(ws, 'packages/x');
+      expect(shell.calls.single.$1, 'dart');
+      expect(shell.calls.single.$2, ['test', '--reporter', 'json']);
+    });
+
+    test('(guard) runPackageTests with coverage still runs flutter test '
+        '--coverage in a Flutter package (A3)', () async {
+      final (ws, shell) = _packageWorkspace(_flutterPubspec);
+      await runPackageTests(ws, 'packages/x', coverage: true);
+      expect(shell.calls.single.$1, 'flutter');
+      expect(shell.calls.single.$2, [
+        'test',
+        '--no-pub',
+        '--reporter',
+        'json',
+        '--coverage',
+      ]);
     });
   });
 

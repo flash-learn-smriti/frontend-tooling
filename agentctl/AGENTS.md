@@ -14,8 +14,8 @@ stay as they are.
   split into `domain/`, `data/`, `presentation/`.
 - **`chain/` holds the chain run** — entities in `chain/domain/`, `ChainRun` and its collaborators
   in `chain/presentation/` (`run/`, `phases/`, `agents/`, `gates/`, `review/`, `report/`). Add a
-  phase as one file with `@LazySingleton(as: Phase, scope: 'run')`. Chain-run tests share
-  `test/support/chain_run_harness.dart`.
+  phase as one file with `@LazySingleton(as: Phase, scope: 'run')`. New chain-run tests are unit tests on
+  `RunUnit`; `test/support/chain_run_harness.dart` is for the smoke flows only.
 - **Commands** — each is one class in `<area>/presentation/commands/<name>_command.dart`, registered
   with `@Injectable(as: AgentctlCommand)`, so a new command is a new file.
 - **Legacy, unjudged** — `commands/`, `orchestrator/` and the `.dart` files directly in

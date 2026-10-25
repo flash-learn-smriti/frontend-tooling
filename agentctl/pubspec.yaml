@@ -1,6 +1,6 @@
 name: agentctl
 description: Deterministic gates for the plan → red → green → polish → review agent workflow.
-version: 0.80.0
+version: 0.81.12
 publish_to: none
 resolution: workspace
 

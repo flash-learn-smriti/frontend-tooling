@@ -25,6 +25,7 @@ import 'package:agentctl/src/orchestrator/stack.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/orchestrator/status.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/spec.dart' show frontmatterNumber;
 import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:injectable/injectable.dart';

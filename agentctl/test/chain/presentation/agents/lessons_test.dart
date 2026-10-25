@@ -1,140 +1,197 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/roles.dart'
-    show lessonsFileCap, lessonsPath;
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
+import 'package:agentctl/src/orchestrator/claude.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+const _template =
+    '- **{{date}}** · [{{tag}}] {{what}} **Rule:** {{rule}} '
+    '([{{topic}} chain {{chain}}]({{pr_url}}))';
+
+const _dispute = {
+  '01': {
+    '01-01': [
+      {
+        'dispute': {'claim': 'c'},
+        'ruling': {'verdict': 'test_wrong', 'reasoning': 'r'},
+      },
+    ],
+  },
+};
+
+Map<String, Object?> _entry(
+  String audience, {
+  String tag = 'general',
+  String rule = 'a rule',
+}) => {
+  'audience': audience,
+  'tag': tag,
+  'what_went_wrong': 'it broke.',
+  'rule': rule,
+};
+
+AgentOutcome _outcome(Map<String, Object?> structured) =>
+    AgentOutcome(sessionId: 's', subtype: 'success', structured: structured);
+
+String _entryLine(int i) => '- **2026-01-01** · [general] w$i. **Rule:** r$i.';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late MockAgentLauncher agents;
+  late MockRunRecords records;
+  late MockRunSupport support;
+  late Lessons lessons;
+  late List<String> briefs;
+  late List<String> keys;
+  late AgentOutcome Function(String key) answer;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
+  setUpAll(() => registerFallbackValue(roles['implementer']!));
+
+  setUp(() {
+    u = RunUnit();
+    agents = MockAgentLauncher();
+    records = MockRunRecords();
+    support = MockRunSupport();
+    briefs = [];
+    keys = [];
+    answer = (_) => _outcome(const {'entries': []});
+    when(() => records.disputes()).thenReturn(const {});
+    when(() => records.reviewState(any())).thenReturn(null);
+    when(() => support.date()).thenReturn('2026-10-01');
+    when(
+      () => agents.runFixed(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        brief: any(named: 'brief'),
+        inlined: any(named: 'inlined'),
+      ),
+    ).thenAnswer((i) async {
+      final key = i.namedArguments[#key]! as String;
+      keys.add(key);
+      briefs.add(i.namedArguments[#brief]! as String);
+      return answer(key);
+    });
+    lessons = Lessons(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      ledger: u.ledger,
+      repo: Repo(
+        u.ws,
+        git: MockGitRepositoryInterface(),
+        read: (_) => _template,
+      ),
+      agents: agents,
+      records: records,
+      support: support,
     );
   });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
+
+  test('appendLessons with no dispute, no pass at rung 3 or higher and no '
+      "confirmed finding returns '' and launches no scribe (A12)", () async {
+    u.ledger.record(const LedgerRow.pass(key: '01-01/green', rung: 2));
+
+    expect(await lessons.appendLessons(), '');
+    expect(keys, isEmpty);
   });
 
-  List<Map<String, Object?>> ledgerOf() => Ledger(paths.ledger('01')).read();
+  test('an entry for an unknown audience is recorded as lesson_dropped naming '
+      'it, and a known one is appended and returned (A12)', () async {
+    when(() => records.disputes()).thenReturn(_dispute);
+    answer = (_) => _outcome({
+      'entries': [
+        _entry('nobody', rule: 'b'),
+        _entry('implementer', rule: 'd'),
+      ],
+    });
 
-  group('lessons', () {
-    void seedDispute() => File(paths.disputes).writeAsStringSync(
-      jsonEncode({
-        '01': {
-          '01-01': [
-            {
-              'dispute': {'claim': 'c'},
-              'ruling': {'verdict': 'test_wrong', 'reasoning': 'r'},
-            },
-          ],
-        },
-      }),
+    final added = await lessons.appendLessons();
+
+    expect(added, '- implementer: d');
+    final dropped = u.ledger.rows().whereType<LessonDroppedRow>().single;
+    expect(dropped.reason, contains('nobody'));
+    expect(u.ws.read(lessonsPath('implementer')), contains('**Rule:** d'));
+    expect(u.ws.exists(lessonsPath('nobody')), isFalse);
+  });
+
+  test('a lessons file over the cap is merged by wrapup/lessons-merge before '
+      'any file is written (A12)', () async {
+    final seeded =
+        '# Lessons: planner\n'
+        '${[for (var i = 0; i < lessonsFileCap; i++) _entryLine(i)].join('\n')}\n';
+    u.ws.write(lessonsPath('planner'), seeded);
+    when(() => records.disputes()).thenReturn(_dispute);
+    final seenAtMerge = <String, Object?>{};
+    answer = (key) {
+      if (key == 'wrapup/lessons-merge') {
+        seenAtMerge['planner'] = u.ws.read(lessonsPath('planner'));
+        seenAtMerge['implementer'] = u.ws.exists(lessonsPath('implementer'));
+        return _outcome({
+          'text': '- **2026-01-01** · [general] merged. **Rule:** m.',
+        });
+      }
+      return _outcome({
+        'entries': [
+          _entry('planner', rule: 'new planner rule'),
+          _entry('implementer', rule: 'new implementer rule'),
+        ],
+      });
+    };
+
+    await lessons.appendLessons();
+
+    expect(keys, ['wrapup/lessons', 'wrapup/lessons-merge']);
+    expect(seenAtMerge['planner'], seeded);
+    expect(seenAtMerge['implementer'], isFalse);
+    final planner = u.ws.read(lessonsPath('planner'));
+    expect(planner, contains('**Rule:** m.'));
+    expect(planner, isNot(contains('r0.')));
+    expect(
+      u.ws.read(lessonsPath('implementer')),
+      contains('new implementer rule'),
+    );
+  });
+
+  test("a pass at rung 3 puts '<key> needed rung 3: <last failure>' in the "
+      "scribe's brief (A12)", () async {
+    u.ledger.record(
+      const LedgerRow.pass(key: '01-01/green', rung: 3, lastFailure: 'boom'),
     );
 
-    test('an entry for an unknown audience is dropped on the ledger, not '
-        'silently', () async {
-      seedDispute();
-      await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) {
-          if (spec.role == 'lesson-scribe') {
-            return result(spec, {
-              'entries': [
-                {
-                  'audience': 'nobody',
-                  'tag': 'general',
-                  'what_went_wrong': 'a',
-                  'rule': 'b',
-                },
-                {
-                  'audience': 'implementer',
-                  'tag': 'general',
-                  'what_went_wrong': 'c',
-                  'rule': 'd',
-                },
-              ],
-            });
-          }
-          return defaultAgent(f, spec);
-        }),
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-      ).run();
-      final dropped = ledgerOf().where((r) => r['kind'] == 'lesson_dropped');
-      expect(dropped, hasLength(1));
-      expect(dropped.single['reason'], contains('nobody'));
-      expect(f.ws.read('docs/lessons/implementer.md'), contains('**Rule:** d'));
+    await lessons.appendLessons();
+
+    expect(keys, ['wrapup/lessons']);
+    expect(briefs.single, contains('01-01/green needed rung 3: boom'));
+  });
+
+  test('an entry with an unknown tag is written as [general] (A12)', () async {
+    when(() => records.disputes()).thenReturn(_dispute);
+    answer = (_) => _outcome({
+      'entries': [_entry('reviewer', tag: 'not-a-tag', rule: 'r')],
     });
 
-    test('a merge agent runs before any lessons file is written', () async {
-      seedDispute();
-      f.write(
-        lessonsPath('implementer'),
-        '# Lessons: implementer\n'
-        '${[for (var i = 0; i < lessonsFileCap; i++) '- **2026-01-01** · [general] w$i. **Rule:** r$i.'].join('\n')}\n',
-      );
-      await f.git(['add', '-A']);
-      await f.git(['commit', '-q', '-m', 'lessons at cap']);
-      await f.git(['push', '-q', 'origin', 'feat-topic']);
-      Map<String, Object?> entry(String audience) => {
-        'audience': audience,
-        'tag': 'general',
-        'what_went_wrong': 'w',
-        'rule': 'new $audience rule',
-      };
-      await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) {
-          if (spec.role == 'lesson-scribe') {
-            return result(spec, {
-              'entries': [entry('planner'), entry('implementer')],
-            });
-          }
-          if (spec.env['AGENT_KEY'] == 'wrapup/lessons-merge') {
-            return result(spec, {
-              'text': '- **2026-01-01** · [general] merged. **Rule:** m.',
-            });
-          }
-          return defaultAgent(f, spec);
-        }),
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-      ).run();
-      expect(ledgerOf().where((r) => r['kind'] == 'halt'), isEmpty);
-      expect(f.ws.read(lessonsPath('planner')), contains('new planner rule'));
-      expect(f.ws.read(lessonsPath('implementer')), contains('**Rule:** m.'));
-      expect(f.ws.read(lessonsPath('planner')), contains('[topic chain 01]'));
+    await lessons.appendLessons();
+
+    final written = u.ws.read(lessonsPath('reviewer'));
+    expect(written, contains('[general] it broke.'));
+    expect(written, isNot(contains('not-a-tag')));
+  });
+
+  test('capLessons keeps the document when the merge returns no fewer '
+      'entries (A12)', () async {
+    final doc =
+        '# Lessons: planner\n'
+        '${[for (var i = 0; i < 3; i++) _entryLine(i)].join('\n')}\n';
+    answer = (_) => _outcome({
+      'text': [for (var i = 0; i < 3; i++) _entryLine(i + 10)].join('\n'),
     });
 
-    test('nothing to learn launches no scribe', () async {
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-      ).run();
-      expect(
-        runner.calls.where((c) => c.env['AGENT_KEY'] == 'wrapup/lessons'),
-        isEmpty,
-      );
-    });
+    expect(await lessons.capLessons(doc, cap: 2), doc);
+    expect(keys, ['wrapup/lessons-merge']);
   });
 }

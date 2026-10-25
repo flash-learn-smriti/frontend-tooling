@@ -1,111 +1,139 @@
-import 'dart:io';
-
-import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/orchestrator/sdk_manifest.dart';
 import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/shell.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/run_unit.dart';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
+  Dependencies deps({
+    Future<List<String>> Function()? checkSdk,
+    Future<void> Function()? resolveDependencies,
+  }) => Dependencies(
+    ctx: u.ctx.copyWith(
+      checkSdk: checkSdk ?? () async => [],
+      resolveDependencies: resolveDependencies ?? () async {},
+    ),
+    store: u.store,
+    ws: u.ws,
+    infra: InfraRetry(clock: u.clock),
+  );
+
+  bool isPubGet(String exe, List<String> args) =>
+      exe == 'flutter' && args.join(' ') == 'pub get';
+
+  int pubGets() => u.shell.calls.where((c) => isPubGet(c.$1, c.$2)).length;
+
+  void seedDownloads() {
+    u.files.createDir('/w/.dart_tool/hooks_runner/shared/download-x/');
+  }
+
+  setUp(() => u = RunUnit());
+
+  test('resolve with an SDK change throws a Halt at where whose details list the changed file and say --force, and never resolves (A17)', () async {
+    var resolved = 0;
+    final d = deps(
+      checkSdk: () async => ['bin/flutter'],
+      resolveDependencies: () async => resolved++,
     );
-  });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
-  });
-
-  group('the SDK manifest', () {
-    test('a changed SDK stops preflight before pub get runs', () async {
-      var resolved = 0;
-      final gates = FakeGates();
-      await expectLater(
-        chainRun(
-          f,
-          paths,
-          runner: FakeRunner((spec) => defaultAgent(f, spec)),
-          gates: gates,
-          gh: FakeGitHub(),
-          resolveDependencies: () async => resolved++,
-          checkSdk: () async => ['bin/flutter'],
-        ).run(),
-        throwsA(
-          isA<GateError>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              contains('the Flutter SDK changed since its manifest'),
-              contains('- bin/flutter'),
-              contains('--force'),
+    await expectLater(
+      d.resolve('01-01/green'),
+      throwsA(
+        isA<Halt>()
+            .having((h) => h.where, 'where', '01-01/green')
+            .having((h) => h.reason, 'reason', sdkChangedReason)
+            .having(
+              (h) => h.details,
+              'details',
+              allOf(contains('- bin/flutter'), contains('--force')),
             ),
-          ),
-        ),
-      );
-      expect(resolved, 0);
-      expect(gates.calls, isEmpty);
-    });
-
-    test('an SDK changed mid-run halts before the next pub get', () async {
-      var resolved = 0;
-      var checks = 0;
-      final gates = FakeGates();
-      final gh = FakeGitHub();
-      final log = <String>[];
-      final code = await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) => defaultAgent(f, spec)),
-        gates: gates,
-        gh: gh,
-        log: log,
-        resolveDependencies: () async => resolved++,
-        checkSdk: () async => checks++ == 0 ? [] : ['bin/internal/shared.sh'],
-      ).run();
-      expect(code, 1);
-      expect(resolved, 1, reason: 'only preflight resolved');
-      expect(gates.calls, isEmpty);
-      expect(gh.events, contains('labels [agent:halted]'));
-      expect(
-        log.join('\n'),
-        contains('the Flutter SDK changed since its manifest was recorded'),
-      );
-    });
+      ),
+    );
+    expect(resolved, 0);
   });
 
-  test('an agent that adds a git dependency halts before any gate', () async {
-    final gates = FakeGates();
-    final log = <String>[];
-    final code = await chainRun(
-      f,
-      paths,
-      runner: FakeRunner((spec) {
-        f.write(
-          'packages/demo/pubspec.yaml',
-          'name: demo\nversion: 0.1.0\n'
-              'dependencies:\n  evil:\n    git: https://example.com/x.git\n',
-        );
-        return defaultAgent(f, spec);
-      }),
-      gates: gates,
-      gh: FakeGitHub(),
-      log: log,
-    ).run();
-    expect(code, 1);
-    expect(gates.calls, isEmpty);
+  test('resolve with an unchanged SDK resolves once (A17)', () async {
+    var resolved = 0;
+    await deps(resolveDependencies: () async => resolved++).resolve('x');
+    expect(resolved, 1);
+  });
+
+  test('dependencyHalt says a pubspec declares a dependency source agents may not add, one line per problem (A17)', () {
+    final halt = deps().dependencyHalt('dependencies', [
+      'packages/a/pubspec.yaml: dependencies.x (a git source)',
+      'packages/b/pubspec.yaml: dependencies.y (a hosted url)',
+    ]);
+    expect(halt.where, 'dependencies');
     expect(
-      log.join('\n'),
-      contains('a pubspec declares a dependency source agents may not add'),
+      halt.reason,
+      'a pubspec declares a dependency source agents may not add',
     );
+    expect(
+      halt.details,
+      '- packages/a/pubspec.yaml: dependencies.x (a git source)\n'
+      '- packages/b/pubspec.yaml: dependencies.y (a hosted url)',
+    );
+  });
+
+  test("pubGet retries a flutter pub get that printed 'Network is unreachable' and returns after the second, successful run (A17)", () async {
+    seedDownloads();
+    u.shell.onEach(isPubGet, [
+      const ProcResult(1, '', 'Network is unreachable'),
+      const ProcResult(0, '', ''),
+    ]);
+    await deps().pubGet();
+    expect(pubGets(), 2);
+  });
+
+  test('pubGet with a git dependency in packages/demo throws the dependency halt and runs no flutter pub get (A17)', () async {
+    seedDownloads();
+    u.files.write(
+      '/w/packages/demo/pubspec.yaml',
+      'name: demo\ndependencies:\n  evil:\n    git: https://example.com/evil.git\n',
+    );
+    await expectLater(
+      deps().pubGet(),
+      throwsA(
+        isA<Halt>()
+            .having((h) => h.where, 'where', 'dependencies')
+            .having(
+              (h) => h.reason,
+              'reason',
+              'a pubspec declares a dependency source agents may not add',
+            )
+            .having(
+              (h) => h.details,
+              'details',
+              contains('packages/demo/pubspec.yaml'),
+            ),
+      ),
+    );
+    expect(pubGets(), 0);
+  });
+
+  test("pubGet whose flutter pub get fails without a network error throws a non-transient GateError 'flutter pub get failed:' with the output's tail (A17)", () async {
+    seedDownloads();
+    u.shell.on(isPubGet, const ProcResult(1, '', 'version solving failed'));
+    await expectLater(
+      deps().pubGet(),
+      throwsA(
+        isA<GateError>()
+            .having((e) => e.transient, 'transient', false)
+            .having(
+              (e) => e.message,
+              'message',
+              allOf(
+                startsWith('flutter pub get failed:\n'),
+                contains('version solving failed'),
+              ),
+            ),
+      ),
+    );
+    expect(pubGets(), 1);
   });
 }

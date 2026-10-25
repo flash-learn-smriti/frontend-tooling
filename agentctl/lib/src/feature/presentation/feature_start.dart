@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../../commands/deps.dart' show markResolved;
 import '../../commands/spec_docs.dart' show setFrontmatterValue;
 import '../../core/failure_bridge.dart';
+import '../../gates/domain/coverage.dart';
 import '../../orchestrator/board.dart';
 import '../../orchestrator/github.dart';
 import '../../orchestrator/lifecycle.dart';
@@ -21,7 +22,8 @@ import 'local_env_files.dart';
 /// Creates `<repo>-wk-<topic>` on `feat-<topic>` from `origin/dev`, moves the
 /// spec in, gives it the main checkout's `.env.dev` and TLS certificate
 /// ([copyLocalEnv]), resolves dependencies and runs codegen. [selfHosting]
-/// writes `self_hosting: true` into the new requirements.md.
+/// writes `self_hosting: true` into the new requirements.md, then measures
+/// `tool/agentctl`'s line coverage and commits it as `coverage_floor`.
 Future<GateResult> featureStart(
   Workspace ws,
   String topic,
@@ -179,6 +181,34 @@ Future<GateResult> featureStart(
     );
     await wtRepo.push(branch);
     say('✔ committed regenerated code that was stale on dev');
+  }
+
+  final requirements = '$spec/requirements.md';
+  if (selfHosting &&
+      frontmatterNumber(wtWs.read(requirements), 'coverage_floor') == null) {
+    final measured = await measureCoverage(wtWs, 'tool/agentctl');
+    if (!measured.ok) {
+      throw GateError('agentctl coverage failed: ${measured.summary}');
+    }
+    final percent = (measured.data['percent'] as num).toDouble();
+    wtWs.write(
+      requirements,
+      setFrontmatterValue(
+        wtWs.read(requirements),
+        'coverage_floor',
+        percent.toStringAsFixed(1),
+      ),
+    );
+    await wtRepo.commit(
+      subject: 'docs($topic): agentctl coverage floor',
+      trailers: {'Topic': topic, 'Phase': 'plan'},
+      scope: CommitScope(allowed: (path) => path.startsWith('$spec/')),
+    );
+    await wtRepo.push(branch);
+    say(
+      '✔ coverage_floor: ${percent.toStringAsFixed(1)} '
+      '(tool/agentctl line coverage)',
+    );
   }
 
   final mono = p.dirname(ws.root);

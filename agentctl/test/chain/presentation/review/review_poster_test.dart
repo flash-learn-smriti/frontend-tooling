@@ -1,109 +1,151 @@
 import 'dart:io';
 
-import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/chain/domain/entities/finding.dart';
+import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/presentation/review/review_book.dart';
+import 'package:agentctl/src/chain/presentation/review/review_poster.dart';
+import 'package:agentctl/src/chain/presentation/run/run_support.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
 import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+const _file = 'packages/demo/lib/demo.dart';
+
+Finding _finding() => const Finding(
+  id: 'S1',
+  data: {
+    'title': 'off by one',
+    'file': _file,
+    'line': 1,
+    'category': 'correctness',
+    'body': 'b',
+    'spec_ref': 'A1',
+  },
+  challenged: true,
+);
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late FakeGitHub github;
+  late ReviewPoster poster;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
+  setUp(() {
+    u = RunUnit();
+    github = FakeGitHub();
+    for (final name in ['review-summary', 'review-finding']) {
+      u.files.write(
+        '/w/tool/agentctl/templates/$name.md',
+        File('templates/$name.md').readAsStringSync(),
+      );
+    }
+    u.store.update(
+      (s) => s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
+    );
+    final repo = Repo(u.ws, git: MockGitRepositoryInterface());
+    poster = ReviewPoster(
+      ctx: u.ctx,
+      store: u.store,
+      repo: repo,
+      github: github,
+      support: RunSupport(
+        ctx: u.ctx,
+        store: u.store,
+        ws: u.ws,
+        paths: u.paths,
+        repo: repo,
+        infra: InfraRetry(clock: u.clock),
+        status: u.status,
+        clock: u.clock,
+      ),
     );
   });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
+
+  ReviewBook book(List<Finding> findings) =>
+      ReviewBook(ReviewState(findings: findings));
+
+  List<String> reviews() => [
+    for (final e in github.events)
+      if (e.startsWith('review ')) e,
+  ];
+
+  test('a confirmed finding that shows inline is posted once: one review with '
+      'the summary body and one comment at its file and line (A15)', () async {
+    await poster.postReview('spec', book([_finding()]));
+
+    expect(reviews(), ['review 1']);
+    expect(github.posted.first, contains('Spec-compliance'));
+    expect(github.posted.first, contains('1 finding(s) survived the skeptic'));
+    expect(github.inlineComments, hasLength(1));
+    expect(github.inlineComments.single, startsWith('**S1 · correctness**'));
+    expect(github.inlineComments.single, contains('off by one'));
   });
 
-  group('the posted review checks itself', () {
-    FakeRunner oneFinding() {
-      var reviewed = false;
-      return FakeRunner((spec) {
-        if (spec.role == 'spec-reviewer' && !reviewed) {
-          reviewed = true;
-          return result(spec, {
-            'findings': [
-              {
-                'title': 'off by one',
-                'file': 'packages/demo/lib/demo.dart',
-                'line': 1,
-                'category': 'correctness',
-                'package': 'packages/demo',
-                'body': 'b',
-                'spec_ref': 'A1',
-              },
-            ],
-          });
-        }
-        if (spec.role == 'skeptic') {
-          return verdicts(spec);
-        }
-        return defaultAgent(f, spec);
-      });
-    }
+  test('a comment GitHub lost is posted again in a second review, and the '
+      "finding's comment shows once (A15)", () async {
+    github.dropInlineComments = 1;
 
-    Future<int> run(FakeGitHub gh) => chainRun(
-      f,
-      paths,
-      runner: oneFinding(),
-      gates: FakeGates(),
-      gh: gh,
-    ).run();
+    await poster.postReview('spec', book([_finding()]));
 
-    List<String> reviews(FakeGitHub gh) => [
-      for (final e in gh.events)
-        if (e.startsWith('review ')) e,
-    ];
+    expect(reviews(), ['review 1', 'review 1']);
+    expect(
+      github.inlineComments.where((c) => c.startsWith('**S1 · ')),
+      hasLength(1),
+    );
+    expect(
+      u.log.any((l) => l.contains('1 of 1 finding comments did not show')),
+      isTrue,
+    );
+  });
 
-    test('a finding that shows inline is posted once', () async {
-      final gh = FakeGitHub();
-      expect(await run(gh), 0);
-      expect(reviews(gh), ['review 1', 'review 0']);
-    });
+  test("a comment lost twice goes into a third review's body with its file, "
+      'line and comment (A15)', () async {
+    github.dropInlineComments = 2;
 
-    test('a finding GitHub lost is posted again', () async {
-      final gh = FakeGitHub()..dropInlineComments = 1;
-      expect(await run(gh), 0);
-      expect(reviews(gh), ['review 1', 'review 1', 'review 0']);
-      expect(gh.inlineComments.where((c) => c.contains('S1 · ')), hasLength(1));
-    });
+    await poster.postReview('spec', book([_finding()]));
 
-    test('a finding lost twice goes into a review body', () async {
-      final gh = FakeGitHub()..dropInlineComments = 2;
-      expect(await run(gh), 0);
-      expect(reviews(gh), ['review 1', 'review 1', 'review 0', 'review 0']);
-      expect(
-        gh.posted.where((t) => t.contains('off by one')).join('\n'),
-        contains('packages/demo/lib/demo.dart:1'),
-      );
-    });
+    expect(reviews(), ['review 1', 'review 1', 'review 0']);
+    final body = github.posted.last;
+    expect(body, contains('$_file:1'));
+    expect(body, contains('**S1 · correctness**'));
+    expect(body, contains('off by one'));
+  });
 
-    test('a review that cannot be read back is not posted again', () async {
-      final gh = FakeGitHub()..failures['reviewComments'] = 1000;
-      expect(await run(gh), 0);
-      expect(reviews(gh), ['review 1', 'review 0']);
-    });
+  test('a review that cannot be read back is not posted again; the failure is '
+      'logged and needs-sync is written (A15)', () async {
+    github.failures['reviewComments'] = 1000;
 
-    test('a review with no findings is not read back', () async {
-      final gh = FakeGitHub()..failures['reviewComments'] = 1000;
-      await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) => defaultAgent(f, spec)),
-        gates: FakeGates(),
-        gh: gh,
-      ).run();
-      expect(gh.displayed.where((m) => m == 'reviewComments'), isEmpty);
-    });
+    await poster.postReview('spec', book([_finding()]));
+
+    expect(reviews(), ['review 1']);
+    expect(
+      u.log.any((l) => l.contains('could not update the review comments')),
+      isTrue,
+    );
+    expect(u.files.exists(u.paths.needsSync), isTrue);
+  });
+
+  test('a review with no confirmed finding is never read back (A15)', () async {
+    github.failures['reviewComments'] = 1000;
+
+    await poster.postReview('spec', book(const []));
+
+    expect(reviews(), ['review 0']);
+    expect(github.calls, isNot(contains('reviewComments')));
+    expect(u.files.exists(u.paths.needsSync), isFalse);
+  });
+
+  test('posting the review runs outside the display budget (A15)', () async {
+    github.dropInlineComments = 2;
+
+    await poster.postReview('spec', book([_finding()]));
+
+    expect(github.displayed, ['reviewComments', 'reviewComments']);
+    expect(github.displayed, isNot(contains('review')));
+    expect(github.calls.where((c) => c == 'review'), hasLength(3));
   });
 }

@@ -77,6 +77,13 @@ class GateShell implements Shell {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(lcov[dir]!);
     }
+    for (final a in args) {
+      if (isDartTest && a.startsWith('--coverage-path=') && lcov[dir] != null) {
+        File(p.join(root, dir, a.substring('--coverage-path='.length)))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(lcov[dir]!);
+      }
+    }
     final failures = failing[dir];
     final names = failures ?? ['${p.basename(dir)} works'];
     final events = [

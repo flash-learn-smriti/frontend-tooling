@@ -1,320 +1,219 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/entities/finding.dart';
+import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
+import 'package:agentctl/src/chain/presentation/run/run_records.dart';
+import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/config.dart' show BoardStatus;
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
 import '../../../support/fake_board.dart';
 import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+/// A [FakeGitHub] that also keeps the labels each PR edit added and removed.
+class _LabelGitHub extends FakeGitHub {
+  final added = <String>[];
+  final removed = <String>[];
+
+  @override
+  Future<Either<Failure, Unit>> editPr(
+    int number, {
+    String? body,
+    List<String> addLabels = const [],
+    List<String> removeLabels = const [],
+    String? base,
+  }) {
+    added.addAll(addLabels);
+    removed.addAll(removeLabels);
+    return super.editPr(
+      number,
+      body: body,
+      addLabels: addLabels,
+      removeLabels: removeLabels,
+      base: base,
+    );
+  }
+}
+
+const _checklist =
+    '- [ ] [`01-01`](a)\n'
+    '- [ ] [`01-02`](b)';
+
+Finding _finding(String id, {bool deferred = false}) => Finding(
+  id: id,
+  data: {
+    'title': 'title $id',
+    'file': 'packages/demo/lib/$id.dart',
+    'line': 42,
+    'category': 'correctness',
+  },
+  deferred: deferred,
+  deferReason: deferred ? 'rung 2 could not fix it' : '',
+);
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late _LabelGitHub github;
+  late GitHubReporter reporter;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
-    );
-  });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
-  });
-
-  group('the board', () {
-    late FakeGitHub gh;
-    late FakeBoard board;
-
-    setUp(() {
-      gh = FakeGitHub()
-        ..milestones[3] = const Milestone(3, 'M1')
-        ..issues[7] = const Issue(
-          7,
-          'https://issue/7',
-          'OPEN',
-          milestone: 'M1',
-          milestoneNumber: 3,
-        );
-      board = FakeBoard();
-    });
-
-    /// requirements.md names feature issue #7; with [second], chain 02 is
-    /// planned too and, when [secondPr], has a ready PR.
-    Future<void> planFor({bool second = false, bool secondPr = false}) async {
-      final path = 'docs/specs/topic/requirements.md';
-      f.write(
-        path,
-        f.ws
-            .read(path)
-            .replaceFirst(
-              '| **PR** |',
-              '| **GitHub issue** | #7 |\n| **PR** |',
-            ),
+  void build([RunUnit? unit]) {
+    u = unit ?? RunUnit();
+    github = _LabelGitHub();
+    final git = MockGitRepositoryInterface();
+    for (final name in ['chain-pr', 'cost-report']) {
+      u.files.write(
+        '/w/tool/agentctl/templates/$name.md',
+        File('templates/$name.md').readAsStringSync(),
       );
-      if (second) {
-        f.write(
-          'docs/specs/topic/chains/02-second/02-01-c.md',
-          stepFile(id: '02-01'),
-        );
-      }
-      await f.git(['add', '.']);
-      await f.git(['commit', '-q', '-m', 'plan']);
-      await f.git(['push', '-q', 'origin', 'feat-topic']);
-      if (secondPr) {
-        gh.prs['feat-topic--02'] = const PullRequest(
-          9,
-          'https://pr/feat-topic--02',
-          'OPEN',
-          base: 'feat-topic',
-        );
-      }
     }
-
-    Future<int> runChain01() => chainRun(
-      f,
-      paths,
-      runner: FakeRunner((spec) => defaultAgent(f, spec)),
-      gates: FakeGates(),
-      gh: gh,
-      board: board,
-    ).run();
-
-    Future<void> preflightOnly() => chainRun(
-      f,
-      paths,
-      runner: FakeRunner((spec) => defaultAgent(f, spec)),
-      gates: FakeGates(),
-      gh: gh,
-      board: board,
-    ).preflight();
-
-    /// Chain 01's sub-issue #11, as `publish-plan` writes it.
-    void chainIssue() => gh.issues[11] = const Issue(
+    u.store.update(
+      (s) => s.copyWith(
+        pr: const PullRequest(7, 'https://pr/7', 'OPEN'),
+        chainIssue: const Issue(11, 'https://issue/11', 'OPEN'),
+        stackLine: 'Targets `feat-topic` · feature PR #20',
+      ),
+    );
+    github.prs['feat-topic--01'] = const PullRequest(
+      7,
+      'https://pr/7',
+      'OPEN',
+      isDraft: true,
+    );
+    github.issues[11] = const Issue(
       11,
       'https://issue/11',
       'OPEN',
-      title: '[topic] Chain 01: First',
-      body: '## Steps\n\n- [ ] [`01-01`](u) a (G1)\n',
+      body: _checklist,
     );
+    when(() => git.out(['remote', 'get-url', 'origin']))
+        .thenAnswer((_) async => right('git@github.com:owner/repo.git'));
+    final repo = Repo(u.ws, git: git);
+    final records = RunRecords(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+    );
+    reporter = GitHubReporter(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      git: git,
+      repo: repo,
+      ledger: u.ledger,
+      github: github,
+      status: u.status,
+      clock: u.clock,
+      support: RunSupport(
+        ctx: u.ctx,
+        store: u.store,
+        ws: u.ws,
+        paths: u.paths,
+        repo: repo,
+        infra: InfraRetry(clock: u.clock),
+        status: u.status,
+        clock: u.clock,
+      ),
+      records: records,
+    );
+  }
 
-    test('preflight links the chain PR to its issue and moves the issue\'s '
-        'card to In progress, leaving the PR off the board', () async {
-      await planFor();
-      chainIssue();
-      await preflightOnly();
-      final pr = gh.prs['feat-topic--01']!;
-      expect(pr.linkedIssues, [11]);
-      expect(pr.base, 'feat-topic');
-      expect(pr.body, contains('Closes #11'));
-      expect(board.statuses[11], BoardStatus.inProgress);
-      expect(board.statuses.containsKey(pr.number), isFalse);
-    });
+  void saveReview(List<Finding> findings) => writeAtomic(
+    u.paths.review('01', 'quality'),
+    jsonEncode(ReviewState(findings: findings).toJson()),
+    files: u.files,
+  );
 
-    test('preflight moves a PR stranded on the default branch back to its '
-        'base', () async {
-      await planFor();
-      gh.prs['feat-topic--01'] = const PullRequest(
-        5,
-        'https://pr/5',
-        'OPEN',
-        isDraft: true,
-        base: 'main',
-      );
-      await preflightOnly();
-      expect(gh.prs['feat-topic--01']!.base, 'feat-topic');
-    });
+  setUp(build);
 
-    test('wrap-up moves the chain issue to In review, leaves its PR off the '
-        'board and ticks every step in the issue', () async {
-      await planFor();
-      chainIssue();
-      expect(await runChain01(), 0);
-      expect(board.statuses[11], BoardStatus.inReview);
+  test('syncGitHub ready for review ticks this chain\'s done steps in the '
+      'chain issue and moves that issue\'s card to In review, never the '
+      'PR\'s (A16)', () async {
+    final board = FakeBoard();
+    build(RunUnit(board: board));
+    u
+      ..commit('aaaaaaaa1', '01-01', 'done')
+      ..commit('bbbbbbbb2', '01-02', 'done')
+      ..commit('cccccccc3', '02-01', 'done', chain: '02');
+
+    await reporter.syncGitHub('ready for review');
+
+    expect(github.issues[11]!.body, '- [x] [`01-01`](a)\n- [x] [`01-02`](b)');
+    expect(board.statuses, {11: BoardStatus.inReview});
+    expect(board.statuses, isNot(contains(7)));
+  });
+
+  test(
+    'syncGitHub ready for review with a deferred finding adds agent:ready '
+    'and agent:deferred and removes agent:running and agent:halted (A16)',
+    () async {
+      saveReview([_finding('F1', deferred: true)]);
+
+      await reporter.syncGitHub('ready for review');
+
+      expect(github.added, unorderedEquals(['agent:ready', 'agent:deferred']));
       expect(
-        board.statuses.containsKey(gh.prs['feat-topic--01']!.number),
-        isFalse,
+        github.removed,
+        unorderedEquals(['agent:halted', 'agent:running']),
       );
-      expect(gh.issues[11]!.body, contains('- [x] [`01-01`]'));
-    });
+    },
+  );
 
-    test('the chain PR names the feature PR it rolls up into', () async {
-      await planFor();
-      gh.prs['feat-topic'] = const PullRequest(
-        20,
-        'https://pr/feat-topic',
-        'OPEN',
-        isDraft: true,
-        base: 'dev',
-      );
-      await preflightOnly();
-      expect(
-        gh.prs['feat-topic--01']!.body,
-        contains('Targets `feat-topic` · feature PR #20'),
-      );
-    });
+  test(
+    'renderBody lists a deferred finding under Deferred findings with its '
+    'title, file and line and reason, and leaves a fixed one out (A16)',
+    () async {
+      saveReview([_finding('F1', deferred: true), _finding('F2')]);
 
-    test(
-      "preflight leaves the chain PR out of the feature's milestone (A28)",
-      () async {
-        await planFor();
-        await preflightOnly();
-        expect(gh.events.where((e) => e.startsWith('setMilestone')), isEmpty);
-      },
-    );
+      final body = await reporter.renderBody('ready for review');
 
-    test('preflight moves the card to In progress (A28)', () async {
-      await planFor();
-      await preflightOnly();
-      expect(board.statuses[7], BoardStatus.inProgress);
-    });
+      final section = body.split('Deferred findings').last;
+      expect(section, contains('title F1'));
+      expect(section, contains('`packages/demo/lib/F1.dart:42`'));
+      expect(section, contains('rung 2 could not fix it'));
+      expect(section, isNot(contains('| F2 |')));
+      expect(section, isNot(contains('| title F2 |')));
+    },
+  );
 
-    test('wrap-up leaves the card In progress while another chain is not ready (A29)', () async {
-      await planFor(second: true);
-      expect(await runChain01(), 0);
-      expect(board.statuses[7], BoardStatus.inProgress);
-      expect(board.events, isNot(contains('setStatus 7 inReview')));
-    });
+  test('renderBody says \'Closes #11\' for chain issue 11 and carries the '
+      'stack line (A16)', () async {
+    final body = await reporter.renderBody('running');
 
-    test(
-      "the last chain's wrap-up moves the card to In review (A29)",
-      () async {
-        await planFor(second: true, secondPr: true);
-        expect(await runChain01(), 0);
-        expect(board.statuses[7], BoardStatus.inReview);
-      },
-    );
+    expect(body, contains('Closes #11'));
+    expect(body, contains('Targets `feat-topic` · feature PR #20'));
+  });
 
-    /// The draft feature PR into dev, as `publish-plan` opens it.
-    void featurePr() => gh.prs['feat-topic'] = const PullRequest(
-      20,
-      'https://pr/feat-topic',
-      'OPEN',
-      isDraft: true,
-      base: 'dev',
-    );
+  test('with no board syncGitHub still ticks the checklist and deletes '
+      'needs-sync (A16)', () async {
+    u.commit('aaaaaaaa1', '01-01', 'done');
+    u.files.write(u.paths.needsSync, '');
 
-    test("the last chain's wrap-up marks the feature PR ready, the bottom of the stack", () async {
-      await planFor(second: true, secondPr: true);
-      featurePr();
-      expect(await runChain01(), 0);
-      expect(gh.events, contains('ready 20'));
-      expect(gh.prs['feat-topic']!.ready, isTrue);
-    });
+    await reporter.syncGitHub('ready for review');
 
-    test(
-      'wrap-up leaves the feature PR a draft while another chain is not ready',
-      () async {
-        await planFor(second: true);
-        featurePr();
-        expect(await runChain01(), 0);
-        expect(gh.events, isNot(contains('ready 20')));
-        expect(gh.prs['feat-topic']!.isDraft, isTrue);
-      },
-    );
+    expect(github.issues[11]!.body, startsWith('- [x] [`01-01`](a)'));
+    expect(u.files.exists(u.paths.needsSync), isFalse);
+  });
 
-    group('actuals', () {
-      /// requirements.md frontmatter as `publish-plan` and `feature-start`
-      /// leave it.
-      void planned() {
-        const path = 'docs/specs/topic/requirements.md';
-        f.write(
-          path,
-          f.ws
-              .read(path)
-              .replaceFirst(
-                'status: Draft\n',
-                'status: Draft\nestimate_steps: 20\nestimate_days: 3\n'
-                    'planned_steps: 25\nplanned_days: 3\n',
-              ),
-        );
-      }
+  test('a failing PR edit is logged, writes needs-sync and does not throw '
+      '(A16)', () async {
+    github.failures['editPr'] = 10;
 
-      Future<int> runIn(Duration later) => chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) => defaultAgent(f, spec)),
-        gates: FakeGates(),
-        gh: gh,
-        board: board,
-        now: () => DateTime.now().toUtc().add(later),
-      ).run();
+    await reporter.syncGitHub('running');
 
-      test('the In-review wrap-up writes actual_days and steps_per_day_actual and comments on the feature issue (A45)', () async {
-        planned();
-        await planFor(second: true, secondPr: true);
-        expect(await runIn(const Duration(hours: 60)), 0);
-        expect(
-          f.ws.read('docs/specs/topic/requirements.md'),
-          allOf(
-            contains('actual_days: 2.5'),
-            contains('steps_per_day_actual: 10.0'),
-          ),
-        );
-        expect(
-          await f.git(['show', '--stat', '--format=', 'HEAD~0']),
-          contains('requirements.md'),
-        );
-        expect(gh.issueComments[7], hasLength(1));
-        expect(
-          gh.issueComments[7]!.single,
-          contains('Speed: 0.5 days ahead of plan'),
-        );
-        expect(gh.issueComments[7]!.single, contains('Scope: +5 steps'));
-      });
-
-      test('without a start commit the wrap-up writes no actuals', () async {
-        planned();
-        await planFor(second: true, secondPr: true);
-        // A branch that already has a commit gets no chain start commit.
-        await f.git(['switch', '-q', '-c', 'feat-topic--01']);
-        f.write('early.txt', 'x\n');
-        await f.git(['add', '.']);
-        await f.git(['commit', '-q', '-m', 'early work']);
-        await f.git(['push', '-q', '-u', 'origin', 'feat-topic--01']);
-        await f.git(['switch', '-q', 'feat-topic']);
-        expect(await runIn(const Duration(hours: 60)), 0);
-        expect(
-          f.ws.read('docs/specs/topic/requirements.md'),
-          isNot(contains('actual_days')),
-        );
-        expect(gh.issueComments, isEmpty);
-      });
-    });
-
-    test('a run without a board makes no board calls', () async {
-      await planFor();
-      expect(
-        await chainRun(
-          f,
-          paths,
-          runner: FakeRunner((spec) => defaultAgent(f, spec)),
-          gates: FakeGates(),
-          gh: gh,
-        ).run(),
-        0,
-      );
-      expect(board.events, isEmpty);
-      expect(board.statuses, isEmpty);
-    });
-
-    test(
-      'a board missing Draft stops preflight before any GitHub write (A23)',
-      () async {
-        await planFor();
-        board.options.remove(BoardStatus.draft);
-        await expectLater(preflightOnly(), throwsA(isA<GateError>()));
-        expect(gh.events, isEmpty);
-        expect(board.statuses, isEmpty);
-        expect(await f.git(['branch', '--list', 'feat-topic--01']), isEmpty);
-      },
-    );
+    expect(u.log, anyElement(contains('could not update the PR')));
+    expect(u.files.exists(u.paths.needsSync), isTrue);
   });
 }

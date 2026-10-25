@@ -117,36 +117,13 @@ List<String> findingIds(AgentSpec spec) => [
   for (final m in RegExp(r'"id": "(\w+)"').allMatches(spec.prompt)) m[1]!,
 ];
 
-/// A skeptic's answer: a verdict per finding id in its brief, [refute]d for
-/// the ids named (all of them with [refuteAll]); none for the ids in [omit].
-AgentOutcome verdicts(
-  AgentSpec spec, {
-  Set<String> refute = const {},
-  bool refuteAll = false,
-  Set<String> omit = const {},
-}) => result(spec, {
+/// A skeptic's answer: a verdict per finding id in its brief, none refuted.
+AgentOutcome verdicts(AgentSpec spec) => result(spec, {
   'verdicts': [
     for (final id in findingIds(spec))
-      if (!omit.contains(id))
-        {
-          'id': id,
-          'refuted': refuteAll || refute.contains(id),
-          'reasoning': 'r',
-        },
+      {'id': id, 'refuted': false, 'reasoning': 'r'},
   ],
 });
-
-/// A reviewer's finding.
-Map<String, Object?> finding(String title, {String category = 'convention'}) =>
-    {
-      'title': title,
-      'file': 'packages/demo/lib/demo.dart',
-      'line': 1,
-      'category': category,
-      'package': 'packages/demo',
-      'body': 'b',
-      'spec_ref': '',
-    };
 
 final _agentctl = p.normalize(p.join(Directory.current.path));
 
@@ -367,24 +344,6 @@ AgentOutcome defaultAgent(Fixture f, AgentSpec spec) {
     default:
       return result(spec, {'text': 'Narrative.', 'entries': <Object>[]});
   }
-}
-
-/// Adds chain 02 to the plan on `feat-topic` and pushes `feat-topic--01` with
-/// a commit of its own; leaves `feat-topic` checked out.
-Future<void> stackedFixture(Fixture f) async {
-  f.write(
-    'docs/specs/topic/chains/02-second/02-01-c.md',
-    stepFile(id: '02-01'),
-  );
-  await f.git(['add', '.']);
-  await f.git(['commit', '-q', '-m', 'plan chain 02']);
-  await f.git(['push', '-q', 'origin', 'feat-topic']);
-  await f.git(['switch', '-q', '-c', 'feat-topic--01']);
-  f.write('chain01.txt', 'one\n');
-  await f.git(['add', '.']);
-  await f.git(['commit', '-q', '-m', 'chain 01 work']);
-  await f.git(['push', '-q', '-u', 'origin', 'feat-topic--01']);
-  await f.git(['switch', '-q', 'feat-topic']);
 }
 
 Future<List<TrailerCommit>> chainCommits(Fixture f) async => parseLog(

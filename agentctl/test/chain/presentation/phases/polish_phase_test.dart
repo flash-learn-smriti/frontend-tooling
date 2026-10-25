@@ -1,69 +1,137 @@
-import 'dart:io';
-
-import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart';
+import 'package:agentctl/src/orchestrator/gate_runner.dart';
+import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope;
+import 'package:agentctl/src/orchestrator/roles.dart' show Role, role;
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late MockLadder ladder;
+  late MockRunSupport support;
+  late MockCommitter committer;
+  late MockGateRunner gateRunner;
+  late PolishPhase phase;
+  late List<List<String>> gates;
+  late List<String> subjects;
+  late List<Map<String, String>> trailers;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
-    );
+  setUpAll(() {
+    registerFallbackValue(role('lint-fixer'));
+    registerFallbackValue(CommitScope(allowed: (_) => true));
+    registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
   });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
-  });
 
-  group('polish', () {
-    test(
-      'a clean step runs one polish gate invocation, which verifies',
-      () async {
-        final gates = FakeGates();
-        final code = await chainRun(
-          f,
-          paths,
-          runner: FakeRunner((spec) => defaultAgent(f, spec)),
-          gates: gates,
-          gh: FakeGitHub(),
-        ).run();
-
-        expect(code, 0);
-        expect(gates.calls.where((c) => c.startsWith('polish ')), [
-          'polish topic 01-01 --then-verify',
-          'polish topic 01-02 --then-verify',
-        ]);
-      },
-    );
-
-    test('a step with diagnostics gets the lint-fixer, then the separate '
-        '--verify', () async {
-      final gates = FakeGates()..script['polish'] = [false];
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      final code = await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-
-      expect(code, 0);
-      expect(runner.calls.where((s) => s.role == 'lint-fixer'), hasLength(1));
-      expect(gates.calls.where((c) => c.startsWith('polish topic 01-01')), [
-        'polish topic 01-01 --then-verify',
-        'polish topic 01-01 --verify',
-      ]);
+  void build({required GateOutcome outcome, int rung = 1}) {
+    u = RunUnit();
+    u.seed(u.step('01-01'));
+    ladder = MockLadder();
+    support = MockRunSupport();
+    committer = MockCommitter();
+    gateRunner = MockGateRunner();
+    gates = [];
+    subjects = [];
+    trailers = [];
+    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+        .thenAnswer((i) async {
+          gates.add(i.positionalArguments.first as List<String>);
+          return outcome;
+        });
+    when(
+      () => ladder.climb(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: any(named: 'brief'),
+        prior: any(named: 'prior'),
+        packages: any(named: 'packages'),
+        inlined: any(named: 'inlined'),
+      ),
+    ).thenAnswer((_) async => LadderResult(rung: rung));
+    when(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).thenAnswer((i) async {
+      subjects.add(i.namedArguments[#subject] as String);
+      trailers.add(i.namedArguments[#trailers] as Map<String, String>);
+      return 'abcdef123456';
     });
+    phase = PolishPhase(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      ladder: ladder,
+      support: support,
+      committer: committer,
+      gateRunner: gateRunner,
+    );
+  }
+
+  test("a passing 'polish topic 01-01 --then-verify' commits 'style(demo): 01-01 polish' with no rung and no climb (A13)", () async {
+    build(outcome: GateOutcome(0, {}, ''));
+    await phase.run(u.step('01-01'));
+
+    verify(() => support.markGatePhase('01-01/polish')).called(1);
+    expect(gates, [
+      ['polish', 'topic', '01-01', '--then-verify'],
+    ]);
+    expect(subjects, ['style(demo): 01-01 polish']);
+    expect(trailers.single, containsPair('Phase', 'polish'));
+    expect(trailers.single.containsKey('Rung'), isFalse);
+    verifyNever(
+      () => ladder.climb(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: any(named: 'brief'),
+        prior: any(named: 'prior'),
+        packages: any(named: 'packages'),
+        inlined: any(named: 'inlined'),
+      ),
+    );
+  });
+
+  test('a failing first polish gate climbs the lint-fixer with the --verify gate and the failure as prior, and commits with that rung (A13)', () async {
+    final failed = GateOutcome(1, {'summary': 'lints remain'}, '');
+    build(outcome: failed, rung: 2);
+    await phase.run(u.step('01-01'));
+
+    final call = verify(
+      () => ladder.climb(
+        key: captureAny(named: 'key'),
+        role: captureAny(named: 'role'),
+        gate: captureAny(named: 'gate'),
+        phase: captureAny(named: 'phase'),
+        step: captureAny(named: 'step'),
+        brief: any(named: 'brief'),
+        prior: captureAny(named: 'prior'),
+        packages: any(named: 'packages'),
+        inlined: any(named: 'inlined'),
+      ),
+    )..called(1);
+    final args = call.captured;
+    expect(args[0], '01-01/polish');
+    expect((args[1] as Role).name, 'lint-fixer');
+    expect(args[2], ['polish', 'topic', '01-01', '--verify']);
+    expect(args[3], 'polish');
+    expect(args[4], '01-01');
+    expect(args[5], [failed]);
+    expect(gates, [
+      ['polish', 'topic', '01-01', '--then-verify'],
+    ]);
+    expect(subjects, ['style(demo): 01-01 polish']);
+    expect(trailers.single, containsPair('Rung', '2'));
   });
 }

@@ -1,0 +1,238 @@
+import 'package:agentctl/src/chain/domain/entities/finding.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/presentation/review/finding_fixer.dart';
+import 'package:agentctl/src/chain/presentation/review/review_book.dart';
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/orchestrator/gate_runner.dart';
+import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/result.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:mocktail/mocktail.dart';
+import 'package:test/test.dart';
+
+import '../../../support/fake_github.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+const _reason = 'the gate still fails after the last rung (rung 2)';
+
+class _InfraGitHub extends FakeGitHub {
+  @override
+  Future<Either<Failure, Unit>> replyToFinding(
+    int number,
+    String id,
+    String body,
+  ) => throw InfraFailure('gh', 'down');
+}
+
+Finding _finding() => Finding(
+  id: 'S1',
+  data: {
+    'title': 'off by one',
+    'file': 'packages/demo/lib/demo.dart',
+    'line': 3,
+    'category': 'correctness',
+    'comment': 'c',
+  },
+  challenged: true,
+);
+
+void main() {
+  late RunUnit u;
+  late MockGitRepositoryInterface git;
+  late MockLadder ladder;
+  late MockCommitter committer;
+  late MockGitHubReporter reporter;
+  late MockLessons lessons;
+  late FakeGitHub github;
+  late List<ReviewState> saves;
+  late ReviewBook book;
+
+  setUpAll(() {
+    registerFallbackValue(roles['implementer']!);
+    registerFallbackValue(const LadderResult(rung: 0));
+    registerFallbackValue(CommitScope(allowed: (_) => true));
+    registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
+  });
+
+  FindingFixer build() => FindingFixer(
+    ctx: u.ctx,
+    store: u.store,
+    ws: u.ws,
+    paths: u.paths,
+    ledger: u.ledger,
+    git: git,
+    github: github,
+    ladder: ladder,
+    committer: committer,
+    reporter: reporter,
+    lessons: lessons,
+  );
+
+  setUp(() {
+    u = RunUnit();
+    u.files.write('/w/packages/demo/pubspec.yaml', 'name: demo\n');
+    git = MockGitRepositoryInterface();
+    ladder = MockLadder();
+    committer = MockCommitter();
+    reporter = MockGitHubReporter();
+    lessons = MockLessons();
+    github = FakeGitHub();
+    saves = [];
+    book = ReviewBook(ReviewState(findings: [_finding()]));
+    when(() => git.head()).thenAnswer((_) async => const Right('h'));
+    when(() => git.out(any())).thenAnswer((_) async => const Right(''));
+    when(() => git.out(any(that: contains('ls-tree'))))
+        .thenAnswer((_) async => const Right('packages\n'));
+    when(() => lessons.forRole(any())).thenReturn('');
+    when(() => reporter.ensureLabel(any())).thenAnswer((_) async {});
+    when(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+        body: any(named: 'body'),
+      ),
+    ).thenAnswer((_) async => 'sha');
+    when(
+      () => ladder.climb(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: any(named: 'brief'),
+        prior: any(named: 'prior'),
+        gateFirst: any(named: 'gateFirst'),
+        startRung: any(named: 'startRung'),
+        maxRung: any(named: 'maxRung'),
+        diagnoseLast: any(named: 'diagnoseLast'),
+        inlined: any(named: 'inlined'),
+      ),
+    ).thenThrow(Halt('fixer', _reason, deferrable: true));
+  });
+
+  Future<void> defer({bool withPr = true}) {
+    if (withPr) {
+      u.store.update(
+        (s) => s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
+      );
+    }
+    return build().fixFinding('spec', _finding(), book, saves.add);
+  }
+
+  test('a deferrable Halt discards the attempt: ls-tree of packages, apps and '
+      'pubspec.lock, restore of those entries from HEAD, then clean of '
+      'packages and apps (A15)', () async {
+    await defer();
+
+    verifyInOrder([
+      () => git.out([
+        'ls-tree',
+        '--name-only',
+        'HEAD',
+        '--',
+        'packages',
+        'apps',
+        'pubspec.lock',
+      ]),
+      () => git.out([
+        'restore',
+        '--staged',
+        '--worktree',
+        '--source=HEAD',
+        '--',
+        'packages',
+      ]),
+      () => git.out(['clean', '-fd', '--', 'packages', 'apps']),
+    ]);
+  });
+
+  test("a deferral commits 'chore(topic): defer review finding S1' with the "
+      'title and the reason as body and phase review-defer, and records a '
+      'deferred row with the reason (A15)', () async {
+    await defer();
+
+    final v = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: captureAny(named: 'trailers'),
+        scope: any(named: 'scope'),
+        body: captureAny(named: 'body'),
+      ),
+    )..called(1);
+    expect(v.captured[0], 'chore(topic): defer review finding S1');
+    expect(v.captured[1], {
+      'Topic': 'topic',
+      'Chain': '01',
+      'Step': '',
+      'Phase': 'review-defer',
+      'Review': 'spec',
+      'Finding': 'S1',
+    });
+    expect(v.captured[2], 'off by one\n\n$_reason');
+    final rows = u.ledger.rows();
+    expect(rows, hasLength(1));
+    final row = rows.single as DeferredRow;
+    expect(row.stage, 'spec');
+    expect(row.id, 'S1');
+    expect(row.reason, _reason);
+  });
+
+  test('a deferral saves the finding deferred with the reason, ensures '
+      "agent:deferred, replies 'Not fixed by the agent' with the reason and "
+      'saves it replied (A15)', () async {
+    await defer();
+
+    verify(() => reporter.ensureLabel('agent:deferred')).called(1);
+    expect(github.replies, hasLength(1));
+    final (id, body) = github.replies.single;
+    expect(id, 'S1');
+    expect(body, contains('**Not fixed by the agent**'));
+    expect(body, contains(_reason));
+    expect(saves, hasLength(2));
+    final first = saves.first.findings.single;
+    expect(first.deferred, isTrue);
+    expect(first.deferReason, _reason);
+    expect(first.replied, isFalse);
+    final last = saves.last.findings.single;
+    expect(last.deferred, isTrue);
+    expect(last.deferReason, _reason);
+    expect(last.replied, isTrue);
+  });
+
+  test('replyDeferred logs a GateError from the reply and leaves the finding '
+      'unreplied and unsaved (A15)', () async {
+    github.failures['replyToFinding'] = 1;
+    github.failure = GateError('comment gone');
+    await defer();
+
+    expect(github.replies, isEmpty);
+    expect(u.log, contains('  (could not reply on finding S1: comment gone)'));
+    expect(book.state.findings.single.replied, isFalse);
+    expect(saves, hasLength(1));
+    expect(saves.single.findings.single.replied, isFalse);
+  });
+
+  test('replyDeferred rethrows an InfraFailure from the reply (A15)', () async {
+    github = _InfraGitHub();
+
+    await expectLater(defer(), throwsA(isA<InfraFailure>()));
+    expect(book.state.findings.single.replied, isFalse);
+    expect(saves, hasLength(1));
+  });
+
+  test('replyDeferred without a PR sends nothing (A15)', () async {
+    await defer(withPr: false);
+
+    expect(github.calls, isNot(contains('replyToFinding')));
+    expect(github.replies, isEmpty);
+    expect(book.state.findings.single.replied, isFalse);
+    expect(saves, hasLength(1));
+  });
+}

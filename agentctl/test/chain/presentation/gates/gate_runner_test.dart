@@ -1,395 +1,164 @@
-import 'dart:io';
-
-import 'package:agentctl/src/chain/presentation/chain_run.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
 import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
-import '../../../support/function_clock.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late FakeGates gates;
+  late MockRunSupport support;
+  late MockDependencies dependencies;
+  late GateRunner runner;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
+  const offline = {
+    'details': {
+      'test':
+          "SocketException: Failed host lookup: 'pub.dev' "
+          '(Temporary failure in name resolution)',
+    },
+  };
+
+  void setUpUnit({GateOverride? override}) {
+    u = RunUnit(gateOverride: override);
+    gates = FakeGates();
+    support = MockRunSupport();
+    dependencies = MockDependencies();
+    u.seed(u.step('01-01'));
+    u.files.write('/w/.dart_tool/package_config.json', '{}');
+    when(() => support.sleep(any(), key: any(named: 'key'))).thenAnswer(
+      (i) async => u.clock.advance(i.positionalArguments[0] as Duration),
     );
-  });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
+    when(() => support.requireProtected(any())).thenAnswer((_) async {});
+    when(() => dependencies.resolve(any())).thenAnswer((_) async {});
+    runner = GateRunner(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      ledger: u.ledger,
+      gates: gates,
+      status: u.status,
+      clock: u.clock,
+      support: support,
+      dependencies: dependencies,
+    );
+  }
+
+  setUpAll(() {
+    registerFallbackValue(Duration.zero);
   });
 
-  group('a gate that fails on pub.dev', () {
-    const offline = {
-      'details': {
-        'test':
-            "SocketException: Failed host lookup: 'pub.dev' "
-            '(Temporary failure in name resolution)',
-      },
-    };
+  setUp(setUpUnit);
 
-    test('runs again after resolving dependencies, without a fixer', () async {
-      final gates = FakeGates()
-        ..script['chain-gate'] = [false, true]
-        ..failure['chain-gate'] = offline;
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      final log = <String>[];
-      final code = await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-        log: log,
-      ).run();
-      expect(code, 0);
-      expect(
-        gates.calls.where((c) => c.startsWith('chain-gate ')),
-        hasLength(2),
+  group('a pub.dev failure', () {
+    test("a pub.dev host-lookup failure resolves dependencies, sleeps 30 seconds and runs the gate again; a second one throws 'the gate reached for pub.dev twice' (A14)", () async {
+      gates
+        ..script['red'] = [false, true]
+        ..failure['red'] = offline;
+      final g = await runner.runGate(['red'], key: '01-01/red');
+      expect(g.ok, isTrue);
+      expect(gates.calls, hasLength(2));
+      verify(() => dependencies.resolve('01-01/red')).called(1);
+      verify(() => support.sleep(const Duration(seconds: 30), key: '01-01/red'))
+          .called(1);
+
+      setUpUnit();
+      gates
+        ..script['red'] = [false, false]
+        ..failure['red'] = offline;
+      await expectLater(
+        runner.runGate(['red'], key: '01-01/red'),
+        throwsA(
+          isA<Halt>()
+              .having((h) => h.where, 'where', 'gate red')
+              .having(
+                (h) => h.reason,
+                'reason',
+                contains('the gate reached for pub.dev twice'),
+              ),
+        ),
       );
-      expect(runner.calls.where((s) => s.role == 'fixer'), isEmpty);
-      expect(log.join('\n'), contains('infrastructure'));
+      expect(gates.calls, hasLength(2));
     });
 
-    test('halts when it fails on pub.dev again, without a fixer', () async {
-      final gates = FakeGates()
-        ..script['chain-gate'] = [false, false]
-        ..failure['chain-gate'] = offline;
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      final code = await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-      expect(code, 1);
-      expect(runner.calls.where((s) => s.role == 'fixer'), isEmpty);
-    });
-
-    test('a test failure without pub.dev in it still gets the fixer', () async {
-      final gates = FakeGates()..script['chain-gate'] = [false];
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      final code = await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-      expect(code, 0);
-      expect(runner.calls.where((s) => s.role == 'fixer'), hasLength(1));
+    test('a failure without pub.dev is returned after one run, with no resolve and one failing gate row (A14)', () async {
+      gates.script['red'] = [false];
+      final g = await runner.runGate(['red'], key: '01-01/red');
+      expect(g.ok, isFalse);
+      expect(gates.calls, hasLength(1));
+      verifyNever(() => dependencies.resolve(any()));
+      verifyNever(() => support.sleep(any(), key: any(named: 'key')));
+      final rows = u.ledger.rows().whereType<GateRow>().toList();
+      expect(rows, hasLength(1));
+      expect(rows.single.ok, isFalse);
+      expect(rows.single.key, '01-01/red');
     });
   });
 
   group('the watchdog', () {
-    List<Map<String, Object?>> watchdogs() => [
-      for (final r in Ledger(paths.ledger('01')).read())
-        if (r['kind'] == 'watchdog') r,
-    ];
-
-    test(
-      'a gate that times out once is run again and the run goes on',
-      () async {
-        final gates = FakeGates()..timeouts['red'] = 1;
-        final code = await chainRun(
-          f,
-          paths,
-          runner: FakeRunner((spec) => defaultAgent(f, spec)),
-          gates: gates,
-          gh: FakeGitHub(),
-        ).run();
-        expect(code, 0);
-        expect(
-          gates.calls.where((c) => c == 'red topic 01-01'),
-          hasLength(2),
-          reason: 'once killed, once again',
-        );
-        expect(watchdogs().single, containsPair('limit', 'gate'));
-        expect(watchdogs().single, containsPair('key', '01-01/red'));
-      },
-    );
-
-    test('a gate that times out twice halts naming the gate', () async {
-      final gh = FakeGitHub();
-      final gates = FakeGates()..timeouts['red'] = 2;
-      final code = await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) => defaultAgent(f, spec)),
-        gates: gates,
-        gh: gh,
-      ).run();
-      expect(code, 1);
-      expect(gh.events, contains('labels [agent:halted]'));
-      expect(
-        gh.posted.join('\n'),
-        allOf(contains('gate red'), contains('timed out twice')),
-      );
-      expect(watchdogs(), hasLength(2));
-      expect(
-        (await chainCommits(f)).map((c) => c.phase),
-        isNot(contains('red')),
-      );
+    test('a gate that times out once is launched again and records one watchdog row for its key (A14)', () async {
+      gates.timeouts['red'] = 1;
+      final g = await runner.runGate(['red'], key: '01-01/red');
+      expect(g.ok, isTrue);
+      expect(gates.calls, hasLength(2));
+      final dogs = u.ledger.rows().whereType<GateWatchdogRow>().toList();
+      expect(dogs, hasLength(1));
+      expect(dogs.single.key, '01-01/red');
     });
 
-    test(
-      'a timed-out agent is followed by a fresh session, never a resume',
-      () async {
-        var stopped = false;
-        final slept = <Duration>[];
-        final runner = FakeRunner((spec) {
-          if (spec.role == 'test-writer' && !stopped) {
-            stopped = true;
-            return AgentOutcome(
-              sessionId: spec.sessionId,
-              isError: true,
-              subtype: 'timeout',
-              watchdog: 'idle',
-            );
-          }
-          return defaultAgent(f, spec);
-        });
-        final clock = FunctionClock(DateTime.now, (d) async => slept.add(d));
-        final run = chainRun(
-          f,
-          paths,
-          runner: runner,
-          gates: FakeGates(),
-          gh: FakeGitHub(),
-          clock: clock,
-        );
-        expect(await run.run(), 0);
-        final (first, second) = (runner.calls[0], runner.calls[1]);
-        expect(second.resume, isFalse);
-        expect(second.sessionId, isNot(first.sessionId));
-        expect(
-          second.prompt,
-          startsWith('An earlier session at this task was stopped'),
-        );
-        expect(second.prompt, contains(first.prompt));
-        expect(slept, isEmpty, reason: 'a hang is not an outage: no backoff');
-        expect(watchdogs().single, containsPair('limit', 'idle'));
-        expect(watchdogs().single, containsPair('role', 'test-writer'));
-        expect(InProgress.load(paths.inProgress), isNull);
-      },
-    );
-
-    test('an agent that times out again and again is given up on', () async {
-      final runner = FakeRunner(
-        (spec) => AgentOutcome(
-          sessionId: spec.sessionId,
-          isError: true,
-          subtype: 'timeout',
-          watchdog: 'max',
+    test("a gate that times out twice throws 'the gate timed out twice' at 'gate red' for step 01-01 after two watchdog rows (A14)", () async {
+      gates.timeouts['red'] = 2;
+      await expectLater(
+        runner.runGate(['red'], key: '01-01/red'),
+        throwsA(
+          isA<Halt>()
+              .having((h) => h.where, 'where', 'gate red')
+              .having((h) => h.reason, 'reason', 'the gate timed out twice')
+              .having((h) => h.step, 'step', '01-01'),
         ),
       );
-      final code = await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates()
-          ..script['red'] = List.filled(80, false, growable: true),
-        gh: FakeGitHub(),
-      ).run();
-      expect(code, 1);
-      expect(watchdogs(), isNotEmpty);
-      expect(runner.calls.every((s) => !s.resume), isTrue);
+      expect(u.ledger.rows().whereType<GateWatchdogRow>(), hasLength(2));
     });
   });
 
-  group('a one-shot gate override', () {
-    const reason = 'the gate misreads a correct fixture';
+  test('the first chain gate gets --no-cache and its row records packages_run and packages_cached; once a chain-gate row is on the ledger the next has none (A14)', () async {
+    gates.extra['chain-gate'] = {
+      'packages_run': 3,
+      'cached': ['a', 'b'],
+    };
+    await runner.runGate(['chain-gate', 'topic', '01'], key: 'chain');
+    await runner.runGate(['chain-gate', 'topic', '01'], key: 'chain');
+    expect(gates.calls, [
+      'chain-gate topic 01 --no-cache',
+      'chain-gate topic 01',
+    ]);
+    final rows = u.ledger.rows().whereType<GateRow>().toList();
+    expect(rows, hasLength(2));
+    expect(rows.first.packagesRun, 3);
+    expect(rows.first.packagesCached, 2);
+  });
 
-    FakeGates failing(String gate, [int times = 30]) =>
-        FakeGates()..script[gate] = List.filled(times, false, growable: true);
+  test("a pending override for the key replaces one gate run with a pass 'overridden: <reason>', records an override row, sets overrideReason and clears it; the next run of the key runs the gate (A14)", () async {
+    setUpUnit(override: GateOverride('01-01/red', 'flaky'));
+    gates.script['red'] = [false];
+    final g = await runner.runGate(['red'], key: '01-01/red');
+    expect(g.ok, isTrue);
+    expect(g.summary, 'overridden: flaky');
+    expect(gates.calls, isEmpty);
+    final rows = u.ledger.rows().whereType<OverrideRow>().toList();
+    expect(rows, hasLength(1));
+    expect(rows.single.key, '01-01/red');
+    expect(rows.single.reason, 'flaky');
+    expect(u.store.value.overrideReason, 'flaky');
+    expect(u.store.value.pendingOverride, isNull);
 
-    Future<int> halt(FakeGates gates, {FakeRunner? runner}) => chainRun(
-      f,
-      paths,
-      runner: runner ?? FakeRunner((spec) => defaultAgent(f, spec)),
-      gates: gates,
-      gh: FakeGitHub(),
-    ).run();
-
-    ChainRun overriding(
-      String key, {
-      FakeGates? gates,
-      FakeRunner? runner,
-      FakeGitHub? gh,
-      String why = reason,
-    }) => chainRun(
-      f,
-      paths,
-      runner: runner ?? FakeRunner((spec) => defaultAgent(f, spec)),
-      gates: gates ?? FakeGates(),
-      gh: gh ?? FakeGitHub(),
-      gateOverride: GateOverride(key, why),
-    );
-
-    Matcher gateError(Pattern text) => throwsA(
-      isA<GateError>().having((e) => e.message, 'message', contains(text)),
-    );
-
-    test('skips the halted unit\'s gate once and records it', () async {
-      expect(await halt(failing('red')), 1);
-      final gates = FakeGates()..script['green'] = [false, true];
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      final gh = FakeGitHub();
-      expect(
-        await overriding(
-          '01-01/red',
-          gates: gates,
-          runner: runner,
-          gh: gh,
-        ).run(),
-        0,
-      );
-      expect(gates.calls, isNot(contains('red topic 01-01')));
-      expect(gates.calls.first, 'green topic 01-01');
-      expect(
-        runner.calls.where((s) => s.env['AGENT_KEY'] == '01-01/red'),
-        isEmpty,
-        reason: 'the gate is replaced, not an agent attempt',
-      );
-      expect(
-        runner.calls.where((s) => s.env['AGENT_KEY'] == '01-01/green'),
-        hasLength(2),
-        reason: 'the next unit\'s gate runs normally and fails once',
-      );
-      final commits = await chainCommits(f);
-      expect(
-        {
-          for (final c in commits)
-            if (c.trailers.containsKey('Override'))
-              '${c.step}/${c.phase}': c.trailers['Override'],
-        },
-        {'01-01/red': reason},
-      );
-      final records = Ledger(paths.ledger('01')).read();
-      expect(records.where((r) => r['kind'] == 'override'), [
-        allOf(containsPair('key', '01-01/red'), containsPair('reason', reason)),
-      ]);
-      expect(
-        gh.events.where((e) => e.contains('agent:overridden')),
-        isNotEmpty,
-      );
-      expect(
-        gh.posted.last,
-        allOf(
-          contains('## Overrides'),
-          contains('01-01/red'),
-          contains(reason),
-        ),
-      );
-      expect(File(paths.halt('01')).existsSync(), isFalse);
-    });
-
-    test('a check halt is overridden at the check', () async {
-      expect(await halt(failing('check')), 1);
-      final gates = FakeGates();
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      expect(
-        await overriding('01-01/check', gates: gates, runner: runner).run(),
-        0,
-      );
-      expect(gates.calls, isNot(contains('check topic 01-01')));
-      expect(runner.calls.where((s) => s.role == 'fixer'), isEmpty);
-      final done = (await chainCommits(f))
-          .firstWhere((c) => c.step == '01-01' && c.phase == 'done');
-      expect(done.trailers['Override'], reason);
-    });
-
-    test('is an error without a halt for that unit', () async {
-      await expectLater(overriding('01-01/red').run(), gateError('no halt'));
-      expect(await halt(failing('red')), 1);
-      await expectLater(
-        overriding('01-02/red').run(),
-        gateError('01-01/red'),
-        reason: 'the halt is about another unit',
-      );
-    });
-
-    test('is an error without a reason', () async {
-      expect(await halt(failing('red')), 1);
-      await expectLater(
-        overriding('01-01/red', why: '  ').run(),
-        gateError('reason'),
-      );
-    });
-
-    test('is never allowed for the chain gate or a snap', () async {
-      expect(await halt(failing('red')), 1);
-      for (final key in ['chain-gate', '01-01/snap']) {
-        await expectLater(overriding(key).run(), gateError(key));
-      }
-    });
-
-    test('is not allowed over a halt that no gate verdict caused', () async {
-      f.write(
-        'packages/core/env/.env.dev',
-        'POSTHOG_API_KEY=phc_FAKE0000apikey00000\n',
-      );
-      final leaking = FakeRunner((spec) {
-        final r = defaultAgent(f, spec);
-        if (spec.role == 'test-writer') {
-          f.write(
-            'packages/demo/test/leak_test.dart',
-            "const k = 'phc_FAKE0000apikey00000';\n",
-          );
-        }
-        return r;
-      });
-      expect(await halt(FakeGates(), runner: leaking), 1);
-      await expectLater(
-        overriding('01-01/red').run(),
-        gateError('gate verdict'),
-      );
-    });
-
-    test('is not allowed over a scope halt', () async {
-      final gates = FakeGates()
-        ..script['check'] = [false]
-        ..failure['check'] = {
-          'missing_cases': <String>[],
-          'outside_packages': ['A apps/smriti/lib/x.dart'],
-          'forbidden': <String>[],
-          'undeclared_images': <String>[],
-          'test_drift': <String>[],
-        };
-      expect(await halt(gates), 1);
-      await expectLater(
-        overriding('01-01/check').run(),
-        gateError('gate verdict'),
-      );
-    });
-
-    test('does not stop at a halt that a re-run would repeat', () async {
-      expect(await halt(failing('red')), 1);
-      final log = <String>[];
-      final code = await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) => defaultAgent(f, spec)),
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        log: log,
-        gateOverride: GateOverride('01-01/red', reason),
-      ).run();
-      expect(code, 0);
-      expect(log.join('\n'), isNot(contains('nothing changed')));
-    });
+    final next = await runner.runGate(['red'], key: '01-01/red');
+    expect(next.ok, isFalse);
+    expect(gates.calls, ['red']);
   });
 }

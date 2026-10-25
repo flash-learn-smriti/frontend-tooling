@@ -1,125 +1,113 @@
-import 'dart:io';
-
-import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/workspace.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:fpdart/fpdart.dart' show Either, Unit;
+import 'package:agentctl/src/chain/presentation/phases/snap_phase.dart';
+import 'package:agentctl/src/orchestrator/gate_runner.dart';
+import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
-import '../../../support/function_clock.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late MockRunSupport support;
+  late MockCommitter committer;
+  late MockGateRunner gateRunner;
+  late SnapPhase phase;
+  late Step step;
+  late List<List<String>> gates;
+  late List<String> subjects;
+  late List<Map<String, String>> trailers;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
+  setUpAll(() {
+    registerFallbackValue(CommitScope(allowed: (_) => true));
+  });
+
+  void build({required GateOutcome outcome}) {
+    u = RunUnit();
+    final text = stepFile(
+      id: '01-01',
+      extra: 'goldens: [packages/demo/test/goldens/a_golden_test.dart]\n',
+    );
+    step = Step.parse(u.step('01-01').path, text);
+    u.seed(step, text);
+    support = MockRunSupport();
+    committer = MockCommitter();
+    gateRunner = MockGateRunner();
+    gates = [];
+    subjects = [];
+    trailers = [];
+    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+        .thenAnswer((i) async {
+          gates.add(i.positionalArguments.first as List<String>);
+          return outcome;
+        });
+    when(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).thenAnswer((i) async {
+      subjects.add(i.namedArguments[#subject] as String);
+      trailers.add(i.namedArguments[#trailers] as Map<String, String>);
+      return 'abcdef123456';
+    });
+    phase = SnapPhase(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      support: support,
+      committer: committer,
+      gateRunner: gateRunner,
+    );
+  }
+
+  test('appliesTo is true only for a step with goldens:, isDone once a snap commit exists, and the order is 30 (A13)', () {
+    build(outcome: GateOutcome(0, {}, ''));
+
+    expect(phase.order, 30);
+    expect(phase.appliesTo(step), isTrue);
+    expect(phase.appliesTo(u.step('01-02')), isFalse);
+    expect(phase.isDone(step), isFalse);
+    u.commit('abcdef123456', '01-01', 'snap');
+    expect(phase.isDone(step), isTrue);
+    expect(phase.isDone(u.step('01-02')), isFalse);
+  });
+
+  test("a passing snap marks the gate phase 01-01/snap, runs the snap gate and commits 'test(demo): 01-01 goldens' with phase snap (A13)", () async {
+    build(outcome: GateOutcome(0, {}, ''));
+    await phase.run(step);
+
+    verify(() => support.markGatePhase('01-01/snap')).called(1);
+    expect(gates, [
+      ['snap', 'topic', '01-01'],
+    ]);
+    expect(subjects, ['test(demo): 01-01 goldens']);
+    expect(trailers.single, containsPair('Phase', 'snap'));
+    expect(trailers.single, containsPair('Step', '01-01'));
+  });
+
+  test("a failing snap throws a non-overridable Halt at '01-01 snap' carrying the summary and commits nothing (A13)", () async {
+    build(outcome: GateOutcome(1, {'summary': 'goldens unstable'}, ''));
+
+    await expectLater(
+      phase.run(step),
+      throwsA(
+        isA<Halt>()
+            .having((h) => h.where, 'where', '01-01 snap')
+            .having((h) => h.reason, 'reason', 'goldens unstable')
+            .having((h) => h.step, 'step', '01-01')
+            .having((h) => h.overridable, 'overridable', isFalse),
+      ),
+    );
+    verifyNever(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
     );
   });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
-  });
-
-  group('a step that declares goldens', () {
-    setUp(() async {
-      f.write(
-        'docs/specs/topic/chains/01-first/01-01-a.md',
-        stepFile(
-          id: '01-01',
-          extra:
-              'goldens: [packages/demo/test/goldens/tile_golden_test.dart]\n',
-        ),
-      );
-      await f.git(['commit', '-qam', 'goldens']);
-      await f.git(['push', '-q', 'origin', 'feat-topic']);
-    });
-
-    test('gets a snap commit between green and polish', () async {
-      final gates = FakeGates();
-      final code = await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) => defaultAgent(f, spec)),
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-      expect(code, 0);
-      final phases = [
-        for (final c in await chainCommits(f))
-          if (c.step == '01-01') c.phase,
-      ];
-      expect(phases, ['red', 'green', 'snap', 'polish', 'done']);
-      expect(gates.calls, contains('snap topic 01-01'));
-      expect(gates.calls, isNot(contains('snap topic 01-02')));
-      expect(gates.calls, contains('bench topic'));
-    });
-
-    test('halts when a golden image changes outside snap', () async {
-      final gh = FakeGitHub();
-      final code = await chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) {
-          if (spec.role == 'implementer') {
-            f.write('packages/demo/test/goldens/linux/tile.png', 'forced');
-          }
-          return defaultAgent(f, spec);
-        }),
-        gates: FakeGates(),
-        gh: gh,
-      ).run();
-      expect(code, 1);
-      expect(gh.events, contains('labels [agent:halted]'));
-      expect(
-        (await chainCommits(f)).map((c) => c.phase),
-        isNot(contains('green')),
-      );
-    });
-
-    test('the in-progress and halt records go through ws.files', () async {
-      final spy = _SpyFileStore();
-      final ws = Workspace(f.dir.path, f.ws.shell, files: spy);
-      final clock = FunctionClock(DateTime.now, (_) async {});
-      final run = chainRun(
-        f,
-        paths,
-        runner: FakeRunner((spec) {
-          if (spec.role == 'implementer') {
-            f.write('packages/demo/test/goldens/linux/tile.png', 'forced');
-          }
-          return defaultAgent(f, spec);
-        }),
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        ws: ws,
-        clock: clock,
-      );
-      expect(await run.run(), 1);
-      expect(spy.writes, contains(paths.inProgress));
-      expect(spy.writes, contains(paths.halt('01')));
-    });
-  });
-}
-
-/// Records the paths written through [writeAtomic].
-class _SpyFileStore extends IoFileStore {
-  _SpyFileStore();
-
-  final writes = <String>[];
-
-  @override
-  Either<Failure, Unit> writeAtomic(String path, String text) {
-    writes.add(path);
-    return super.writeAtomic(path, text);
-  }
 }

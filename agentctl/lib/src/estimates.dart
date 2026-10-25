@@ -9,7 +9,7 @@ import 'core/failure_bridge.dart';
 import 'orchestrator/repo.dart';
 import 'orchestrator/trailers.dart';
 import 'result.dart';
-import 'spec.dart' show specsRoot;
+import 'spec.dart' show frontmatterNumber, specsRoot;
 import 'workspace.dart';
 
 class Actuals {
@@ -37,17 +37,6 @@ Actuals actualsFor({
     days: days,
     stepsPerDay: _tenth(plannedSteps / (days == 0 ? 0.1 : days)),
   );
-}
-
-/// A number from requirements.md's leading frontmatter; null when absent.
-double? frontmatterNumber(String doc, String key) {
-  final front = RegExp(r'^---\r?\n.*?\r?\n---', dotAll: true).firstMatch(doc);
-  if (front == null) return null;
-  final m = RegExp(
-    '^${RegExp.escape(key)}:[ \\t]*([0-9.]+)[ \\t]*\$',
-    multiLine: true,
-  ).firstMatch(front[0]!);
-  return m == null ? null : double.tryParse(m[1]!);
 }
 
 String driftReport({

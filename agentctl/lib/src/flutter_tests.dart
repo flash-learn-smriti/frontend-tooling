@@ -293,8 +293,6 @@ Future<TestRun> _packageTest(
   bool coverage = false,
 }) async {
   final flutter = usesFlutter(ws, packageDir);
-  // ponytail: no coverage for a package without the Flutter SDK, so a pure-Dart
-  // package under `packages/` loses diff coverage until `agentctl_test_pyramid`.
   final r = await ws.runWithEnv(
     flutter ? 'flutter' : 'dart',
     [
@@ -303,7 +301,8 @@ Future<TestRun> _packageTest(
       '--reporter',
       'json',
       if (timeout != null) ...['--timeout', timeout],
-      if (coverage && flutter) '--coverage',
+      if (coverage)
+        flutter ? '--coverage' : '--coverage-path=coverage/lcov.info',
       ...files,
     ],
     cwd: packageDir,

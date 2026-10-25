@@ -1,5 +1,9 @@
+import 'dart:io';
+
+import 'package:agentctl/src/gate_cache.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
+import 'package:agentctl/src/result.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -142,13 +146,141 @@ void main() {
       expect(g.shell.analyzed, ['tool/agentctl']);
       expect(g.shell.dartTests.map((c) => c.package), ['tool/agentctl']);
       final call = g.shell.dartTests.single;
-      expect(call.args, ['test', '--reporter', 'json']);
+      expect(call.args, [
+        'test',
+        '--reporter',
+        'json',
+        '--coverage-path=coverage/lcov.info',
+      ]);
       expect(call.env, {'CI': 'false'});
       expect(r.data['packages_run'], 5);
       expect(
         g.shell.others.where((c) => c.$1 == 'dart' && c.$2.first == 'analyze'),
         isEmpty,
       );
+    });
+
+    String lcovHit(int hit) {
+      final lines = [
+        for (var i = 1; i <= 1000; i++) 'DA:$i,${i <= hit ? 1 : 0}',
+      ];
+      return 'SF:lib/a.dart\n${lines.join('\n')}\nend_of_record\n';
+    }
+
+    Future<GateResult> agentctlGate(int hit, {double? floor}) {
+      g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
+      g.shell.lcov['tool/agentctl'] = lcovHit(hit);
+      return workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        coverageFloor: floor,
+      );
+    }
+
+    Map<Object?, Object?> checksOf(GateResult r) =>
+        r.data['checks'] as Map<Object?, Object?>;
+
+    test('the agentctl suite runs with --coverage-path and the green summary '
+        'ends with its coverage and the floor (A5)', () async {
+      final r = await agentctlGate(883, floor: 88.7);
+
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(
+        g.shell.dartTests.single.args,
+        contains('--coverage-path=coverage/lcov.info'),
+      );
+      expect(r.summary, endsWith('agentctl coverage 88.3% (floor 88.7%)'));
+      expect(
+        r.data['agentctl_coverage'],
+        '88.3% (883/1000 lines), floor 88.7%',
+      );
+    });
+
+    test('coverage at the floor minus 0.5 passes and below it fails '
+        'agentctl_coverage, naming hit, executable and floor (A5)', () async {
+      final r = await agentctlGate(882, floor: 88.7);
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(checksOf(r)['agentctl_coverage'], isTrue);
+
+      final low = await agentctlGate(881, floor: 88.7);
+      expect(low.ok, isFalse);
+      expect(low.summary, 'failed: agentctl_coverage');
+      expect(
+        low.data['agentctl_coverage'],
+        '88.1% (881/1000 lines), floor 88.7%',
+      );
+    });
+
+    test('without a floor the agentctl coverage is reported and never fails '
+        'the gate (A6)', () async {
+      final r = await agentctlGate(500);
+
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(r.summary, endsWith('agentctl coverage 50.0%'));
+      expect(r.data['agentctl_coverage'], '50.0% (500/1000 lines)');
+      expect(checksOf(r).containsKey('agentctl_coverage'), isFalse);
+    });
+
+    test('a cached agentctl pass reports the coverage it stored, and one '
+        'without a stored lcov runs the suite again (A7)', () async {
+      final cacheDir = Directory.systemTemp.createTempSync('gate_cache_');
+      addTearDown(() => cacheDir.deleteSync(recursive: true));
+      g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
+      g.shell.lcov['tool/agentctl'] = lcovHit(883);
+      Future<GateResult> gate() => workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: GateCache(cacheDir.path, '01', files: g.ws.files),
+        coverageFloor: 88.7,
+      );
+
+      await gate();
+      expect(g.shell.dartTests, hasLength(1));
+      final second = await gate();
+      expect(g.shell.dartTests, hasLength(1));
+      expect(second.data['cached'], contains('tool/agentctl'));
+      expect(second.summary, endsWith('agentctl coverage 88.3% (floor 88.7%)'));
+
+      final stored = cacheDir
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('tool_agentctl.lcov'));
+      expect(stored, hasLength(1));
+      stored.single.deleteSync();
+      await gate();
+      expect(g.shell.dartTests, hasLength(2));
+    });
+
+    test('a red agentctl suite is judged on its tests, with no '
+        'agentctl_coverage check (A5)', () async {
+      g.shell.failing['tool/agentctl'] = ['agentctl adds'];
+      final r = await agentctlGate(883, floor: 88.7);
+
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('test'));
+      expect(checksOf(r).containsKey('agentctl_coverage'), isFalse);
+      expect(r.data.containsKey('agentctl_coverage'), isFalse);
+    });
+
+    test('a chain that did not change tool/agentctl reports no agentctl '
+        'coverage (A7)', () async {
+      g.write('packages/demo/lib/demo.dart', _demo);
+      g.shell.lcov['packages/demo'] = _demoLcov;
+
+      final r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        coverageFloor: 88.7,
+      );
+
+      expect(r.data.containsKey('agentctl_coverage'), isFalse);
+      expect(r.summary, isNot(contains('agentctl coverage')));
     });
 
     test('the chain gate skips tool/agentctl when the chain did not change '

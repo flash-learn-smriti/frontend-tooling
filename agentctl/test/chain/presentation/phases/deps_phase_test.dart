@@ -1,189 +1,181 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/workspace.dart';
-import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart';
+import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/shell.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
-import '../../../support/fake_runner.dart';
-import '../../../support/recording_shell.dart';
-
-const _plan3 =
-    '---\nformat: 3\n---\n'
-    '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n\n'
-    '## Versions\n\n| Package | From | To | Step |\n| --- | --- | --- | --- |\n'
-    '| demo | 0.1.0 | 0.2.0 | 01-01 |\n';
+import '../../../support/mocks.dart';
+import '../../../support/plan_builders.dart';
+import '../../../support/run_unit.dart';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
-  late RecordingShell shell;
-  late FakeGates gates;
+  late RunUnit u;
+  late MockCommitter committer;
+  late MockDependencies dependencies;
+  late Step declaring;
+  late List<String> events;
+  late bool pubAddFails;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
-    );
-    shell = RecordingShell(
-      passThrough: (exe, args) => !(args.isNotEmpty && args.first == 'pub'),
-    );
-    gates = FakeGates();
-  });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
+  setUpAll(() {
+    registerFallbackValue(CommitScope(allowed: (_) => true));
   });
 
-  Future<void> declareDeps() async {
-    f.write('docs/specs/topic/plan.md', _plan3);
-    f.write(
-      'packages/demo/pubspec.yaml',
-      'name: demo\nversion: 0.1.0\ndependencies:\n  equatable: ^2.0.0\n'
-          '$flutterPackageDeps',
+  Step demoStep() => Step.parse(
+    'docs/specs/topic/chains/01-first/01-01-first.md',
+    stepFile2(
+      fields: {
+        'version': '0.2.0',
+        'deps': '{add: ["collection:^1.19.0"], remove: [equatable]}',
+      },
+    ),
+  );
+
+  setUp(() {
+    declaring = demoStep();
+    u = RunUnit(
+      plan: planOf([
+        [declaring],
+      ]),
     );
-    f.write(
-      'docs/specs/topic/chains/01-first/01-01-a.md',
-      stepFile(
-        id: '01-01',
-        extra:
-            'version: 0.2.0\n'
-            'deps: {add: ["collection:^1.19.0"], remove: [equatable]}\n',
+    u.files
+      ..write(
+        '/w/packages/demo/pubspec.yaml',
+        'name: demo\nversion: 0.1.0\ndependencies:\n  equatable: ^2.0.0\n',
+      )
+      ..write('/w/pubspec.lock', '# lock\n');
+    events = [];
+    pubAddFails = false;
+    u.shell.onCall((e, a) => a.first == 'pub', (a) {
+      events.add('pub ${a.skip(1).join(' ')}');
+      return pubAddFails && a[1] == 'add'
+          ? const ProcResult(1, '', 'version solving failed')
+          : const ProcResult(0, '', '');
+    });
+    committer = MockCommitter();
+    dependencies = MockDependencies();
+    when(() => dependencies.resolve(any())).thenAnswer((_) async {
+      events.add('resolve');
+    });
+    when(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).thenAnswer((_) async {
+      events.add('commit');
+      return 'abcdef123456';
+    });
+  });
+
+  DepsPhase phase() => DepsPhase(
+    ctx: u.ctx,
+    store: u.store,
+    ws: u.ws,
+    committer: committer,
+    dependencies: dependencies,
+    infra: InfraRetry(clock: u.clock),
+  );
+
+  test("a step with deps: and version: runs pub remove then pub add in packages/demo, rewrites version: 0.2.0 and commits 'build(demo): 01-01 deps and version' with phase deps (A13)", () async {
+    await phase().run(declaring);
+
+    expect(
+      [for (final (exe, args) in u.shell.calls) '$exe ${args.join(' ')}'],
+      ['dart pub remove equatable', 'dart pub add collection:^1.19.0'],
+    );
+    expect(u.shell.cwds, ['/w/packages/demo', '/w/packages/demo']);
+    expect(u.ws.read('packages/demo/pubspec.yaml'), contains('version: 0.2.0'));
+    final call = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: captureAny(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    )..called(1);
+    expect(call.captured[0], 'build(demo): 01-01 deps and version');
+    expect(call.captured[1], {
+      'Topic': 'topic',
+      'Chain': '01',
+      'Step': '01-01',
+      'Phase': 'deps',
+      'Review': '',
+      'Finding': '',
+    });
+  });
+
+  test('dependencies are resolved after pub add and before the commit, whose scope allows only pubspec.lock and packages/demo/pubspec.yaml (A13)', () async {
+    await phase().run(declaring);
+
+    expect(events, [
+      'pub remove equatable',
+      'pub add collection:^1.19.0',
+      'resolve',
+      'commit',
+    ]);
+    verify(() => dependencies.resolve('01-01 deps')).called(1);
+    final scope =
+        verify(
+              () => committer.commitPhase(
+                subject: any(named: 'subject'),
+                trailers: any(named: 'trailers'),
+                scope: captureAny(named: 'scope'),
+              ),
+            ).captured.single
+            as CommitScope;
+    expect(scope.allowed('pubspec.lock'), isTrue);
+    expect(scope.allowed('packages/demo/pubspec.yaml'), isTrue);
+    expect(scope.allowed('packages/demo/lib/demo.dart'), isFalse);
+    expect(scope.allowed('packages/other/pubspec.yaml'), isFalse);
+  });
+
+  test('appliesTo is true only for a step that declares deps: or version:, and isDone only once a deps commit of the step is in the chain (A13)', () {
+    final versionOnly = planStep(1, 2, 'demo', version: '0.3.0');
+    final depsOnly = planStep(1, 3, 'demo', add: ['collection:^1.19.0']);
+    final neither = planStep(1, 4, 'demo');
+
+    expect(phase().appliesTo(declaring), isTrue);
+    expect(phase().appliesTo(versionOnly), isTrue);
+    expect(phase().appliesTo(depsOnly), isTrue);
+    expect(phase().appliesTo(neither), isFalse);
+
+    expect(phase().isDone(declaring), isFalse);
+    u.commit('aaaaaaaa1', '01-01', 'red');
+    u.commit('bbbbbbbb2', '01-02', 'deps');
+    u.commit('cccccccc3', '01-01', 'deps', chain: '02');
+    expect(phase().isDone(declaring), isFalse);
+    u.commit('dddddddd4', '01-01', 'deps');
+    expect(phase().isDone(declaring), isTrue);
+  });
+
+  test("a failing pub add throws a non-overridable Halt at '01-01 deps' carrying pub's output, with no resolve and no commit (A13)", () async {
+    pubAddFails = true;
+
+    await expectLater(
+      phase().run(declaring),
+      throwsA(
+        isA<Halt>()
+            .having((h) => h.where, 'where', '01-01 deps')
+            .having((h) => h.overridable, 'overridable', isFalse)
+            .having((h) => h.step, 'step', '01-01')
+            .having(
+              (h) => h.details,
+              'details',
+              contains('version solving failed'),
+            ),
       ),
     );
-    await f.git(['commit', '-qam', 'declare deps']);
-    await f.git(['push', '-q', 'origin', 'feat-topic']);
-  }
 
-  Future<int> run({Future<void> Function()? resolve}) => chainRun(
-    f,
-    paths,
-    runner: FakeRunner((spec) => defaultAgent(f, spec)),
-    gates: gates,
-    gh: FakeGitHub(),
-    ws: Workspace(f.dir.path, shell),
-    resolveDependencies: resolve,
-  ).run();
-
-  Future<List<String?>> phasesOf(String step) async => [
-    for (final c in await chainCommits(f))
-      if (c.step == step) c.phase,
-  ];
-
-  bool isPubAdd(String exe, List<String> args) =>
-      args.length > 1 && args[0] == 'pub' && args[1] == 'add';
-
-  test("commits the step's deps and version as Agent-Phase deps before red (A1, A3)", () async {
-    await declareDeps();
-    shell.onCall(isPubAdd, (_) {
-      f.write('pubspec.lock', '# resolved\n');
-      return const ProcResult(0, '', '');
-    });
-    expect(await run(), 0);
-    expect(await phasesOf('01-01'), ['deps', 'red', 'green', 'polish', 'done']);
-    final deps = (await chainCommits(f)).firstWhere((c) => c.phase == 'deps');
-    final changed = (await f.git([
-      'show',
-      '--name-only',
-      '--format=',
-      deps.sha,
-    ])).trim().split('\n')..sort();
-    expect(changed, ['packages/demo/pubspec.yaml', 'pubspec.lock']);
-    expect([
-      for (final c in shell.calls) c.$2.take(2).join(' '),
-    ], containsAllInOrder(['pub remove', 'pub add']));
-    expect(
-      await f.git(['show', '${deps.sha}:packages/demo/pubspec.yaml']),
-      contains('version: 0.2.0'),
+    verifyNever(() => dependencies.resolve(any()));
+    verifyNever(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
     );
   });
-
-  test(
-    'resolves dependencies after applying them and before the commit (A1)',
-    () async {
-      await declareDeps();
-      final events = <String>[];
-      shell.onCall(isPubAdd, (_) {
-        events.add('pub add');
-        return const ProcResult(0, '', '');
-      });
-      final depsCommitsAtResolve = <int>[];
-      expect(
-        await run(
-          resolve: () async {
-            events.add('resolve');
-            depsCommitsAtResolve.add(
-              (await chainCommits(f)).where((c) => c.phase == 'deps').length,
-            );
-          },
-        ),
-        0,
-      );
-      // Preflight resolves first; the deps phase resolves right after pub add.
-      final afterAdd = events.indexOf('pub add') + 1;
-      expect(events.skip(afterAdd).first, 'resolve');
-      expect(depsCommitsAtResolve[afterAdd - 1], 0);
-    },
-  );
-
-  test('a step with neither key gets no deps commit (A4)', () async {
-    expect(await run(), 0);
-    expect(await phasesOf('01-01'), ['red', 'green', 'polish', 'done']);
-    expect(shell.calls.where((c) => c.$2.first == 'pub'), isEmpty);
-  });
-
-  test('a failing pub add halts the step at deps with pub\'s output, no red and no override (A6)', () async {
-    await declareDeps();
-    shell.on(isPubAdd, const ProcResult(1, '', 'version solving failed'));
-    final gh = FakeGitHub();
-    final code = await chainRun(
-      f,
-      paths,
-      runner: FakeRunner((spec) => defaultAgent(f, spec)),
-      gates: gates,
-      gh: gh,
-      ws: Workspace(f.dir.path, shell),
-    ).run();
-    expect(code, 1);
-    expect(gh.events, contains('labels [agent:halted]'));
-    expect(await phasesOf('01-01'), isNot(contains('red')));
-    final halt = jsonDecode(
-      File(paths.halt('01')).readAsStringSync(),
-    ) as Map<String, Object?>;
-    expect(halt['overridable'], isFalse);
-    expect(jsonEncode(halt), contains('version solving failed'));
-  });
-
-  test(
-    'a step whose deps commit exists runs no pub on a resumed run (A5)',
-    () async {
-      await declareDeps();
-      await f.git(['switch', '-q', '-c', 'feat-topic--01']);
-      await f.git([
-        'commit',
-        '-q',
-        '--allow-empty',
-        '-m',
-        'build: 01-01 deps and version',
-        '-m',
-        'Agent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\n'
-            'Agent-Phase: deps',
-      ]);
-      expect(await run(), 0);
-      expect(shell.calls.where((c) => c.$2.first == 'pub'), isEmpty);
-      expect(await phasesOf('01-01'), [
-        'deps',
-        'red',
-        'green',
-        'polish',
-        'done',
-      ]);
-    },
-  );
 }

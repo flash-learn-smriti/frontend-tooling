@@ -141,4 +141,4 @@ flowchart LR
 | Goldens and benchmarks | `snap.dart`, `bench.dart` in `tool/agentctl/lib/src/commands/`; helpers in `packages/test_support`; reference goldens in `packages/design/test/goldens/`; `just goldens`, `just bench`, `just bench-baseline` |
 | GitHub | `github.dart` (`gh` CLI) |
 | Docs vault check | `docs_check.dart` in `tool/agentctl/lib/src/commands/`; `just docs-check`; also run by the chain gate |
-| Tests | `tool/agentctl/test/` — `just agentctl-test`; the orchestrator runs end to end against fake agents, gates and GitHub |
+| Tests | `tool/agentctl/test/` — `just agentctl-test`; unit tests per collaborator plus five end-to-end smoke flows against fake agents, gates and GitHub |

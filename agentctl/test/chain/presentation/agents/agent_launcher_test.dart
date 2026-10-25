@@ -1,407 +1,145 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:agentctl/src/config.dart' show Budgets;
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/roles.dart' show ladder;
+import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
-import '../../../_fixture.dart';
-import '../../../support/chain_run_harness.dart';
-import '../../../support/fake_github.dart';
 import '../../../support/fake_runner.dart';
+import '../../../support/launcher_harness.dart';
+import '../../../support/run_unit.dart';
+
+const _basePrompt = 'BASE PROMPT';
 
 void main() {
-  late Fixture f;
-  late Directory origin;
-  late StatePaths paths;
+  late RunUnit u;
+  late FakeRunner runner;
 
-  setUp(() async {
-    (f, origin) = await chainFixture();
-    paths = StatePaths(
-      Directory.systemTemp.createTempSync('agentctl_state_').path,
+  setUpAll(() => registerFallbackValue(Duration.zero));
+
+  AgentLauncher launcher({Budgets budgets = const Budgets()}) {
+    u = RunUnit(budgets: budgets);
+    final h = LauncherHarness(
+      u,
+      doneOutcome,
+      readAgentctl: (name) =>
+          name == basePromptFile ? _basePrompt : 'PROMPT OF $name',
     );
-  });
-  tearDown(() {
-    f.dispose();
-    origin.deleteSync(recursive: true);
-    Directory(paths.dir).deleteSync(recursive: true);
-  });
+    runner = h.runner;
+    return h.launcher;
+  }
 
-  group('the context floor', () {
-    List<String> inlinedOf(AgentSpec spec) =>
-        File(spec.env['AGENT_INLINED_FILE']!).readAsLinesSync();
-
-    test('every launch has an inlined list beside its brief', () async {
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-      ).run();
-      expect(runner.calls, isNotEmpty);
-      for (final spec in runner.calls) {
-        final file = spec.env['AGENT_INLINED_FILE'];
-        expect(file, isNotNull, reason: spec.env['AGENT_KEY']);
-        expect(
-          File(file!).existsSync(),
-          isTrue,
-          reason: '${spec.role} ${spec.env['AGENT_KEY']}',
-        );
-        expect(
-          file,
-          '${paths.brief(spec.sessionId).replaceAll('.md', '')}.inlined',
-        );
-      }
-    });
-
-    test('the implementer\'s list names the step file and its tests; the '
-        'test-writer\'s no test', () async {
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-      ).run();
-      final stepFile = f.ws.abs('docs/specs/topic/chains/01-first/01-01-a.md');
-      final testFile = f.ws.abs('packages/demo/test/answer_01_01_test.dart');
-      final writer = runner.calls.firstWhere(
-        (s) => s.env['AGENT_KEY'] == '01-01/red',
-      );
-      final implementer = runner.calls.firstWhere(
-        (s) => s.env['AGENT_KEY'] == '01-01/green',
-      );
-      expect(inlinedOf(writer), [stepFile]);
-      expect(inlinedOf(implementer), containsAll([stepFile, testFile]));
-    });
-
-    test('no brief names its rung', () async {
-      final gates = FakeGates()..script['green'] = [false];
-      final runner = FakeRunner((spec) => defaultAgent(f, spec));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-      for (final spec in runner.calls) {
-        expect(spec.prompt, isNot(contains('of 5')), reason: spec.role);
-        expect(
-          spec.prompt,
-          isNot(matches(RegExp(r'Rung \d'))),
-          reason: spec.role,
-        );
-      }
-    });
-
-    test('a diff cut at the cap names the files that were cut off', () async {
-      final gates = FakeGates()..script['green'] = [false];
-      final runner = FakeRunner((spec) {
-        final out = defaultAgent(f, spec);
-        if (spec.env['AGENT_KEY'] == '01-01/green') {
-          final file = f.ws.read('packages/demo/lib/demo.dart');
-          f.write(
-            'packages/demo/lib/demo.dart',
-            '$file${'// padding\n' * 1500}',
-          );
-        }
-        return out;
-      });
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run();
-      final retry = runner.calls
-          .where((s) => s.env['AGENT_KEY'] == '01-01/green')
-          .toList()[1];
-      expect(retry.prompt, contains('cut at 12000 characters'));
-      expect(
-        retry.prompt,
-        contains('Not shown:\n- `packages/demo/lib/demo.dart`'),
-      );
-    });
-  });
-  test('a crash mid-agent resumes the same session on the next run', () async {
-    var crashed = false;
-    final runner = FakeRunner((spec) {
-      if (spec.role == 'implementer' && !crashed) {
-        crashed = true;
-        f.write(
-          'packages/demo/lib/demo.dart',
-          'int answer() => 42; // half done\n',
-        );
-        throw const ProcessException('claude', [], 'killed');
-      }
-      return defaultAgent(f, spec);
-    });
-    final gates = FakeGates();
-    expect(
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: gates,
-        gh: FakeGitHub(),
-      ).run(),
-      3,
-      reason: 'an orchestrator crash is an infrastructure halt',
-    );
-    final record = InProgress.load(paths.inProgress)!;
-    expect(record.key, '01-01/green');
-
-    final code = await chainRun(
-      f,
-      paths,
-      runner: runner,
-      gates: gates,
-      gh: FakeGitHub(),
-    ).run();
-    expect(code, 0);
-    final resumed = runner.calls.firstWhere((s) => s.resume);
-    expect(resumed.sessionId, record.session);
-    expect(resumed.role, 'implementer');
-    final phases = [
-      for (final c in await chainCommits(f)) '${c.step ?? '-'}/${c.phase}',
-    ];
-    expect(
-      phases.where((x) => x == '01-01/red'),
-      hasLength(1),
-      reason: 'red is not redone',
-    );
-  });
-  test(
-    'a usage limit sleeps until the reset, then starts a fresh session',
-    () async {
-      var limited = false;
-      final slept = <Duration>[];
-      final runner = FakeRunner((spec) {
-        if (spec.role == 'test-writer' && !limited) {
-          limited = true;
-          return AgentOutcome(
-            sessionId: spec.sessionId,
-            isError: true,
-            subtype: 'error_during_execution',
-            text: "You've hit your session limit",
-            rateLimitedUntil: DateTime.now().add(const Duration(minutes: 30)),
-          );
-        }
-        return defaultAgent(f, spec);
-      });
-      final run = chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        sleep: (d) async => slept.add(d),
-      );
-      expect(await run.run(), 0);
-      expect(slept.single.inMinutes, greaterThanOrEqualTo(30));
-      expect(runner.calls[1].resume, isFalse);
-      expect(runner.calls[1].sessionId, isNot(runner.calls[0].sessionId));
-      expect(runner.calls[1].prompt, contains('usage limit'));
-      expect(runner.calls[1].prompt, contains(runner.calls[0].prompt));
-    },
+  AgentSpec specOf(AgentLauncher l, Role role, [Rung? rung]) => l.spec(
+    role,
+    rung ?? u.ctx.ladderConfig.rungs.first,
+    '01-01/green',
+    'green',
+    '01-01',
+    'sess-1',
+    'demo',
+    'the prompt',
   );
-  test(
-    'a successful agent that mentions a usage limit does not sleep',
-    () async {
-      final slept = <Duration>[];
-      final runner = FakeRunner((spec) {
-        final o = defaultAgent(f, spec);
-        return spec.role == 'test-writer'
-            ? o.copyWith(text: 'reviewed: a usage limit sleeps until the reset')
-            : o;
-      });
-      final run = chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        sleep: (d) async => slept.add(d),
-      );
-      expect(await run.run(), 0);
-      expect(slept, isEmpty);
-    },
-  );
-  group('resuming only while the cache is warm', () {
-    final t0 = DateTime.utc(2026, 10, 4, 12);
 
-    void age(Duration d) {
-      final j = jsonDecode(
-        File(paths.inProgress).readAsStringSync(),
-      ) as Map<String, Object?>;
-      j['savedAt'] = t0.subtract(d).toIso8601String();
-      File(paths.inProgress).writeAsStringSync(jsonEncode(j));
-    }
-
-    Future<InProgress> crashAt(FakeRunner runner) async {
-      expect(
-        await chainRun(
-          f,
-          paths,
-          runner: runner,
-          gates: FakeGates(),
-          gh: FakeGitHub(),
-          now: () => t0,
-        ).run(),
-        3,
-      );
-      return InProgress.load(paths.inProgress)!;
-    }
-
-    FakeRunner crashing(String role, {required void Function() onCrash}) {
-      var crashed = false;
-      return FakeRunner((spec) {
-        if (spec.role == role && !crashed) {
-          crashed = true;
-          onCrash();
-          throw const ProcessException('claude', [], 'killed');
-        }
-        return defaultAgent(f, spec);
-      });
-    }
-
-    test('the record carries when it was saved', () async {
-      final record = await crashAt(crashing('implementer', onCrash: () {}));
-      expect(record.savedAt, t0);
-    });
-
-    test('a record 2 minutes old resumes its session', () async {
-      final runner = crashing('implementer', onCrash: () {});
-      final record = await crashAt(runner);
-      age(const Duration(minutes: 2));
-      expect(
-        await chainRun(
-          f,
-          paths,
-          runner: runner,
-          gates: FakeGates(),
-          gh: FakeGitHub(),
-          now: () => t0,
-        ).run(),
-        0,
-      );
-      final next = runner.calls
-          .where((s) => s.role == 'implementer')
-          .toList()[1];
-      expect(next.resume, isTrue);
-      expect(next.sessionId, record.session);
-    });
-
-    test(
-      'a record 20 minutes old starts a new session at the same rung',
-      () async {
-        final runner = crashing(
-          'implementer',
-          onCrash: () => f.write(
-            'packages/demo/lib/demo.dart',
-            'int answer() => 42; // half done\n',
-          ),
-        );
-        final record = await crashAt(runner);
-        age(const Duration(minutes: 20));
-        expect(
-          await chainRun(
-            f,
-            paths,
-            runner: runner,
-            gates: FakeGates(),
-            gh: FakeGitHub(),
-            now: () => t0,
-          ).run(),
-          0,
-        );
-        final next = runner.calls
-            .where((s) => s.role == 'implementer')
-            .toList()[1];
-        expect(next.resume, isFalse);
-        expect(next.sessionId, isNot(record.session));
-        expect(next.model, ladder[record.rung - 1].model);
-        expect(next.prompt, contains('earlier session'));
-        expect(next.prompt, contains('Work so far'));
-        expect(next.prompt, contains('half done'));
-        final attempts = [
-          for (final r in Ledger(paths.ledger('01')).agentRows)
-            if (r.session == next.sessionId) r.attempt,
-        ];
-        expect(attempts, [record.attempt], reason: 'the attempt is not spent');
-      },
+  InProgress record(Role role, Duration age, {bool timed = true}) {
+    final r = InProgress(
+      chain: '01',
+      key: 'review/spec',
+      role: role.name,
+      rung: 1,
+      attempt: 1,
+      session: 'earlier-session',
+      model: 'sonnet',
+      effort: 'high',
+      savedAt: timed ? u.clock.now().subtract(age) : null,
     );
+    r.save(u.paths.inProgress, files: u.files);
+    return r;
+  }
 
-    test('a record from before savedAt existed is not resumed', () async {
-      final runner = crashing('implementer', onCrash: () {});
-      final record = await crashAt(runner);
-      final j = jsonDecode(
-        File(paths.inProgress).readAsStringSync(),
-      ) as Map<String, Object?>;
-      File(paths.inProgress)
-          .writeAsStringSync(jsonEncode(j..remove('savedAt')));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        now: () => t0,
-      ).run();
-      final next = runner.calls
-          .where((s) => s.role == 'implementer')
-          .toList()[1];
-      expect(next.resume, isFalse);
-      expect(next.sessionId, isNot(record.session));
-    });
+  test('spec for a ladder role takes the rung\'s model and effort, '
+      'budgets.maxTurns and runTokens, and points AGENT_CONTEXT_FILE and '
+      'AGENT_INLINED_FILE at its session\'s brief and inlined files (A12)', () {
+    final l = launcher(budgets: const Budgets(maxTurns: 17, runTokens: 1234));
+    final rung = u.ctx.ladderConfig.rungs[3];
+    final spec = specOf(l, roles['implementer']!, rung);
+    expect(spec.model, rung.model);
+    expect(spec.effort, rung.effort);
+    expect(spec.maxTurns, 17);
+    expect(spec.tokenLimit, 1234);
+    expect(spec.env['AGENT_CONTEXT_FILE'], u.paths.brief('sess-1'));
+    expect(spec.env['AGENT_INLINED_FILE'], u.paths.inlined('sess-1'));
+  });
 
-    test('a fixed-model role is resumed or restarted the same way', () async {
-      final runner = crashing('spec-reviewer', onCrash: () {});
-      final record = await crashAt(runner);
-      age(const Duration(minutes: 20));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        now: () => t0,
-      ).run();
-      final next = runner.calls
-          .where((s) => s.role == 'spec-reviewer')
-          .toList()[1];
-      expect(next.resume, isFalse);
-      expect(next.sessionId, isNot(record.session));
-      expect(next.prompt, contains('earlier session'));
-      expect(next.prompt, contains('return your structured result'));
-    });
+  test('under system_prompt replace the spec\'s system prompt is _base.md '
+      'then the role\'s prompt; under append it is the role\'s prompt '
+      'alone (A12)', () {
+    final role = roles['implementer']!;
+    final replaced = specOf(
+      launcher(budgets: const Budgets(systemPrompt: 'replace')),
+      role,
+    );
+    expect(replaced.replaceSystemPrompt, isTrue);
+    expect(
+      replaced.systemPrompt,
+      '$_basePrompt\n\nPROMPT OF ${role.promptFile}',
+    );
+    final appended = specOf(launcher(), role);
+    expect(appended.replaceSystemPrompt, isFalse);
+    expect(appended.systemPrompt, 'PROMPT OF ${role.promptFile}');
+  });
 
-    test('the window is configurable', () async {
-      final runner = crashing('implementer', onCrash: () {});
-      final record = await crashAt(runner);
-      age(const Duration(minutes: 20));
-      await chainRun(
-        f,
-        paths,
-        runner: runner,
-        gates: FakeGates(),
-        gh: FakeGitHub(),
-        now: () => t0,
-        budgets: const Budgets(resumeWithinMinutes: 30),
-      ).run();
-      final next = runner.calls
-          .where((s) => s.role == 'implementer')
-          .toList()[1];
-      expect(next.resume, isTrue);
-      expect(next.sessionId, record.session);
-    });
+  test('warm is true for a record saved 2 minutes ago and false for one '
+      'saved 20 minutes ago or with no savedAt, under the default window '
+      '(A12)', () {
+    final l = launcher();
+    final role = roles['arbiter']!;
+    expect(l.warm(record(role, const Duration(minutes: 2))), isTrue);
+    expect(l.warm(record(role, const Duration(minutes: 20))), isFalse);
+    expect(
+      l.warm(record(role, const Duration(minutes: 2), timed: false)),
+      isFalse,
+    );
+  });
+
+  test('warm follows budgets.resumeWithin: a record 20 minutes old is warm '
+      'under a 30-minute window (A12)', () {
+    final l = launcher(budgets: const Budgets(resumeWithinMinutes: 30));
+    expect(
+      l.warm(record(roles['arbiter']!, const Duration(minutes: 20))),
+      isTrue,
+    );
+  });
+
+  test('runFixed over a cold in-progress record of its key and role starts '
+      'a new session told the earlier one stopped when the previous run '
+      'ended (A12)', () async {
+    final l = launcher();
+    final role = roles['spec-reviewer']!;
+    final old = record(role, const Duration(minutes: 20));
+    await l.runFixed(key: old.key, role: role, brief: 'THE BRIEF');
+    final spec = runner.calls.single;
+    expect(spec.resume, isFalse);
+    expect(spec.sessionId, isNot(old.session));
+    expect(spec.prompt, contains('when the previous run ended'));
+    expect(spec.prompt, contains('THE BRIEF'));
+  });
+
+  test('runFixed over a warm record of its key and role resumes that '
+      'session with the interrupted prompt, writes no brief and clears '
+      'the record after (A12)', () async {
+    final l = launcher();
+    final role = roles['spec-reviewer']!;
+    final old = record(role, const Duration(minutes: 2));
+    await l.runFixed(key: old.key, role: role, brief: 'THE BRIEF');
+    final spec = runner.calls.single;
+    expect(spec.resume, isTrue);
+    expect(spec.sessionId, old.session);
+    expect(
+      spec.prompt,
+      'You were interrupted. Continue your task exactly where you left off.',
+    );
+    expect(u.files.exists(u.paths.brief(old.session)), isFalse);
+    expect(u.files.exists(u.paths.inProgress), isFalse);
   });
 }

@@ -44,6 +44,27 @@ bool? frontmatterFlag(String doc, String key) {
   return m == null ? null : m[1] == 'true';
 }
 
+/// A number from a document's leading frontmatter: `key: 90` or `key: 88.7`;
+/// null for an absent key, a quote, a bare dot (`1.`, `.5`) or any word.
+double? frontmatterNumber(String doc, String key) {
+  final front = RegExp(r'^---\r?\n.*?\r?\n---', dotAll: true).firstMatch(doc);
+  if (front == null) return null;
+  final m = RegExp(
+    '^${RegExp.escape(key)}:[ \\t]*(\\d+(\\.\\d+)?)[ \\t]*\\r?\$',
+    multiLine: true,
+  ).firstMatch(front[0]!);
+  return m == null ? null : double.parse(m[1]!);
+}
+
+/// `coverage_floor` of `docs/specs/<topic>/requirements.md`; null when the
+/// file or the key is absent.
+double? coverageFloorOf(Workspace ws, String topic) {
+  final path = '${Plan.dirOf(topic)}/requirements.md';
+  return ws.exists(path)
+      ? frontmatterNumber(ws.read(path), 'coverage_floor')
+      : null;
+}
+
 /// [frontmatterFlag] `self_hosting` of the requirements committed at `HEAD`;
 /// false when the file is missing there.
 Future<bool> selfHostingAtHead(Workspace ws, String topic) async {
