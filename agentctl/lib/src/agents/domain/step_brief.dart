@@ -5,6 +5,9 @@ library;
 import 'package:agentctl/src/agents/domain/lessons_file.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
+import 'package:agentctl/src/plan/domain/note_text.dart';
+import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/protected_paths.dart';
 import 'package:agentctl/src/spec.dart';
@@ -14,10 +17,18 @@ final _frontmatter = RegExp(r'^---\r?\n.*?\r?\n---\r?\n?', dotAll: true);
 
 /// Bodies (frontmatter stripped) of the notes [stepText] links; '' when none.
 /// Depth 1: links inside a note are not followed.
-String linkedNotesSection(Workspace ws, Plan plan, String stepText) => [
+///
+/// Notes named in [skip] are left out: a section above already holds them.
+String linkedNotesSection(
+  Workspace ws,
+  Plan plan,
+  String stepText, {
+  Set<String> skip = const {},
+}) => [
   for (final name in linkedNotes(stepText, plan.topic))
-    if ('${plan.dir}/notes/$name.md' case final path when ws.exists(path))
-      '### $name\n\n${ws.read(path).replaceFirst(_frontmatter, '').trim()}',
+    if (!skip.contains(name))
+      if ('${plan.dir}/notes/$name.md' case final path when ws.exists(path))
+        '### $name\n\n${ws.read(path).replaceFirst(_frontmatter, '').trim()}',
 ].join('\n\n');
 
 /// The text a `read:` entry names: a whole file, or `path#Heading` for one
@@ -74,6 +85,16 @@ StepBrief stepContext(
   if (isProtectedPath(step.path, selfHosting: plan.selfHosting)) {
     whole(step.path);
   }
+  final List<LinkedNote> specNoteList = plan.format >= 4
+      ? specNotes(ws, plan)
+      : const [];
+  final cited = citedExamples(stepText);
+  final rendered = [
+    if (plan.format >= 4) ...[
+      ...notesWithIds(specNoteList, step.decisions.toSet()),
+      ...notesWithIds(specNoteList, cited),
+    ],
+  ];
   final notes = [
     for (final name in linkedNotes(stepText, plan.topic))
       '${plan.dir}/notes/$name.md',
@@ -82,6 +103,11 @@ StepBrief stepContext(
     if (ws.exists(note) &&
         isProtectedPath(note, selfHosting: plan.selfHosting)) {
       whole(note);
+    }
+  }
+  for (final note in rendered) {
+    if (isProtectedPath(note.path, selfHosting: plan.selfHosting)) {
+      whole(note.path);
     }
   }
   for (final entry in step.read) {
@@ -98,17 +124,33 @@ StepBrief stepContext(
   }
   final text = sections([
     ('Step file `${step.path}`', fenced(stepText, 'markdown')),
-    (
-      'Decisions this step cites (plan.md)',
-      decisionRows(planDoc, step.decisions),
-    ),
-    (
-      'Acceptance examples it cites (requirements.md)',
-      acceptanceLines(requirements, citedExamples(stepText)),
-    ),
+    if (plan.format >= 4) ...[
+      (
+        'Decisions this step cites (notes/)',
+        noteSections(notesWithIds(specNoteList, step.decisions.toSet())),
+      ),
+      (
+        'Acceptance examples it cites (notes/)',
+        noteSections(notesWithIds(specNoteList, cited)),
+      ),
+    ] else ...[
+      (
+        'Decisions this step cites (plan.md)',
+        decisionRows(planDoc, step.decisions),
+      ),
+      (
+        'Acceptance examples it cites (requirements.md)',
+        acceptanceLines(requirements, cited),
+      ),
+    ],
     (
       'Linked notes (${plan.dir}/notes/)',
-      linkedNotesSection(ws, plan, stepText),
+      linkedNotesSection(
+        ws,
+        plan,
+        stepText,
+        skip: {for (final note in rendered) note.name},
+      ),
     ),
     (
       'What `read:` names (inlined; don\'t open these again)',

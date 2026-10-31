@@ -45,7 +45,7 @@ List<String> stepIssues(
     }
   }
 
-  for (final d in step.decisions) {
+  for (final d in plan.format < 4 ? step.decisions : const <String>[]) {
     if (!plan.decisions.contains(d)) add('decision $d is not in plan.md');
   }
   for (final r in step.read) {

@@ -1,13 +1,19 @@
 /// Pure markdown and spec-extraction helpers the brief builders share.
 library;
 
+/// A Decisions table row; group 1 is its id (`D3`).
+final decisionRowPattern = RegExp(r'^\|\s*\**(D\d+)\**\s*\|');
+
+/// An acceptance-example bullet; group 1 is its id (`A3`).
+final acceptanceBulletPattern = RegExp(r'^\s*[-*]\s*\**(A\d+)\**');
+
 /// Rows of plan.md's Decisions table whose id is in [ids], with its header.
 String decisionRows(String planDoc, Iterable<String> ids) {
   final wanted = ids.toSet();
   if (wanted.isEmpty) return '';
   final rows = [
     for (final line in planDoc.split('\n'))
-      if (RegExp(r'^\|\s*\**(D\d+)\**\s*\|').firstMatch(line) case final m?
+      if (decisionRowPattern.firstMatch(line) case final m?
           when wanted.contains(m[1]))
         line,
   ];
@@ -37,12 +43,11 @@ List<String> linkedNotes(String text, String topic) {
 /// The requirements.md lines defining the examples in [ids], each with the
 /// continuation lines up to a blank line, heading or the next list item.
 String acceptanceLines(String requirements, Set<String> ids) {
-  final head = RegExp(r'^\s*[-*]\s*\**(A\d+)\**');
   final item = RegExp(r'^\s*[-*]\s');
   final out = <String>[];
   final lines = requirements.split('\n');
   for (var i = 0; i < lines.length; i++) {
-    final m = head.firstMatch(lines[i]);
+    final m = acceptanceBulletPattern.firstMatch(lines[i]);
     if (m == null || !ids.contains(m[1])) continue;
     final example = [lines[i].trimRight()];
     for (var j = i + 1; j < lines.length; j++) {

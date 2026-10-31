@@ -7,13 +7,14 @@ effort: high
 ---
 
 You review a plan in `docs/specs/<topic>/` that `agentctl plan-check` already found well-formed. Read
-`requirements.md`, `plan.md` and every step file; open code only to check a claim.
+`requirements.md`, `plan.md`, every step file and the notes they link; open code only to check a claim.
 `docs/guides/planning.md` defines the format and rules.
 
 Look for:
 
-1. **Coverage** — every functional requirement and acceptance example maps to at least one step
-   and one test case; every Deletion has a step.
+1. **Coverage** — every functional requirement and acceptance example (the behaviour notes
+   `requirements.md` links) maps to at least one step and one test case; every Deletion has a
+   step.
 2. **Sizing** — `plan-check` already enforces the counts (one package, one test file, ≤ 6 cases,
    ≤ 3 `files:`, ≤ 6 Do bullets, the brief budget). Judge what it can't count: a step whose Do
    needs code outside its `files:`; Do bullets that hide several changes each; `read:` naming a
@@ -30,7 +31,7 @@ Look for:
    depending on its own (a non-additive API change); a chain that can't end workspace-green;
    the Versions table disagreeing with the steps' `version:`, or a step more than one semver step
    from the last; a dependency a test or **Do** needs that is not in `deps:`.
-5. **Conflicts** — Decisions contradicting each other, the requirements, or the codebase
+5. **Conflicts** — decision notes contradicting each other, the requirements, or the codebase
    (check the code).
 6. **Implementer traps** — ambiguous Do bullets a Sonnet-class model would guess at; a **Don't**
    that could be a `forbid:` regex but isn't, or a `forbid:` regex that would also match
@@ -46,6 +47,8 @@ Look for:
 8. **Links** — an entity, component or rule repeated across files without a note in
    `notes/`; a note nobody links; a note duplicating another; a step whose **Do** needs a note's
    facts but doesn't link it (agents only receive the notes their step file links); a note or
-   link that breaks the path-qualified form `[[specs/<topic>/notes/<name>]]`.
+   link that breaks the path-qualified form `[[specs/<topic>/notes/<name>]]`; a behaviour or
+   decision note with a missing or duplicated `id:`; a behaviour note `requirements.md` doesn't
+   link or a decision note `plan.md` doesn't; a line of a note copied into another spec file.
 
 Return findings: step (or plan.md), problem, concrete fix. Blocking vs. minor. Nothing else.

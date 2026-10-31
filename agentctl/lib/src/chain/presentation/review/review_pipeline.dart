@@ -24,6 +24,8 @@ import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/orchestrator/trailers.dart';
+import 'package:agentctl/src/plan/domain/note_text.dart';
+import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/spec.dart';
 import 'package:agentctl/src/workspace.dart';
@@ -211,9 +213,6 @@ class ReviewPipeline with RunAccess {
   ) async {
     final reviewer = role('spec-reviewer');
     final later = steps.skipWhile((o) => o.id != s.id).skip(1);
-    final decisions = s.decisions.isEmpty
-        ? ''
-        : ' (this step: ${s.decisions.join(', ')})';
     return agents.runFixed(
       key: 'review/spec/${s.id}',
       role: reviewer,
@@ -231,9 +230,12 @@ class ReviewPipeline with RunAccess {
         (
           'The spec',
           [
-            'Decisions: `${plan.dir}/plan.md`$decisions. Requirements: '
-                '`${plan.requirements}`. Read them for what the step file '
-                'cites, not end to end.',
+            specPointer(
+              plan,
+              s,
+              plan.format >= 4 ? specNotes(ws, plan) : const [],
+              cited: citedExamples(ws.read(s.path)),
+            ),
             if (later.isNotEmpty)
               "Later steps of this chain do what their files say; don't "
                   'report a gap one of them fills: '

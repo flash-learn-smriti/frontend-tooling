@@ -4,7 +4,9 @@ import '../../core/failure_bridge.dart';
 import '../../orchestrator/github.dart';
 import '../../orchestrator/paths.dart';
 import '../../orchestrator/templates.dart';
-import '../../plan/domain/spec_text.dart' show acceptanceLines, citedExamples;
+import '../../plan/domain/note_text.dart';
+import '../../plan/domain/spec_notes.dart';
+import '../../plan/domain/spec_text.dart';
 import '../../spec.dart';
 import '../../workspace.dart';
 import '../domain/local_env.dart';
@@ -41,16 +43,22 @@ Future<Issue> createChainIssue(
             for (final s in chain.steps)
               '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title}',
           ].join('\n'),
-          'acceptance': _acceptanceFor(chain, ws.read(plan.requirements), ws),
+          'acceptance': chainAcceptance(ws, plan, chain),
         }),
         assignMe: true,
       )
       .orThrow();
 }
 
-String _acceptanceFor(Chain c, String requirements, Workspace ws) {
-  final ids = {for (final s in c.steps) ...citedExamples(ws.read(s.path))};
-  return acceptanceLines(requirements, ids);
+/// The chain's acceptance examples: the bodies of the behaviour notes its
+/// steps cite at format 4, the requirements.md bullets below it.
+String chainAcceptance(Workspace ws, Plan plan, Chain chain) {
+  final ids = {
+    for (final s in chain.steps)
+      if (ws.exists(s.path)) ...citedExamples(ws.read(s.path)),
+  };
+  if (plan.format < 4) return acceptanceLines(ws.read(plan.requirements), ids);
+  return noteSections(notesWithIds(specNotes(ws, plan), ids));
 }
 
 class Links {

@@ -1,6 +1,6 @@
 ---
 name: plan-feature
-description: Turn docs/specs/<topic>/requirements.md into a test-first task-chain plan — interrogate the user until nothing is ambiguous, lock every answer in a Decisions table, pin acceptance examples, explore the codebase, then write plan.md (Decisions, Chains) and the step files `just chain` executes. Planning only; writes no product code. Run inside the feature worktree.
+description: Turn docs/specs/<topic>/requirements.md into a test-first task-chain plan — interrogate the user until nothing is ambiguous, lock every answer in a decision note, pin acceptance examples as behaviour notes, explore the codebase, then write plan.md (Decisions, Chains) and the step files `just chain` executes. Planning only; writes no product code. Run inside the feature worktree.
 argument-hint: <topic>
 disable-model-invocation: true
 model: opus
@@ -56,10 +56,10 @@ How to ask:
   Stopping early is the one failure mode that matters here: every ambiguity you leave becomes
   a wrong test, and a wrong test becomes a wrong implementation.
 
-Write the confirmed acceptance examples into `requirements.md` (numbered `A1`, `A2`, …) and fill
-the sections the user left empty with what you settled — it is the human-readable record. Link
-spec notes from the requirement text too (see **Notes** in Phase 3), and keep each acceptance
-example on one bullet (continuation lines are allowed; a blank line ends it).
+Write each confirmed acceptance example as a behaviour note, one file each (`A1`, `A2`, …; see
+**Notes** in Phase 3), and list them under `requirements.md`'s **Acceptance examples** as one
+link per note. Fill the sections the user left empty with what you settled — it is the
+human-readable record — and link spec notes from the requirement text too.
 
 ## Phase 2 — Explore
 
@@ -74,10 +74,11 @@ planning** so no agent re-derives it.
 
 ## Phase 3 — Write the plan
 
-`docs/specs/<topic>/plan.md`, with `format: 3` in its frontmatter:
+`docs/specs/<topic>/plan.md`, with `format: 4` in its frontmatter:
 
-- **Decisions** — a table `| # | Topic | Decision |`, rows `D1`, `D2`, …, one per answer you
-  extracted. Mark decisions *you* made without the user with *(planner)* — they will audit those.
+- **Decisions** — a list of links to decision notes, `D1`, `D2`, …, one note per answer you
+  extracted. Mark decisions *you* made without the user with *(planner)* at the end of the
+  note's body — they will audit those.
 - **Facts found while planning** — what Phase 2 turned up, with `file:line`.
 - **Chains** — `| Chain | Directory | What | Packages |`, then one line per step file.
 - **Versions** — `## Versions`, `| Package | From | To | Step |`, one row per package per chain;
@@ -87,7 +88,11 @@ planning** so no agent re-derives it.
 
 **Notes.** Create `docs/specs/<topic>/notes/<snake>.md` (frontmatter `tags: [spec-note]`,
 `topic`, `kind`; template `docs/_templates/spec_note.md`) for every entity, component, rule or
-term used across ≥ 3 of the spec's files. Link it path-qualified —
+term used across ≥ 3 of the spec's files. Acceptance examples and decisions are notes too:
+`kind: behaviour` in `a<n>_<slug>.md` and `kind: decision` in `d<n>_<slug>.md`, each with its
+`id:` (`A3`, `D2`) in the frontmatter (templates `spec_behaviour.md`, `spec_decision.md`), linked
+from `requirements.md` and `plan.md` respectively with the id opening the alias. A note's text
+lives only in the note: link it, never copy its lines into another spec file. Link it path-qualified —
 `[[specs/<topic>/notes/<snake>|Label]]` — on the first mention in each file that uses it, so the
 step briefs inline it for the agents. **Facts found while planning** keeps only what isn't about
 a note. `plan-check` fails the hand-off when a backticked PascalCase identifier repeats across
@@ -111,7 +116,7 @@ its first command per step is `just step-deps TOPIC=<topic> STEP=<CC-SS>`.
 The spec is part of the `docs/` Obsidian vault (`docs/guides/documentation.md`). In prose, link
 with wikilinks: `[[specs/<topic>/requirements|requirements]]` from the plan, `[[architecture]]`,
 `[[testing#Goldens|goldens]]`. **Never** in the places `agentctl` parses: step frontmatter (`read:` takes repository
-paths such as `docs/guides/forms.md`), the `D1` cell of a Decisions row, the requirements
+paths such as `docs/guides/forms.md`), a note's `id:`, the requirements
 metadata table or Progress block. Diagrams are mermaid; wireframes stay in
 `docs/specs/<topic>/assets/`. Run `just docs-check` with `just plan-check` before hand-off.
 
@@ -179,9 +184,10 @@ Designing a step:
 
 ## Finish
 
-Show the user the Decisions table and the chain breakdown, and call out explicitly:
+Show the user the decisions, read from the decision notes, and the chain breakdown, and call
+out explicitly:
 
-- decisions you made on their behalf (*(planner)* rows);
+- decisions you made on their behalf (*(planner)* notes);
 - what the plan-critic flagged and what you changed;
 - anything still unresolved and which step will hit it;
 - where you disagree with the requirement as written.

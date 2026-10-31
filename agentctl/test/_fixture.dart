@@ -64,6 +64,11 @@ const plan2 =
     '---\nformat: 2\n---\n'
     '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n';
 
+/// plan.md of a format-4 plan: its Decisions are a link to a note, no table.
+const plan4 =
+    '---\nformat: 4\n---\n'
+    '## Decisions\n\n- [[specs/topic/notes/d1_x|D1]]\n';
+
 /// A format-2 step; [fields] and [body] replace the defaults they name.
 String stepFile2({
   String id = '01-01',

@@ -1,5 +1,6 @@
 import '../../spec.dart';
 import '../../workspace.dart';
+import 'spec_notes.dart';
 
 final _fencedBlock = RegExp(
   r'^\s*```.*?^\s*```[^\n]*$',
@@ -8,7 +9,6 @@ final _fencedBlock = RegExp(
 );
 final _backticked = RegExp(r'`([^`\n]+)`');
 final _identifier = RegExp(r'^[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+$');
-final _leadingFrontmatter = RegExp(r'^---\r?\n.*?\r?\n---\r?\n?', dotAll: true);
 
 /// A backticked identifier repeated across the spec's bodies needs a note,
 /// linked from at least one of them. Specs without a `notes/` folder predate
@@ -16,18 +16,7 @@ final _leadingFrontmatter = RegExp(r'^---\r?\n.*?\r?\n---\r?\n?', dotAll: true);
 List<String> identifierIssues(Workspace ws, Plan plan) {
   final notesDir = '${plan.dir}/notes';
   if (!ws.exists(notesDir)) return const [];
-  final bodies = <String, String>{
-    if (ws.exists(plan.requirements))
-      plan.requirements: ws
-          .read(plan.requirements)
-          .replaceFirst(_leadingFrontmatter, ''),
-    if (ws.exists('${plan.dir}/plan.md'))
-      '${plan.dir}/plan.md': ws
-          .read('${plan.dir}/plan.md')
-          .replaceFirst(_leadingFrontmatter, ''),
-    for (final chain in plan.chains)
-      for (final step in chain.steps) step.path: step.body,
-  };
+  final bodies = specBodies(ws, plan);
   final files = <String, Set<String>>{};
   bodies.forEach((path, body) {
     for (final m in _backticked.allMatches(body.replaceAll(_fencedBlock, ''))) {

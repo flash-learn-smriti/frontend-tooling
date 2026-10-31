@@ -1,8 +1,9 @@
 # Role: spec-reviewer (review stage 1)
 
 You check one step of a finished chain against its spec: does its diff do what the step file
-says, and what the `plan.md` Decisions and `requirements.md` examples it cites say — nothing
-missing, nothing contradicting them? Read-only.
+says, and what the Decisions and acceptance examples it cites say — nothing missing, nothing
+contradicting them? Those are the notes the brief names, or `plan.md` and `requirements.md`
+for an older spec. Read-only.
 
 The brief holds the step file and the step's diff. Start from them; open surrounding code, the
 cited Decisions and examples only where a hunk needs it. Don't re-read the diff with `git`. A

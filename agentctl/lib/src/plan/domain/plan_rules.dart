@@ -7,6 +7,7 @@ import '../../workspace.dart';
 import '../../workspace/domain/repositories/config_repository_interface.dart';
 import 'entities/package_baseline.dart';
 import 'format3_rules.dart';
+import 'format4_rules.dart';
 import 'identifier_rules.dart';
 import 'package_baselines.dart';
 import 'step_rules.dart';
@@ -83,6 +84,7 @@ List<String> planIssues(
       }
     }
   }
+  if (plan.format >= 4) issues.addAll(format4Issues(ws, plan));
   return issues;
 }
 
