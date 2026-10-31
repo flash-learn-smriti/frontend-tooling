@@ -14,6 +14,7 @@ List<String> stepIssues(
   Plan plan,
   Step step, {
   required String expectedId,
+  bool measure = true,
 }) {
   final out = <String>[];
   void add(String m) => out.add('${step.path}: $m');
@@ -59,7 +60,7 @@ List<String> stepIssues(
     }
   }
   if (step.verify.isEmpty) add('verify has no commands');
-  out.addAll(_exemplarIssues(ws, step));
+  if (measure) out.addAll(_exemplarIssues(ws, step));
 
   if (!_commitSubject.hasMatch(step.commit)) {
     add('commit "${step.commit}" is not a conventional-commit subject');

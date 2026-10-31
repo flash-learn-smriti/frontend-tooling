@@ -21,9 +21,13 @@ void main() {
   });
   tearDown(() => f.dispose());
 
-  List<String> issuesFor(String step, {Budgets budgets = const Budgets()}) {
+  List<String> issuesFor(
+    String step, {
+    Budgets budgets = const Budgets(),
+    Set<String> done = const {},
+  }) {
     f.write('docs/specs/topic/chains/01-first/01-01-a.md', step);
-    return planIssuesOf(f, budgets: budgets);
+    return planIssuesOf(f, budgets: budgets, done: done);
   }
 
   test('a step inside every limit passes', () {
@@ -378,6 +382,19 @@ void main() {
     ).join('\n');
     expect(issues, contains('brief is about'));
     expect(issues, contains('over the 50-token budget'));
+  });
+
+  test('a step already run is not re-measured against grown files', () {
+    const exemplar = 'packages/demo/test/shape_test.dart';
+    f.write(exemplar, List.filled(201, '// x').join('\n'));
+    final step = stepFile2(fields: {'exemplar': exemplar});
+    const tight = Budgets(briefTokens: 50);
+    expect(issuesFor(step, budgets: tight), isNotEmpty);
+    expect(issuesFor(step, budgets: tight, done: {'01-01'}), isEmpty);
+    expect(
+      issuesFor(stepFile2(fields: {'title': ''}), done: {'01-01'}).join('\n'),
+      contains('title is empty'),
+    );
   });
 
   group('exemplar', () {

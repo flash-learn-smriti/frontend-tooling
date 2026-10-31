@@ -67,4 +67,42 @@ void main() {
     expect(r.ok, isFalse);
     expect(r.data['issues'], contains(contains('not one step from 0.1.0')));
   });
+
+  test(
+    'skips the exemplar size check for a step with a commit on HEAD',
+    () async {
+      const exemplar = 'packages/demo/test/shape_test.dart';
+      f.write('docs/specs/topic/plan.md', plan2);
+      f.write(exemplar, List.filled(201, '// x').join('\n'));
+      f.write('$_chain/01-01-a.md', stepFile2(fields: {'exemplar': exemplar}));
+      await f.git(['add', '.']);
+      await f.git(['commit', '-q', '-m', 'plan']);
+      Future<List<Object?>> issues() async =>
+          (await planCheck(
+                f.ws,
+                'topic',
+                configFiles: IoConfigFiles(f.ws.files),
+              )).data['issues']!
+              as List<Object?>;
+      expect(await issues(), contains(contains('exemplar')));
+
+      await f.git([
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        'step\n\nAgent-Topic: other\nAgent-Step: 01-01',
+      ]);
+      expect(await issues(), contains(contains('exemplar')));
+
+      await f.git([
+        'commit',
+        '-q',
+        '--allow-empty',
+        '-m',
+        'step\n\nAgent-Topic: topic\nAgent-Step: 01-01',
+      ]);
+      expect(await issues(), isEmpty);
+    },
+  );
 }

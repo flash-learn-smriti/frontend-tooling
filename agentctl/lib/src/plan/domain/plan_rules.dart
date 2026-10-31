@@ -19,6 +19,7 @@ Future<List<String>> planIssuesAtBase(
   Plan plan, {
   Budgets? budgets,
   required ConfigRepositoryInterface config,
+  Set<String> done = const {},
 }) async => plan.format >= 3
     ? planIssues(
         ws,
@@ -26,16 +27,20 @@ Future<List<String>> planIssuesAtBase(
         budgets: budgets,
         config: config,
         baselines: await packageBaselines(ws, plan),
+        done: done,
       )
-    : planIssues(ws, plan, budgets: budgets, config: config);
+    : planIssues(ws, plan, budgets: budgets, config: config, done: done);
 
 /// Every problem that would stop the workflow from running [plan] mechanically.
+/// Steps in [done] have already run, so files they read are no longer
+/// measured: later steps may have grown them.
 List<String> planIssues(
   Workspace ws,
   Plan plan, {
   Budgets? budgets,
   required ConfigRepositoryInterface config,
   Map<String, PackageBaseline>? baselines,
+  Set<String> done = const {},
 }) {
   final issues = [...plan.issues];
   if (plan.chains.isEmpty) issues.add('${plan.dir}: no chains');
@@ -55,8 +60,11 @@ List<String> planIssues(
     if (chain.steps.isEmpty) issues.add('${chain.dir}: no steps');
     for (final (j, step) in chain.steps.indexed) {
       final expected = '${chain.tag}-${(j + 1).toString().padLeft(2, '0')}';
-      issues.addAll(stepIssues(ws, plan, step, expectedId: expected));
-      if (!step.isHuman && step.fields.isNotEmpty) {
+      final ran = done.contains(step.id);
+      issues.addAll(
+        stepIssues(ws, plan, step, expectedId: expected, measure: !ran),
+      );
+      if (!ran && !step.isHuman && step.fields.isNotEmpty) {
         issues.addAll(
           sizeIssues(ws, plan, step, budgets ?? config.budgets().orThrow()),
         );

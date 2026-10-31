@@ -110,5 +110,5 @@ flowchart LR
 - Step frontmatter gains `forbid:`: regexes that must not appear in the step's diff. These make the **Don't** list machine-checkable for the deterministic check phase.
 - IDs stay `CC-SS`.
 - Step frontmatter gains `exemplar:`: one existing `*_test.dart` of at most 200 lines, inlined into the test-writer's brief ([[workflow_decisions#W67: A harness kit in the test-writer brief; scoped, capped lessons|W67]]).
-- `agentctl plan-check` validates every step's size ([[planning#Step size]]), that every `forbid:` pattern and every `forbid_global:` pattern of `config.yaml` compiles, and that an `exemplar:` exists, is a test file and is short.
+- `agentctl plan-check` validates every step's size ([[planning#Step size]]), that every `forbid:` pattern and every `forbid_global:` pattern of `config.yaml` compiles, and that an `exemplar:` exists, is a test file and is short. A step with a commit on HEAD has already run, so its size and exemplar length are not re-measured.
 - `/plan-feature` runs inside the feature worktree. It only writes markdown. `publish-plan` performs all GitHub side effects.

@@ -32,11 +32,16 @@ Budgets budgetsOf(Fixture f) => ConfigRepository(
 ).budgets().orThrow();
 
 /// The issues [planIssues] finds in [f]'s `topic` plan; [budgets] overrides the
-/// config's.
-List<String> planIssuesOf(Fixture f, {Budgets? budgets}) => planIssues(
+/// config's, and [done] names the steps already run.
+List<String> planIssuesOf(
+  Fixture f, {
+  Budgets? budgets,
+  Set<String> done = const {},
+}) => planIssues(
   f.ws,
   Plan.load(f.ws, 'topic'),
   budgets: budgets,
+  done: done,
   config: ConfigRepository(
     f.ws.abs('tool/agentctl/config.yaml'),
     files: f.ws.files,

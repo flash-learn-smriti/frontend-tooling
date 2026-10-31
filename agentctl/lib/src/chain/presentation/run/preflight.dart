@@ -61,8 +61,9 @@ class Preflight with RunAccess {
 
   final ConfigFiles configFiles;
 
-  /// Whether [branch] already carries step commits of this chain.
-  Future<bool> _hasStepCommits() async {
+  /// The commits [branch] (or its remote) holds over the feature branch.
+  Future<List<TrailerCommit>> _branchCommits() async {
+    final out = <TrailerCommit>[];
     for (final ref in [branch, 'origin/$branch']) {
       final exists = await git.run([
         'rev-parse',
@@ -71,19 +72,32 @@ class Preflight with RunAccess {
         ref,
       ]).orThrow();
       if (!exists.ok) continue;
-      final commits = parseLog(
-        await git.out([
-          'log',
-          '--format=%H%x1f%s%x1f%B%x1e',
-          'origin/$featBranch..$ref',
-        ]).orThrow(),
+      out.addAll(
+        parseLog(
+          await git.out([
+            'log',
+            '--format=%H%x1f%s%x1f%B%x1e',
+            'origin/$featBranch..$ref',
+          ]).orThrow(),
+        ),
       );
-      if (commits.any((c) => c.chain == tag && (c.step ?? '').isNotEmpty)) {
-        return true;
-      }
     }
-    return false;
+    return out;
   }
+
+  /// Whether [branch] already carries step commits of this chain.
+  Future<bool> _hasStepCommits() async => (await _branchCommits()).any(
+    (c) => c.chain == tag && (c.step ?? '').isNotEmpty,
+  );
+
+  /// Steps already run: every step of a lower chain, and every step with a
+  /// commit on this chain's branch (its history holds the lower chains too).
+  Future<Set<String>> _doneSteps() async => {
+    for (final c in plan.chains)
+      if (c.number < chainNumber) ...c.steps.map((s) => s.id),
+    for (final c in await _branchCommits())
+      if ((c.step ?? '').isNotEmpty) c.step!,
+  };
 
   /// False when agentctl must restart before the chain can run.
   Future<bool> preflight() async {
@@ -93,6 +107,7 @@ class Preflight with RunAccess {
       plan,
       budgets: budgets,
       config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
+      done: await _doneSteps(),
     );
     if (issues.isNotEmpty) {
       throw GateError(
