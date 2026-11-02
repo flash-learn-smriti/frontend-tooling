@@ -108,9 +108,17 @@ class ReviewDiffs with RunAccess {
       if (own.isEmpty) return '';
       return inlineDiff('${own.first.sha}^', own.last.sha);
     }
-    final i = int.tryParse(source.substring(1));
+    final match = _batchId.firstMatch(source);
+    if (match == null) return '';
+    final i = int.parse(match.group(1)!);
+    final half = match.group(2);
     final batches = await qualityBatches(base);
-    if (i == null || i < 1 || i > batches.length) return '';
-    return diffOf(base, batches[i - 1]);
+    if (i < 1 || i > batches.length) return '';
+    if (half == null) return diffOf(base, batches[i - 1]);
+    final (first, second) = halves(batches[i - 1]);
+    return diffOf(base, half == 'a' ? first : second);
   }
+
+  /// A quality source: batch `B<n>`, or its half `B<n>a` / `B<n>b`.
+  static final _batchId = RegExp(r'^B(\d+)([ab])?$');
 }

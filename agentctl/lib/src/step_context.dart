@@ -111,13 +111,14 @@ class StepContext {
   Future<List<Change>> changesSinceBase() async =>
       gitRepository.changesSince(await base()).orThrow();
 
-  /// What the step's agents changed, for the scope checks: paths of the
-  /// step's commits that no human made (`Agent-Phase: human`) and the
-  /// orchestrator's deps commit (`Agent-Phase: deps`) did not make, the tracked
-  /// changes not yet committed, and untracked files under `packages/` or
-  /// `apps/` (and `tool/agentctl/` under self hosting). Protected paths are
-  /// out: agents cannot write them, so a change there is a human's. Untracked files elsewhere are the sandbox's
-  /// placeholders (`.bashrc`, `.claude/…`) and do not exist on the real disk.
+  /// What the step's agents changed, for the scope checks: the step's change
+  /// against its base, kept to the paths an agent touched. A path is touched
+  /// by a step commit that is neither `human` nor `deps`, by a tracked
+  /// uncommitted change, or by an untracked file under `packages/` or `apps/`
+  /// (and `tool/agentctl/` under self hosting). A touched path restored to
+  /// the base is no change. Protected paths are out: agents cannot write
+  /// them. Untracked files elsewhere are the sandbox's placeholders
+  /// (`.bashrc`, `.claude/…`) and do not exist on the real disk.
   Future<List<Change>> agentChanges() async {
     final key = {'Topic': RegExp.escape(topic), 'Step': RegExp.escape(step.id)};
     final humans = {
@@ -127,28 +128,32 @@ class StepContext {
           'Phase': phase,
         }).orThrow(),
     };
-    final byPath = <String, Change>{};
-    // Oldest first, so a path's status is its latest one.
-    for (final sha
-        in (await gitRepository.trailerCommits(key).orThrow()).reversed) {
+    final touched = <String>{};
+    final shas = await gitRepository.trailerCommits(key).orThrow();
+    for (final sha in shas) {
       if (humans.contains(sha)) continue;
       for (final c in await gitRepository.changesIn(sha).orThrow()) {
-        byPath[c.path] = c;
+        touched.add(c.path);
       }
     }
-    for (final c in await gitRepository.trackedChanges().orThrow()) {
-      byPath[c.path] = c;
-    }
-    for (final c in await gitRepository.untracked().orThrow()) {
-      if (c.path.startsWith('packages/') ||
-          c.path.startsWith('apps/') ||
-          (plan.selfHosting && c.path.startsWith('tool/agentctl/'))) {
-        byPath[c.path] = c;
-      }
-    }
+    final tracked = await gitRepository.trackedChanges().orThrow();
+    touched.addAll(tracked.map((c) => c.path));
+    final untracked = [
+      for (final c in await gitRepository.untracked().orThrow())
+        if (c.path.startsWith('packages/') ||
+            c.path.startsWith('apps/') ||
+            (plan.selfHosting && c.path.startsWith('tool/agentctl/')))
+          c,
+    ];
+    touched.addAll(untracked.map((c) => c.path));
+    // No step commit: the base is HEAD, so the net change is the working tree.
+    final net = shas.isEmpty
+        ? [...tracked, ...untracked]
+        : await changesSinceBase();
     return [
-      for (final c in byPath.values)
-        if (!isProtectedPath(c.path, selfHosting: plan.selfHosting) &&
+      for (final c in net)
+        if (touched.contains(c.path) &&
+            !isProtectedPath(c.path, selfHosting: plan.selfHosting) &&
             !isGateIgnored(c.path))
           c,
     ];

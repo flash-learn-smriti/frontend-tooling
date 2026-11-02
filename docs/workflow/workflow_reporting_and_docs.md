@@ -78,6 +78,7 @@ Templates live in `tool/agentctl/templates/`, except the spec template.
 | `commit.md` (message + trailers) | script, from the step file's `commit:` |
 | `halt-report.md`, `halt-report-infra.md` (PR comment) | script |
 | `spec-defect-issue.md` | script, plus the arbiter's ruling |
+| `spec-amendment-issue.md` | script, plus the plan-amender's amendment |
 | `review-finding.md` (inline comment) | script, from the finding and the skeptic's verdict |
 | `cost-report.md` | script |
 | `lesson.md` (one entry) | Haiku |

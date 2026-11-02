@@ -25,10 +25,15 @@ class StepPipeline with RunAccess {
   Future<void> run(Step s) async {
     if (has('done', step: s.id)) return;
     log('▶ ${s.id}  ${s.title}');
-    var human = lastFor(s.id)?.phase == 'human';
+    final last = lastFor(s.id)?.phase;
+    var human = last == 'human' || last == 'amend';
     for (final phase in phases) {
-      if (!phase.appliesTo(s) || phase.isDone(s)) continue;
-      await phase.run(s, gateFirst: human);
+      final fresh = chain.steps.firstWhere(
+        (x) => x.id == s.id,
+        orElse: () => s,
+      );
+      if (!phase.appliesTo(fresh) || phase.isDone(fresh)) continue;
+      await phase.run(fresh, gateFirst: human);
       human = false;
     }
   }

@@ -182,16 +182,59 @@ void main() {
     expect(written, isNot(contains('not-a-tag')));
   });
 
-  test('capLessons keeps the document when the merge returns no fewer '
-      'entries (A12)', () async {
-    final doc =
-        '# Lessons: planner\n'
-        '${[for (var i = 0; i < 3; i++) _entryLine(i)].join('\n')}\n';
+  String docOf(int n) =>
+      '# Lessons: planner\n'
+      '${[for (var i = 0; i < n; i++) _entryLine(i)].join('\n')}\n';
+
+  String mergedOf(Iterable<String> lines) =>
+      '# Lessons: planner\n${lines.join('\n')}\n';
+
+  test(
+    'a merge still over the cap keeps its newest cap entries (A27)',
+    () async {
+      answer = (_) => _outcome({
+        'text': [for (var i = 10; i < 14; i++) _entryLine(i)].join('\n'),
+      });
+
+      expect(
+        await lessons.capLessons(docOf(5), cap: 3),
+        mergedOf([for (var i = 11; i < 14; i++) _entryLine(i)]),
+      );
+      expect(keys, ['wrapup/lessons-merge']);
+    },
+  );
+
+  test('a merge that returns no fewer entries keeps the newest cap entries '
+      'of the document (A27)', () async {
     answer = (_) => _outcome({
-      'text': [for (var i = 0; i < 3; i++) _entryLine(i + 10)].join('\n'),
+      'text': [for (var i = 10; i < 15; i++) _entryLine(i)].join('\n'),
     });
 
-    expect(await lessons.capLessons(doc, cap: 2), doc);
-    expect(keys, ['wrapup/lessons-merge']);
+    expect(
+      await lessons.capLessons(docOf(5), cap: 3),
+      mergedOf([for (var i = 2; i < 5; i++) _entryLine(i)]),
+    );
+  });
+
+  test('a merged line without a known tag is dropped (A27)', () async {
+    answer = (_) => _outcome({
+      'text': [
+        '- **2026-01-01** · [nope] bad. **Rule:** x.',
+        for (var i = 10; i < 13; i++) _entryLine(i),
+      ].join('\n'),
+    });
+
+    expect(
+      await lessons.capLessons(docOf(5), cap: 3),
+      mergedOf([for (var i = 10; i < 13; i++) _entryLine(i)]),
+    );
+  });
+
+  test('a document within the cap is kept unchanged and costs no merge '
+      '(A27)', () async {
+    final doc = docOf(3);
+
+    expect(await lessons.capLessons(doc, cap: 3), doc);
+    expect(keys, isEmpty);
   });
 }

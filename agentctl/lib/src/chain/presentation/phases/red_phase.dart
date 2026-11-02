@@ -4,6 +4,7 @@ import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
+import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
@@ -25,6 +26,7 @@ class RedPhase with RunAccess implements Phase {
     required this.ws,
     required this.ladder,
     required this.committer,
+    required this.disputes,
   });
 
   @override
@@ -34,6 +36,7 @@ class RedPhase with RunAccess implements Phase {
   final Workspace ws;
   final Ladder ladder;
   final Committer committer;
+  final GateDisputes disputes;
 
   @override
   int get order => 10;
@@ -46,55 +49,79 @@ class RedPhase with RunAccess implements Phase {
 
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
-    final characterize = s.tdd == 'characterize';
-    final ctx = stepContext(ws, plan, s, role('test-writer'), budgets: budgets);
-    final r = await ladder.climb(
-      key: '${s.id}/red',
-      role: role('test-writer'),
-      inlined: ctx.inlined,
-      gate: GateCall.red(topic, s.id).toArgs(),
-      phase: 'red',
-      step: s.id,
-      gateFirst: gateFirst,
-      packages: dirsOf(ws, s).join(' '),
-      haltIf: characterize ? (g) => _characterizeHalt(s, g) : null,
-      brief: (rung, failures, notes) => sections([
-        (
-          '',
-          'You are the **test-writer** for step ${s.id} (red phase) of '
-              '**$topic**, chain $tag.',
-        ),
-        (
-          'Your task',
-          characterize
-              ? 'Write exactly the test cases the step lists, in the files it '
-                    'names. They pin behaviour the code already has: write no '
-                    'stubs and change no `lib/` file. A failing case is a **finding**: '
-                    'don\'t change its generator, assertion or name to make it '
-                    'pass — finish `done` and list it in `notes`.'
-              : 'Write exactly the test cases the step lists, in the '
-                    'files it names, plus the stubs in `stubs:` throwing '
-                    "`UnimplementedError('tdd-stub')`, so the tests compile and "
-                    'fail for the right reason. Never implement behaviour.',
-        ),
-        (
-          'Ground rules',
-          groundRules(
-            worktree: ws.root,
-            writes: true,
-            selfCheck: characterize ? null : 'red $topic ${s.id}',
+    final gate = GateCall.red(topic, s.id).toArgs();
+    String? ruling;
+    int? startRung;
+    var first = gateFirst;
+    while (true) {
+      final characterize = s.tdd == 'characterize';
+      final ctx = stepContext(
+        ws,
+        plan,
+        s,
+        role('test-writer'),
+        budgets: budgets,
+      );
+      final step = s;
+      final given = ruling;
+      final r = await ladder.climb(
+        key: '${s.id}/red',
+        role: role('test-writer'),
+        inlined: ctx.inlined,
+        gate: gate,
+        arbitrated: true,
+        phase: 'red',
+        step: s.id,
+        gateFirst: first,
+        startRung: startRung,
+        packages: dirsOf(ws, s).join(' '),
+        haltIf: characterize ? (g) => _characterizeHalt(step, g) : null,
+        brief: (rung, failures, notes) => sections([
+          (
+            '',
+            'You are the **test-writer** for step ${step.id} (${step.title}, red phase) of '
+                '**$topic**, chain $tag.',
           ),
-        ),
-        ('', ctx.text),
-        ('Previous attempts', failuresSection(failures)),
-        ('Diagnosis of earlier failures', notes ?? ''),
-      ]),
-    );
-    await committer.commitPhase(
-      subject: 'test${scopeOf(s)}: ${s.id} pin ${lowerFirst(s.title)}',
-      trailers: trailersFor('red', step: s.id, rung: r.rung),
-      scope: CommitScope(allowed: inStep(ws, s), allowDeletes: false),
-    );
+          (
+            'Your task',
+            characterize
+                ? 'Write exactly the test cases the step lists, in the files it '
+                      'names. They pin behaviour the code already has: write no '
+                      'stubs and change no `lib/` file. A failing case is a **finding**: '
+                      'don\'t change its generator, assertion or name to make it '
+                      'pass — finish `done` and list it in `notes`.'
+                : 'Write exactly the test cases the step lists, in the '
+                      'files it names, plus the stubs in `stubs:` throwing '
+                      "`UnimplementedError('tdd-stub')`, so the tests compile and "
+                      'fail for the right reason. Never implement behaviour.',
+          ),
+          (
+            'Ground rules',
+            groundRules(
+              worktree: ws.root,
+              writes: true,
+              selfCheck: characterize ? null : 'red $topic ${step.id}',
+            ),
+          ),
+          ('Arbiter ruling on your gate dispute', given ?? ''),
+          ('', ctx.text),
+          ('Previous attempts', failuresSection(failures)),
+          ('Diagnosis of earlier failures', notes ?? ''),
+        ]),
+      );
+      if (r.passed) {
+        await committer.commitPhase(
+          subject: 'test${scopeOf(s)}: ${s.id} pin ${lowerFirst(s.title)}',
+          trailers: trailersFor('red', step: s.id, rung: r.rung),
+          scope: CommitScope(allowed: inStep(ws, s), allowDeletes: false),
+        );
+        return;
+      }
+      ruling = await disputes.settle(s, r, phase: 'red', gate: gate);
+      first = ruling == null;
+      startRung = r.rung < 1 ? null : r.rung;
+      s = chain.steps.firstWhere((x) => x.id == s.id, orElse: () => s);
+    }
   }
 
   /// A characterize case that fails is a found bug, not something to retry.

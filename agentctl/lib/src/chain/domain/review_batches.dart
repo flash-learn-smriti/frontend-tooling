@@ -35,3 +35,9 @@ List<List<String>> reviewBatches(Map<String, int> sizes, {required int limit}) {
   if (current.isNotEmpty) batches.add(current);
   return batches;
 }
+
+/// [files] in two halves, in order, the first taking the odd one out.
+(List<String>, List<String>) halves(List<String> files) {
+  final at = (files.length + 1) ~/ 2;
+  return (files.sublist(0, at), files.sublist(at));
+}

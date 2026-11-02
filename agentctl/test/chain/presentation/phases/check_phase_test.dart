@@ -1,13 +1,39 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/orchestrator/roles.dart' show role;
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/spec.dart' show Chain;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import '../../../_fixture.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
+
+typedef Climb = ({
+  String brief,
+  Object? arbitrated,
+  Object? startRung,
+  Object? gateFirst,
+  Object? haltIf,
+  Object? gate,
+});
+
+Climb climbOf(Map<Symbol, Object?> n) => (
+  brief: (n[#brief] as String Function(int, List<GateOutcome>, String?))(
+    1,
+    [],
+    null,
+  ),
+  arbitrated: n[#arbitrated],
+  startRung: n[#startRung],
+  gateFirst: n[#gateFirst],
+  haltIf: n[#haltIf],
+  gate: n[#gate],
+);
 
 void main() {
   late RunUnit u;
@@ -16,9 +42,11 @@ void main() {
   late MockCommitter committer;
   late MockRunSupport support;
   late MockGitHubReporter reporter;
+  late MockGateDisputes disputes;
   late List<String> events;
   late List<Map<String, Object?>> commitArgs;
   late List<List<GateOutcome>> priors;
+  late List<Climb> recorded;
 
   setUpAll(() {
     registerFallbackValue(role('fixer'));
@@ -26,7 +54,24 @@ void main() {
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
     registerFallbackValue(const LadderResult(rung: 0));
     registerFallbackValue(GateOutcome(0, {}, ''));
+    registerFallbackValue(RunUnit().step('01-01'));
   });
+
+  Future<LadderResult> climbCall() => ladder.climb(
+    key: any(named: 'key'),
+    role: any(named: 'role'),
+    gate: any(named: 'gate'),
+    phase: any(named: 'phase'),
+    step: any(named: 'step'),
+    brief: any(named: 'brief'),
+    packages: any(named: 'packages'),
+    inlined: any(named: 'inlined'),
+    prior: any(named: 'prior'),
+    arbitrated: any(named: 'arbitrated'),
+    startRung: any(named: 'startRung'),
+    gateFirst: any(named: 'gateFirst'),
+    haltIf: any(named: 'haltIf'),
+  );
 
   CheckPhase build(GateOutcome outcome) {
     u = RunUnit();
@@ -36,27 +81,18 @@ void main() {
     committer = MockCommitter();
     support = MockRunSupport();
     reporter = MockGitHubReporter();
+    disputes = MockGateDisputes();
     events = [];
     commitArgs = [];
     priors = [];
+    recorded = [];
     when(() => gateRunner.runGate(any(), key: any(named: 'key')))
         .thenAnswer((_) async => outcome);
-    when(
-      () => ladder.climb(
-        key: any(named: 'key'),
-        role: any(named: 'role'),
-        gate: any(named: 'gate'),
-        phase: any(named: 'phase'),
-        step: any(named: 'step'),
-        brief: any(named: 'brief'),
-        packages: any(named: 'packages'),
-        inlined: any(named: 'inlined'),
-        prior: any(named: 'prior'),
-      ),
-    ).thenAnswer((i) async {
+    when(climbCall).thenAnswer((i) async {
       final n = i.namedArguments;
       events.add('climb ${n[#key]} ${n[#phase]}');
       priors.add(n[#prior] as List<GateOutcome>);
+      recorded.add(climbOf(n));
       return const LadderResult(rung: 2);
     });
     when(
@@ -89,6 +125,7 @@ void main() {
       committer: committer,
       support: support,
       reporter: reporter,
+      disputes: disputes,
     );
   }
 
@@ -98,19 +135,7 @@ void main() {
   }, '');
 
   void noClimbNoCommit() {
-    verifyNever(
-      () => ladder.climb(
-        key: any(named: 'key'),
-        role: any(named: 'role'),
-        gate: any(named: 'gate'),
-        phase: any(named: 'phase'),
-        step: any(named: 'step'),
-        brief: any(named: 'brief'),
-        packages: any(named: 'packages'),
-        inlined: any(named: 'inlined'),
-        prior: any(named: 'prior'),
-      ),
-    );
+    verifyNever(climbCall);
     verifyNever(
       () => committer.commitPhase(
         subject: any(named: 'subject'),
@@ -176,6 +201,139 @@ void main() {
       expect(commitArgs.first['trailers'], containsPair('Phase', 'check-fix'));
     },
   );
+
+  const dispute = LadderResult(
+    rung: 2,
+    dispute: AgentOutcome(
+      sessionId: 's',
+      structured: {'summary': 'Do forces a.dart'},
+    ),
+  );
+
+  /// Each climb's `brief` (rendered when the climb is called), `arbitrated`,
+  /// `startRung`, `gateFirst` and `haltIf`, read by name from the stub's
+  /// `namedArguments` (mocktail's `captureAny` order is not the parameter
+  /// order, and a second `verify` skips calls the first one verified).
+  void climbAnswers(List<LadderResult> results) {
+    final queue = [...results];
+    when(climbCall).thenAnswer((i) async {
+      recorded.add(climbOf(i.namedArguments));
+      return queue.removeAt(0);
+    });
+  }
+
+  void settleAnswers(Future<String?> Function() answer) {
+    when(
+      () => disputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer((_) => answer());
+  }
+
+  test('the fixer climbs arbitrated, and a test_dispute is settled through GateDisputes for the check gate (A29)', () async {
+    final phase = build(red('outside_files'));
+    climbAnswers([dispute, const LadderResult(rung: 2)]);
+    settleAnswers(() async => 'undo it');
+
+    await phase.run(u.step('01-01'));
+
+    verify(
+      () => disputes.settle(
+        any(),
+        dispute,
+        phase: 'check',
+        gate: any(named: 'gate', that: equals(recorded[0].gate)),
+      ),
+    ).called(1);
+    final c = recorded;
+    expect(c, hasLength(2));
+    expect(c.map((x) => x.arbitrated), everyElement(isTrue));
+    final haltIf = c[0].haltIf! as Halt? Function(GateOutcome);
+    final halt = haltIf(red('outside_packages'));
+    expect(halt, isA<Halt>());
+    expect(halt!.where, '01-01 check');
+    expect(haltIf(red('outside_files')), isNull);
+  });
+
+  test('after an amendment the check gate runs first and a pass commits the step done (A30)', () async {
+    final phase = build(red('outside_files'));
+    climbAnswers([dispute, const LadderResult(rung: 0)]);
+    final amendedText = stepFile2(
+      id: '01-01',
+      fields: {'title': 'Amended check title'},
+    );
+    final amended = Step.parse(u.step('01-01').path, amendedText);
+    settleAnswers(() async {
+      u.seed(amended, amendedText);
+      u.store.update(
+        (s) => s.copyWith(
+          chain: Chain(s.chain!.number, s.chain!.dir, [
+            amended,
+            ...s.chain!.steps.skip(1),
+          ]),
+        ),
+      );
+      return null;
+    });
+
+    await phase.run(u.step('01-01'));
+
+    final c = recorded;
+    expect(c, hasLength(2));
+    expect(c[0].gateFirst, isFalse);
+    expect(c[1].gateFirst, isTrue);
+    expect(c[0].brief, isNot(contains('Amended check title')));
+    expect(c[1].brief, contains('Amended check title'));
+    expect(commitArgs.last['trailers'], containsPair('Phase', 'done'));
+  });
+
+  test('after any other ruling the fixer climbs again from the disputed rung with the ruling in its brief (A31)', () async {
+    final phase = build(red('outside_files'));
+    climbAnswers([dispute, const LadderResult(rung: 3)]);
+    settleAnswers(() async => 'the file is not forced, undo it');
+
+    await phase.run(u.step('01-01'));
+
+    final c = recorded;
+    expect(c, hasLength(2));
+    expect(c[1].gateFirst, isFalse);
+    expect(c[1].startRung, dispute.rung);
+    expect(c[0].brief, isNot(contains('the file is not forced, undo it')));
+    expect(c[1].brief, contains('Arbiter ruling on your gate dispute'));
+    expect(c[1].brief, contains('the file is not forced, undo it'));
+  });
+
+  test(
+    'the fixer brief names outside_files and when to dispute it (A31)',
+    () async {
+      final phase = build(red('outside_files'));
+
+      await phase.run(u.step('01-01'));
+
+      final text = recorded.single.brief;
+      expect(text, contains('`outside_files`'));
+      expect(text, contains('test_dispute'));
+    },
+  );
+
+  test('outside_packages still halts before any fixer (A29)', () async {
+    final phase = build(red('outside_packages'));
+
+    await expectLater(phase.run(u.step('01-01')), throwsA(isA<Halt>()));
+
+    noClimbNoCommit();
+    verifyNever(
+      () => disputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    );
+  });
 
   test("a passing check commits the step's commit subject with body 'Step 01-01: Step 01-01' and phase done, with no climb, then syncs GitHub as running (A13)", () async {
     final phase = build(GateOutcome(0, {}, ''));

@@ -7,6 +7,7 @@ import '../../result.dart';
 import '../../shell.dart';
 import '../../workspace.dart';
 import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../domain/base_failures.dart';
 import '../domain/entities/line_coverage.dart';
 import '../domain/human_only_failures.dart';
 
@@ -39,6 +40,7 @@ Future<GateResult> workspaceGate(
   GateCache? cache,
   bool noCache = false,
   double? coverageFloor,
+  Future<Map<String, TestRun>> Function(Map<String, List<String>>)? atBase,
 }) async {
   final checks = <String, bool>{};
   final details = <String, Object?>{};
@@ -139,6 +141,37 @@ Future<GateResult> workspaceGate(
   }
   cache?.save(entries);
 
+  final atBaseFailures = <String, List<String>>{};
+  if (failing.isNotEmpty && atBase != null) {
+    final files = {
+      for (final MapEntry(key: dir, value: run) in failing.entries)
+        if (run.compiled && run.failing.isNotEmpty)
+          dir: {for (final t in run.failing) packageRelative(t.file, dir)}
+              .toList(),
+    };
+    if (files.isNotEmpty) {
+      final predating = predatingFailures(failing, await atBase(files));
+      for (final MapEntry(key: dir, value: gone) in predating.entries) {
+        atBaseFailures[dir] = [for (final t in gone) t.name];
+        final left = [
+          for (final t in failing[dir]!.failing)
+            if (!gone.contains(t)) t,
+        ];
+        if (left.isEmpty) {
+          failing.remove(dir);
+          if (dir == agentctlDir) agentctlLcov = _readLcov(ws, dir);
+        } else {
+          failing[dir] = TestRun(
+            failing[dir]!.exitCode,
+            left,
+            const [],
+            failing[dir]!.rawTail,
+          );
+        }
+      }
+    }
+  }
+
   checks['test'] = failing.isEmpty;
   if (failing.isNotEmpty) details['test'] = _failureReport(failing);
   await run('lint', ws.run('just', ['lint']));
@@ -204,6 +237,7 @@ Future<GateResult> workspaceGate(
       'agentctl_coverage': ?agentctlText,
       'cached': cached,
       if (!checks['coverage']!) 'uncovered': uncovered.take(20).toList(),
+      if (atBaseFailures.isNotEmpty) 'failing_at_base': atBaseFailures,
       if (failing.isNotEmpty)
         'failing_packages': {
           for (final e in failing.entries)
@@ -250,4 +284,9 @@ String _failureReport(Map<String, TestRun> failing) {
     }
   }
   return tail(out.toString(), 120);
+}
+
+String? _readLcov(Workspace ws, String dir) {
+  final path = ws.abs('$dir/coverage/lcov.info');
+  return ws.files.exists(path) ? ws.files.read(path).orThrow() : null;
 }

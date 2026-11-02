@@ -201,7 +201,7 @@ class GitRepository implements GitRepositoryInterface {
   ) async => (await out([
     'log',
     '--reverse',
-    '--format=%H%x1f%s%x1f%B%x1e',
+    '--format=%H%x1f%s%x1f%B%x1f%cI%x1e',
     '$base..HEAD',
   ])).map(parseLog);
 

@@ -33,6 +33,7 @@ const phases = {
   'deps',
   'red',
   'red-fix',
+  'amend',
   'green',
   'snap',
   'polish',
@@ -70,11 +71,12 @@ String renderTrailers(Map<String, String> values) {
 
 /// One commit of a chain branch with its trailers.
 class TrailerCommit {
-  const TrailerCommit(this.sha, this.subject, this.trailers);
+  const TrailerCommit(this.sha, this.subject, this.trailers, {this.time});
 
   final String sha;
   final String subject;
   final Map<String, String> trailers;
+  final DateTime? time;
 
   String? get topic => trailers['Topic'];
   String? get chain => trailers['Chain'];
@@ -89,7 +91,8 @@ class TrailerCommit {
   String toString() => '${sha.substring(0, 8)} $subject';
 }
 
-/// Splits `git log --format=%H%x1f%s%x1f%B%x1e` output into commits.
+/// Splits `git log --format=%H%x1f%s%x1f%B%x1e` output into commits; an
+/// optional `%x1f%cI` before the `%x1e` gives a commit its time.
 List<TrailerCommit> parseLog(String log) => [
   for (final record in log.split('\x1e'))
     if (record.trim().isNotEmpty)
@@ -99,6 +102,9 @@ List<TrailerCommit> parseLog(String log) => [
           parts[0].trim(),
           parts.length > 1 ? parts[1] : '',
           parseTrailers(parts.length > 2 ? parts[2] : ''),
+          time: parts.length > 3
+              ? DateTime.tryParse(parts[3].trim())?.toUtc()
+              : null,
         );
       }(),
 ];

@@ -12,6 +12,9 @@ run of the `agentctl` workflow.
 - A failing golden means the code changed what a screen looks like. Fix the code; never
   re-render or edit a PNG (`--update-goldens`, `forceUpdateGoldenFiles`): the workflow halts
   on any golden image changed outside its snap phase.
+- `outside_files` (the check gate): you changed a file the step's `files:` doesn't list. Undo
+  the change unless the step's **Do** forces it; then return `test_dispute` naming the file and
+  the **Do** bullet.
 - A failure this chain did not cause (another package, flaky infra): leave it and say so in
   `notes`.
 
@@ -25,5 +28,5 @@ package. When you try to
 finish, the workflow runs a quick gate over the packages you changed. Return `status`, a
 `summary` per item (fixed how, or not fixed why) and `notes`. When the gate can't pass without
 changing a frozen test or `tool/` (the gate misreads correct code, or two of its checks
-contradict each other), return `test_dispute` with the evidence in `notes`; a second agent
-agreeing halts the run for a human.
+contradict each other), return `test_dispute` with the evidence in `notes`; at the check gate the arbiter
+rules on a dispute; elsewhere a second agent agreeing halts the run for a human.

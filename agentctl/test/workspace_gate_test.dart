@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agentctl/src/flutter_tests.dart';
 import 'package:agentctl/src/gate_cache.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
@@ -133,6 +134,128 @@ void main() {
     expect(r.ok, isTrue, reason: r.summary);
     expect(r.summary, contains('100%'));
     expect(r.data['packages_run'], 4);
+  });
+
+  group('failures that predate the chain', () {
+    TestRun run(List<String> failing) => TestRun(
+      1,
+      [
+        for (final n in failing)
+          TestOutcome(n, 'test/x_test.dart')..result = 'failure',
+      ],
+      const [],
+      '',
+    );
+
+    Future<GateResult> gate({
+      Future<Map<String, TestRun>> Function(Map<String, List<String>>)? atBase,
+    }) => workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base, atBase: atBase);
+
+    test('a failing test that also fails at base is under failing_at_base and '
+        'the test check passes (A26)', () async {
+      g.shell.failing['packages/core'] = ['core adds'];
+
+      final r = await gate(
+        atBase: (_) async => {
+          'packages/core': run(['core adds']),
+        },
+      );
+
+      expect(r.data['checks'], containsPair('test', true));
+      expect(r.data['failing_at_base'], {
+        'packages/core': ['core adds'],
+      });
+      expect(r.data.containsKey('failing_packages'), isFalse);
+    });
+
+    test('one old and one new failure in a package leave only the new one '
+        'failing (A26)', () async {
+      g.shell.failing['packages/core'] = ['core adds', 'core new'];
+
+      final r = await gate(
+        atBase: (_) async => {
+          'packages/core': run(['core adds']),
+        },
+      );
+
+      expect(r.data['checks'], containsPair('test', false));
+      expect(r.data['failing_packages'], {
+        'packages/core': ['core new'],
+      });
+      expect(r.data['failing_at_base'], {
+        'packages/core': ['core adds'],
+      });
+    });
+
+    test('a failing test that passes at base still fails the test check '
+        '(A26)', () async {
+      g.shell.failing['packages/core'] = ['core adds'];
+      var asked = 0;
+
+      final r = await gate(
+        atBase: (_) async {
+          asked++;
+          return {
+            'packages/core': run(['core other']),
+          };
+        },
+      );
+
+      expect(asked, 1);
+      expect(r.data['checks'], containsPair('test', false));
+      expect(r.data['failing_packages'], {
+        'packages/core': ['core adds'],
+      });
+      expect(r.data.containsKey('failing_at_base'), isFalse);
+    });
+
+    test("atBase is asked only for the failing packages' failing test files "
+        '(A26)', () async {
+      g.shell.failing['packages/core'] = ['core adds'];
+      final asked = <Map<String, List<String>>>[];
+
+      await gate(
+        atBase: (files) async {
+          asked.add(files);
+          return {};
+        },
+      );
+
+      expect(asked, [
+        {
+          'packages/core': ['test/x_test.dart'],
+        },
+      ]);
+    });
+
+    test(
+      'a package that failed to compile at HEAD fails as today (A26)',
+      () async {
+        g.shell.failing['packages/core'] = ['loading test/x_test.dart'];
+
+        final r = await gate(
+          atBase: (_) async => {
+            'packages/core': run(['core adds']),
+          },
+        );
+
+        expect(r.data['checks'], containsPair('test', false));
+        expect(r.data['failing_packages'], contains('packages/core'));
+        expect(r.data.containsKey('failing_at_base'), isFalse);
+      },
+    );
+
+    test('without atBase nothing runs at base (A26)', () async {
+      g.shell.failing['packages/core'] = ['core adds'];
+
+      final r = await gate();
+
+      expect(r.data['checks'], containsPair('test', false));
+      expect(r.data['failing_packages'], {
+        'packages/core': ['core adds'],
+      });
+      expect(r.data.containsKey('failing_at_base'), isFalse);
+    });
   });
 
   group('tool/agentctl', () {

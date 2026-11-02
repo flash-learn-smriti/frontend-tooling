@@ -70,6 +70,9 @@ under `already_passing` (unless the step names it in `passes_at_red`); one that 
 timer) under `wrong_reason`, with the fix for it. An error it can't classify is accepted and shown
 under `unclassified`.
 
+A case under `already_passing` that passes because an earlier step built the behaviour is
+disputed (`test_dispute`, naming the cases and that step), never rewritten to fail.
+
 ## Other phases
 
 - **red-fix** (after an arbiter ruling): change only what the ruling says, only in test files.

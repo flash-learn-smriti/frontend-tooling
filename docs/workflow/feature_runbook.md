@@ -149,7 +149,7 @@ red → green → (snap) → polish → check. After the last step it runs the c
 benchmark, and a two-stage review. It ends by marking the chain PR ready (label `agent:ready`). Phase details: [[planning#A chain run]].
 
 - Leave the terminal running. A usage limit is slept through, not halted.
-- A halt saying **step too big** means a phase hit its token budget. Undo the step's committed
+- A halt saying **step too big** means a phase hit its token budget; the halt names which budget ran out, and a human fix commit restarts the phase budget. Undo the step's committed
   phases (`just rollback`), split it in the plan so each part passes `plan-check`
   ([[planning#Step size]]) — or raise `budgets:` in `tool/agentctl/config.yaml` — commit, and
   run the chain again.
@@ -191,6 +191,7 @@ unit the halt names, and only after a gate verdict; the commit and the PR record
 | Golden changed outside `snap` | Decide if the visual change is intended. Declare it in the step's `goldens:` or revert it. |
 | Restack conflict, or a squash-merged, closed or out-of-order lower chain | Resolve or fix it yourself, then re-run; agents never do. |
 | Spec was wrong (`spec-defect` issue) | Fix `requirements.md` or `plan.md`, commit with the trailers, re-run. |
+| Spec was amended (`amended` issue) | Review the amend commit in the chain PR; revert or adjust it by hand if it is wrong. |
 
 Undo a step: `just rollback TOPIC=<topic> STEP=<CC-SS>` shows what it would do; add `YES=1` to
 do it. Full rules: [[planning#Halts, resuming, rolling back]] and

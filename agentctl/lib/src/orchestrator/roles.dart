@@ -84,6 +84,11 @@ Map<String, Object?> _object(
 
 const _str = {'type': 'string'};
 
+Map<String, Object?> _array(Map<String, Object?> items) => {
+  'type': 'array',
+  'items': items,
+};
+
 Map<String, Object?> _enum(List<String> values) => {
   'type': 'string',
   'enum': values,
@@ -172,6 +177,18 @@ final roles = <String, Role>{
       'authority': _str,
       'reasoning': _str,
       'instructions': _str,
+    }),
+  ),
+  'plan-amender': Role(
+    'plan-amender',
+    lessons: 'planner',
+    model: 'opus',
+    effort: 'medium',
+    maxTurns: 40,
+    schema: _object({
+      'status': _enum(['amended', 'cannot_amend']),
+      'summary': _str,
+      'edits': _array(_object({'path': _str, 'content': _str})),
     }),
   ),
   'spec-reviewer': Role(

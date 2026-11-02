@@ -1,4 +1,5 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/roles.dart';
@@ -198,6 +199,91 @@ void main() {
         ['t', _testFile],
         ['t', _testFile],
       ]);
+    });
+  });
+
+  group('arbitrateGate', () {
+    const gate = ['check', 'topic', '01-01'];
+    const key = '01-01/check/arbiter';
+    late List<List<String>> gateArgs;
+    late List<String> gateKeys;
+
+    setUp(() {
+      u.seed(u.step('01-01'));
+      gateArgs = [];
+      gateKeys = [];
+      when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+          .thenAnswer((i) async {
+            gateArgs.add(i.positionalArguments.first as List<String>);
+            gateKeys.add(i.namedArguments[#key] as String);
+            return GateOutcome(1, {
+              'gate': 'check',
+              'summary': 'gate result now',
+            }, '');
+          });
+      runFixed().thenAnswer((_) async => outcome({'verdict': 'spec_wrong'}));
+    });
+
+    Future<Map<String, Object?>> rule() => sut().arbitrateGate(
+      u.step('01-01'),
+      {'gate': 'check', 'claim': 'cannot pass'},
+      phase: 'check',
+      gate: gate,
+    );
+
+    VerificationResult launch() => verify(
+      () => agents.runFixed(
+        key: captureAny(named: 'key'),
+        role: captureAny(named: 'role'),
+        brief: captureAny(named: 'brief'),
+        inlined: any(named: 'inlined'),
+      ),
+    );
+
+    test('arbitrateGate runs the gate once and launches the arbiter, both '
+        'under key 01-01/check/arbiter (A29)', () async {
+      await rule();
+
+      expect(gateArgs, [gate]);
+      expect(gateKeys, [key]);
+      final call = launch().captured;
+      expect(call[0], key);
+      expect((call[1] as Role).name, 'arbiter');
+    });
+
+    test("the gate arbiter's brief holds the dispute and the gate's result "
+        'as JSON, without the gate name (A29)', () async {
+      await rule();
+
+      final brief = launch().captured[2] as String;
+      expect(brief, contains('The dispute'));
+      expect(brief, contains('cannot pass'));
+      expect(brief, contains('What the gate reports now'));
+      expect(brief, contains('```json'));
+      expect(brief, contains('gate result now'));
+      expect(brief, isNot(contains('"gate": "check",\n  "summary"')));
+    });
+
+    test("the gate arbiter's brief names the phase and holds the step's "
+        'context (A29)', () async {
+      await rule();
+
+      final brief = launch().captured[2] as String;
+      final a = sut();
+      final ctx = stepContext(
+        u.ws,
+        a.plan,
+        u.step('01-01'),
+        role('arbiter'),
+        budgets: a.budgets,
+      );
+      expect(brief, contains('dispute of the check gate in step 01-01'));
+      expect(brief, contains('Ground rules'));
+      expect(brief, contains(ctx.text));
+    });
+
+    test("arbitrateGate returns the arbiter's verdict (A29)", () async {
+      expect(await rule(), {'verdict': 'spec_wrong'});
     });
   });
 }

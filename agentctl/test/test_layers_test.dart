@@ -33,15 +33,22 @@ void main() {
     ]);
   });
 
-  test('test/e2e declares exactly five test cases (A24)', () {
+  test('test/e2e declares exactly eight test cases (A24)', () {
     final total = _tests((p) => p.startsWith('test/e2e/'))
         .fold(0, (n, f) => n + _cases(f));
-    expect(total, 5);
+    expect(total, 8);
   });
 
-  test('each test/e2e file declares one test case (A24)', () {
-    for (final f in _tests((p) => p.startsWith('test/e2e/'))) {
-      expect(_cases(f), 1, reason: f.path);
-    }
-  });
+  test(
+    'each test/e2e file declares one test case, gate_amend_test.dart two (A24)',
+    () {
+      for (final f in _tests((p) => p.startsWith('test/e2e/'))) {
+        expect(
+          _cases(f),
+          f.path.endsWith('gate_amend_test.dart') ? 2 : 1,
+          reason: f.path,
+        );
+      }
+    },
+  );
 }

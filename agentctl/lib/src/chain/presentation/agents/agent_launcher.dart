@@ -88,11 +88,14 @@ class AgentLauncher with RunAccess {
   );
 
   /// One run of a fixed-model role (reviewers, skeptic, arbiter, scribes).
+  /// With [overrunOk] a run killed at the run limit is returned with no
+  /// `structured` output: the caller must check it.
   Future<AgentOutcome> runFixed({
     required String key,
     required Role role,
     required String brief,
     List<String> inlined = const [],
+    bool overrunOk = false,
   }) async {
     final record = InProgress.load(paths.inProgress, files: ws.files);
     final interrupted =
@@ -120,7 +123,8 @@ class AgentLauncher with RunAccess {
         : launch;
     final o = await runAgent(spec, key: key, rung: 0, attempt: 1);
     InProgress.clear(paths.inProgress, files: ws.files);
-    if (o.structured == null) {
+    final overrun = overrunOk && o.subtype == 'budget_exceeded';
+    if (o.structured == null && !overrun) {
       throw Halt(
         key,
         '${role.name} returned no structured result (${o.subtype})',
@@ -157,9 +161,11 @@ class AgentLauncher with RunAccess {
           'its runs spent the ${budgets.phaseTokens}-token phase budget',
         );
       }
+      final fullLimit = spec.tokenLimit ?? budgets.runTokens;
+      final phaseCapped = left < fullLimit;
       current = current.copyWith(
         resume: current.resume,
-        tokenLimit: min(spec.tokenLimit ?? budgets.runTokens, left),
+        tokenLimit: min(fullLimit, left),
       );
       status.update(
         chain: tag,
@@ -206,6 +212,13 @@ class AgentLauncher with RunAccess {
           denials: o.denials.take(10).toList(),
         ),
       );
+      if (phaseCapped && o.subtype == 'budget_exceeded') {
+        throw budgetGuard.tooBig(
+          key,
+          spec.env['AGENT_STEP'] ?? key,
+          'its runs spent the ${budgets.phaseTokens}-token phase budget',
+        );
+      }
       if (o.subtype == 'timeout') {
         ledger.record(
           LedgerRow.watchdog(

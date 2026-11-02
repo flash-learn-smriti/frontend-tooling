@@ -10,6 +10,7 @@ import '../../git.dart';
 import '../../result.dart';
 import '../../step_context.dart';
 import '../../workspace/domain/repositories/config_files.dart';
+import '../domain/files_scope.dart';
 import '../domain/human_only_failures.dart';
 import 'refactor_verdict.dart';
 import 'test_snapshots.dart';
@@ -75,8 +76,9 @@ Future<GateResult> check(
       : [
           for (final c in changes)
             if (_handWritten(ctx, c.path) &&
-                !step.files.contains(c.path) &&
-                !(step.tdd == 'refactor' && await _importsOnly(ctx, base, c)))
+                !coveredByFiles(step.files, c.path) &&
+                !(step.tdd == 'refactor' && await _importsOnly(ctx, base, c)) &&
+                !await _partLibraryImportsOnly(ctx, base, c, step.files))
               c.toString(),
         ];
   if (outsideFiles.isNotEmpty) {
@@ -226,6 +228,26 @@ Future<bool> _importsOnly(StepContext ctx, String base, Change c) async {
   return before.fold(
     (_) => false,
     (src) => withoutDirectives(src) == withoutDirectives(ctx.ws.read(c.path)),
+  );
+}
+
+/// [c] is the library of a listed part and changed nothing but directives
+/// since [base], the `part` lines of listed files included.
+Future<bool> _partLibraryImportsOnly(
+  StepContext ctx,
+  String base,
+  Change c,
+  List<String> files,
+) async {
+  if (c.status != 'M' || !c.isDart || !ctx.ws.exists(c.path)) return false;
+  final now = ctx.ws.read(c.path);
+  if (!partsOf(c.path, now).any(files.contains)) return false;
+  final before = await ctx.gitRepository.out(['show', '$base:${c.path}']);
+  return before.fold(
+    (_) => false,
+    (src) =>
+        withoutDirectives(withoutListedParts(c.path, src, files)) ==
+        withoutDirectives(withoutListedParts(c.path, now, files)),
   );
 }
 

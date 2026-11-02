@@ -112,7 +112,12 @@ List<bool> _codeMask(String src) {
   return code;
 }
 
-bool isIgnoreComment(String line) => _ignore.hasMatch(line);
+/// An ignore comment, not one quoted in a string literal. ponytail: it judges
+/// one line, so a line inside a multi-line string has no context.
+bool isIgnoreComment(String line) => _ignore.allMatches(line).any((m) {
+  final before = '${line.substring(0, m.start)} ';
+  return _codeMask(before).last;
+});
 
 /// Generated or localization output that no gate should judge.
 bool isGenerated(String path) =>

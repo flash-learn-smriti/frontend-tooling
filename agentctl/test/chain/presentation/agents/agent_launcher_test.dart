@@ -2,6 +2,7 @@ import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
+import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
 import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -15,6 +16,7 @@ const _basePrompt = 'BASE PROMPT';
 void main() {
   late RunUnit u;
   late FakeRunner runner;
+  var answer = doneOutcome;
 
   setUpAll(() => registerFallbackValue(Duration.zero));
 
@@ -22,7 +24,7 @@ void main() {
     u = RunUnit(budgets: budgets);
     final h = LauncherHarness(
       u,
-      doneOutcome,
+      (spec) => answer(spec),
       readAgentctl: (name) =>
           name == basePromptFile ? _basePrompt : 'PROMPT OF $name',
     );
@@ -141,5 +143,63 @@ void main() {
     );
     expect(u.files.exists(u.paths.brief(old.session)), isFalse);
     expect(u.files.exists(u.paths.inProgress), isFalse);
+  });
+
+  group('runFixed with a run that left no structured result', () {
+    AgentOutcome Function(AgentSpec) ends(String subtype) =>
+        (spec) => AgentOutcome(sessionId: spec.sessionId, subtype: subtype);
+
+    Future<AgentOutcome> run(AgentLauncher l, {bool? overrunOk}) =>
+        overrunOk == null
+        ? l.runFixed(
+            key: 'review/spec',
+            role: roles['spec-reviewer']!,
+            brief: 'BRIEF',
+          )
+        : l.runFixed(
+            key: 'review/spec',
+            role: roles['spec-reviewer']!,
+            brief: 'BRIEF',
+            overrunOk: overrunOk,
+          );
+
+    test('runFixed with overrunOk returns a budget_exceeded outcome instead '
+        'of halting (A28)', () async {
+      answer = ends('budget_exceeded');
+      final o = await run(launcher(), overrunOk: true);
+      expect(o.subtype, 'budget_exceeded');
+      expect(o.structured, isNull);
+      expect(runner.calls, hasLength(1));
+    });
+
+    test('runFixed with overrunOk still halts on a missing result of any '
+        'other kind (A28)', () async {
+      answer = ends('error_max_turns');
+      await expectLater(
+        run(launcher(), overrunOk: true),
+        throwsA(
+          isA<Halt>().having(
+            (h) => h.reason,
+            'reason',
+            contains('error_max_turns'),
+          ),
+        ),
+      );
+    });
+
+    test('runFixed without overrunOk halts on a budget_exceeded run as '
+        'today (A28)', () async {
+      answer = ends('budget_exceeded');
+      await expectLater(
+        run(launcher()),
+        throwsA(
+          isA<Halt>().having(
+            (h) => h.reason,
+            'reason',
+            contains('budget_exceeded'),
+          ),
+        ),
+      );
+    });
   });
 }

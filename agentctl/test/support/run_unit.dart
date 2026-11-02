@@ -117,6 +117,7 @@ class RunUnit {
     String chain = '01',
     String review = '',
     String finding = '',
+    DateTime? time,
   }) {
     store.update(
       (s) => s.copyWith(
@@ -129,7 +130,7 @@ class RunUnit {
             'Phase': phase,
             'Review': review,
             'Finding': finding,
-          }),
+          }, time: time),
         ],
       ),
     );

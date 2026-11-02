@@ -140,6 +140,48 @@ class Arbiter with RunAccess {
     return o.structured!;
   }
 
+  /// Rules [dispute] of [phase]'s gate ([gate], its argv) from the spec and
+  /// that gate's result, run now.
+  Future<Map<String, Object?>> arbitrateGate(
+    Step s,
+    Map<String, Object?> dispute, {
+    required String phase,
+    required List<String> gate,
+  }) async {
+    final key = '${s.id}/$phase/arbiter';
+    final run = await gateRunner.runGate(gate, key: key);
+    final ctx = stepContext(ws, plan, s, role('arbiter'), budgets: budgets);
+    final o = await agents.runFixed(
+      key: key,
+      role: role('arbiter'),
+      inlined: ctx.inlined,
+      brief: sections([
+        (
+          '',
+          'You are the **arbiter** for a dispute of the $phase gate in step '
+              '${s.id} of **$topic**, chain $tag. The agent says the gate '
+              "can't honestly pass.",
+        ),
+        (
+          'The dispute',
+          fenced(const JsonEncoder.withIndent('  ').convert(dispute), 'json'),
+        ),
+        (
+          'What the gate reports now',
+          fenced(
+            const JsonEncoder.withIndent('  ')
+                .convert(run.json..remove('gate')),
+            'json',
+          ),
+        ),
+        ('Ground rules', groundRules(worktree: ws.root, writes: false)),
+        ('', ctx.text),
+      ]),
+    );
+    log('  arbiter: ${o.structured!['verdict']}');
+    return o.structured!;
+  }
+
   /// The last rung's reviewer notes: a read-only Opus diagnosis of the
   /// rungs before it.
   Future<String> diagnose(String key, List<GateOutcome> failures) async {

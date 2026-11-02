@@ -40,6 +40,7 @@ void main() {
   late List<ReviewState> saved;
   late Map<String, List<Map<String, Object?>>> findingsByKey;
   late List<String> roleNames;
+  late Set<String> overrunKeys;
 
   setUpAll(() {
     registerFallbackValue(ReviewBook(const ReviewState(findings: [])));
@@ -82,6 +83,7 @@ void main() {
     saved = [];
     findingsByKey = {};
     roleNames = [];
+    overrunKeys = {};
     when(() => committer.chainBase()).thenAnswer((_) async => _base);
     when(() => lessons.forRole(any())).thenReturn('LESSONS');
     when(() => diffs.inlineDiff(any(), any()))
@@ -95,10 +97,17 @@ void main() {
         role: any(named: 'role'),
         brief: any(named: 'brief'),
         inlined: any(named: 'inlined'),
+        overrunOk: any(named: 'overrunOk'),
       ),
     ).thenAnswer((i) async {
       final key = i.namedArguments[#key] as String;
       roleNames.add((i.namedArguments[#role] as Role).name);
+      if (overrunKeys.contains(key)) {
+        if (i.namedArguments[#overrunOk] != true) {
+          throw Halt('review', 'run limit at $key');
+        }
+        return const AgentOutcome(sessionId: 's', subtype: 'budget_exceeded');
+      }
       return AgentOutcome(
         sessionId: 's',
         structured: {'findings': findingsByKey[key] ?? const []},
@@ -149,6 +158,7 @@ void main() {
         role: any(named: 'role'),
         brief: captureAny(named: 'brief'),
         inlined: any(named: 'inlined'),
+        overrunOk: any(named: 'overrunOk'),
       ),
     ).captured;
     return [
@@ -261,6 +271,113 @@ void main() {
       [for (final f in quality.state.findings) (f.id, f.source)],
       [('Q1', 'B1'), ('Q2', 'B2')],
     );
+  });
+
+  const a = 'packages/demo/lib/a.dart';
+  const b = 'packages/demo/lib/b.dart';
+  const c = 'packages/demo/lib/c.dart';
+
+  void threeFileBatch2() {
+    when(() => diffs.qualityBatches(_base)).thenAnswer(
+      (_) async => [
+        ['packages/demo/lib/x.dart'],
+        [a, b, c],
+      ],
+    );
+  }
+
+  List<String> keys() => [for (final l in launched()) l.$1];
+
+  test('a quality batch whose reviewer overruns is reviewed again as B<n>a '
+      "and B<n>b, each with its half's diff (A28)", () async {
+    threeFileBatch2();
+    overrunKeys = {'review/quality/B2'};
+
+    await conduct('quality');
+
+    final calls = launched();
+    expect(
+      [for (final l in calls) l.$1],
+      [
+        'review/quality/B1',
+        'review/quality/B2',
+        'review/quality/B2a',
+        'review/quality/B2b',
+      ],
+    );
+    final first = calls[2].$2;
+    expect(first, contains('half a of batch 2 of 2'));
+    expect(first, contains('DIFF $a,$b'));
+    expect(first, isNot(contains('lib/c.dart')));
+    final second = calls[3].$2;
+    expect(second, contains('half b of batch 2 of 2'));
+    expect(second, contains('DIFF $c'));
+    expect(second, isNot(contains('lib/a.dart')));
+  });
+
+  test("the halves' findings carry their half as source, and B<n> is marked "
+      'reviewed after both (A28)', () async {
+    threeFileBatch2();
+    overrunKeys = {'review/quality/B2'};
+    findingsByKey['review/quality/B2a'] = [_finding('p')];
+    findingsByKey['review/quality/B2b'] = [_finding('q')];
+
+    final book = await conduct('quality');
+
+    expect(
+      [for (final f in book.state.findings) (f.id, f.source)],
+      [('Q1', 'B2a'), ('Q2', 'B2b')],
+    );
+    expect(book.state.reviewed, containsAll(['B2a', 'B2b', 'B2']));
+    expect(
+      book.state.reviewed.indexOf('B2'),
+      greaterThan(book.state.reviewed.indexOf('B2b')),
+    );
+  });
+
+  test('a half whose reviewer overruns halts as today (A28)', () async {
+    threeFileBatch2();
+    overrunKeys = {'review/quality/B2', 'review/quality/B2a'};
+
+    await expectLater(conduct('quality'), throwsA(isA<Halt>()));
+
+    expect(keys(), [
+      'review/quality/B1',
+      'review/quality/B2',
+      'review/quality/B2a',
+    ]);
+  });
+
+  test(
+    'a one-file batch whose reviewer overruns halts as today (A28)',
+    () async {
+      threeFileBatch2();
+      overrunKeys = {'review/quality/B1'};
+
+      await expectLater(conduct('quality'), throwsA(isA<Halt>()));
+
+      expect(keys(), ['review/quality/B1']);
+    },
+  );
+
+  test('a saved state with B2a reviewed, or with B2-split, launches only the '
+      'halves still due for batch 2 (A28)', () async {
+    threeFileBatch2();
+
+    await conduct(
+      'quality',
+      const ReviewState(findings: [], reviewed: ['B1', 'B2a']),
+    );
+
+    expect(keys(), ['review/quality/B2b']);
+
+    clearInteractions(agents);
+    await conduct(
+      'quality',
+      const ReviewState(findings: [], reviewed: ['B1', 'B2-split']),
+    );
+
+    expect(keys(), ['review/quality/B2a', 'review/quality/B2b']);
   });
 
   test('runReview with a saved complete state launches no reviewer and goes on '

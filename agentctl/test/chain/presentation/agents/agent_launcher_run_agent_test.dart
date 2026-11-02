@@ -3,6 +3,7 @@ import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
+import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -163,6 +164,57 @@ void main() {
         any(that: contains('1000-token phase budget')),
       ),
     ).called(1);
+  });
+
+  const killed = AgentOutcome(
+    sessionId: 's',
+    subtype: 'budget_exceeded',
+    usage: Usage(input: 400),
+  );
+
+  test('a run killed at the rest of the phase budget throws tooBig naming '
+      'the phase budget (A24)', () async {
+    launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 1000));
+    final tooBig = Halt(_key, 'step too big: spent');
+    when(() => guard.tooBig(any(), any(), any())).thenReturn(tooBig);
+    spend(600);
+    outcomes.add(killed);
+    await expectLater(run(), throwsA(same(tooBig)));
+    expect(runner.calls.single.tokenLimit, 400);
+    verify(
+      () => guard.tooBig(
+        _key,
+        '01-01',
+        'its runs spent the 1000-token phase budget',
+      ),
+    ).called(1);
+    expect(
+      u.ledger.agentRows.where((r) => r.subtype == 'budget_exceeded'),
+      hasLength(1),
+    );
+  });
+
+  test('runFixed of a run killed at the rest of the phase budget halts as '
+      'step too big, not as a missing result (A24)', () async {
+    launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 1000));
+    final tooBig = Halt(_key, 'step too big: spent');
+    when(() => guard.tooBig(any(), any(), any())).thenReturn(tooBig);
+    spend(600);
+    outcomes.add(killed);
+    await expectLater(
+      l.runFixed(key: _key, role: roles['spec-reviewer']!, brief: 'BRIEF'),
+      throwsA(same(tooBig)),
+    );
+  });
+
+  test('a run killed at the run limit is returned for the ladder to count '
+      '(A24)', () async {
+    launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 100000));
+    outcomes.add(killed);
+    final o = await run();
+    expect(o.subtype, 'budget_exceeded');
+    expect(runner.calls.single.tokenLimit, 5000);
+    verifyNever(() => guard.tooBig(any(), any(), any()));
   });
 
   test('a tool_leak outcome throws a Halt naming MCP after one launch '

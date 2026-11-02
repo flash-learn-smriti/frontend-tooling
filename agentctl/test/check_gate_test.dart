@@ -766,6 +766,56 @@ void main() {
         f.write(user, '$repointed$body');
         expect(await outsideFiles(), ['M $user']);
       });
+
+      const partFile = 'packages/demo/lib/src/user_part.dart';
+      const pathImport = "import 'package:path/path.dart';\n\n";
+
+      Future<void> partStep({
+        String directive = "part 'user_part.dart';\n",
+        bool withPart = true,
+      }) async {
+        f.write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(fields: {'files': '[$partFile]', 'tests': '', 'stubs': ''}),
+        );
+        f.write(user, '$directive\n$body');
+        if (withPart) f.write(partFile, "part of 'user.dart';\n");
+        await f.git(['add', '.']);
+        await f.git(['commit', '-q', '-m', 'part step']);
+      }
+
+      test('an import-only edit of the library of a listed part is not '
+          'reported in a strict step (A22)', () async {
+        await partStep();
+        f.write(user, "${pathImport}part 'user_part.dart';\n\n$body");
+        expect(await outsideFiles(), isEmpty);
+      });
+
+      test('a body edit of the library of a listed part is reported '
+          '(A22)', () async {
+        await partStep();
+        f.write(
+          user,
+          "${pathImport}part 'user_part.dart';\n\n"
+          'int user() => answer() + 1;\n',
+        );
+        expect(await outsideFiles(), ['M $user']);
+      });
+
+      test('an import-only edit of a library none of whose parts is listed '
+          'is reported in a strict step (A22)', () async {
+        await partStep(directive: "part 'other_part.dart';\n");
+        f.write(user, "${pathImport}part 'other_part.dart';\n\n$body");
+        expect(await outsideFiles(), ['M $user']);
+      });
+
+      test('an edit adding imports and the part directive of a new listed '
+          'part is not reported (A22)', () async {
+        await partStep(directive: '', withPart: false);
+        f.write(partFile, "part of 'user.dart';\n");
+        f.write(user, "${pathImport}part 'user_part.dart';\n\n$body");
+        expect(await outsideFiles(), isEmpty);
+      });
     });
   });
 

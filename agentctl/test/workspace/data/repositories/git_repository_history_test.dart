@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:fpdart/fpdart.dart';
@@ -92,6 +93,33 @@ void main() {
     expect(commits.first.step, '01-01');
     expect(commits.last.isAgent, isFalse);
     expect(right(await git.commitsSince('HEAD')), isEmpty);
+  });
+
+  test('parseLog reads a record\'s fourth field as its time, in UTC (A23)', () {
+    final commits = parseLog(
+      'abc\x1fsubject\x1fbody\x1f2026-10-30T12:00:00+06:00\x1e',
+    );
+
+    expect(commits.single.time, DateTime.utc(2026, 10, 30, 6));
+    expect(commits.single.time!.isUtc, isTrue);
+  });
+
+  test('parseLog of a record with three fields has no time (A23)', () {
+    final commits = parseLog('abc\x1fsubject\x1fbody\x1e');
+
+    expect(commits.single.subject, 'subject');
+    expect(commits.single.time, isNull);
+  });
+
+  test('commitsSince gives each commit its committer time (A23)', () async {
+    final base = await f.git(['rev-parse', 'HEAD']);
+    await commitWith('a.txt', 'timed change', {});
+
+    final expected = DateTime.parse(await f.git(['log', '-1', '--format=%cI']))
+        .toUtc();
+    final commits = right(await git.commitsSince(base));
+
+    expect(commits.single.time, expected);
   });
 
   test('remoteBranchExists and isAncestor answer from origin\'s refs and '

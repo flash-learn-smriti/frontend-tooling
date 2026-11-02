@@ -15,6 +15,8 @@ import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+final _entryPattern = RegExp(r'^- \*\*[\d-]+\*\* · \[(\w+)\] ');
+
 /// The lessons a chain reads into its briefs and writes at wrap-up.
 @LazySingleton(scope: 'run')
 class Lessons with RunAccess {
@@ -125,7 +127,8 @@ class Lessons with RunAccess {
     return added.toString().trim();
   }
 
-  /// [doc], a lessons file, kept near [cap] entries by merging duplicates.
+  /// [doc], a lessons file, kept within [cap] entries: duplicates are merged,
+  /// then the newest entries stay. The cap is a hard limit.
   Future<String> capLessons(String doc, {int cap = lessonsFileCap}) async {
     final entries = [
       for (final l in doc.split('\n'))
@@ -150,13 +153,22 @@ class Lessons with RunAccess {
     );
     final merged = [
       for (final l in '${o.structured?['text'] ?? ''}'.split('\n'))
-        if (l.startsWith('- ')) l,
+        if (_knownEntry(l)) l,
     ];
-    if (merged.isEmpty || merged.length >= entries.length) return doc;
+    final usable = merged.isNotEmpty && merged.length < entries.length;
+    final kept = _newest(usable ? merged : entries, cap);
     final head = doc
         .split('\n')
         .takeWhile((l) => !l.startsWith('- '))
         .join('\n');
-    return '${head.trimRight()}\n${merged.join('\n')}\n';
+    return '${head.trimRight()}\n${kept.join('\n')}\n';
+  }
+
+  static List<String> _newest(List<String> l, int cap) =>
+      l.length > cap ? l.sublist(l.length - cap) : l;
+
+  static bool _knownEntry(String l) {
+    final m = _entryPattern.firstMatch(l);
+    return m != null && lessonTagList.contains(m.group(1));
   }
 }

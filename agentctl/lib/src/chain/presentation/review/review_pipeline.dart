@@ -6,6 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/review_batches.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
@@ -172,32 +173,70 @@ class ReviewPipeline with RunAccess {
       for (final (i, files) in batches.indexed) {
         final id = 'B${i + 1}';
         if (book.state.reviewed.contains(id)) continue;
-        final packages = {
-          for (final f in files)
-            Workspace.owningPackage(f) ?? p.posix.dirname(f),
-        };
-        final o = await agents.runFixed(
-          key: 'review/$stage/$id',
-          role: reviewer,
-          brief: sections([
-            (
-              '',
-              'You are the **${reviewer.name}** for chain $tag of **$topic**, '
-                  'batch ${i + 1} of ${batches.length}.',
-            ),
-            (
-              'What to review',
-              'This batch of the chain diff, below: ${packages.join(', ')}. '
-                  'Other batches go to other reviewers; open code outside it '
-                  'only where a hunk needs it. Steps: `${chain.dir}/`. Plan: '
-                  '`${plan.dir}/plan.md`.',
-            ),
-            ('The diff', await diffs.diffOf(base, files)),
-            ('Ground rules', groundRules(worktree: ws.root, writes: false)),
-            ('Lessons from earlier chains', lessons.forRole(reviewer)),
-          ]),
-        );
-        book.addFindings('Q', o, id);
+        Future<AgentOutcome> launch(
+          String key,
+          String what,
+          List<String> part, {
+          bool overrunOk = false,
+        }) async {
+          final packages = {
+            for (final f in part)
+              Workspace.owningPackage(f) ?? p.posix.dirname(f),
+          };
+          return agents.runFixed(
+            key: 'review/$stage/$key',
+            role: reviewer,
+            overrunOk: overrunOk,
+            brief: sections([
+              (
+                '',
+                'You are the **${reviewer.name}** for chain $tag of '
+                    '**$topic**, $what ${i + 1} of ${batches.length}.',
+              ),
+              (
+                'What to review',
+                'This batch of the chain diff, below: ${packages.join(', ')}. '
+                    'Other batches go to other reviewers; open code outside it '
+                    'only where a hunk needs it. Steps: `${chain.dir}/`. '
+                    'Plan: `${plan.dir}/plan.md`.',
+              ),
+              ('The diff', await diffs.diffOf(base, part)),
+              ('Ground rules', groundRules(worktree: ws.root, writes: false)),
+              ('Lessons from earlier chains', lessons.forRole(reviewer)),
+            ]),
+          );
+        }
+
+        final (first, second) = halves(files);
+        final parts = [('${id}a', first), ('${id}b', second)];
+        final marker = '$id-split';
+        final split =
+            book.state.reviewed.contains(marker) ||
+            parts.any((h) => book.state.reviewed.contains(h.$1));
+        if (!split) {
+          final o = await launch(
+            id,
+            'batch',
+            files,
+            overrunOk: files.length > 1,
+          );
+          if (o.structured != null || files.length < 2) {
+            book.addFindings('Q', o, id);
+            book.markReviewed(id);
+            save(book.state);
+            continue;
+          }
+          book.markReviewed(marker);
+          save(book.state);
+        }
+        for (final (half, part) in parts) {
+          if (book.state.reviewed.contains(half)) continue;
+          final letter = half.substring(half.length - 1);
+          final o = await launch(half, 'half $letter of batch', part);
+          book.addFindings('Q', o, half);
+          book.markReviewed(half);
+          save(book.state);
+        }
         book.markReviewed(id);
         save(book.state);
       }

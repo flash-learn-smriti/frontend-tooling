@@ -1,9 +1,11 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/presentation/phases/red_phase.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/orchestrator/roles.dart' show Role, role;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/spec.dart' show Chain;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -19,11 +21,13 @@ void main() {
   late RunUnit u;
   late MockLadder ladder;
   late MockCommitter committer;
+  late MockGateDisputes disputes;
   late RedPhase phase;
   late Step step;
 
   setUpAll(() {
     registerFallbackValue(role('test-writer'));
+    registerFallbackValue(RunUnit().step('01-01'));
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
     registerFallbackValue(const LadderResult(rung: 0));
@@ -46,6 +50,7 @@ void main() {
     u.seed(step, text);
     ladder = MockLadder();
     committer = MockCommitter();
+    disputes = MockGateDisputes();
     when(
       () => ladder.climb(
         key: any(named: 'key'),
@@ -55,6 +60,8 @@ void main() {
         step: any(named: 'step'),
         brief: any(named: 'brief'),
         gateFirst: any(named: 'gateFirst'),
+        arbitrated: any(named: 'arbitrated'),
+        startRung: any(named: 'startRung'),
         packages: any(named: 'packages'),
         haltIf: any(named: 'haltIf'),
         inlined: any(named: 'inlined'),
@@ -73,6 +80,7 @@ void main() {
       ws: u.ws,
       ladder: ladder,
       committer: committer,
+      disputes: disputes,
     );
   }
 
@@ -87,6 +95,8 @@ void main() {
         step: any(named: 'step'),
         brief: captureAny(named: 'brief'),
         gateFirst: any(named: 'gateFirst'),
+        arbitrated: any(named: 'arbitrated'),
+        startRung: any(named: 'startRung'),
         packages: any(named: 'packages'),
         haltIf: captureAny(named: 'haltIf'),
         inlined: any(named: 'inlined'),
@@ -108,6 +118,8 @@ void main() {
         step: captureAny(named: 'step'),
         brief: any(named: 'brief'),
         gateFirst: any(named: 'gateFirst'),
+        arbitrated: any(named: 'arbitrated'),
+        startRung: any(named: 'startRung'),
         packages: captureAny(named: 'packages'),
         haltIf: any(named: 'haltIf'),
         inlined: any(named: 'inlined'),
@@ -210,5 +222,166 @@ void main() {
     u.commit('aaaaaaaa1', '01-01', 'red');
     expect(phase.isDone(step), isTrue);
     expect(phase.isDone(u.step('01-02')), isFalse);
+  });
+
+  const dispute = LadderResult(
+    rung: 2,
+    dispute: AgentOutcome(
+      sessionId: 's',
+      structured: {'summary': 'already passes'},
+    ),
+  );
+
+  /// Each climb's `[brief, gateFirst, arbitrated, startRung]`.
+  List<List<Object?>> climbs() {
+    final c = verify(
+      () => ladder.climb(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: captureAny(named: 'brief'),
+        gateFirst: captureAny(named: 'gateFirst'),
+        arbitrated: captureAny(named: 'arbitrated'),
+        startRung: captureAny(named: 'startRung'),
+        packages: any(named: 'packages'),
+        haltIf: any(named: 'haltIf'),
+        inlined: any(named: 'inlined'),
+      ),
+    ).captured;
+    return [for (var i = 0; i < c.length; i += 4) c.sublist(i, i + 4)];
+  }
+
+  void climbAnswers(List<LadderResult> results) {
+    final queue = [...results];
+    when(
+      () => ladder.climb(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: any(named: 'brief'),
+        gateFirst: any(named: 'gateFirst'),
+        arbitrated: any(named: 'arbitrated'),
+        startRung: any(named: 'startRung'),
+        packages: any(named: 'packages'),
+        haltIf: any(named: 'haltIf'),
+        inlined: any(named: 'inlined'),
+      ),
+    ).thenAnswer((_) async => queue.removeAt(0));
+  }
+
+  void settleAnswers(Future<String?> Function() answer) {
+    when(
+      () => disputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer((_) => answer());
+  }
+
+  test('red climbs arbitrated, and a test_dispute is settled through GateDisputes for the red gate (A29)', () async {
+    build('strict');
+    climbAnswers([dispute, const LadderResult(rung: 2)]);
+    settleAnswers(() async => 'keep going');
+
+    await phase.run(step);
+
+    verify(
+      () => disputes.settle(
+        step,
+        dispute,
+        phase: 'red',
+        gate: ['red', 'topic', '01-01'],
+      ),
+    ).called(1);
+    final c = climbs();
+    expect(c, hasLength(2));
+    expect(c.map((x) => x[2]), everyElement(isTrue));
+    verify(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).called(1);
+  });
+
+  test('after an amendment red climbs again from the gate on the amended step (A30)', () async {
+    build('strict');
+    climbAnswers([dispute, const LadderResult(rung: 0)]);
+    final amended = Step.parse(
+      step.path,
+      stepFile2(id: '01-01', fields: {'title': 'Amended red title'}),
+    );
+    settleAnswers(() async {
+      u.store.update(
+        (s) => s.copyWith(
+          chain: Chain(s.chain!.number, s.chain!.dir, [
+            amended,
+            ...s.chain!.steps.skip(1),
+          ]),
+        ),
+      );
+      return null;
+    });
+
+    await phase.run(step);
+
+    final c = climbs();
+    expect(c, hasLength(2));
+    expect(c[0][1], isFalse);
+    expect(c[1][1], isTrue);
+    expect(
+      (c[0][0] as _Brief)(1, [], null),
+      isNot(contains('Amended red title')),
+    );
+    expect((c[1][0] as _Brief)(1, [], null), contains('Amended red title'));
+  });
+
+  test('after any other ruling red climbs again from the disputed rung with the ruling in its brief (A31)', () async {
+    build('strict');
+    climbAnswers([dispute, const LadderResult(rung: 3)]);
+    settleAnswers(() async => 'the cases are fine, keep them');
+
+    await phase.run(step);
+
+    final c = climbs();
+    expect(c, hasLength(2));
+    expect(c[1][1], isFalse);
+    expect(c[1][3], dispute.rung);
+    final first = (c[0][0] as _Brief)(1, [], null);
+    final second = (c[1][0] as _Brief)(1, [], null);
+    expect(first, isNot(contains('the cases are fine, keep them')));
+    expect(second, contains('Arbiter ruling on your gate dispute'));
+    expect(second, contains('the cases are fine, keep them'));
+  });
+
+  test('a red that passes without a dispute commits as today (A29)', () async {
+    build('strict');
+
+    await phase.run(step);
+
+    verifyNever(
+      () => disputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    );
+    final commit = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: captureAny(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).captured;
+    expect(commit[0], 'test(demo): 01-01 pin step 01-01');
+    expect(commit[1], containsPair('Phase', 'red'));
   });
 }

@@ -39,4 +39,8 @@ const workflowLabels = {
     'A human replaced a gate verdict in this chain: review it harder',
   ),
   'spec-defect': ('B60205', 'The plan or requirements are wrong'),
+  'amended': (
+    '5319E7',
+    'The plan-amender changed the spec after a spec_wrong ruling',
+  ),
 };

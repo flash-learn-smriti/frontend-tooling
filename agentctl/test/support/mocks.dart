@@ -5,10 +5,14 @@ import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
+import 'package:agentctl/src/chain/presentation/agents/plan_amender.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
+import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
+import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_pipeline.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
+import 'package:agentctl/src/chain/presentation/report/spec_issues.dart';
 import 'package:agentctl/src/chain/presentation/review/finding_fixer.dart';
 import 'package:agentctl/src/chain/presentation/review/review_diffs.dart';
 import 'package:agentctl/src/chain/presentation/review/review_pipeline.dart';
@@ -17,6 +21,7 @@ import 'package:agentctl/src/chain/presentation/review/skeptic.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
 import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart';
+import 'package:agentctl/src/chain/presentation/run/plan_checker.dart';
 import 'package:agentctl/src/chain/presentation/run/preflight.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
@@ -76,9 +81,13 @@ class MockCommitter extends Mock implements Committer {}
 
 class MockRepo extends Mock implements Repo {}
 
+class MockSpecIssues extends Mock implements SpecIssues {}
+
 class MockGitHubReporter extends Mock implements GitHubReporter {}
 
 class MockDependencies extends Mock implements Dependencies {}
+
+class MockPlanChecker extends Mock implements PlanChecker {}
 
 class MockLessons extends Mock implements Lessons {}
 
@@ -105,3 +114,9 @@ class MockWrapUp extends Mock implements WrapUp {}
 class MockHaltReporter extends Mock implements HaltReporter {}
 
 class MockSupervisor extends Mock implements Supervisor {}
+
+class MockPlanAmender extends Mock implements PlanAmender {}
+
+class MockGateDisputes extends Mock implements GateDisputes {}
+
+class MockSpecDisputes extends Mock implements SpecDisputes {}

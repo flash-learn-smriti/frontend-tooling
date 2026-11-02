@@ -1,6 +1,10 @@
 import 'package:agentctl/src/dart_source.dart';
 import 'package:test/test.dart';
 
+const _mark =
+    '/'
+    '/ ignore: x';
+
 const _src = '''
 void main() {
   group('SearchCards', () {
@@ -120,6 +124,27 @@ UnimplementedError('tdd-stub')
     expect(isIgnoreComment('  // ignore: avoid_print'), isTrue);
     expect(isIgnoreComment('// ignore_for_file: type=lint'), isTrue);
     expect(isIgnoreComment('// we ignore nothing here'), isFalse);
+  });
+
+  test('isIgnoreComment skips an ignore inside a single- or double-quoted '
+      'string (A25)', () {
+    expect(isIgnoreComment("final s = '$_mark';"), isFalse);
+    expect(isIgnoreComment('final s = "$_mark";'), isFalse);
+  });
+
+  test('isIgnoreComment skips an ignore inside a raw string (A25)', () {
+    expect(isIgnoreComment("final s = r'$_mark';"), isFalse);
+  });
+
+  test('isIgnoreComment spots an ignore comment after a string on the same '
+      'line (A25)', () {
+    expect(isIgnoreComment("f('a'); $_mark"), isTrue);
+  });
+
+  test('isIgnoreComment still spots a plain ignore comment and skips other '
+      'comments (A25)', () {
+    expect(isIgnoreComment(_mark), isTrue);
+    expect(isIgnoreComment('// we ignore nothing'), isFalse);
   });
 
   test('isGenerated covers codegen and l10n output', () {

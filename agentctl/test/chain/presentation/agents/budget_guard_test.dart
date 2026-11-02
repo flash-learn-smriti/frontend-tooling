@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/orchestrator/gate_runner.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
@@ -166,4 +168,84 @@ void main() {
     expect(halt.details, contains('Last gate result:'));
     expect(halt.details, contains(gate.feedback));
   });
+
+  {
+    void run(String key, int tokens) => u.ledger.record(
+      LedgerRow.fromJson({
+        'kind': 'agent',
+        'key': key,
+        'session': 's',
+        'launch': 'l-$tokens',
+        'subtype': tokens == 7 ? 'budget_exceeded' : 'success',
+        'usage': Usage(input: tokens).toJson(),
+      }),
+    );
+
+    void later() => u.clock.advance(const Duration(minutes: 1));
+
+    test('spent counts only the key\'s runs after its step\'s newest human '
+        'commit (A23)', () {
+      run('01-01/green', 100);
+      later();
+      u.commit('h0', '01-01', 'human', time: u.clock.now());
+      later();
+      run('01-01/green', 20);
+      later();
+      u.commit('h1', '01-01', 'human', time: u.clock.now());
+      later();
+      run('01-01/green', 3);
+      run('01-01/red', 500);
+
+      expect(guard.spent('01-01/green'), 3);
+    });
+
+    test('runs leaves out the overruns before that human commit (A23)', () {
+      run('01-01/green', 7);
+      later();
+      u.commit('h1', '01-01', 'human', time: u.clock.now());
+      later();
+      run('01-01/green', 5);
+
+      final rows = guard.runs('01-01/green').toList();
+      expect(rows.map((r) => r.subtype), ['success']);
+      expect(rows.single.usage.total, 5);
+    });
+
+    test('a run without a ts counts as older than the human commit (A23)', () {
+      u.files.write(
+        u.ledger.path,
+        '{"kind":"agent","key":"01-01/green","session":"s","launch":"l1",'
+        '"usage":${jsonEncode(const Usage(input: 40).toJson())}}\n',
+      );
+      expect(guard.spent('01-01/green'), 40);
+
+      u.commit('h1', '01-01', 'human', time: u.clock.now());
+
+      expect(guard.spent('01-01/green'), 0);
+      expect(guard.runs('01-01/green'), isEmpty);
+    });
+
+    test('a human commit of another step resets nothing (A23)', () {
+      run('01-01/green', 100);
+      later();
+      u.commit('h1', '01-02', 'human', time: u.clock.now());
+      later();
+      run('01-01/green', 20);
+
+      expect(guard.spent('01-01/green'), 120);
+    });
+
+    test('with no human commit every run of the key counts (A23)', () {
+      run('01-01/green', 100);
+      later();
+      u.commit('g1', '01-01', 'green', time: u.clock.now());
+      u.commit('h1', '01-01', 'human');
+      later();
+      run('01-01/green', 20);
+      run('01-01/red', 500);
+
+      expect(guard.spent('01-01/green'), 120);
+      expect(guard.runs('01-01/green'), hasLength(2));
+    });
+  }
 }

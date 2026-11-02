@@ -25,6 +25,8 @@ import 'package:agentctl/src/chain/presentation/agents/ladder.dart' as _i321;
 import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart'
     as _i305;
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart' as _i62;
+import 'package:agentctl/src/chain/presentation/agents/plan_amender.dart'
+    as _i457;
 import 'package:agentctl/src/chain/presentation/chain_run.dart' as _i1007;
 import 'package:agentctl/src/chain/presentation/commands/run_chain_command.dart'
     as _i180;
@@ -37,6 +39,8 @@ import 'package:agentctl/src/chain/presentation/phases/check_phase.dart'
     as _i230;
 import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart'
     as _i443;
+import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart'
+    as _i75;
 import 'package:agentctl/src/chain/presentation/phases/green_phase.dart'
     as _i524;
 import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart'
@@ -45,10 +49,14 @@ import 'package:agentctl/src/chain/presentation/phases/red_phase.dart'
     as _i1058;
 import 'package:agentctl/src/chain/presentation/phases/snap_phase.dart'
     as _i328;
+import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart'
+    as _i377;
 import 'package:agentctl/src/chain/presentation/phases/step_pipeline.dart'
     as _i64;
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart'
     as _i803;
+import 'package:agentctl/src/chain/presentation/report/spec_issues.dart'
+    as _i50;
 import 'package:agentctl/src/chain/presentation/review/finding_fixer.dart'
     as _i1068;
 import 'package:agentctl/src/chain/presentation/review/review_diffs.dart'
@@ -62,6 +70,7 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart' as _i89;
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart' as _i81;
 import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart'
     as _i103;
+import 'package:agentctl/src/chain/presentation/run/plan_checker.dart' as _i214;
 import 'package:agentctl/src/chain/presentation/run/preflight.dart' as _i685;
 import 'package:agentctl/src/chain/presentation/run/run_records.dart' as _i1024;
 import 'package:agentctl/src/chain/presentation/run/run_support.dart' as _i265;
@@ -87,7 +96,9 @@ import 'package:agentctl/src/feature/presentation/commands/restack_command.dart'
     as _i205;
 import 'package:agentctl/src/feature/presentation/commands/rollback_command.dart'
     as _i932;
+import 'package:agentctl/src/gates/data/archive_base_tests.dart' as _i980;
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart' as _i653;
+import 'package:agentctl/src/gates/domain/base_tests.dart' as _i500;
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart' as _i768;
 import 'package:agentctl/src/gates/presentation/commands/bench_command.dart'
     as _i476;
@@ -217,6 +228,7 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i134.AgentctlCommand>(() => _i570.FeatureStartCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i318.CheckCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i920.StatusCommand());
+    gh.factory<_i500.BaseTests>(() => _i980.ArchiveBaseTests());
     gh.lazySingleton<_i611.ProcessControl>(
       () => _i636.IoProcessControl(gh<_i1015.Clock>()),
     );
@@ -256,6 +268,14 @@ extension GetItInjectableX on _i174.GetIt {
             ws: gh<_i30.Workspace>(),
             paths: gh<_i561.StatePaths>(),
             ledger: gh<_i137.Ledger>(),
+          ),
+        );
+        gh.lazySingleton<_i214.PlanChecker>(
+          () => _i214.PlanChecker(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i30.Workspace>(),
+            configFiles: gh<_i609.ConfigFiles>(),
           ),
         );
         gh.lazySingleton<_i89.Committer>(
@@ -346,6 +366,15 @@ extension GetItInjectableX on _i174.GetIt {
             lessons: gh<_i62.Lessons>(),
           ),
         );
+        gh.lazySingleton<_i50.SpecIssues>(
+          () => _i50.SpecIssues(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            repo: gh<_i410.Repo>(),
+            github: gh<_i43.GitHub>(),
+            reporter: gh<_i803.GitHubReporter>(),
+          ),
+        );
         gh.lazySingleton<_i342.GateRunner>(
           () => _i342.GateRunner(
             ctx: gh<_i1027.RunContext>(),
@@ -366,6 +395,18 @@ extension GetItInjectableX on _i174.GetIt {
             repo: gh<_i410.Repo>(),
             github: gh<_i43.GitHub>(),
             support: gh<_i265.RunSupport>(),
+          ),
+        );
+        gh.lazySingleton<_i457.PlanAmender>(
+          () => _i457.PlanAmender(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i30.Workspace>(),
+            agents: gh<_i56.AgentLauncher>(),
+            committer: gh<_i89.Committer>(),
+            checker: gh<_i214.PlanChecker>(),
+            dependencies: gh<_i81.Dependencies>(),
+            infra: gh<_i129.InfraRetry>(),
           ),
         );
         gh.lazySingleton<_i35.Phase>(
@@ -415,6 +456,15 @@ extension GetItInjectableX on _i174.GetIt {
             gateRunner: gh<_i342.GateRunner>(),
           ),
         );
+        gh.lazySingleton<_i377.SpecDisputes>(
+          () => _i377.SpecDisputes(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            amender: gh<_i457.PlanAmender>(),
+            issues: gh<_i50.SpecIssues>(),
+            records: gh<_i1024.RunRecords>(),
+          ),
+        );
         gh.lazySingleton<_i685.Preflight>(
           () => _i685.Preflight(
             ctx: gh<_i1027.RunContext>(),
@@ -451,6 +501,16 @@ extension GetItInjectableX on _i174.GetIt {
             budgetGuard: gh<_i589.BudgetGuard>(),
           ),
         );
+        gh.lazySingleton<_i75.GateDisputes>(
+          () => _i75.GateDisputes(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            arbiter: gh<_i159.Arbiter>(),
+            specDisputes: gh<_i377.SpecDisputes>(),
+            records: gh<_i1024.RunRecords>(),
+            ledger: gh<_i137.Ledger>(),
+          ),
+        );
         gh.lazySingleton<_i321.Ladder>(
           () => _i321.Ladder(
             ctx: gh<_i1027.RunContext>(),
@@ -465,6 +525,20 @@ extension GetItInjectableX on _i174.GetIt {
             gateRunner: gh<_i342.GateRunner>(),
           ),
         );
+        gh.lazySingleton<_i35.Phase>(
+          () => _i230.CheckPhase(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i30.Workspace>(),
+            paths: gh<_i561.StatePaths>(),
+            ladder: gh<_i321.Ladder>(),
+            gateRunner: gh<_i342.GateRunner>(),
+            committer: gh<_i89.Committer>(),
+            support: gh<_i265.RunSupport>(),
+            reporter: gh<_i803.GitHubReporter>(),
+            disputes: gh<_i75.GateDisputes>(),
+          ),
+        );
         gh.lazySingleton<_i283.ChainGate>(
           () => _i283.ChainGate(
             ctx: gh<_i1027.RunContext>(),
@@ -477,34 +551,6 @@ extension GetItInjectableX on _i174.GetIt {
             committer: gh<_i89.Committer>(),
             support: gh<_i265.RunSupport>(),
             lessons: gh<_i62.Lessons>(),
-          ),
-        );
-        gh.lazySingleton<_i35.Phase>(
-          () => _i524.GreenPhase(
-            ctx: gh<_i1027.RunContext>(),
-            store: gh<_i38.RunStateStore>(),
-            ws: gh<_i30.Workspace>(),
-            repo: gh<_i410.Repo>(),
-            github: gh<_i43.GitHub>(),
-            ledger: gh<_i137.Ledger>(),
-            ladder: gh<_i321.Ladder>(),
-            arbiter: gh<_i159.Arbiter>(),
-            committer: gh<_i89.Committer>(),
-            records: gh<_i1024.RunRecords>(),
-            reporter: gh<_i803.GitHubReporter>(),
-          ),
-        );
-        gh.lazySingleton<_i35.Phase>(
-          () => _i230.CheckPhase(
-            ctx: gh<_i1027.RunContext>(),
-            store: gh<_i38.RunStateStore>(),
-            ws: gh<_i30.Workspace>(),
-            paths: gh<_i561.StatePaths>(),
-            ladder: gh<_i321.Ladder>(),
-            gateRunner: gh<_i342.GateRunner>(),
-            committer: gh<_i89.Committer>(),
-            support: gh<_i265.RunSupport>(),
-            reporter: gh<_i803.GitHubReporter>(),
           ),
         );
         gh.lazySingleton<_i1068.FindingFixer>(
@@ -523,15 +569,16 @@ extension GetItInjectableX on _i174.GetIt {
           ),
         );
         gh.lazySingleton<_i35.Phase>(
-          () => _i1055.PolishPhase(
+          () => _i524.GreenPhase(
             ctx: gh<_i1027.RunContext>(),
             store: gh<_i38.RunStateStore>(),
             ws: gh<_i30.Workspace>(),
-            paths: gh<_i561.StatePaths>(),
+            ledger: gh<_i137.Ledger>(),
             ladder: gh<_i321.Ladder>(),
-            support: gh<_i265.RunSupport>(),
+            arbiter: gh<_i159.Arbiter>(),
             committer: gh<_i89.Committer>(),
-            gateRunner: gh<_i342.GateRunner>(),
+            records: gh<_i1024.RunRecords>(),
+            specDisputes: gh<_i377.SpecDisputes>(),
           ),
         );
         gh.lazySingleton<_i35.Phase>(
@@ -541,6 +588,19 @@ extension GetItInjectableX on _i174.GetIt {
             ws: gh<_i30.Workspace>(),
             ladder: gh<_i321.Ladder>(),
             committer: gh<_i89.Committer>(),
+            disputes: gh<_i75.GateDisputes>(),
+          ),
+        );
+        gh.lazySingleton<_i35.Phase>(
+          () => _i1055.PolishPhase(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i30.Workspace>(),
+            paths: gh<_i561.StatePaths>(),
+            ladder: gh<_i321.Ladder>(),
+            support: gh<_i265.RunSupport>(),
+            committer: gh<_i89.Committer>(),
+            gateRunner: gh<_i342.GateRunner>(),
           ),
         );
         gh.lazySingleton<_i875.ReviewPipeline>(

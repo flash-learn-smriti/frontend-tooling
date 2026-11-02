@@ -84,11 +84,28 @@ class BudgetGuard with RunAccess {
     }
   }
 
-  /// Ledger rows of the agent runs for [key].
-  Iterable<AgentRow> runs(String key) =>
-      ledger.agentRows.where((r) => r.key == key);
+  /// Ledger rows of the agent runs for [key] since the newest `human` commit
+  /// of its step, which resets the budget; a row with no `ts` is older. With
+  /// no such commit, every row of [key].
+  Iterable<AgentRow> runs(String key) {
+    final cutoff = commits
+        .where((c) {
+          final st = c.step;
+          return c.phase == 'human' &&
+              c.time != null &&
+              st != null &&
+              (key == st || key.startsWith('$st/'));
+        })
+        .map((c) => c.time!)
+        .fold<DateTime?>(null, (a, t) => a == null || t.isAfter(a) ? t : a);
+    return ledger.agentRows.where(
+      (r) =>
+          r.key == key && (cutoff == null || (r.ts?.isAfter(cutoff) ?? false)),
+    );
+  }
 
-  /// Tokens the runs for [key] processed so far.
+  /// Tokens the runs for [key] processed since the last human commit of its
+  /// step, so a human fix resets the phase budget.
   int spent(String key) => runs(key).fold(0, (sum, r) => sum + r.usage.total);
 
   /// A step whose phase can't finish inside its budget: a bigger model

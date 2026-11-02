@@ -90,7 +90,7 @@ flowchart TD
     a{"arbiter rules<br/>Decisions > acceptance examples > step text"}
     tw["<b>Test wrong</b><br/>test-writer fixes only what the ruling says<br/>commit Agent-Phase: red-fix"]
     im["<b>Implementer wrong</b><br/>green continues with the ruling attached"]
-    sp["<b>Spec wrong</b><br/>orchestrator opens a spec-defect issue"]
+    sp["<b>Spec wrong</b><br/>plan-amender amends the step, or a spec-defect issue and a halt"]
     halt(["HALT"])
     green["green continues"]
     two{"over<br/>disputes_per_step<br/>in this step?"}
@@ -103,7 +103,7 @@ flowchart TD
     a --> sp --> halt
 ```
 
-- **Spec wrong:** the issue holds what is wrong, quotes from the spec and the test, the ruling and the step link.
+- **Spec wrong:** the plan-amender amends the step, or the orchestrator opens a spec-defect issue and halts. The issue holds what is wrong, quotes from the spec and the test, the ruling and the step link.
 - **The arbiter sees the failure.** Before it launches, the orchestrator runs `agentctl t` on the disputed test (the step's test files when the dispute names none) and puts the verdict in the brief under "What the disputed test does now". The arbiter cannot run tests.
 - **Two disputes per step** (`disputes_per_step` in `config.yaml`, [[workflow_decisions#W66: The red gate rejects tests that pass or fail on their setup|W66]]). A third one halts.
 

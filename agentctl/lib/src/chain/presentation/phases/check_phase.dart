@@ -5,6 +5,7 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
+import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
@@ -36,6 +37,7 @@ class CheckPhase with RunAccess implements Phase {
     required this.committer,
     required this.support,
     required this.reporter,
+    required this.disputes,
   });
 
   @override
@@ -49,6 +51,7 @@ class CheckPhase with RunAccess implements Phase {
   final Committer committer;
   final RunSupport support;
   final GitHubReporter reporter;
+  final GateDisputes disputes;
 
   @override
   int get order => 50;
@@ -72,6 +75,20 @@ class CheckPhase with RunAccess implements Phase {
     'pubspec_edits',
   ];
 
+  Halt? haltFor(Step s, GateOutcome g) {
+    final humanOnly = [
+      for (final k in _humanOnlyCheck)
+        if ((g.json[k] as List?)?.isNotEmpty ?? false) k,
+    ];
+    if (!g.broken && humanOnly.isEmpty) return null;
+    return Halt(
+      '${s.id} check',
+      g.summary,
+      details: fenced(g.feedback, 'json'),
+      step: s.id,
+    );
+  }
+
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
     final key = '${s.id}/check';
@@ -87,18 +104,8 @@ class CheckPhase with RunAccess implements Phase {
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
       g = await gateRunner.runGate(gate, key: key);
-      final humanOnly = [
-        for (final k in _humanOnlyCheck)
-          if ((g.json[k] as List?)?.isNotEmpty ?? false) k,
-      ];
-      if (g.broken || humanOnly.isNotEmpty) {
-        throw Halt(
-          '${s.id} check',
-          g.summary,
-          details: fenced(g.feedback, 'json'),
-          step: s.id,
-        );
-      }
+      final halt = haltFor(s, g);
+      if (halt != null) throw halt;
     }
     if (g == null || !g.ok) {
       final red = commits
@@ -106,62 +113,86 @@ class CheckPhase with RunAccess implements Phase {
             (c) => c.step == s.id && (c.phase == 'red' || c.phase == 'red-fix'),
           )
           .lastOrNull;
-      final ctx = stepContext(ws, plan, s, role('fixer'), budgets: budgets);
-      final r = await ladder.climb(
-        key: key,
-        role: role('fixer'),
-        inlined: ctx.inlined,
-        gate: gate,
-        phase: 'fix',
-        step: s.id,
-        prior: [?g],
-        packages: dirsOf(ws, s).join(' '),
-        brief: (rung, failures, notes) => sections([
-          (
-            '',
-            'You are the **fixer** for the check of step ${s.id} of '
-                '**$topic**.',
-          ),
-          (
-            'Your task',
-            [
-              "The step's check gate is red. Fix exactly what it reports, "
-                  "inside the step's packages:",
-              '- `forbidden`: rewrite the added lines so no `forbid:` or '
-                  '`forbid_global:` pattern matches, keeping the behaviour. '
-                  'Each pattern is a **Don\'t** of the step or of the project, '
-                  'with its reason.',
-              if (red != null)
-                '- `missing_cases` / `test_drift`: the tests changed after the '
-                    'red commit `${red.sha}`. Restore those test files from it '
-                    '(`git show ${red.sha}:<path>`) and make the code pass '
-                    'them. Never change a test to fit the code.'
-              else
-                '- `missing_cases`: add each listed case, named exactly as '
-                    'planned, as one plain string literal.',
-              '- `failing_cases` (a `tdd: refactor` step): a test the refactor '
-                  'could have broken fails. Make the code pass it; never '
-                  'change an assertion.',
-              'Never delete a test, weaken an assertion or add `// ignore:`. '
-                  'Keep the step\'s tests passing.',
-            ].join('\n'),
-          ),
-          (
-            'Ground rules',
-            groundRules(
-              worktree: ws.root,
-              writes: true,
-              selfCheck: 'check $topic ${s.id}',
+      int? startRung;
+      String? ruling;
+      var first = false;
+      int fixRung;
+      while (true) {
+        final ctx = stepContext(ws, plan, s, role('fixer'), budgets: budgets);
+        final r = await ladder.climb(
+          key: key,
+          role: role('fixer'),
+          inlined: ctx.inlined,
+          gate: gate,
+          phase: 'fix',
+          step: s.id,
+          prior: [?g],
+          packages: dirsOf(ws, s).join(' '),
+          brief: (rung, failures, notes) => sections([
+            (
+              '',
+              'You are the **fixer** for the check of step ${s.id} of '
+                  '**$topic**.',
             ),
-          ),
-          ('', ctx.text),
-          ('What the gate reports', failuresSection(failures)),
-          ('Diagnosis of earlier failures', notes ?? ''),
-        ]),
-      );
+            (
+              'Your task',
+              [
+                "The step's check gate is red. Fix exactly what it reports, "
+                    "inside the step's packages:",
+                '- `forbidden`: rewrite the added lines so no `forbid:` or '
+                    '`forbid_global:` pattern matches, keeping the behaviour. '
+                    'Each pattern is a **Don\'t** of the step or of the project, '
+                    'with its reason.',
+                if (red != null)
+                  '- `missing_cases` / `test_drift`: the tests changed after the '
+                      'red commit `${red.sha}`. Restore those test files from it '
+                      '(`git show ${red.sha}:<path>`) and make the code pass '
+                      'them. Never change a test to fit the code.'
+                else
+                  '- `missing_cases`: add each listed case, named exactly as '
+                      'planned, as one plain string literal.',
+                '- `failing_cases` (a `tdd: refactor` step): a test the refactor '
+                    'could have broken fails. Make the code pass it; never '
+                    'change an assertion.',
+                '- `outside_files`: a hand-written file the step\'s `files:` does '
+                    'not list changed. Undo that change, unless the step\'s '
+                    '**Do** forces it: then return `test_dispute` naming the '
+                    'file and the **Do** bullet.',
+                'Never delete a test, weaken an assertion or add `//'
+                    ' ignore:`. '
+                    'Keep the step\'s tests passing.',
+              ].join('\n'),
+            ),
+            (
+              'Ground rules',
+              groundRules(
+                worktree: ws.root,
+                writes: true,
+                selfCheck: 'check $topic ${s.id}',
+              ),
+            ),
+            ('Arbiter ruling on your gate dispute', ruling ?? ''),
+            ('', ctx.text),
+            ('What the gate reports', failuresSection(failures)),
+            ('Diagnosis of earlier failures', notes ?? ''),
+          ]),
+          startRung: startRung,
+          gateFirst: first,
+          arbitrated: true,
+          haltIf: (o) => haltFor(s, o),
+        );
+        if (r.dispute == null) {
+          fixRung = r.rung;
+          break;
+        }
+        ruling = await disputes.settle(s, r, phase: 'check', gate: gate);
+        first = ruling == null;
+        startRung = r.rung < 1 ? null : r.rung;
+        s = chain.steps.firstWhere((x) => x.id == s.id, orElse: () => s);
+      }
       await committer.commitPhase(
         subject: 'fix${scopeOf(s)}: ${s.id} check',
-        trailers: trailersFor('check-fix', step: s.id, rung: r.rung),
+        trailers: trailersFor('check-fix', step: s.id, rung: fixRung),
         scope: CommitScope(allowed: inStep(ws, s)),
       );
     }

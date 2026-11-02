@@ -7,14 +7,13 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
+import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
+import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
-import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
-import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
 import 'package:agentctl/src/orchestrator/ledger.dart';
 import 'package:agentctl/src/orchestrator/repo.dart';
 import 'package:agentctl/src/orchestrator/roles.dart' show role;
@@ -24,21 +23,19 @@ import 'package:agentctl/src/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The green phase: the implementer makes the pinned tests pass, and a test
-/// dispute is arbitrated, then fixed, opened as a spec defect, or overruled.
+/// dispute is arbitrated, then fixed, amended, or overruled.
 @LazySingleton(as: Phase, scope: 'run')
 class GreenPhase with RunAccess implements Phase {
   GreenPhase({
     required this.ctx,
     required this.store,
     required this.ws,
-    required this.repo,
-    required this.github,
     required this.ledger,
     required this.ladder,
     required this.arbiter,
     required this.committer,
     required this.records,
-    required this.reporter,
+    required this.specDisputes,
   });
 
   @override
@@ -46,14 +43,12 @@ class GreenPhase with RunAccess implements Phase {
   @override
   final RunStateStore store;
   final Workspace ws;
-  final Repo repo;
-  final GitHub github;
   final Ledger ledger;
   final Ladder ladder;
   final Arbiter arbiter;
   final Committer committer;
   final RunRecords records;
-  final GitHubReporter reporter;
+  final SpecDisputes specDisputes;
 
   @override
   int get order => 20;
@@ -66,7 +61,32 @@ class GreenPhase with RunAccess implements Phase {
 
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
-    String? ruling;
+    final entries = (records.disputes()[s.id] as List?) ?? const [];
+    final entry = entries
+        .cast<Map<String, Object?>>()
+        .where(
+          (e) => !(e['dispute'] as Map<String, Object?>).containsKey('gate'),
+        )
+        .lastOrNull;
+    final verdict = (entry?['ruling'] as Map<String, Object?>?)?['verdict'];
+    final corrected =
+        verdict == 'test_wrong' ||
+        verdict == 'spec_wrong' && entry?['amendment'] != null;
+    String? ruling = entry == null
+        ? null
+        : corrected
+        ? '${rulingText(entry)}\n\n$correctedNote'
+        : rulingText(entry);
+    final last = lastFor(s.id);
+    if (last?.phase == 'amend' && has('red', step: s.id) && !isDone(s)) {
+      await redFix(
+        s,
+        entry == null
+            ? 'The step was amended in ${last!.sha.substring(0, 8)}; '
+                  'correct the tests to it.'
+            : rulingText(entry),
+      );
+    }
     int? startRung;
     var first = gateFirst;
     while (true) {
@@ -154,26 +174,25 @@ class GreenPhase with RunAccess implements Phase {
       ledger.record(
         LedgerRow.ruling(step: s.id, verdict: '${verdict['verdict']}'),
       );
-      disputes[s.id] = [
-        ...((disputes[s.id] as List?) ?? const []),
-        {'dispute': dispute, 'ruling': verdict},
-      ];
+      final saved = <String, Object?>{'dispute': dispute, 'ruling': verdict};
+      disputes[s.id] = [...((disputes[s.id] as List?) ?? const []), saved];
       records.saveDisputes(disputes);
-      final text =
-          '**${verdict['verdict']}** (${verdict['authority']}): '
-          '${verdict['reasoning']}\n\n${verdict['instructions']}';
+      final text = rulingText(saved);
       switch (verdict['verdict']) {
         case 'spec_wrong':
-          await openSpecDefect(s, dispute, verdict);
-          throw Halt(
-            '${s.id} green',
-            'the arbiter ruled the spec wrong; a spec-defect issue is open',
-            details: text,
-            step: s.id,
+          final entry = await specDisputes.amend(
+            s,
+            dispute,
+            verdict,
+            phase: 'green',
           );
+          s = chain.steps.firstWhere((x) => x.id == s.id);
+          final t = rulingText(entry);
+          await redFix(s, t);
+          ruling = '$t\n\n$correctedNote';
         case 'test_wrong':
           await redFix(s, text);
-          ruling = '$text\n\nThe test has been corrected accordingly.';
+          ruling = '$text\n\n$correctedNote';
         default:
           ruling = text;
       }
@@ -221,40 +240,5 @@ class GreenPhase with RunAccess implements Phase {
       trailers: trailersFor('red-fix', step: s.id, rung: r.rung),
       scope: CommitScope(allowed: inStep(ws, s), include: (c) => c.isTest),
     );
-  }
-
-  Future<void> openSpecDefect(
-    Step s,
-    Map<String, Object?> dispute,
-    Map<String, Object?> verdict,
-  ) async {
-    final body = repo.templates.render('spec-defect-issue', {
-      'step': s.id,
-      'chain': tag,
-      'topic': topic,
-      'reasoning': '${verdict['reasoning']}',
-      'authority': '${verdict['authority']}',
-      'instructions': '${verdict['instructions']}',
-      'test_file': '${dispute['test_file'] ?? ''}',
-      'case': '${dispute['case'] ?? ''}',
-      'claim': '${dispute['claim'] ?? ''}',
-      'spec_quote': '${dispute['spec_quote'] ?? ''}',
-      'step_url': await reporter.blobUrl(s.path),
-      'plan_url': await reporter.blobUrl('${plan.dir}/plan.md'),
-      'requirements_url': await reporter.blobUrl(plan.requirements),
-      'pr_url': pr?.url ?? '',
-    });
-    final issue = await github
-        .createIssue(
-          title: '[$topic] Spec defect in ${s.id}: ${s.title}',
-          body: body,
-          labels: ['spec-defect'],
-          assignMe: true,
-        )
-        .orThrow();
-    if (featureIssue != null) {
-      await github.addSubIssue(featureIssue!, issue.number).orThrow();
-    }
-    log('  spec-defect issue: ${issue.url}');
   }
 }
