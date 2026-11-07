@@ -1,5 +1,5 @@
-import 'package:agentctl/src/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/base_failures.dart';
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:test/test.dart';
 
 TestOutcome _outcome(String name, String file, String result) =>

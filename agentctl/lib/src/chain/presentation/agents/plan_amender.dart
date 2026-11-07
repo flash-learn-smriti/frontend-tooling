@@ -1,25 +1,26 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
-import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
+import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/chain/presentation/run/plan_checker.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope;
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/core/result.dart' show GateError;
 import 'package:agentctl/src/plan/domain/amendment_rules.dart';
 import 'package:agentctl/src/plan/domain/entities/amendment.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/result.dart' show GateError;
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
@@ -35,6 +36,7 @@ class PlanAmender with RunAccess {
     required this.checker,
     required this.dependencies,
     required this.infra,
+    required this.host,
   });
 
   @override
@@ -47,6 +49,7 @@ class PlanAmender with RunAccess {
   final PlanChecker checker;
   final Dependencies dependencies;
   final InfraRetry infra;
+  final HostEnvironment host;
 
   /// The plan-amender's fix of [s] after [verdict] ruled [dispute], or why
   /// there is none.
@@ -158,7 +161,7 @@ class PlanAmender with RunAccess {
     );
     try {
       await infra.run('pub add', () async {
-        final r = await DepsApplier(ws, sdk: sdk).apply(d);
+        final r = await DepsApplier(ws, sdk: sdk, host: host).apply(d);
         r.match(
           (f) => throw GateError(f.message, transient: f.transient),
           (_) {},

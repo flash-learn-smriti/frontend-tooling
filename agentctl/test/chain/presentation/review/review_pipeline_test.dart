@@ -6,7 +6,7 @@ import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/review/review_pipeline.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -109,7 +109,13 @@ void main() {
     fixer: fixer,
     chainGate: chainGate,
     committer: committer,
-    records: RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths),
+    records: RunRecords(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      clock: u.clock,
+    ),
     reporter: reporter,
     lessons: lessons,
   );

@@ -1,10 +1,10 @@
 import 'dart:io';
 
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/quick_gate.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -54,7 +54,11 @@ void main() {
     await f.git(['add', '.']);
     await f.git(['commit', '-q', '-m', 'tests']);
     since = await f.git(['rev-parse', 'HEAD']);
-    ws = Workspace(f.dir.path, FlutterShell(['adds', 'subtracts']));
+    ws = Workspace(
+      f.dir.path,
+      FlutterShell(['adds', 'subtracts']),
+      files: const IoFileStore(),
+    );
   });
   tearDown(() => f.dispose());
 
@@ -153,7 +157,7 @@ void main() {
       await f.git(['add', '.']);
       await f.git(['commit', '-q', '-m', 'base']);
       shell = RecordingShell(passThrough: (exe, _) => exe == 'git');
-      ws = Workspace(f.dir.path, shell);
+      ws = Workspace(f.dir.path, shell, files: const IoFileStore());
       return dir;
     }
 

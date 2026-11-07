@@ -1,9 +1,10 @@
 import 'dart:io';
 
-import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/presentation/publish_plan.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:test/test.dart';

@@ -2,8 +2,11 @@ import 'dart:convert';
 import 'dart:math' hide log;
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
@@ -12,16 +15,13 @@ import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The chain gate, its fixer and the report-only benchmark.
@@ -82,7 +82,11 @@ class ChainGate with RunAccess {
   /// Runs [gate]; while it's red, the fixer climbs the ladder. Returns the
   /// rung that got it green (0 when it already was).
   Future<int> greenOrFix(String key, List<String> gate, String what) async {
-    final record = InProgress.load(paths.inProgress, files: ws.files);
+    final record = InProgress.load(
+      paths.inProgress,
+      files: ws.files,
+      clock: support.clock,
+    );
     GateOutcome? g;
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);

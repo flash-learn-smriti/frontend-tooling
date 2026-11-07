@@ -2,11 +2,13 @@
 // supervision_test.dart sends it SIGTERM and checks nothing is left running.
 import 'dart:io';
 
-import 'package:agentctl/src/orchestrator/supervisor.dart';
-import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace/data/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart';
 
 Future<void> main() async {
-  final supervisor = Supervisor();
+  final supervisor = Supervisor(control: const IoProcessControl(SystemClock()));
   final shell = IoShell(supervisor: supervisor);
   final code = await runInterruptible(
     supervisor: supervisor,

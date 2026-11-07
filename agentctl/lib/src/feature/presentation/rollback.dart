@@ -1,11 +1,11 @@
+import '../../chain/domain/ledger.dart';
+import '../../chain/domain/state_paths.dart';
 import '../../core/failure_bridge.dart';
-import '../../orchestrator/github.dart';
-import '../../orchestrator/ledger.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/trailers.dart';
-import '../../result.dart';
-import '../../shell.dart';
-import '../../workspace.dart';
+import '../../core/result.dart';
+import '../../github/domain/repositories/git_hub_repository_interface.dart';
+import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/trailers.dart';
+import '../../workspace/domain/workspace.dart';
 import '../domain/local_env.dart';
 
 /// Undoes step [stepId] and everything after it. Before the chain PR merges:
@@ -15,10 +15,11 @@ Future<GateResult> rollback(
   Workspace ws,
   String topic,
   String stepId,
-  GitHub gh,
+  GitHubRepositoryInterface gh,
   Say say, {
   required bool yes,
   required RepoFor repoFor,
+  required StatePaths state,
 }) async {
   final chain = stepId.split('-').first;
   final branch = chainBranch(topic, chain);
@@ -84,7 +85,7 @@ Future<GateResult> rollback(
       '${dropped.first.sha}^',
     ]).orThrow();
     await repo.push(branch, force: true);
-    InProgress.clear(StatePaths.forTopic(topic).inProgress, files: ws.files);
+    InProgress.clear(state.inProgress, files: ws.files);
     return GateResult(
       'rollback',
       ok: true,

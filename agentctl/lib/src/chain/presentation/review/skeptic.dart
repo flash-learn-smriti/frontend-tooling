@@ -1,19 +1,19 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/review/review_diffs.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The skeptic pass over a reviewer's findings.

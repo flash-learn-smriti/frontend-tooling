@@ -27,7 +27,13 @@ void main() {
 
   setUp(() {
     u = RunUnit();
-    records = RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths);
+    records = RunRecords(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      clock: u.clock,
+    );
   });
 
   test('reviewState is null with no file, and with a damaged one, which is '

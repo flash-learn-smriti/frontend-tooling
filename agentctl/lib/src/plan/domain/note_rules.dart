@@ -1,5 +1,5 @@
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 
 /// The six kinds a spec note may declare.
 const noteKinds = {

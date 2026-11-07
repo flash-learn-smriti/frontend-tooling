@@ -1,7 +1,10 @@
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -46,6 +49,7 @@ void main() {
       clock: u.clock,
       support: support,
       dependencies: dependencies,
+      git: GitRepository(u.ws, InfraRetry(clock: const SystemClock())),
     );
   }
 

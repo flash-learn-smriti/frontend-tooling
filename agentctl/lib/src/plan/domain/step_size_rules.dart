@@ -1,9 +1,9 @@
 import '../../agents/domain/step_brief.dart'
     show briefTokens, testWriterBriefTokens;
 import '../../chain/domain/entities/budgets.dart';
-import '../../dart_source.dart' show isGenerated;
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../core/dart_source.dart' show isGenerated;
+import '../../workspace/domain/workspace.dart';
+import 'spec.dart';
 import 'spec_text.dart' show markdownSection;
 
 /// A step's limits: what keeps it inside one agent run's budget.

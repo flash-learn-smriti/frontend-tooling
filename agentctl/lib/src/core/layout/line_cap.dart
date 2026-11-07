@@ -1,4 +1,4 @@
-import '../../dart_source.dart' show isGenerated;
+import '../dart_source.dart' show isGenerated;
 
 const lineCap = 400;
 

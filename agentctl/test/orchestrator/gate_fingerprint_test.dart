@@ -1,4 +1,4 @@
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:test/test.dart';
 
 void main() {

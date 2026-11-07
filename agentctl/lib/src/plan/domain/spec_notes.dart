@@ -1,8 +1,8 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
 final _frontmatter = RegExp(r'^---\r?\n.*?\r?\n---\r?\n?', dotAll: true);

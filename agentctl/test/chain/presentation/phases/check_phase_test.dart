@@ -1,11 +1,11 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart' show role;
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
-import 'package:agentctl/src/orchestrator/roles.dart' show role;
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
-import 'package:agentctl/src/spec.dart' show Chain;
+import 'package:agentctl/src/plan/domain/spec.dart' show Chain;
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -80,6 +80,7 @@ void main() {
     gateRunner = MockGateRunner();
     committer = MockCommitter();
     support = MockRunSupport();
+    when(() => support.clock).thenReturn(u.clock);
     reporter = MockGitHubReporter();
     disputes = MockGateDisputes();
     events = [];

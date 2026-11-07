@@ -1,14 +1,18 @@
-import 'package:agentctl/src/config.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/github/data/repositories/board_repository.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 /// A [BoardRepository] that unwraps each `Either` with `orThrow()`, so tests
 /// can call it with plain returns and thrown errors.
 class ThrowingBoard {
   ThrowingBoard(Shell shell, String cwd, BoardConfig config)
-    : _board = BoardRepository(Workspace(cwd, shell), config);
+    : _board = BoardRepository(
+        Workspace(cwd, shell, files: const IoFileStore()),
+        config,
+      );
 
   final BoardRepository _board;
 

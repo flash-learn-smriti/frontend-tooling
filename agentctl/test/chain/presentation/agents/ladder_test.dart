@@ -1,10 +1,10 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -44,6 +44,7 @@ void main() {
     attempts = MockLadderAttempt();
     arbiter = MockArbiter();
     agents = MockAgentLauncher();
+    when(() => agents.clock).thenReturn(u.clock);
     when(
       () => agents.spec(any(), any(), any(), any(), any(), any(), any(), any()),
     ).thenAnswer((i) {

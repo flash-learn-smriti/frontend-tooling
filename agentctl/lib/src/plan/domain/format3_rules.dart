@@ -1,7 +1,7 @@
-import '../../spec.dart';
 import 'dep_state_rules.dart';
 import 'deps_rules.dart';
 import 'entities/package_baseline.dart';
+import 'spec.dart';
 import 'version_rules.dart';
 import 'versions_table.dart';
 

@@ -1,5 +1,5 @@
-import 'package:agentctl/src/config.dart';
 import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:fpdart/fpdart.dart';
 
 /// The Smriti GitHub Projects board. Items are issues, named by their number;

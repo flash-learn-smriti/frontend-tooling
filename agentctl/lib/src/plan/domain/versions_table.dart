@@ -1,6 +1,6 @@
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart' show markdownSection;
-import 'package:agentctl/src/spec.dart';
 
 /// A row of plan.md's `## Versions` table.
 typedef VersionRow = ({String package, String from, String to, String step});

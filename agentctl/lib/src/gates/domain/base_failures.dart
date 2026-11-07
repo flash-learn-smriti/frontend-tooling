@@ -1,4 +1,4 @@
-import '../../flutter_tests.dart';
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 
 /// The failing tests of [now] that fail at the chain base too, by package
 /// dir: the same name, in the same file below the package dir. A package

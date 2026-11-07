@@ -1,6 +1,9 @@
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart' show ProcResult;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -35,6 +38,7 @@ void main() {
       clock: u.clock,
       support: support,
       dependencies: dependencies,
+      git: GitRepository(u.ws, InfraRetry(clock: const SystemClock())),
     );
   });
 
@@ -42,7 +46,11 @@ void main() {
     String? state;
     String? key;
     gates.onRun = (_) {
-      final record = StatusFile.load(u.paths.status, files: u.files);
+      final record = StatusFile.load(
+        u.paths.status,
+        files: u.files,
+        clock: u.clock,
+      );
       state = record?.state;
       key = record?.key;
     };

@@ -1,6 +1,6 @@
 import 'package:path/path.dart' as p;
 
-import '../../dart_source.dart' show isGenerated;
+import '../dart_source.dart' show isGenerated;
 
 const areas = [
   'plan',
@@ -28,7 +28,9 @@ final _directive = RegExp(r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''');
   return (area: parts[2], layer: layer);
 }
 
-/// Package-relative path (`lib/src/…`) → source. One issue per offending directive.
+/// Package-relative path (`lib/src/…`) → source. One issue per offending
+/// directive. `core/di/` may import any area, `core/cli/` an area's
+/// `domain/`; other `core/` files import no area.
 List<String> importIssues(Map<String, String> sources) {
   final issues = <String>[];
   for (final MapEntry(key: path, value: source) in sources.entries) {
@@ -52,7 +54,14 @@ List<String> importIssues(Map<String, String> sources) {
       if (to == null) continue;
       String? reason;
       if (core) {
-        reason = 'core imports area file $target';
+        if (path.startsWith('lib/src/core/di/')) continue;
+        if (path.startsWith('lib/src/core/cli/')) {
+          if (to.layer != 'domain') {
+            reason = "core/cli imports an area's non-domain file $target";
+          }
+        } else {
+          reason = 'core imports area file $target';
+        }
       } else if (to.area != from!.area) {
         if (to.layer != 'domain') {
           reason = "imports another area's non-domain file $target";
@@ -69,9 +78,6 @@ List<String> importIssues(Map<String, String> sources) {
   return issues;
 }
 
-/// Legacy folders under `lib/src/` the layout rules leave alone.
-const legacyFolders = ['commands', 'orchestrator'];
-
 /// Package-relative paths of every `.dart` file under `lib/`.
 List<String> placementIssues(Iterable<String> paths) {
   final issues = <String>[];
@@ -79,12 +85,16 @@ List<String> placementIssues(Iterable<String> paths) {
   for (final path in paths) {
     if (isGenerated(path)) continue;
     final parts = p.posix.split(path);
-    if (parts.length < 4 || parts[0] != 'lib' || parts[1] != 'src') continue;
+    if (parts.length < 3 || parts[0] != 'lib' || parts[1] != 'src') continue;
+    if (parts.length == 3) {
+      issues.add('$path: not in core or an area');
+      continue;
+    }
     final folder = parts[2];
-    if (folder == 'core' || legacyFolders.contains(folder)) continue;
+    if (folder == 'core') continue;
     if (!areas.contains(folder)) {
       if (unknown.add(folder)) {
-        issues.add('lib/src/$folder: not core, an area or a legacy folder');
+        issues.add('lib/src/$folder: not core or an area');
       }
     } else if (parts.length < 5 || !_layers.contains(parts[3])) {
       issues.add('$path: not under domain/, data/ or presentation/');

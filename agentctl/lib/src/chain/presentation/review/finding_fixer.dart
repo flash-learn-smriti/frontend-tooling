@@ -1,11 +1,14 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
@@ -13,18 +16,15 @@ import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// Fixes a stage's confirmed findings one by one, or defers them.
@@ -52,7 +52,7 @@ class FindingFixer with RunAccess {
   final StatePaths paths;
   final Ledger ledger;
   final GitRepositoryInterface git;
-  final GitHub github;
+  final GitHubRepositoryInterface github;
   final Ladder ladder;
   final Committer committer;
   final GitHubReporter reporter;

@@ -1,4 +1,8 @@
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -65,11 +69,14 @@ void main() {
       'uncommitted edit (A7)', () async {
     await commitRequirements(_doc('self_hosting: true'));
     f.write(_req, _doc('self_hosting: false'));
-    expect(await selfHostingAtHead(f.ws, 'topic'), isTrue);
+    expect(await selfHostingAtHead(_git(f.ws), 'topic'), isTrue);
 
     await commitRequirements(_doc('status: Draft'));
     f.write(_req, _doc('self_hosting: true'));
-    expect(await selfHostingAtHead(f.ws, 'topic'), isFalse);
-    expect(await selfHostingAtHead(f.ws, 'missing'), isFalse);
+    expect(await selfHostingAtHead(_git(f.ws), 'topic'), isFalse);
+    expect(await selfHostingAtHead(_git(f.ws), 'missing'), isFalse);
   });
 }
+
+GitRepository _git(Workspace ws) =>
+    GitRepository(ws, InfraRetry(clock: const SystemClock()));

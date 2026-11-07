@@ -28,8 +28,8 @@ void main() {
           f.path.replaceAll(r'\', '/'),
     ]..sort();
     expect(callers, [
-      'test/agentctl_codegen_test.dart',
-      'test/trusted_root_test.dart',
+      'test/gates/domain/agentctl_codegen_test.dart',
+      'test/workspace/domain/trusted_root_test.dart',
     ]);
   });
 

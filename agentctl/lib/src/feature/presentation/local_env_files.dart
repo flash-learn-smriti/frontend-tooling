@@ -1,11 +1,11 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../../core/failure_bridge.dart';
-import '../../result.dart';
-import '../../workspace.dart';
+import '../../workspace/domain/workspace.dart';
 import '../domain/local_env.dart';
 
 /// Copies [from]'s `.env.dev` and [tlsDir] into the worktree [to], replacing

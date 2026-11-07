@@ -1,14 +1,15 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/presentation/agents/plan_amender.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope;
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/plan/domain/entities/amendment.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -125,6 +126,7 @@ void main() {
       checker: checker,
       dependencies: dependencies,
       infra: InfraRetry(clock: u.clock),
+      host: MapHostEnvironment(const {'PATH': '/usr/bin:/bin'}),
     );
   });
 

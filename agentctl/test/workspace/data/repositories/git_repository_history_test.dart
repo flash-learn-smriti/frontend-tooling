@@ -1,10 +1,11 @@
 import 'dart:io';
 
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
@@ -16,7 +17,7 @@ void main() {
 
   setUp(() async {
     f = await Fixture.create();
-    git = GitRepository(f.ws, InfraRetry());
+    git = GitRepository(f.ws, InfraRetry(clock: const SystemClock()));
   });
   tearDown(() => f.dispose());
 
@@ -176,5 +177,47 @@ void main() {
     );
     expect(await f.git(['rev-parse', 'HEAD']), mainHead);
     expect(await f.git(['status', '--porcelain']), isEmpty);
+  });
+
+  test('mergeBase answers the merge base of two refs (A7)', () async {
+    final head = await f.git(['rev-parse', 'HEAD']);
+    expect(right(await git.mergeBase('HEAD', 'main')), head);
+  });
+
+  test("mergeBase of an unknown ref is a gate failure holding git's output "
+      '(A7)', () async {
+    final failure = (await git.mergeBase(
+      'HEAD',
+      'origin/nope',
+    )).getLeft().toNullable();
+    expect(failure, isA<GateFailure>());
+    expect(failure!.message, contains('origin/nope'));
+  });
+
+  test('commitsOn answers every commit reachable from the revision, newest '
+      'first, with trailers (A8)', () async {
+    final first = await f.git(['rev-parse', 'HEAD']);
+    f.write('a.txt', 'a');
+    await f.git(['add', '.']);
+    await f.git([
+      'commit',
+      '-q',
+      '-m',
+      'second',
+      '-m',
+      'Agent-Topic: demo\nAgent-Step: 01-01',
+    ]);
+    final second = await f.git(['rev-parse', 'HEAD']);
+
+    final commits = right(await git.commitsOn('HEAD'));
+    expect(commits.map((c) => c.sha), [second, first]);
+    expect(commits.map((c) => c.subject), ['second', 'init']);
+    expect(commits.first.trailers, {'Topic': 'demo', 'Step': '01-01'});
+    expect(commits.last.trailers, isEmpty);
+  });
+
+  test('commitsOn of an unknown revision is a failure (A8)', () async {
+    final failure = (await git.commitsOn('nope')).getLeft().toNullable();
+    expect(failure, isA<GateFailure>());
   });
 }

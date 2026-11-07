@@ -1,7 +1,7 @@
 import 'package:injectable/injectable.dart';
 
-import '../../orchestrator/paths.dart';
-import '../../shell.dart';
+import '../../chain/domain/state_paths.dart';
+import '../../workspace/domain/shell.dart';
 import '../domain/sandbox_launcher.dart';
 
 @Injectable(as: SandboxLauncher)

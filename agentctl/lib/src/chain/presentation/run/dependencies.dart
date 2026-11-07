@@ -1,12 +1,15 @@
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/commands/deps.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/sdk_manifest.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/deps.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/sdk_manifest.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The run's dependency resolution: `flutter pub get` outside the sandbox,
@@ -18,9 +21,14 @@ class Dependencies with RunAccess {
     required this.store,
     required this.ws,
     required this.infra,
+    required this.host,
+    required this.git,
+    required this.clock,
   }) {
     resolveDependencies = ctx.resolveDependencies ?? pubGet;
-    checkSdk = ctx.checkSdk ?? () => verifySdk(ws.shell, sdk);
+    checkSdk =
+        ctx.checkSdk ??
+        () => verifySdk(ws.shell, sdk, host: host, files: ws.files);
   }
 
   @override
@@ -29,6 +37,9 @@ class Dependencies with RunAccess {
   final RunStateStore store;
   final Workspace ws;
   final InfraRetry infra;
+  final HostEnvironment host;
+  final GitRepositoryInterface git;
+  final Clock clock;
 
   /// `flutter pub get` outside the sandbox, so sandboxed gates resolve offline.
   late final Future<void> Function() resolveDependencies;
@@ -44,14 +55,21 @@ class Dependencies with RunAccess {
       throw Halt(
         where,
         sdkChangedReason,
-        details: sdkChangedDetails(sdk, changed),
+        details: sdkChangedDetails(sdk, changed, host: host, files: ws.files),
       );
     }
     await resolveDependencies();
   }
 
   Future<void> pubGet() => infra.run('flutter pub get', () async {
-    final r = await deps(ws, sdk: sdk, selfHosting: selfHosting);
+    final r = await deps(
+      ws,
+      sdk: sdk,
+      selfHosting: selfHosting,
+      host: host,
+      git: git,
+      clock: clock,
+    );
     if (r.ok) return;
     final problems = r.data['problems'];
     if (problems is List) throw dependencyHalt('dependencies', problems);

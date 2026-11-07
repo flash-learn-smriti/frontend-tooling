@@ -1,4 +1,4 @@
-import '../../dart_source.dart' show isGenerated, stripComments;
+import '../dart_source.dart' show isGenerated, stripComments;
 
 const constructedOnlyInData = <String>{
   'Repo',
@@ -11,6 +11,12 @@ const constructedOnlyInData = <String>{
   'GitHubRepository',
   'BoardRepository',
   'RunShLauncher',
+  'IoFileStore',
+  'SystemClock',
+  'IoProcessControl',
+  'IoLockStore',
+  'IoConfigFiles',
+  'IoHostEnvironment',
 };
 
 /// Package-relative lib/ path → source. `<path>:<line>: constructs <Type>`.
@@ -46,5 +52,4 @@ bool _exempt(String path) =>
     isGenerated(path) ||
     path.startsWith('lib/src/core/di/') ||
     RegExp(r'^lib/src/[^/]+/data/').hasMatch(path) ||
-    path == 'lib/agentctl.dart' ||
-    path == 'lib/src/orchestrator/entry.dart';
+    path == 'lib/agentctl.dart';

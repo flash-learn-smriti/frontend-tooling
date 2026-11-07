@@ -1,4 +1,4 @@
-import 'package:agentctl/src/spec.dart' show Chain;
+import 'package:agentctl/src/plan/domain/spec.dart' show Chain;
 
 /// `[topic] Chain NN: name` — the prefix alone finds it.
 String chainIssueTitle(String topic, String tag, String name) =>

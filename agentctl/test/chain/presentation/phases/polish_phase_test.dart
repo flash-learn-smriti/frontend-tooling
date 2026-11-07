@@ -1,8 +1,8 @@
+import 'package:agentctl/src/agents/domain/roles.dart' show Role, role;
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope;
-import 'package:agentctl/src/orchestrator/roles.dart' show Role, role;
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -31,6 +31,7 @@ void main() {
     u.seed(u.step('01-01'));
     ladder = MockLadder();
     support = MockRunSupport();
+    when(() => support.clock).thenReturn(u.clock);
     committer = MockCommitter();
     gateRunner = MockGateRunner();
     gates = [];

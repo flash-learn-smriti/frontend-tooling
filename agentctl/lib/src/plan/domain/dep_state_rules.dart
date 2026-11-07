@@ -1,6 +1,6 @@
 import 'package:agentctl/src/plan/domain/entities/dep_entry.dart';
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 
 /// In plan order from [baselines]: no add of a package already depended
 /// on, no remove of one that isn't, and a characterize step in a Flutter

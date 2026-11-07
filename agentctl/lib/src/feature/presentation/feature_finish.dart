@@ -1,31 +1,31 @@
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:path/path.dart' as p;
 
 import '../../chain/domain/chain_titles.dart'
     show chainIssueTitle, featureIssueNumber;
-import '../../config.dart';
+import '../../chain/domain/state_paths.dart';
 import '../../core/failure_bridge.dart';
-import '../../orchestrator/board.dart';
-import '../../orchestrator/github.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/run_notes.dart' show runsDir;
-import '../../orchestrator/tracking.dart';
-import '../../result.dart';
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../github/domain/entities/board_config.dart';
+import '../../github/domain/repositories/board_repository_interface.dart';
+import '../../github/domain/repositories/git_hub_repository_interface.dart';
+import '../../plan/domain/spec.dart';
+import '../../reporting/domain/run_notes.dart' show runsDir;
+import '../../workspace/domain/workspace.dart';
 import '../domain/local_env.dart';
+import '../domain/tracking.dart';
 
 /// After `feat-<topic>` merged into dev: close the issues, delete the chain
 /// and feature branches, and remove the worktree.
 Future<GateResult> featureFinish(
   Workspace ws,
   String topic,
-  GitHub gh,
+  GitHubRepositoryInterface gh,
   Say say, {
   required bool yes,
   required RepoFor repoFor,
-  Board? board,
-  StatePaths? state,
+  BoardRepositoryInterface? board,
+  required StatePaths state,
 }) async {
   if (p.basename(ws.root).contains('-wk-')) {
     throw GateError('run feature-finish from the main checkout');
@@ -95,8 +95,7 @@ Future<GateResult> featureFinish(
     await git.run(['branch', '-D', b]).orThrow();
     await git.run(['push', 'origin', '--delete', b]).orThrow();
   }
-  final stateDir = state ?? StatePaths.forTopic(topic);
-  final saved = saveRunRecords(stateDir, files: ws.files, [
+  final saved = saveRunRecords(state, files: ws.files, [
     ws.abs(Plan.dirOf(topic)),
     wtWs.abs(Plan.dirOf(topic)),
   ], into: ws.abs(runsDir(Plan.dirOf(topic))));
@@ -107,15 +106,15 @@ Future<GateResult> featureFinish(
       'the branch you keep docs on.',
     );
   }
-  if (ws.files.exists(stateDir.trustedDir)) {
+  if (ws.files.exists(state.trustedDir)) {
     await git.run([
       'worktree',
       'remove',
       '--force',
-      stateDir.trustedDir,
+      state.trustedDir,
     ]).orThrow();
   }
-  ws.files.delete(stateDir.dir, recursive: true).orThrow();
+  ws.files.delete(state.dir, recursive: true).orThrow();
   await git.run(['worktree', 'prune']).orThrow();
   return GateResult('feature-finish', ok: true, summary: '$topic finished');
 }

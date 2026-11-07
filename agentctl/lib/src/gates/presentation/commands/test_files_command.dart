@@ -1,6 +1,6 @@
-import 'package:agentctl/src/commands/agent_tools.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/presentation/agent_tools.dart';
 import 'package:injectable/injectable.dart';
 
 /// `t <test files>`.

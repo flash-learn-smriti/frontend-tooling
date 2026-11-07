@@ -1,7 +1,8 @@
-import 'package:agentctl/src/config.dart' show BoardStatus;
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/stack.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/feature/domain/stack.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart'
+    show BoardStatus;
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';

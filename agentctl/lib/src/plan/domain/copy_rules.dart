@@ -1,5 +1,5 @@
-import '../../spec.dart';
 import 'entities/linked_note.dart';
+import 'spec.dart';
 
 const _minLength = 40;
 const _quoted = 60;

@@ -1,17 +1,17 @@
 import 'package:path/path.dart' as p;
 
-import '../../commands/polish.dart';
-import '../../commands/snap.dart';
-import '../../config.dart';
+import '../../core/dart_source.dart';
 import '../../core/failure_bridge.dart';
-import '../../dart_source.dart';
-import '../../flutter_tests.dart';
-import '../../git.dart';
-import '../../result.dart';
-import '../../step_context.dart';
+import '../../core/result.dart';
+import '../../workspace/domain/entities/git_entities.dart';
 import '../../workspace/domain/repositories/config_files.dart';
+import '../domain/entities/forbid_rule.dart';
 import '../domain/files_scope.dart';
+import '../domain/flutter_tests.dart';
+import '../domain/golden_images.dart';
 import '../domain/human_only_failures.dart';
+import '../domain/step_context.dart';
+import 'polish_gate.dart';
 import 'refactor_verdict.dart';
 import 'test_snapshots.dart';
 

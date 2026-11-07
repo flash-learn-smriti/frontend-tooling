@@ -2,14 +2,15 @@ import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/plan/domain/plan_rules.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/function_clock.dart';
@@ -23,7 +24,7 @@ GitRepository gitFor(Workspace ws) => GitRepository(
 
 /// A [Repo] over [ws] backed by [gitFor]; [read] overrides file reads.
 Repo repoFor(Workspace ws, {String Function(String rel)? read}) =>
-    Repo(ws, git: gitFor(ws), read: read);
+    Repo(ws, environment: const {}, git: gitFor(ws), read: read);
 
 /// The budgets [f]'s workspace config declares.
 Budgets budgetsOf(Fixture f) => ConfigRepository(
@@ -116,7 +117,7 @@ class Fixture {
 
   static Future<Fixture> create() async {
     final dir = Directory.systemTemp.createTempSync('agentctl_');
-    final ws = Workspace(dir.path, const IoShell());
+    final ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
     final f = Fixture._(dir, ws);
     f.write(
       'packages/demo/pubspec.yaml',

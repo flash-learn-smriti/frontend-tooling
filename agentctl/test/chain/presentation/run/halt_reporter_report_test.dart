@@ -1,16 +1,16 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/halt_memory.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/halt_memory.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/run_notes.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/orchestrator/templates.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/reporting/domain/run_notes.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -119,7 +119,11 @@ void main() {
     await halts.reportHalt(halt());
 
     expect(u.files.exists(u.paths.inProgress), isFalse);
-    final record = HaltRecord.load(u.paths.halt('01'), files: u.files)!;
+    final record = HaltRecord.load(
+      u.paths.halt('01'),
+      files: u.files,
+      clock: u.clock,
+    )!;
     final state = await HaltState.read(u.ws, repo, u.store.value.chain!, key);
     expect(record.key, key);
     expect(record.where, '01-01 green');
@@ -208,6 +212,9 @@ void main() {
       contains(startsWith('  (could not update the halt report: ')),
     );
     expect(u.files.exists(u.paths.needsSync), isTrue);
-    expect(StatusFile.load(u.paths.status, files: u.files)?.state, 'halted');
+    expect(
+      StatusFile.load(u.paths.status, files: u.files, clock: u.clock)?.state,
+      'halted',
+    );
   });
 }

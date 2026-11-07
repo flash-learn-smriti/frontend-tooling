@@ -1,6 +1,6 @@
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/version_steps.dart';
-import 'package:agentctl/src/spec.dart';
 
 /// Chain by chain, each package's first step sets `version:` one step above
 /// the one before ([baselines] first); no later step of the chain sets it.

@@ -1,7 +1,8 @@
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 
 abstract interface class GitRepositoryInterface {
@@ -57,4 +58,22 @@ abstract interface class GitRepositoryInterface {
   Future<Either<Failure, Unit>> fetch();
 
   Future<Either<Failure, Unit>> push(String branch, {bool force = false});
+
+  Future<Either<Failure, String>> topLevel();
+
+  Future<Either<Failure, String?>> showFile(String rev, String path);
+
+  Future<Either<Failure, List<String>>> listFiles(List<String> paths);
+
+  Future<Either<Failure, String>> mergeBase(String a, String b);
+
+  Future<Either<Failure, List<TrailerCommit>>> commitsOn(String rev);
+
+  Future<Either<Failure, String?>> mainWorktree();
+
+  Future<Either<Failure, String>> commonDir();
+
+  Future<Either<Failure, String?>> configValue(String key);
 }
+
+typedef GitFor = GitRepositoryInterface Function(Workspace ws);

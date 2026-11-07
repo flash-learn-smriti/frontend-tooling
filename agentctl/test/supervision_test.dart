@@ -2,19 +2,21 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/config.dart' show Budgets;
+import 'package:agentctl/src/agents/data/claude_cli.dart';
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/entities/budgets.dart' show Budgets;
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/orchestrator/supervisor.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -70,7 +72,9 @@ void main() {
 
   group('Supervisor', () {
     test('stop kills every registered group and refuses new work', () async {
-      final supervisor = Supervisor();
+      final supervisor = Supervisor(
+        control: const IoProcessControl(SystemClock()),
+      );
       final shell = IoShell(supervisor: supervisor);
       final running = shell.runWithEnv('bash', [
         '-c',
@@ -94,8 +98,11 @@ void main() {
     test('give each gate the timeout of its kind', () async {
       final shell = RecordingShell();
       final gates = SandboxedGates(
-        Workspace('/tmp', shell),
-        launcher: RunShLauncher(shell, StatePaths('/tmp/state')),
+        Workspace('/tmp', shell, files: const IoFileStore()),
+        launcher: RunShLauncher(
+          shell,
+          StatePaths('/tmp/state', files: const IoFileStore()),
+        ),
         bin: 'agentctl',
         env: const {},
         budgets: const Budgets(stepGateMinutes: 7, workspaceGateMinutes: 31),
@@ -115,8 +122,11 @@ void main() {
       final shell = RecordingShell()
         ..on((_, _) => true, const ProcResult(124, 'partial', 'killed'));
       final gates = SandboxedGates(
-        Workspace('/tmp', shell),
-        launcher: RunShLauncher(shell, StatePaths('/tmp/state')),
+        Workspace('/tmp', shell, files: const IoFileStore()),
+        launcher: RunShLauncher(
+          shell,
+          StatePaths('/tmp/state', files: const IoFileStore()),
+        ),
         bin: 'agentctl',
         env: const {},
       );
@@ -128,7 +138,9 @@ void main() {
 
   group('runInterruptible', () {
     test('a signal stops the children, records it and exits 130', () async {
-      final supervisor = Supervisor();
+      final supervisor = Supervisor(
+        control: const IoProcessControl(SystemClock()),
+      );
       final shell = IoShell(supervisor: supervisor);
       final signal = StreamController<ProcessSignal>();
       final exits = <int>[];
@@ -165,7 +177,9 @@ void main() {
     });
 
     test('a launch refused after the stop ends the run with 130', () async {
-      final supervisor = Supervisor();
+      final supervisor = Supervisor(
+        control: const IoProcessControl(SystemClock()),
+      );
       var recorded = 0;
       final code = await runInterruptible(
         supervisor: supervisor,
@@ -209,7 +223,9 @@ void main() {
     test('a run that ends by itself returns its code', () async {
       expect(
         await runInterruptible(
-          supervisor: Supervisor(),
+          supervisor: Supervisor(
+            control: const IoProcessControl(SystemClock()),
+          ),
           signals: const [],
           onInterrupt: () => fail('not interrupted'),
           body: () async => 7,
@@ -341,6 +357,7 @@ void main() {
       final status = StatusFile(
         path,
         clock: FunctionClock(() => clock, (_) async {}),
+        files: const IoFileStore(),
       );
       status.update(
         chain: '01',
@@ -368,6 +385,7 @@ void main() {
       final status = StatusFile(
         path,
         clock: FunctionClock(() => clock, (_) async {}),
+        files: const IoFileStore(),
       )..update(state: 'agent', key: 'k');
       status.update(
         state: 'sleeping',
@@ -383,6 +401,7 @@ void main() {
       final status = StatusFile(
         path,
         clock: FunctionClock(() => clock, (_) async {}),
+        files: const IoFileStore(),
       )..update(state: 'agent', key: 'k');
       clock = clock.add(const Duration(seconds: 10));
       status.touch();
@@ -398,6 +417,7 @@ void main() {
       final status = StatusFile(
         path,
         clock: FunctionClock(() => clock, (_) async {}),
+        files: const IoFileStore(),
         onWrite: () => writes++,
       )..update(state: 'agent', key: 'k');
       expect(writes, 0, reason: 'an update is not a sign of life');
@@ -410,7 +430,11 @@ void main() {
     });
 
     test('touch before any update writes nothing', () {
-      StatusFile(path, clock: FunctionClock(() => clock, (_) async {})).touch();
+      StatusFile(
+        path,
+        clock: FunctionClock(() => clock, (_) async {}),
+        files: const IoFileStore(),
+      ).touch();
       expect(File(path).existsSync(), isFalse);
     });
 

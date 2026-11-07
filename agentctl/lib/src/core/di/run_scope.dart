@@ -1,11 +1,12 @@
 import 'package:get_it/get_it.dart';
 
-import '../../orchestrator/ledger.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/retry.dart';
-import '../../result.dart';
-import '../../shell.dart';
-import '../../workspace.dart';
+import '../../chain/domain/ledger.dart';
+import '../../chain/domain/state_paths.dart';
+import '../../workspace/domain/clock.dart';
+import '../../workspace/domain/retry.dart';
+import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/workspace.dart';
+import '../result.dart';
 import 'injection.config.dart';
 
 /// The container's retry: [strict] when it builds, a default [InfraRetry]
@@ -13,12 +14,13 @@ import 'injection.config.dart';
 /// fails on a block only GitHub commands need.
 InfraRetry Function() lenientRetry(
   InfraRetry Function() strict, {
+  required Clock clock,
   void Function(String)? log,
 }) => () {
   try {
     return strict();
   } on GateError {
-    return InfraRetry(log: log);
+    return InfraRetry(clock: clock, log: log);
   }
 };
 

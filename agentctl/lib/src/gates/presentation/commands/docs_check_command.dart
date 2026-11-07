@@ -1,6 +1,8 @@
-import 'package:agentctl/src/commands/docs_check.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/presentation/docs_check.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 /// `docs-check`.
@@ -14,5 +16,6 @@ class DocsCheckCommand extends GateCommand {
       'vault links, names, placement, frontmatter; no retired paths';
 
   @override
-  Future<GateResult> gate() => docsCheck(workspace);
+  Future<GateResult> gate() =>
+      docsCheck(workspace, GetIt.instance<GitRepositoryInterface>());
 }

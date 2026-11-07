@@ -1,8 +1,10 @@
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
@@ -19,9 +21,17 @@ class StatusCommand extends AgentctlCommand {
 
   @override
   Future<int> run() async {
-    final file = StatePaths.forTopic(arg(0, 'topic')).status;
+    final file = StatePaths.forTopic(
+      arg(0, 'topic'),
+      host: GetIt.instance<HostEnvironment>(),
+      files: GetIt.instance<FileStore>(),
+    ).status;
     final record =
-        StatusFile.read(file) ??
+        StatusFile.read(
+          file,
+          files: GetIt.instance<FileStore>(),
+          clock: GetIt.instance<Clock>(),
+        ) ??
         (throw GateError('no run has written a status yet: $file'));
     final report = renderStatus(
       record,

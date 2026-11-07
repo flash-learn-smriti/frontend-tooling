@@ -1,6 +1,7 @@
 import 'dart:convert';
 
-import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:mocktail/mocktail.dart';
 
 /// Real git, and a `flutter test` that reports [names] as one suite's tests,

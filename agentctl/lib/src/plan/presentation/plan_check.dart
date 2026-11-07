@@ -1,13 +1,14 @@
 import '../../core/failure_bridge.dart';
-import '../../orchestrator/trailers.dart';
-import '../../result.dart';
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../core/result.dart';
 import '../../workspace/domain/repositories/config_files.dart';
+import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../../workspace/domain/workspace.dart';
 import '../domain/plan_rules.dart';
+import '../domain/spec.dart';
 
 Future<GateResult> planCheck(
   Workspace ws,
+  GitRepositoryInterface git,
   String topic, {
   required ConfigFiles configFiles,
 }) async {
@@ -18,7 +19,8 @@ Future<GateResult> planCheck(
     plan,
     budgets: config.budgets().orThrow(),
     config: config,
-    done: await _doneSteps(ws, topic),
+    git: git,
+    done: await _doneSteps(git, topic),
   );
   final steps = plan.chains.fold(0, (n, c) => n + c.steps.length);
   return GateResult(
@@ -33,11 +35,13 @@ Future<GateResult> planCheck(
 
 /// Steps of [topic] with a commit on HEAD: they already ran, so later steps
 /// may have grown the files they measure.
-Future<Set<String>> _doneSteps(Workspace ws, String topic) async {
-  final log = await ws.git(['log', '--format=%H%x1f%s%x1f%B%x1e', 'HEAD']);
-  if (log.exitCode != 0) return const {};
-  return {
-    for (final c in parseLog(log.stdout))
-      if (c.topic == topic && (c.step ?? '').isNotEmpty) c.step!,
-  };
+Future<Set<String>> _doneSteps(GitRepositoryInterface git, String topic) async {
+  final log = await git.commitsOn('HEAD');
+  return log.fold(
+    (_) => const {},
+    (commits) => {
+      for (final c in commits)
+        if (c.topic == topic && (c.step ?? '').isNotEmpty) c.step!,
+    },
+  );
 }

@@ -3,11 +3,13 @@ import 'dart:io';
 import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
@@ -36,7 +38,7 @@ void main() {
     clock = DateTime.utc(2026, 10, 4);
     slept = [];
     repo = GitRepository(
-      Workspace(dir.path, shell),
+      Workspace(dir.path, shell, files: const IoFileStore()),
       InfraRetry(
         clock: FunctionClock(() => clock, (d) async {
           slept.add(d);
@@ -119,7 +121,11 @@ void main() {
       'a run scope (A7)', () {
     final getIt = GetIt.asNewInstance();
     configureDependencies(getIt);
-    pushRunScope(getIt, ws: Workspace(dir.path, shell), retry: InfraRetry.new);
+    pushRunScope(
+      getIt,
+      ws: Workspace(dir.path, shell, files: const IoFileStore()),
+      retry: () => InfraRetry(clock: const SystemClock()),
+    );
     expect(getIt<GitRepositoryInterface>(), isA<GitRepository>());
   });
 }

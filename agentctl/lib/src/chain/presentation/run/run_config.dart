@@ -1,12 +1,12 @@
-import 'dart:io' show Platform;
-
 import 'package:path/path.dart' as p;
 
 import '../../../core/failure_bridge.dart';
-import '../../../orchestrator/trusted_root.dart';
-import '../../../spec.dart' show selfHostingAtHead;
-import '../../../workspace.dart';
+import '../../../plan/domain/spec.dart' show selfHostingAtHead;
 import '../../../workspace/domain/repositories/config_files.dart';
+import '../../../workspace/domain/repositories/git_repository_interface.dart'
+    show GitFor;
+import '../../../workspace/domain/trusted_root.dart';
+import '../../../workspace/domain/workspace.dart';
 import '../../domain/entities/agentctl_config.dart';
 import '../../domain/entities/budgets.dart';
 import '../../domain/entities/ladder_config.dart';
@@ -34,14 +34,15 @@ RunConfig loadRunConfig(
 }
 
 /// The root a command about [topic] reads agentctl's own files from: the
-/// worktree, or under self hosting the launcher's trusted root. [env] is for
-/// tests.
+/// worktree, or under self hosting the launcher's trusted root.
 Future<TrustedRoot> topicRoot(
   Workspace ws,
   String topic, {
-  Map<String, String>? env,
+  required Map<String, String> env,
+  required GitFor gitFor,
 }) async => TrustedRoot.resolve(
   ws,
-  selfHosting: await selfHostingAtHead(ws, topic),
-  env: env ?? Platform.environment,
+  selfHosting: await selfHostingAtHead(gitFor(ws), topic),
+  env: env,
+  gitFor: gitFor,
 );

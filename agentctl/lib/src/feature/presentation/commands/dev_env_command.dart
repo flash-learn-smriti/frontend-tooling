@@ -1,7 +1,7 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart' show envDir;
 import 'package:agentctl/src/feature/presentation/local_env_files.dart';
-import 'package:agentctl/src/result.dart';
 import 'package:injectable/injectable.dart';
 
 /// `dev-env`.

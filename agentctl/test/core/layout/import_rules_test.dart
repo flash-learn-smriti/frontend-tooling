@@ -61,18 +61,56 @@ void main() {
 
   test('a core file importing any area is reported (A6)', () {
     final issues = importIssues({
-      'lib/src/core/di/root.dart':
-          "import '../../plan/domain/a.dart';\n"
-          "import '../failure.dart';\n",
+      'lib/src/core/failure_bridge.dart':
+          "import '../plan/domain/a.dart';\n"
+          "import 'failure.dart';\n",
     });
     expect(issues, hasLength(1));
     expect(
       issues.single,
       allOf(
-        startsWith('lib/src/core/di/root.dart:1: '),
+        startsWith('lib/src/core/failure_bridge.dart:1: '),
         contains('lib/src/plan/domain/a.dart'),
       ),
     );
+  });
+
+  test("a core/di file importing an area's domain, data or presentation "
+      'raises nothing (A3)', () {
+    expect(
+      importIssues({
+        'lib/src/core/di/root.dart':
+            "import '../../chain/presentation/chain_run.dart';\n"
+            "import '../../workspace/data/io_shell.dart';\n"
+            "import '../../workspace/domain/workspace.dart';\n",
+      }),
+      isEmpty,
+    );
+  });
+
+  test("a core/cli file importing an area's domain raises nothing (A3)", () {
+    expect(
+      importIssues({
+        'lib/src/core/cli/base.dart':
+            "import '../../workspace/domain/workspace.dart';\n",
+      }),
+      isEmpty,
+    );
+  });
+
+  test("a core/cli file importing an area's data or presentation is "
+      'reported as a non-domain import (A3)', () {
+    final issues = importIssues({
+      'lib/src/core/cli/base.dart':
+          "import '../../workspace/data/io_shell.dart';\n"
+          "import '../../chain/presentation/chain_run.dart';\n",
+    });
+    expect(issues, [
+      "lib/src/core/cli/base.dart:1: core/cli imports an area's non-domain "
+          'file lib/src/workspace/data/io_shell.dart',
+      "lib/src/core/cli/base.dart:2: core/cli imports an area's non-domain "
+          'file lib/src/chain/presentation/chain_run.dart',
+    ]);
   });
 
   test('relative and package:agentctl imports and exports are judged alike '
@@ -102,7 +140,7 @@ void main() {
       'lib/src/plan/domain/a.dart':
           "import 'dart:io';\n"
           "import 'package:path/path.dart';\n"
-          "import 'package:agentctl/src/spec.dart';\n"
+          "import 'package:agentctl/src/plan/domain/spec.dart';\n"
           "import '../../core/failure.dart';\n",
     });
     expect(issues, isEmpty);

@@ -1,8 +1,8 @@
-import 'package:agentctl/src/commands/polish.dart';
+import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/dart_source.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/gates/presentation/polish_gate.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 /// Test snapshot (declarations + assertion counts) of [dirs] at [rev].
 Future<Map<String, Object?>> snapshotAt(

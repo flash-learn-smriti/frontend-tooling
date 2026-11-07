@@ -1,8 +1,8 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -83,6 +83,7 @@ void main() {
       ledger: u.ledger,
       repo: Repo(
         u.ws,
+        environment: const {},
         git: MockGitRepositoryInterface(),
         read: (_) => _template,
       ),

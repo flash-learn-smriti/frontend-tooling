@@ -1,9 +1,9 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:test/test.dart';
 
 import '../../../support/run_unit.dart';

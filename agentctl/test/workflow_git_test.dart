@@ -1,23 +1,28 @@
 import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
-import 'package:agentctl/src/commands/spec_docs.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/di/chain_run_root.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/secrets.dart';
 import 'package:agentctl/src/feature/presentation/feature_start.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
-import 'package:agentctl/src/orchestrator/entry.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/secrets.dart';
 import 'package:agentctl/src/plan/domain/identifier_rules.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/plan/domain/spec_docs.dart';
 import 'package:agentctl/src/plan/presentation/plan_check.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -34,6 +39,7 @@ void main() {
       expect(
         (await planCheck(
           f.ws,
+          GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
           'topic',
           configFiles: IoConfigFiles(f.ws.files),
         )).data['issues'],
@@ -341,6 +347,7 @@ void main() {
       recorded = [];
       repo = Repo(
         f.ws,
+        environment: const {},
         git: gitFor(f.ws),
         secrets: SecretSet.load(f.ws, environment: const {}),
         log: logged.add,
@@ -466,7 +473,12 @@ void main() {
       f.write('.git', 'gitdir: inner\n');
       final shell = RecordingShell();
       await expectLater(
-        runChainCommand(Workspace(f.dir.path, shell), 'topic', 1),
+        runChainCommand(
+          Workspace(f.dir.path, shell, files: const IoFileStore()),
+          'topic',
+          1,
+          host: MapHostEnvironment({'XDG_STATE_HOME': f.dir.path}),
+        ),
         throwsA(
           isA<GateError>().having(
             (e) => e.message,
@@ -485,7 +497,9 @@ void main() {
       addTearDown(() => wt.deleteSync(recursive: true));
       File(p.join(wt.path, '.git'))
           .writeAsStringSync('gitdir: ${common.path}\n');
-      final ws = pinGitDir(Workspace(wt.path, const IoShell()));
+      final ws = pinGitDir(
+        Workspace(wt.path, const IoShell(), files: const IoFileStore()),
+      );
       expect(ws.gitDir, common.resolveSymbolicLinksSync());
     });
 
@@ -504,7 +518,12 @@ void main() {
     test('every orchestrator git call is pinned, with hooks and fsmonitor '
         'off', () async {
       final shell = RecordingShell();
-      final ws = Workspace('/w', shell, gitDir: '/g');
+      final ws = Workspace(
+        '/w',
+        shell,
+        gitDir: '/g',
+        files: const IoFileStore(),
+      );
       final repo = repoFor(ws);
       await repo.fetch();
       await repo.isAncestor('a', 'b');
@@ -568,6 +587,7 @@ void main() {
         );
         final paths = StatePaths(
           Directory.systemTemp.createTempSync('agentctl_state_').path,
+          files: const IoFileStore(),
         )..ensure();
         addTearDown(() => Directory(paths.dir).deleteSync(recursive: true));
 
@@ -657,6 +677,7 @@ void main() {
       f.write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$secret\n');
       repo = Repo(
         f.ws,
+        environment: const {},
         git: gitFor(f.ws),
         secrets: SecretSet.load(f.ws, environment: const {}),
       );
@@ -749,7 +770,7 @@ void main() {
 
     test('moves an untracked spec out of the main checkout', () async {
       f.write('docs/specs/other/requirements.md', 'draft');
-      final wt = Workspace(to.path, f.ws.shell);
+      final wt = Workspace(to.path, f.ws.shell, files: const IoFileStore());
       expect(
         await moveSpec(f.ws, wt, 'docs/specs/other', repoFor: repoFor),
         isTrue,
@@ -759,7 +780,7 @@ void main() {
     });
 
     test('copies a tracked spec and leaves it in place', () async {
-      final wt = Workspace(to.path, f.ws.shell);
+      final wt = Workspace(to.path, f.ws.shell, files: const IoFileStore());
       expect(
         await moveSpec(f.ws, wt, 'docs/specs/topic', repoFor: repoFor),
         isFalse,

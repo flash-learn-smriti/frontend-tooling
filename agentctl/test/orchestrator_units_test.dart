@@ -1,34 +1,37 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/data/claude_cli.dart';
+import 'package:agentctl/src/agents/domain/agent_settings.dart';
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/lessons_file.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/agents/domain/stream_parser.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/package_paths.dart';
+import 'package:agentctl/src/chain/domain/pr_body.dart';
 import 'package:agentctl/src/chain/domain/run_env.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
-import 'package:agentctl/src/commands/bench.dart';
-import 'package:agentctl/src/commands/deps.dart';
-import 'package:agentctl/src/commands/red.dart';
-import 'package:agentctl/src/commands/snap.dart';
-import 'package:agentctl/src/diff_coverage.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart';
 import 'package:agentctl/src/feature/presentation/local_env_files.dart';
+import 'package:agentctl/src/gates/domain/deps.dart';
+import 'package:agentctl/src/gates/domain/diff_coverage.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
-import 'package:agentctl/src/orchestrator/agent_settings.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/pr_body.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/gates/domain/golden_images.dart';
+import 'package:agentctl/src/gates/domain/step_context.dart';
+import 'package:agentctl/src/gates/presentation/bench_gate.dart';
+import 'package:agentctl/src/gates/presentation/red_gate.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/step_context.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -307,6 +310,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         layout,
         role('implementer'),
         tooling: '/state/tooling',
+        files: const IoFileStore(),
       );
       final sandbox = s['sandbox']! as Map<String, Object?>;
       final fs = sandbox['filesystem']! as Map<String, Object?>;
@@ -350,6 +354,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
                         self,
                         role('implementer'),
                         tooling: '/state/tooling',
+                        files: const IoFileStore(),
                         selfHosting: selfHosting,
                       )['sandbox']!
                       as Map)['filesystem']!
@@ -361,6 +366,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
                     self,
                     role('implementer'),
                     tooling: '/state/tooling',
+                    files: const IoFileStore(),
                     selfHosting: selfHosting,
                   )['permissions']!
                   as Map)['deny']!
@@ -429,7 +435,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         chain: 3,
         worktree: '/w/t',
         sdk: '/sdk',
-        paths: StatePaths('/state/t'),
+        paths: StatePaths('/state/t', files: const IoFileStore()),
         selfHosting: selfHosting,
       );
       expect(env(selfHosting: true)['AGENT_SELF_HOSTING'], '1');
@@ -457,6 +463,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         sdkLayout,
         role('implementer'),
         tooling: '/state/tooling',
+        files: const IoFileStore(),
       );
       final fs = (s['sandbox']! as Map)['filesystem']! as Map<String, Object?>;
       expect(fs['allowRead'], contains('/h/.pub-cache'));
@@ -520,7 +527,12 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
 
     test('agents get no network host', () {
       for (final r in ['implementer', 'skeptic']) {
-        final s = agentSettings(layout, role(r), tooling: '/state/tooling');
+        final s = agentSettings(
+          layout,
+          role(r),
+          tooling: '/state/tooling',
+          files: const IoFileStore(),
+        );
         final network =
             (s['sandbox']! as Map)['network']! as Map<String, Object?>;
         expect(network['allowedDomains'], isEmpty);
@@ -533,6 +545,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         layout,
         role('implementer'),
         tooling: '/state/tooling',
+        files: const IoFileStore(),
       );
       final post = ((s['hooks']! as Map)['PostToolUse']! as List).single as Map;
       expect(((post['hooks']! as List).single as Map)['timeout'], 300);
@@ -541,7 +554,12 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     test('every hook runs from the tooling snapshot, not the worktree', () {
       for (final r in ['implementer', 'skeptic']) {
         final hooks =
-            agentSettings(layout, role(r), tooling: '/state/tooling')['hooks']!
+            agentSettings(
+                  layout,
+                  role(r),
+                  tooling: '/state/tooling',
+                  files: const IoFileStore(),
+                )['hooks']!
                 as Map<String, Object?>;
         final commands = [
           for (final event in hooks.values)
@@ -559,6 +577,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         layout,
         role('implementer'),
         tooling: '/state/tooling',
+        files: const IoFileStore(),
       );
       final fs = (s['sandbox']! as Map)['filesystem']! as Map<String, Object?>;
       expect(fs['denyWrite'], contains('/w/frontend-wk-t/.git'));
@@ -576,6 +595,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         layout,
         role('implementer'),
         tooling: '/state/tooling',
+        files: const IoFileStore(),
       );
       final deny = (s['permissions']! as Map)['deny']! as List;
       expect(deny.where((r) => '$r'.contains('.env.dev')), isEmpty);
@@ -657,6 +677,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         layout,
         role('skeptic'),
         tooling: '/state/tooling',
+        files: const IoFileStore(),
       );
       final fs =
           ((s['sandbox']! as Map)['filesystem']! as Map<String, Object?>);
@@ -676,6 +697,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
                   l,
                   role('implementer'),
                   tooling: '/state/tooling',
+                  files: const IoFileStore(),
                 )['sandbox']!
                 as Map)['network']!
             as Map)['allowAllUnixSockets'];
@@ -749,11 +771,15 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     test('an SDK needs bin/flutter and a writable bin/cache/dart-sdk', () {
       final root = Directory.systemTemp.createTempSync('sdk');
       addTearDown(() => root.deleteSync(recursive: true));
-      expect(flutterSdkProblem(root.path), contains('bin/flutter'));
+      const files = IoFileStore();
+      expect(
+        flutterSdkProblem(root.path, files: files),
+        contains('bin/flutter'),
+      );
       File('${root.path}/bin/flutter').createSync(recursive: true);
-      expect(flutterSdkProblem(root.path), contains('dart-sdk'));
+      expect(flutterSdkProblem(root.path, files: files), contains('dart-sdk'));
       Directory('${root.path}/bin/cache/dart-sdk').createSync(recursive: true);
-      expect(flutterSdkProblem(root.path), isNull);
+      expect(flutterSdkProblem(root.path, files: files), isNull);
     });
 
     test('tools the sandboxes run must be on the fixed system PATH', () {
@@ -1612,7 +1638,11 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
 
     setUp(() {
       dir = Directory.systemTemp.createTempSync('agentctl_ledger_');
-      ledger = Ledger('${dir.path}/chain-01.jsonl');
+      ledger = Ledger(
+        '${dir.path}/chain-01.jsonl',
+        files: const IoFileStore(),
+        clock: const SystemClock(),
+      );
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
@@ -1674,7 +1704,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         File(f.ws.abs(spec)).setLastModifiedSync(past);
       }
       expect(dependenciesStale(f.ws), isTrue);
-      markResolved(f.ws);
+      markResolved(f.ws, clock: const SystemClock());
       expect(dependenciesStale(f.ws), isFalse);
       expect(
         lock.lastModifiedSync().isBefore(
@@ -1789,7 +1819,12 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       );
       for (final r in roles.values) {
         final pre =
-            (agentSettings(layout, r, tooling: '/state/tooling')['hooks']!
+            (agentSettings(
+                      layout,
+                      r,
+                      tooling: '/state/tooling',
+                      files: const IoFileStore(),
+                    )['hooks']!
                     as Map)['PreToolUse']!
                 as List;
         final read = pre.cast<Map<String, Object?>>().singleWhere(
@@ -1808,7 +1843,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     });
 
     test('a brief\'s inlined list sits beside it', () {
-      final paths = StatePaths('/state/t');
+      final paths = StatePaths('/state/t', files: const IoFileStore());
       expect(paths.inlined('abc'), '/state/t/briefs/abc.inlined');
     });
 
@@ -1864,7 +1899,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         f.ws,
         'topic',
         '01-01',
-        git: GitRepository(f.ws, InfraRetry()),
+        git: GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
       );
       return [for (final c in await ctx.agentChanges()) c.path];
     }

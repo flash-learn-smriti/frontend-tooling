@@ -1,14 +1,14 @@
 import 'dart:convert';
 
-import 'package:agentctl/src/commands/polish.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/flutter_tests.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+import 'package:agentctl/src/gates/presentation/polish_gate.dart';
 import 'package:agentctl/src/gates/presentation/test_snapshots.dart';
-import 'package:agentctl/src/git.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
 String _name(String declaration) =>

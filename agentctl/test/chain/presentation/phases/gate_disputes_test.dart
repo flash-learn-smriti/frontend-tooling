@@ -5,7 +5,7 @@ import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -47,7 +47,13 @@ void main() {
     u.seed(u.step('01-01'));
     arbiter = MockArbiter();
     specDisputes = MockSpecDisputes();
-    records = RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths);
+    records = RunRecords(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      clock: u.clock,
+    );
     disputes = GateDisputes(
       ctx: u.ctx,
       store: u.store,

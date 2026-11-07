@@ -1,4 +1,5 @@
-import 'package:agentctl/src/dart_source.dart' show isGenerated, stripComments;
+import 'package:agentctl/src/core/dart_source.dart'
+    show isGenerated, stripComments;
 
 final _patterns = <RegExp>[
   RegExp(r'\b(File|Directory|Link)\('),
@@ -9,6 +10,7 @@ final _patterns = <RegExp>[
   RegExp(r'\bFileMode\b'),
   RegExp(r'\bFileLock\b'),
   RegExp(r'\bDateTime\.now\('),
+  RegExp(r'\bPlatform\.environment\b'),
 ];
 
 /// Package-relative lib/ path → source. `<path>:<line>: direct io (<token>)`.

@@ -1,7 +1,7 @@
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
 import 'package:agentctl/src/plan/domain/spec_notes.dart';
-import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../support/plan_builders.dart';

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:test/test.dart';
 

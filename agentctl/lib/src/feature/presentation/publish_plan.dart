@@ -1,35 +1,37 @@
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 
 import '../../chain/domain/chain_titles.dart'
     show chainIssueTitle, featureIssueNumber, titleOfChain;
-import '../../commands/spec_docs.dart' show setFrontmatterValue;
-import '../../config.dart';
+import '../../chain/domain/entities/agentctl_config.dart';
+import '../../chain/domain/pr_body.dart';
+import '../../chain/domain/state_paths.dart';
 import '../../core/failure_bridge.dart';
-import '../../milestone.dart' show daysFor;
-import '../../orchestrator/board.dart';
-import '../../orchestrator/github.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/pr_body.dart';
-import '../../orchestrator/repo.dart';
-import '../../orchestrator/templates.dart';
-import '../../orchestrator/tracking.dart';
+import '../../github/domain/entities/board_config.dart';
+import '../../github/domain/repositories/board_repository_interface.dart';
+import '../../github/domain/repositories/git_hub_repository_interface.dart';
+import '../../github/domain/workflow_labels.dart';
+import '../../plan/domain/milestone.dart' show daysFor;
 import '../../plan/domain/plan_rules.dart';
-import '../../result.dart';
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../plan/domain/spec.dart';
+import '../../plan/domain/spec_docs.dart' show setFrontmatterValue;
+import '../../workspace/domain/repo.dart';
+import '../../workspace/domain/templates.dart';
+import '../../workspace/domain/workspace.dart';
+import '../domain/chain_issue.dart';
 import '../domain/local_env.dart';
-import 'chain_issue.dart';
+import '../domain/tracking.dart';
 
 /// Commits the plan, creates the labels and one sub-issue per chain, and
 /// opens the draft feature PR into `dev`. Safe to re-run.
 Future<GateResult> publishPlan(
   Workspace ws,
   String topic,
-  GitHub gh,
+  GitHubRepositoryInterface gh,
   Say say, {
   required RepoFor repoFor,
-  Board? board,
+  BoardRepositoryInterface? board,
   AgentctlConfig? config,
   String Function(String rel)? read,
   required ConfigFiles configFiles,
@@ -39,6 +41,7 @@ Future<GateResult> publishPlan(
   final issues = await planIssuesAtBase(
     ws,
     plan,
+    git: repoFor(ws).gitRepository,
     config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
   );
   if (issues.isNotEmpty) {
@@ -113,7 +116,13 @@ Future<GateResult> publishPlan(
   final chainLines = <String>[];
   int? previousChainIssue;
   // Before the feature's own fields move: chains start on its Start date.
-  final (slots, priority) = await chainFields(board, plan, feature, config);
+  final (slots, priority) = await chainFields(
+    board,
+    plan,
+    feature,
+    config,
+    clock: clock,
+  );
   for (final (i, c) in plan.chains.indexed) {
     var issue = await gh.findIssue(chainIssueTitle(topic, c.tag, '')).orThrow();
     if (issue == null) {

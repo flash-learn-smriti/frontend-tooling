@@ -3,14 +3,14 @@ import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
 import 'package:agentctl/src/chain/domain/package_paths.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/orchestrator/board.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/supervisor.dart' show Supervisor;
-import 'package:agentctl/src/orchestrator/trailers.dart';
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart' show Supervisor;
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 
 /// `none` and `refactor` steps have no tests to pin first.
 bool hasRed(Step s) => s.tdd != 'none' && s.tdd != 'refactor';
@@ -31,7 +31,7 @@ mixin RunAccess {
   TrustedRoot? get root => ctx.root;
 
   /// Null without a config: no board writes.
-  Board? get board => ctx.board;
+  BoardRepositoryInterface? get board => ctx.board;
   String get sdk => ctx.sdk;
   Log get log => ctx.log;
 

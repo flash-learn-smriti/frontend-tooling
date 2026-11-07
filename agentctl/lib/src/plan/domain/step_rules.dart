@@ -1,7 +1,8 @@
 import 'dart:convert';
 
-import '../../spec.dart';
-import '../../workspace.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+
+import '../../workspace/domain/workspace.dart';
 import 'spec_text.dart' show markdownSection;
 import 'step_size_rules.dart' show maxExemplarLines, runsGoldens;
 

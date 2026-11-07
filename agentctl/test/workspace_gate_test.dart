@@ -1,10 +1,10 @@
 import 'dart:io';
 
-import 'package:agentctl/src/flutter_tests.dart';
-import 'package:agentctl/src/gate_cache.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+import 'package:agentctl/src/gates/domain/gate_cache.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
-import 'package:agentctl/src/result.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';

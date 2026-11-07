@@ -1,8 +1,13 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/chain_titles.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/pr_body.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
@@ -10,24 +15,19 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/commands/spec_docs.dart'
-    show setFrontmatterStatus, setFrontmatterValue;
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/estimates.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/pr_body.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/orchestrator/run_notes.dart';
-import 'package:agentctl/src/orchestrator/stack.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:agentctl/src/feature/domain/stack.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart' show frontmatterNumber;
+import 'package:agentctl/src/plan/domain/spec_docs.dart'
+    show setFrontmatterStatus, setFrontmatterValue;
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/spec.dart' show frontmatterNumber;
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/reporting/domain/estimates.dart';
+import 'package:agentctl/src/reporting/domain/run_notes.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The end of a chain run: lessons, progress and run notes committed, the
@@ -60,7 +60,7 @@ class WrapUp with RunAccess {
   final StatePaths paths;
   final Repo repo;
   final Ledger ledger;
-  final GitHub github;
+  final GitHubRepositoryInterface github;
   final StatusFile status;
   final Clock clock;
   final AgentLauncher agents;

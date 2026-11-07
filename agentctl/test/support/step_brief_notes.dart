@@ -1,9 +1,9 @@
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 import 'plan_builders.dart';
 import 'recording_shell.dart';

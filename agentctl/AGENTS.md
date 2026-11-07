@@ -1,14 +1,12 @@
 # agentctl — agent guide
 
 The deterministic gates and orchestrator for the plan → red → green → polish → review workflow.
-A pure Dart package in the melos workspace (`resolution: workspace`); no Flutter. It is being
-reshaped into the app-style layout below by the `app_style_structure` feature and its follow-ups
-(`agentctl_data_layer`, `agentctl_commands`, …). Until a feature moves code, the legacy folders
-stay as they are.
+A pure Dart package in the melos workspace (`resolution: workspace`); no Flutter.
 
 ## Layout (`lib/src/`)
 
-- **`core/`** — flat, not an area, no layers: `failure.dart`, `cli/` (the command base classes and runner), `di/`, `layout/`. Imports no area.
+- **`core/`** — flat, not an area, no layers: `result.dart`, `infra_failure.dart`, `dart_source.dart`, `cli/` (the command base classes and runner), `di/` (with `chain_run_root.dart`), `layout/`.
+  Core import rule: `core/di/` is the composition root and may import any area; `core/cli/` imports areas' `domain/` only; every other `core/` file imports no area.
 - **Areas** — `plan`, `gates`, `chain`, `agents`, `github`, `workspace`, `reporting`, `feature` (`feature_start`,
   `feature_finish`, `publish_plan`, `rollback`, `chain_issue`, `local_env`, `local_env_files`). Each is
   split into `domain/`, `data/`, `presentation/`.
@@ -18,22 +16,21 @@ stay as they are.
   `RunUnit`; `test/support/chain_run_harness.dart` is for the smoke flows only.
 - **Commands** — each is one class in `<area>/presentation/commands/<name>_command.dart`, registered
   with `@Injectable(as: AgentctlCommand)`, so a new command is a new file.
-- **Legacy, unjudged** — `commands/`, `orchestrator/` and the `.dart` files directly in
-  `lib/src/`. Area files may import them and `core/`; new code does not go there.
+- **The environment** is read only through `HostEnvironment`, never `Platform.environment`.
+- **Git** is run only through `GitRepositoryInterface`, never `ws.git`. Adapters (`IoHostEnvironment`,
+  `GitRepository`) are built only from `data/`, `core/di/` and `lib/agentctl.dart`.
 
 Import rules, inside an area: `domain/` imports neither `data/` nor `presentation/`;
-`presentation/` never imports `data/`. Across areas: only the other area's `domain/`. When legacy
-code moves, whatever `core/` uses from it (`isGenerated`) moves into `core/`, never into an area.
+`presentation/` never imports `data/`. Across areas: only the other area's `domain/`.
 
 Placement: a `.dart` file in an area folder must sit under one of its three layers, and a folder
-directly under `lib/src/` must be `core`, an area, `commands` or `orchestrator`. Generated files
+directly under `lib/src/` must be `core` or an area. Generated files
 are exempt from the layout rules and the line cap.
 
 The checks are pure functions over in-memory path → source maps in `lib/src/core/layout/`
 (`importIssues`, `placementIssues`, `lineCapIssues`), applied to the real tree by
 `test/structure_test.dart`. `tool/check_import_boundaries.sh` covers the layer half and scans
-this package too. These files arrive with the `app_style_structure` feature; until they land,
-nothing enforces the rules.
+this package too.
 
 ## Line cap
 
@@ -47,7 +44,7 @@ Hand-written `lib/` files stay at or under 400 lines, with no exceptions (`lineC
   return `Either<Failure, T>` (`fpdart`); add a case when an adapter needs one.
 - `lib/src/core/failure_bridge.dart` crosses to the thrown types: `orThrow()` turns a `Failure`
   into a `GateError` (or an `InfraFailure` for retries exhausted), `fromThrown` turns either back.
-- `Halt` (`lib/src/orchestrator/repo.dart`) stays the chain's stop signal. There is still no
+- `Halt` (`lib/src/workspace/domain/repo.dart`) stays the chain's stop signal. There is still no
   `Failure` → `Halt` bridge; the feature that needs one adds it.
 
 ## Composition root

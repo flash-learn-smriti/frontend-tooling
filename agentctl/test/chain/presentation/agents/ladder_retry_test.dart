@@ -1,7 +1,7 @@
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

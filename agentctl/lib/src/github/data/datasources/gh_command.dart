@@ -1,9 +1,11 @@
 import 'package:fpdart/fpdart.dart';
 
 import '../../../core/failure.dart';
-import '../../../orchestrator/retry.dart';
-import '../../../orchestrator/state_file.dart';
-import '../../../shell.dart';
+import '../../../core/failure_bridge.dart';
+import '../../../workspace/domain/file_store.dart';
+import '../../../workspace/domain/retry.dart';
+import '../../../workspace/domain/shell.dart';
+import '../../../workspace/domain/state_file.dart';
 
 /// Runs `gh` in [cwd] and returns its trimmed stdout, or a [Failure]. A literal
 /// `@INPUT` arg is replaced by a temp file holding [input]. A failure is
@@ -15,21 +17,22 @@ Future<Either<Failure, String>> ghCommand(
   List<String> args, {
   String? input,
   InfraRetry? retry,
+  required FileStore files,
 }) {
   Future<Either<Failure, String>> once() async {
     final ProcResult r;
     if (input == null) {
       r = await shell.run('gh', args, cwd: cwd);
     } else {
-      final dir = createTempDir('agentctl_gh_');
+      final dir = createTempDir('agentctl_gh_', files: files);
       final inputPath = '$dir/in';
-      writeAtomic(inputPath, input);
+      writeAtomic(inputPath, input, files: files);
       try {
         r = await shell.run('gh', [
           ...args.map((a) => a == '@INPUT' ? inputPath : a),
         ], cwd: cwd);
       } finally {
-        deleteTree(dir);
+        deleteTree(dir, files: files);
       }
     }
     if (!r.ok) {
@@ -48,3 +51,24 @@ Future<Either<Failure, String>> ghCommand(
       ? once()
       : retry.runEither('gh ${args.take(3).join(' ')}', once);
 }
+
+/// Runs `gh`; a literal `@INPUT` arg is replaced by a temp file holding
+/// [input]. A failure throws [GateError], [GateError.transient] when the
+/// output reads like a network or GitHub outage; with a [retry] such a failure
+/// is tried again until its budget is spent ([InfraFailure]). Returns trimmed
+/// stdout.
+Future<String> runGh(
+  Shell shell,
+  String cwd,
+  List<String> args, {
+  String? input,
+  InfraRetry? retry,
+  required FileStore files,
+}) => ghCommand(
+  shell,
+  cwd,
+  args,
+  input: input,
+  retry: retry,
+  files: files,
+).orThrow();

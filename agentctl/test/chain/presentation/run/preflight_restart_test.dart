@@ -1,6 +1,7 @@
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -37,8 +38,10 @@ void main() {
   });
 
   test("under self hosting, a merge-base with origin/dev other than the trusted root's ref logs that it moved and returns false (A17)", () async {
-    final p = PreflightUnit(selfHosting: true, root: TrustedRoot('/r', 'r1'))
-      ..happy();
+    final p = PreflightUnit(
+      selfHosting: true,
+      root: TrustedRoot('/r', 'r1', files: const IoFileStore()),
+    )..happy();
     mergeBase(p, 'r2');
 
     final proceed = await p.preflight.preflight();
@@ -54,8 +57,10 @@ void main() {
   });
 
   test("under self hosting, a merge-base equal to the trusted root's ref returns true and never compares the tree (A17)", () async {
-    final p = PreflightUnit(selfHosting: true, root: TrustedRoot('/r', 'r1'))
-      ..happy();
+    final p = PreflightUnit(
+      selfHosting: true,
+      root: TrustedRoot('/r', 'r1', files: const IoFileStore()),
+    )..happy();
     mergeBase(p, 'r1');
 
     final proceed = await p.preflight.preflight();

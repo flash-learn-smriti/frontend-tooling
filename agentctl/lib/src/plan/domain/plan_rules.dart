@@ -1,15 +1,16 @@
 import 'package:path/path.dart' as p;
 
-import '../../config.dart';
+import '../../chain/domain/entities/budgets.dart';
 import '../../core/failure_bridge.dart';
-import '../../spec.dart';
-import '../../workspace.dart';
 import '../../workspace/domain/repositories/config_repository_interface.dart';
+import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../../workspace/domain/workspace.dart';
 import 'entities/package_baseline.dart';
 import 'format3_rules.dart';
 import 'format4_rules.dart';
 import 'identifier_rules.dart';
 import 'package_baselines.dart';
+import 'spec.dart';
 import 'step_rules.dart';
 import 'step_size_rules.dart';
 
@@ -19,6 +20,7 @@ Future<List<String>> planIssuesAtBase(
   Plan plan, {
   Budgets? budgets,
   required ConfigRepositoryInterface config,
+  required GitRepositoryInterface git,
   Set<String> done = const {},
 }) async => plan.format >= 3
     ? planIssues(
@@ -26,7 +28,7 @@ Future<List<String>> planIssuesAtBase(
         plan,
         budgets: budgets,
         config: config,
-        baselines: await packageBaselines(ws, plan),
+        baselines: await packageBaselines(ws, plan, git: git),
         done: done,
       )
     : planIssues(ws, plan, budgets: budgets, config: config, done: done);

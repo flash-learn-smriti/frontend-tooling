@@ -1,7 +1,7 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/estimates.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/reporting/domain/estimates.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';

@@ -1,9 +1,9 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

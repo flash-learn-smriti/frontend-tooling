@@ -1,4 +1,4 @@
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 /// [sizes] (file → diff characters) in review batches of at most [limit]
 /// characters: files grouped by package, a package kept whole when it fits

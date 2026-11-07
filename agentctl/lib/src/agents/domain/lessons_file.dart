@@ -1,5 +1,5 @@
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 /// The tags a brief for [role] carries, besides `general`, decided here and
 /// not by a model. A test-writer brief for a `strict` step leaves `harness`

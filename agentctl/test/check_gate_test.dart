@@ -1,10 +1,11 @@
 import 'dart:io';
 
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/check_gate.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/step_context.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -288,7 +289,11 @@ void main() {
             .replaceFirst('answers 42', 'answers something')
             .replaceFirst('expect(answer(), 42);', ''),
       );
-      final ws = Workspace(f.dir.path, FlutterShell(['answers something']));
+      final ws = Workspace(
+        f.dir.path,
+        FlutterShell(['answers something']),
+        files: const IoFileStore(),
+      );
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
         configFiles: IoConfigFiles(ws.files),
@@ -593,7 +598,9 @@ void main() {
     }
 
     Future<GateResult> run({FlutterShell? shell}) async {
-      final ws = shell == null ? f.ws : Workspace(f.dir.path, shell);
+      final ws = shell == null
+          ? f.ws
+          : Workspace(f.dir.path, shell, files: const IoFileStore());
       return check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
         configFiles: IoConfigFiles(ws.files),
@@ -846,7 +853,7 @@ void main() {
     test('is found by the test run, as the red gate finds it', () async {
       await commitInterpolatedRed();
       final shell = FlutterShell(['answers 42']);
-      final ws = Workspace(f.dir.path, shell);
+      final ws = Workspace(f.dir.path, shell, files: const IoFileStore());
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
         configFiles: IoConfigFiles(ws.files),
@@ -860,7 +867,11 @@ void main() {
 
     test('is still missing when the run does not report it', () async {
       await commitInterpolatedRed();
-      final ws = Workspace(f.dir.path, FlutterShell(['answers 41']));
+      final ws = Workspace(
+        f.dir.path,
+        FlutterShell(['answers 41']),
+        files: const IoFileStore(),
+      );
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
         configFiles: IoConfigFiles(ws.files),
@@ -871,7 +882,7 @@ void main() {
     test('costs no test run when the scan names every case', () async {
       await commitRed();
       final shell = FlutterShell([]);
-      final ws = Workspace(f.dir.path, shell);
+      final ws = Workspace(f.dir.path, shell, files: const IoFileStore());
       final r = await check(
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
         configFiles: IoConfigFiles(ws.files),

@@ -1,16 +1,16 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart' show Role, role;
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/presentation/phases/green_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
-import 'package:agentctl/src/orchestrator/roles.dart' show Role, role;
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
-import 'package:agentctl/src/spec.dart' show Chain;
+import 'package:agentctl/src/plan/domain/spec.dart' show Chain;
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -161,7 +161,13 @@ void main() {
       ladder: ladder,
       arbiter: arbiter,
       committer: committer,
-      records: RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths),
+      records: RunRecords(
+        ctx: u.ctx,
+        store: u.store,
+        ws: u.ws,
+        paths: u.paths,
+        clock: u.clock,
+      ),
       specDisputes: specDisputes,
     );
   }
@@ -250,6 +256,7 @@ void main() {
       store: u.store,
       ws: u.ws,
       paths: u.paths,
+      clock: u.clock,
     ).disputes();
     expect(saved['01-01'], [
       {
@@ -466,8 +473,13 @@ void main() {
     },
   );
 
-  RunRecords recordsOf() =>
-      RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths);
+  RunRecords recordsOf() => RunRecords(
+    ctx: u.ctx,
+    store: u.store,
+    ws: u.ws,
+    paths: u.paths,
+    clock: u.clock,
+  );
 
   Map<String, Object?> entryOf(String verdict, {bool amended = false}) => {
     'dispute': disputeMap,

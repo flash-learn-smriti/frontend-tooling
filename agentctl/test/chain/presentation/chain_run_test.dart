@@ -1,9 +1,9 @@
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -96,7 +96,7 @@ void main() {
       'review quality',
       'wrap',
     ]);
-    final s = StatusFile.load(u.paths.status, files: u.files);
+    final s = StatusFile.load(u.paths.status, files: u.files, clock: u.clock);
     expect(s?.state, 'finished');
     expect(s?.chain, u.ctx.tag);
   });

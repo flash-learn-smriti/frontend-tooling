@@ -1,7 +1,13 @@
+import 'dart:io';
+
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
@@ -13,7 +19,7 @@ void main() {
 
   setUp(() async {
     f = await Fixture.create();
-    git = GitRepository(f.ws, InfraRetry());
+    git = GitRepository(f.ws, InfraRetry(clock: const SystemClock()));
   });
   tearDown(() => f.dispose());
 
@@ -145,4 +151,57 @@ void main() {
       expect(filtered, unorderedEquals(['pkg line', 'pkg untracked']));
     },
   );
+
+  group('showFile and listFiles', () {
+    test("showFile answers a file's text at a revision, not the working "
+        "tree's (A7)", () async {
+      f.write('a.txt', 'hello\n');
+      await commitAll('a');
+      f.write('a.txt', 'changed\n');
+      expect(right(await git.showFile('HEAD', 'a.txt')), 'hello\n');
+    });
+
+    test('showFile answers null for a path the revision lacks (A7)', () async {
+      expect(right(await git.showFile('HEAD', 'missing.txt')), isNull);
+    });
+
+    Future<void> listingFixture() async {
+      f.write('.gitignore', '*.log\n');
+      f.write('pkg/a.dart', 'a');
+      f.write('other/d.dart', 'd');
+      await commitAll('listing');
+      f.write('pkg/b c.dart', 'b');
+      f.write('pkg/x.log', 'x');
+    }
+
+    test('listFiles lists tracked and untracked files under the paths, '
+        'unquoted, and leaves ignored ones out (A8)', () async {
+      await listingFixture();
+      final files = right(await git.listFiles(['pkg']));
+      expect(files, unorderedEquals(['pkg/a.dart', 'pkg/b c.dart']));
+    });
+
+    test('listFiles with no paths lists the whole tree (A8)', () async {
+      await listingFixture();
+      final files = right(await git.listFiles([]));
+      expect(
+        files,
+        containsAll(['pkg/a.dart', 'pkg/b c.dart', 'other/d.dart']),
+      );
+      expect(files, isNot(contains('pkg/x.log')));
+    });
+
+    test('listFiles outside a repository is a gate failure starting git '
+        'ls-files failed (A8)', () async {
+      final out = Directory.systemTemp.createTempSync('agentctl_nogit_');
+      addTearDown(() => out.deleteSync(recursive: true));
+      final outside = GitRepository(
+        Workspace(out.path, const IoShell(), files: const IoFileStore()),
+        InfraRetry(clock: const SystemClock()),
+      );
+      final failure = (await outside.listFiles([])).getLeft().toNullable();
+      expect(failure, isA<GateFailure>());
+      expect(failure!.message, startsWith('git ls-files failed: '));
+    });
+  });
 }

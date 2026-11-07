@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:agentctl/src/chain/presentation/report/spec_issues.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/templates.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -56,7 +56,11 @@ void main() {
     issues = SpecIssues(
       ctx: u.ctx,
       store: u.store,
-      repo: Repo(u.ws, git: MockGitRepositoryInterface()),
+      repo: Repo(
+        u.ws,
+        environment: const {},
+        git: MockGitRepositoryInterface(),
+      ),
       github: github,
       reporter: reporter,
     );

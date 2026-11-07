@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:agentctl/src/spec.dart' show frontmatterFlag;
+import 'package:agentctl/src/plan/domain/spec.dart' show frontmatterFlag;
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

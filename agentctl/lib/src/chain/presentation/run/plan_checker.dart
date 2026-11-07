@@ -1,11 +1,12 @@
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/plan/domain/plan_rules.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// Steps already run: every step of a chain below [chainNumber], and every
@@ -29,6 +30,7 @@ class PlanChecker with RunAccess {
     required this.store,
     required this.ws,
     required this.configFiles,
+    required this.git,
   });
 
   @override
@@ -37,6 +39,7 @@ class PlanChecker with RunAccess {
   final RunStateStore store;
   final Workspace ws;
   final ConfigFiles configFiles;
+  final GitRepositoryInterface git;
 
   /// plan-check of the spec as it is on disk now.
   Future<List<String>> issues() {
@@ -44,6 +47,7 @@ class PlanChecker with RunAccess {
     return planIssuesAtBase(
       ws,
       plan,
+      git: git,
       budgets: budgets,
       config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
       done: doneSteps(plan, chainNumber, commits),

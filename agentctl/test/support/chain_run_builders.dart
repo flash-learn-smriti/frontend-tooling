@@ -1,9 +1,9 @@
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/chain/presentation/run/wrap_up.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 
 import '../_fixture.dart';
 import 'fake_github.dart';
@@ -62,7 +62,11 @@ WrapUp buildWrapUp(
   required MockLessons lessons,
   MockGitRepositoryInterface? git,
 }) {
-  final repo = Repo(u.ws, git: git ?? MockGitRepositoryInterface());
+  final repo = Repo(
+    u.ws,
+    environment: const {},
+    git: git ?? MockGitRepositoryInterface(),
+  );
   return WrapUp(
     ctx: u.ctx,
     store: u.store,

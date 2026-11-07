@@ -1,10 +1,10 @@
 import 'package:path/path.dart' as p;
 
 import '../../core/failure_bridge.dart';
-import '../../orchestrator/repo.dart';
-import '../../result.dart';
-import '../../workspace.dart';
+import '../../core/result.dart';
 import 'file_store.dart';
+import 'repo.dart';
+import 'workspace.dart';
 
 const requiredTools = [
   'git',
@@ -67,5 +67,5 @@ Workspace pinGitDir(Workspace ws) {
       'dir lives in the main checkout\'s',
     );
   }
-  return Workspace(ws.root, ws.shell, gitDir: dir);
+  return Workspace(ws.root, ws.shell, gitDir: dir, files: ws.files);
 }

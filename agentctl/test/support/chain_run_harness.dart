@@ -1,32 +1,34 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/agent_runner.dart';
+import 'package:agentctl/src/chain/domain/entities/budgets.dart' show Budgets;
+import 'package:agentctl/src/chain/domain/entities/ladder_config.dart'
+    show LadderConfig;
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
 import 'package:agentctl/src/chain/presentation/run/chain_run_scope.dart';
-import 'package:agentctl/src/config.dart' show Budgets, LadderConfig;
 import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/di/run_scope.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/check_gate.dart' show check;
-import 'package:agentctl/src/orchestrator/board.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Repo;
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/step_context.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Repo;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
 
@@ -164,7 +166,11 @@ Future<(Fixture, Directory)> chainFixture() async {
   void Function(String)? log,
   TrustedRoot? root,
 }) {
-  final ledger = Ledger(paths.ledger(chain.toString().padLeft(2, '0')));
+  final ledger = Ledger(
+    paths.ledger(chain.toString().padLeft(2, '0')),
+    files: ws.files,
+    clock: clock,
+  );
   final infra = InfraRetry(
     clock: clock,
     budget: budgets.infraRetry,
@@ -173,6 +179,7 @@ Future<(Fixture, Directory)> chainFixture() async {
   );
   final repo = Repo(
     ws,
+    environment: const {},
     git: gitFor(ws),
     log: log,
     record: ledger.record,
@@ -189,10 +196,10 @@ GetIt chainRunScope(
   StatePaths paths, {
   required AgentRunner runner,
   required Gates gates,
-  required GitHub gh,
+  required GitHubRepositoryInterface gh,
   List<String>? log,
   int chain = 1,
-  Board? board,
+  BoardRepositoryInterface? board,
   DateTime Function()? now,
   Future<void> Function(Duration)? sleep,
   Budgets budgets = const Budgets(),
@@ -265,8 +272,13 @@ GetIt chainRunScope(
     status: StatusFile(
       paths.status,
       clock: clock0,
-      onWrite: () =>
-          InProgress.refresh(paths.inProgress, clock0.now(), files: ws0.files),
+      files: ws0.files,
+      onWrite: () => InProgress.refresh(
+        paths.inProgress,
+        clock0.now(),
+        files: ws0.files,
+        clock: clock0,
+      ),
     ),
     clock: clock0,
   );
@@ -278,10 +290,10 @@ ChainRun chainRun(
   StatePaths paths, {
   required AgentRunner runner,
   required Gates gates,
-  required GitHub gh,
+  required GitHubRepositoryInterface gh,
   List<String>? log,
   int chain = 1,
-  Board? board,
+  BoardRepositoryInterface? board,
   DateTime Function()? now,
   Future<void> Function(Duration)? sleep,
   Budgets budgets = const Budgets(),

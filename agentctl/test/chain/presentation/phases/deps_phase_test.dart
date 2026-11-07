@@ -1,8 +1,9 @@
 import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
-import 'package:agentctl/src/orchestrator/retry.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
-import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -78,6 +79,7 @@ void main() {
     committer: committer,
     dependencies: dependencies,
     infra: InfraRetry(clock: u.clock),
+    host: MapHostEnvironment(const {'PATH': '/usr/bin:/bin'}),
   );
 
   test("a step with deps: and version: runs pub remove then pub add in packages/demo, rewrites version: 0.2.0 and commits 'build(demo): 01-01 deps and version' with phase deps (A13)", () async {

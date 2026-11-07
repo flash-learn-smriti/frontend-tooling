@@ -1,6 +1,6 @@
-import 'package:agentctl/src/commands/bench.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/presentation/bench_gate.dart';
 import 'package:injectable/injectable.dart';
 
 /// `bench [topic] [--write-baseline]`.

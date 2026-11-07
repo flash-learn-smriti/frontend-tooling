@@ -1,13 +1,13 @@
 import 'dart:io';
 
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/usage.dart';
 import 'package:agentctl/src/chain/presentation/run/wrap_up.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

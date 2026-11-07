@@ -1,9 +1,10 @@
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 

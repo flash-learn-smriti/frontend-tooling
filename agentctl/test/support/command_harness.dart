@@ -2,8 +2,10 @@ import 'dart:convert';
 
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/cli/agentctl_runner.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 
 import 'recording_shell.dart';
@@ -12,6 +14,9 @@ import 'recording_shell.dart';
 /// the global GetIt; call `GetIt.instance.reset` in `tearDown`.
 class CommandHarness {
   CommandHarness() {
+    GetIt.instance.registerSingleton<HostEnvironment>(
+      const MapHostEnvironment({}),
+    );
     GetIt.instance.registerSingleton<Workspace>(
       Workspace('/w', RecordingShell(), files: files),
     );

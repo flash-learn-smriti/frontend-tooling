@@ -1,9 +1,9 @@
+import 'package:agentctl/src/agents/domain/agent_runner.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -135,7 +135,11 @@ void main() {
       l.runAgent(spec, key: _key, rung: 2, attempt: 3),
       throwsA(isA<StateError>()),
     );
-    final record = InProgress.load(u.paths.inProgress, files: u.files)!;
+    final record = InProgress.load(
+      u.paths.inProgress,
+      files: u.files,
+      clock: u.clock,
+    )!;
     expect(record.key, _key);
     expect(record.role, spec.role);
     expect(record.rung, 2);

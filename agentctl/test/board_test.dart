@@ -1,9 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/config.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:test/test.dart';
 
 import 'support/throwing_board.dart';

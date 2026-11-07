@@ -1,9 +1,9 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

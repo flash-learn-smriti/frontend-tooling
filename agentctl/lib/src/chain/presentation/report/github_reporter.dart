@@ -1,21 +1,23 @@
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/pr_body.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/config.dart' show BoardStatus;
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/pr_body.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/orchestrator/tracking.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/feature/domain/tracking.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart'
+    show BoardStatus;
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/github/domain/workflow_labels.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// What GitHub shows of the run: the PR body and labels, the chain issue.
@@ -45,7 +47,7 @@ class GitHubReporter with RunAccess {
   final GitRepositoryInterface git;
   final Repo repo;
   final Ledger ledger;
-  final GitHub github;
+  final GitHubRepositoryInterface github;
   final StatusFile status;
   final Clock clock;
   final RunSupport support;
@@ -71,7 +73,13 @@ class GitHubReporter with RunAccess {
         stack: stackLine,
         lessons: lessonsAdded,
         goldens: await goldenLinks(),
-        bench: readJson(paths.bench(tag), (j) => j, log: log, files: ws.files),
+        bench: readJson(
+          paths.bench(tag),
+          (j) => j,
+          log: log,
+          files: ws.files,
+          clock: clock,
+        ),
         started: started,
         now: clock.now(),
       );

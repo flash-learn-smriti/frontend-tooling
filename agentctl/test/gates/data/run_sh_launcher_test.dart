@@ -1,11 +1,13 @@
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
 
@@ -18,7 +20,7 @@ void main() {
 
   setUp(() {
     shell = RecordingShell();
-    paths = StatePaths('/state/agentctl/t');
+    paths = StatePaths('/state/agentctl/t', files: const IoFileStore());
     launcher = RunShLauncher(shell, paths);
   });
 
@@ -80,8 +82,8 @@ void main() {
     final getIt = configureDependencies(GetIt.asNewInstance());
     pushRunScope(
       getIt,
-      ws: Workspace('/w', shell),
-      retry: InfraRetry.new,
+      ws: Workspace('/w', shell, files: const IoFileStore()),
+      retry: () => InfraRetry(clock: const SystemClock()),
       paths: paths,
     );
 

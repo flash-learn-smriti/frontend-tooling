@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/commands/gen.dart';
+import 'package:agentctl/src/gates/domain/gen.dart';
 import 'package:path/path.dart' as p;
 
 /// `dart run tool/agentctl/bin/gen.dart <package>`, from the repo root: what

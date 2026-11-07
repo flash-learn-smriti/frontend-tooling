@@ -3,11 +3,12 @@ import 'dart:convert';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/run_stats.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/reporting/domain/run_stats.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The run's saved records: each review stage's state and the disputes file.
@@ -18,6 +19,7 @@ class RunRecords with RunAccess {
     required this.store,
     required this.ws,
     required this.paths,
+    required this.clock,
   });
 
   @override
@@ -26,6 +28,7 @@ class RunRecords with RunAccess {
   final RunStateStore store;
   final Workspace ws;
   final StatePaths paths;
+  final Clock clock;
 
   /// The saved review of [stage], or null: a damaged file is set aside and
   /// that review runs again.
@@ -34,11 +37,19 @@ class RunRecords with RunAccess {
     ReviewState.fromJson,
     log: log,
     files: ws.files,
+    clock: clock,
   );
 
   /// Every chain's disputes, as one file keeps them.
   Map<String, Object?> allDisputes() =>
-      readJson(paths.disputes, (j) => j, log: log, files: ws.files) ?? {};
+      readJson(
+        paths.disputes,
+        (j) => j,
+        log: log,
+        files: ws.files,
+        clock: clock,
+      ) ??
+      {};
 
   Map<String, Object?> disputes() =>
       ((allDisputes()[tag] as Map?) ?? {}).cast<String, Object?>();

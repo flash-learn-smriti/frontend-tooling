@@ -1,8 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
 import '_fixture.dart';
@@ -120,7 +122,11 @@ class GateWorkspace {
   static Future<GateWorkspace> create() async {
     final dir = Directory.systemTemp.createTempSync('gate_workspace_');
     final shell = GateShell(dir.path);
-    final g = GateWorkspace._(dir, shell, Workspace(dir.path, shell));
+    final g = GateWorkspace._(
+      dir,
+      shell,
+      Workspace(dir.path, shell, files: const IoFileStore()),
+    );
     g.write(
       'pubspec.yaml',
       'name: frontend\nworkspace:\n'

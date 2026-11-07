@@ -1,19 +1,21 @@
 import 'dart:io';
 
-import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/stack.dart';
 import 'package:agentctl/src/feature/presentation/rollback.dart' show rollback;
-import 'package:agentctl/src/orchestrator/board.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/stack.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
@@ -35,7 +37,7 @@ void main() {
   Future<bool> isAncestor(String a, String b) async =>
       (await f.ws.run('git', ['merge-base', '--is-ancestor', a, b])).ok;
 
-  Future<List<String>> restackTopic({Board? board}) async {
+  Future<List<String>> restackTopic({BoardRepositoryInterface? board}) async {
     final lines = await restack(
       f.ws,
       'topic',
@@ -352,6 +354,7 @@ void main() {
           (_) {},
           yes: true,
           repoFor: repoFor,
+          state: StatePaths(f.dir.path, files: f.ws.files),
         ),
         throwsA(
           isA<GateError>().having(
@@ -418,7 +421,7 @@ void main() {
         'topic',
         Plan.load(f.ws, 'topic'),
         gh,
-        repo: Repo(f.ws, git: git),
+        repo: Repo(f.ws, environment: const {}, git: git),
       ),
       throwsA(isA<GateError>()),
     );
@@ -428,7 +431,7 @@ void main() {
 
 /// Reports a change on a clean tree, so only the injected repo can see it.
 class _DirtyGit extends GitRepository {
-  _DirtyGit(Workspace ws) : super(ws, InfraRetry());
+  _DirtyGit(Workspace ws) : super(ws, InfraRetry(clock: const SystemClock()));
 
   bool asked = false;
 

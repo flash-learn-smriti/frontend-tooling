@@ -1,11 +1,14 @@
 import 'dart:io';
 
-import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -26,7 +29,7 @@ void main() {
   late Workspace ws;
   setUp(() {
     dir = Directory.systemTemp.createTempSync('agentctl_config_');
-    ws = Workspace(dir.path, const IoShell());
+    ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
   });
   tearDown(() => dir.deleteSync(recursive: true));
 

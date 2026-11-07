@@ -1,4 +1,4 @@
-import '../../shell.dart';
+import '../../workspace/domain/shell.dart';
 
 /// Runs a command inside the gate sandbox. The exit code is data (D15).
 abstract interface class SandboxLauncher {

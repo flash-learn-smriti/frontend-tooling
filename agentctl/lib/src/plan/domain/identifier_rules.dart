@@ -1,5 +1,5 @@
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../workspace/domain/workspace.dart';
+import 'spec.dart';
 import 'spec_notes.dart';
 
 final _fencedBlock = RegExp(

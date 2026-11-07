@@ -6,12 +6,13 @@ import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/config.dart' show BoardStatus;
 import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart'
+    show BoardStatus;
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -98,12 +99,13 @@ void main() {
     );
     when(() => git.out(['remote', 'get-url', 'origin']))
         .thenAnswer((_) async => right('git@github.com:owner/repo.git'));
-    final repo = Repo(u.ws, git: git);
+    final repo = Repo(u.ws, environment: const {}, git: git);
     final records = RunRecords(
       ctx: u.ctx,
       store: u.store,
       ws: u.ws,
       paths: u.paths,
+      clock: u.clock,
     );
     reporter = GitHubReporter(
       ctx: u.ctx,

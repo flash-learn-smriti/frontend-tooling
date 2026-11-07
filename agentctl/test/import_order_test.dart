@@ -4,8 +4,8 @@ import 'package:test/test.dart';
 
 const _files = [
   'lib/agentctl.dart',
-  'lib/src/commands/probe_context.dart',
-  'lib/src/orchestrator/entry.dart',
+  'lib/src/agents/presentation/probe_context.dart',
+  'lib/src/core/di/chain_run_root.dart',
 ];
 
 final _import = RegExp(r'''^import '([^']+)''');

@@ -1,5 +1,5 @@
 import 'package:agentctl/src/chain/presentation/phases/step_pipeline.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

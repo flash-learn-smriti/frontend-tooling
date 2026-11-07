@@ -2,18 +2,19 @@ import 'dart:convert';
 
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/commands/deps.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:agentctl/src/gates/domain/deps.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/shell.dart' show tail;
-import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart' show tail;
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// Runs the gates of a run: the override, the stale-pubspec resolve, the
@@ -30,6 +31,7 @@ class GateRunner with RunAccess {
     required this.clock,
     required this.support,
     required this.dependencies,
+    required this.git,
   });
 
   @override
@@ -43,12 +45,17 @@ class GateRunner with RunAccess {
   final Clock clock;
   final RunSupport support;
   final Dependencies dependencies;
+  final GitRepositoryInterface git;
 
   /// Runs gate [args], recording [key], the unit of work, in the ledger.
   Future<GateOutcome> runGate(List<String> args, {String key = ''}) async {
     // Checked before every gate, stale or not: a pubspec the orchestrator
     // commits after this gate must hold no source agents may not add.
-    final problems = await pubspecProblems(ws, selfHosting: selfHosting);
+    final problems = await pubspecProblems(
+      ws,
+      selfHosting: selfHosting,
+      git: git,
+    );
     if (problems.isNotEmpty) {
       throw dependencies.dependencyHalt(
         key.isEmpty ? 'gate ${args.first}' : key,

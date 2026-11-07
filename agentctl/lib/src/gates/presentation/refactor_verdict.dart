@@ -1,15 +1,15 @@
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import '../../core/dart_source.dart';
 import '../../core/failure_bridge.dart';
-import '../../dart_source.dart';
-import '../../flutter_tests.dart';
-import '../../git.dart';
-import '../../refactor_cases.dart';
-import '../../step_context.dart';
-import '../../workspace.dart';
+import '../../workspace/domain/entities/git_entities.dart';
 import '../../workspace/domain/file_store.dart';
 import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../../workspace/domain/workspace.dart';
+import '../domain/flutter_tests.dart';
+import '../domain/refactor_cases.dart';
+import '../domain/step_context.dart';
 
 /// What a `tdd: refactor` step did to its packages' tests.
 class RefactorVerdict {

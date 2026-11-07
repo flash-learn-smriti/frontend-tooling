@@ -5,8 +5,8 @@ import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/report/spec_issues.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 

@@ -5,8 +5,9 @@ import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:injectable/injectable.dart';
 
 /// Posts a stage's review on the PR and checks the comments showed up.
@@ -25,7 +26,7 @@ class ReviewPoster with RunAccess {
   @override
   final RunStateStore store;
   final Repo repo;
-  final GitHub github;
+  final GitHubRepositoryInterface github;
   final RunSupport support;
 
   Future<void> postReview(String stage, ReviewBook book) async {

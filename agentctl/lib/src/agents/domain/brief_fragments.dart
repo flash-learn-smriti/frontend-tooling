@@ -1,4 +1,4 @@
-import '../../orchestrator/gate_runner.dart';
+import '../../gates/domain/gates.dart';
 import '../../plan/domain/spec_text.dart';
 
 /// What the sandbox and hooks do, so an agent doesn't waste turns on them.

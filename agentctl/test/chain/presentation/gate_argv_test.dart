@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:agentctl/src/dart_source.dart';
+import 'package:agentctl/src/core/dart_source.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 typedef Say = void Function(String line);
 

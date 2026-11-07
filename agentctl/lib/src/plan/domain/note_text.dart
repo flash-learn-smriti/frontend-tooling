@@ -1,5 +1,5 @@
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 
 /// Where the spec-reviewer finds what [step] cites: the note paths at
 /// format 4, else plan.md with the step's ids and requirements.md.

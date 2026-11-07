@@ -1,5 +1,5 @@
+import 'package:agentctl/src/agents/domain/roles.dart' as defs;
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/roles.dart' as defs;
 import 'package:fpdart/fpdart.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 

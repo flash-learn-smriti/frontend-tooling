@@ -1,23 +1,23 @@
 import 'dart:math' hide log;
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// Runs an agent up the rungs until its gate passes.
@@ -200,7 +200,11 @@ class Ladder with RunAccess {
     var from = lastRungOnly ? lastRung : firstRung;
     final attemptsPerRung = lastRungOnly ? 1 : budgets.attemptsPerRung;
     var attempt = 0;
-    final record = InProgress.load(paths.inProgress, files: ws.files);
+    final record = InProgress.load(
+      paths.inProgress,
+      files: ws.files,
+      clock: agents.clock,
+    );
     if (record != null && record.key == key && record.role == role.name) {
       final rung = rungs[min(record.rung, rungs.length) - 1];
       attempt = record.attempt;

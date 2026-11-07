@@ -1,21 +1,21 @@
 import 'dart:math' hide log;
 
+import 'package:agentctl/src/agents/domain/agent_runner.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// Launches the run's agents: builds their specs, decides whether a session
@@ -97,7 +97,11 @@ class AgentLauncher with RunAccess {
     List<String> inlined = const [],
     bool overrunOk = false,
   }) async {
-    final record = InProgress.load(paths.inProgress, files: ws.files);
+    final record = InProgress.load(
+      paths.inProgress,
+      files: ws.files,
+      clock: clock,
+    );
     final interrupted =
         record != null && record.key == key && record.role == role.name;
     final resume = interrupted && warm(record);

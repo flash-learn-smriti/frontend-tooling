@@ -1,11 +1,11 @@
+import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/dart_source.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
-import 'package:agentctl/src/workspace.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
@@ -32,6 +32,70 @@ class GitRepository implements GitRepositoryInterface {
     List<String> args, {
     String? cwd,
   }) async => Right(await ws.git(args, cwd: cwd));
+
+  @override
+  Future<Either<Failure, String>> topLevel() async {
+    final r = await ws.git(['rev-parse', '--show-toplevel']);
+    if (!r.ok) return Left(Failure.gate('not inside a git repository'));
+    return Right(r.stdout.trim());
+  }
+
+  @override
+  Future<Either<Failure, String?>> showFile(String rev, String path) async {
+    final r = await ws.git(['show', '$rev:$path']);
+    return Right(r.ok ? r.stdout : null);
+  }
+
+  @override
+  Future<Either<Failure, String>> mergeBase(String a, String b) async {
+    final r = await ws.git(['merge-base', a, b]);
+    if (!r.ok) {
+      return Left(Failure.gate('${r.stdout}${r.stderr}'.trim()));
+    }
+    return Right(r.stdout.trim());
+  }
+
+  @override
+  Future<Either<Failure, List<TrailerCommit>>> commitsOn(String rev) async {
+    final r = await ws.git(['log', '--format=%H%x1f%s%x1f%B%x1e', rev]);
+    if (!r.ok) return Left(Failure.gate('git log $rev failed: ${r.stderr}'));
+    return Right(parseLog(r.stdout));
+  }
+
+  @override
+  Future<Either<Failure, List<String>>> listFiles(List<String> paths) async {
+    final r = await ws.git([
+      'ls-files',
+      '-z',
+      '--cached',
+      '--others',
+      '--exclude-standard',
+      if (paths.isNotEmpty) ...['--', ...paths],
+    ]);
+    if (!r.ok) return Left(Failure.gate('git ls-files failed: ${r.stderr}'));
+    return Right(r.stdout.split('\u0000').where((e) => e.isNotEmpty).toList());
+  }
+
+  @override
+  Future<Either<Failure, String?>> mainWorktree() async {
+    final r = await ws.git(['worktree', 'list', '--porcelain']);
+    for (final line in r.stdout.split('\n')) {
+      if (line.startsWith('worktree ')) {
+        return Right(line.substring('worktree '.length).trim());
+      }
+    }
+    return const Right(null);
+  }
+
+  @override
+  Future<Either<Failure, String>> commonDir() async =>
+      Right((await ws.git(['rev-parse', '--git-common-dir'])).stdout.trim());
+
+  @override
+  Future<Either<Failure, String?>> configValue(String key) async {
+    final value = (await ws.git(['config', '--get', key])).stdout.trim();
+    return Right(value.isEmpty ? null : value);
+  }
 
   @override
   Future<Either<Failure, String>> branch() =>

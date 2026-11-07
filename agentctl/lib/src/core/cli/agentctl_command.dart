@@ -1,9 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/core/cli/report_file.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:args/command_runner.dart';
 import 'package:get_it/get_it.dart';
 

@@ -2,14 +2,14 @@ import 'dart:io' show stdout;
 
 import 'package:path/path.dart' as p;
 
+import '../../chain/domain/state_paths.dart';
 import '../../core/failure_bridge.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/state_file.dart';
-import '../../orchestrator/trusted_root.dart';
-import '../../result.dart';
-import '../../shell.dart';
-import '../../workspace.dart';
+import '../../core/result.dart';
 import '../../workspace/domain/file_store.dart';
+import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/state_file.dart';
+import '../../workspace/domain/trusted_root.dart';
+import '../../workspace/domain/workspace.dart';
 import 'sandbox_launcher.dart';
 
 /// Runs `flutter --version` in the gate sandbox ([launcher]), so a host where

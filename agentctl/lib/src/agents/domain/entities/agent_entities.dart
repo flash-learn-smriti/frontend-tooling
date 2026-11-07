@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:freezed_annotation/freezed_annotation.dart';
 
-import '../../../orchestrator/ledger.dart';
+import '../../../chain/domain/ledger.dart';
 
 part 'agent_entities.freezed.dart';
 

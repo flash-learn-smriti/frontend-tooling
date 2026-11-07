@@ -1,15 +1,15 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/chain/domain/halt_memory.dart';
 import 'package:agentctl/src/chain/presentation/run/preflight.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/orchestrator/board.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/halt_memory.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -30,7 +30,7 @@ class PreflightUnit {
     bool retry = false,
     GateOverride? gateOverride,
     TrustedRoot? root,
-    Board? board,
+    BoardRepositoryInterface? board,
     int chains = 1,
   }) : this._(
          board ?? FakeBoard(),
@@ -88,7 +88,7 @@ class PreflightUnit {
   }
 
   final RunUnit u;
-  final Board board;
+  final BoardRepositoryInterface board;
   final git = MockGitRepositoryInterface();
   final repo = MockRepo();
   final committer = MockCommitter();
@@ -107,7 +107,7 @@ class PreflightUnit {
     required bool retry,
     required GateOverride? gateOverride,
     required TrustedRoot? root,
-    required Board board,
+    required BoardRepositoryInterface board,
     required int chains,
   }) => RunUnit(
     plan: Plan(
@@ -164,6 +164,9 @@ class PreflightUnit {
   void happy() {
     when(() => git.branch()).thenAnswer((_) async => right('feat-topic'));
     when(() => repo.pending()).thenAnswer((_) async => []);
+    when(() => git.mergeBase(any(), any()))
+        .thenAnswer((_) async => right('base'));
+    when(() => git.showFile(any(), any())).thenAnswer((_) async => right(null));
     when(() => git.run(any(that: contains('rev-parse'))))
         .thenAnswer((_) async => right(const ProcResult(1, '', '')));
     when(() => git.out(any(that: contains('merge-base'))))

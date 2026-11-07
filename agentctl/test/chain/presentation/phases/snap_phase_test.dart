@@ -1,7 +1,7 @@
 import 'package:agentctl/src/chain/presentation/phases/snap_phase.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

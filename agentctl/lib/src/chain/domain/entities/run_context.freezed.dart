@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$RunContext {
 
- String get topic; int get chainNumber; bool get selfHosting; Budgets get budgets; LadderConfig get ladderConfig; String get sdk; bool get retry; String get historyPath; Log get log; DateTime get started; GateOverride? get gateOverride; TrustedRoot? get root; Board? get board; Supervisor? get supervisor; Future<void> Function()? get resolveDependencies; Future<List<String>> Function()? get checkSdk;
+ String get topic; int get chainNumber; bool get selfHosting; Budgets get budgets; LadderConfig get ladderConfig; String get sdk; bool get retry; String get historyPath; Log get log; DateTime get started; GateOverride? get gateOverride; TrustedRoot? get root; BoardRepositoryInterface? get board; Supervisor? get supervisor; Future<void> Function()? get resolveDependencies; Future<List<String>> Function()? get checkSdk;
 /// Create a copy of RunContext
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -46,7 +46,7 @@ abstract mixin class $RunContextCopyWith<$Res>  {
   factory $RunContextCopyWith(RunContext value, $Res Function(RunContext) _then) = _$RunContextCopyWithImpl;
 @useResult
 $Res call({
- String topic, int chainNumber, bool selfHosting, Budgets budgets, LadderConfig ladderConfig, String sdk, bool retry, String historyPath, Log log, DateTime started, GateOverride? gateOverride, TrustedRoot? root, Board? board, Supervisor? supervisor, Future<void> Function()? resolveDependencies, Future<List<String>> Function()? checkSdk
+ String topic, int chainNumber, bool selfHosting, Budgets budgets, LadderConfig ladderConfig, String sdk, bool retry, String historyPath, Log log, DateTime started, GateOverride? gateOverride, TrustedRoot? root, BoardRepositoryInterface? board, Supervisor? supervisor, Future<void> Function()? resolveDependencies, Future<List<String>> Function()? checkSdk
 });
 
 
@@ -78,7 +78,7 @@ as Log,started: null == started ? _self.started : started // ignore: cast_nullab
 as DateTime,gateOverride: freezed == gateOverride ? _self.gateOverride : gateOverride // ignore: cast_nullable_to_non_nullable
 as GateOverride?,root: freezed == root ? _self.root : root // ignore: cast_nullable_to_non_nullable
 as TrustedRoot?,board: freezed == board ? _self.board : board // ignore: cast_nullable_to_non_nullable
-as Board?,supervisor: freezed == supervisor ? _self.supervisor : supervisor // ignore: cast_nullable_to_non_nullable
+as BoardRepositoryInterface?,supervisor: freezed == supervisor ? _self.supervisor : supervisor // ignore: cast_nullable_to_non_nullable
 as Supervisor?,resolveDependencies: freezed == resolveDependencies ? _self.resolveDependencies : resolveDependencies // ignore: cast_nullable_to_non_nullable
 as Future<void> Function()?,checkSdk: freezed == checkSdk ? _self.checkSdk : checkSdk // ignore: cast_nullable_to_non_nullable
 as Future<List<String>> Function()?,
@@ -184,7 +184,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String topic,  int chainNumber,  bool selfHosting,  Budgets budgets,  LadderConfig ladderConfig,  String sdk,  bool retry,  String historyPath,  Log log,  DateTime started,  GateOverride? gateOverride,  TrustedRoot? root,  Board? board,  Supervisor? supervisor,  Future<void> Function()? resolveDependencies,  Future<List<String>> Function()? checkSdk)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String topic,  int chainNumber,  bool selfHosting,  Budgets budgets,  LadderConfig ladderConfig,  String sdk,  bool retry,  String historyPath,  Log log,  DateTime started,  GateOverride? gateOverride,  TrustedRoot? root,  BoardRepositoryInterface? board,  Supervisor? supervisor,  Future<void> Function()? resolveDependencies,  Future<List<String>> Function()? checkSdk)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _RunContext() when $default != null:
 return $default(_that.topic,_that.chainNumber,_that.selfHosting,_that.budgets,_that.ladderConfig,_that.sdk,_that.retry,_that.historyPath,_that.log,_that.started,_that.gateOverride,_that.root,_that.board,_that.supervisor,_that.resolveDependencies,_that.checkSdk);case _:
@@ -205,7 +205,7 @@ return $default(_that.topic,_that.chainNumber,_that.selfHosting,_that.budgets,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String topic,  int chainNumber,  bool selfHosting,  Budgets budgets,  LadderConfig ladderConfig,  String sdk,  bool retry,  String historyPath,  Log log,  DateTime started,  GateOverride? gateOverride,  TrustedRoot? root,  Board? board,  Supervisor? supervisor,  Future<void> Function()? resolveDependencies,  Future<List<String>> Function()? checkSdk)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String topic,  int chainNumber,  bool selfHosting,  Budgets budgets,  LadderConfig ladderConfig,  String sdk,  bool retry,  String historyPath,  Log log,  DateTime started,  GateOverride? gateOverride,  TrustedRoot? root,  BoardRepositoryInterface? board,  Supervisor? supervisor,  Future<void> Function()? resolveDependencies,  Future<List<String>> Function()? checkSdk)  $default,) {final _that = this;
 switch (_that) {
 case _RunContext():
 return $default(_that.topic,_that.chainNumber,_that.selfHosting,_that.budgets,_that.ladderConfig,_that.sdk,_that.retry,_that.historyPath,_that.log,_that.started,_that.gateOverride,_that.root,_that.board,_that.supervisor,_that.resolveDependencies,_that.checkSdk);case _:
@@ -225,7 +225,7 @@ return $default(_that.topic,_that.chainNumber,_that.selfHosting,_that.budgets,_t
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String topic,  int chainNumber,  bool selfHosting,  Budgets budgets,  LadderConfig ladderConfig,  String sdk,  bool retry,  String historyPath,  Log log,  DateTime started,  GateOverride? gateOverride,  TrustedRoot? root,  Board? board,  Supervisor? supervisor,  Future<void> Function()? resolveDependencies,  Future<List<String>> Function()? checkSdk)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String topic,  int chainNumber,  bool selfHosting,  Budgets budgets,  LadderConfig ladderConfig,  String sdk,  bool retry,  String historyPath,  Log log,  DateTime started,  GateOverride? gateOverride,  TrustedRoot? root,  BoardRepositoryInterface? board,  Supervisor? supervisor,  Future<void> Function()? resolveDependencies,  Future<List<String>> Function()? checkSdk)?  $default,) {final _that = this;
 switch (_that) {
 case _RunContext() when $default != null:
 return $default(_that.topic,_that.chainNumber,_that.selfHosting,_that.budgets,_that.ladderConfig,_that.sdk,_that.retry,_that.historyPath,_that.log,_that.started,_that.gateOverride,_that.root,_that.board,_that.supervisor,_that.resolveDependencies,_that.checkSdk);case _:
@@ -255,7 +255,7 @@ class _RunContext extends RunContext {
 @override final  DateTime started;
 @override final  GateOverride? gateOverride;
 @override final  TrustedRoot? root;
-@override final  Board? board;
+@override final  BoardRepositoryInterface? board;
 @override final  Supervisor? supervisor;
 @override final  Future<void> Function()? resolveDependencies;
 @override final  Future<List<String>> Function()? checkSdk;
@@ -290,7 +290,7 @@ abstract mixin class _$RunContextCopyWith<$Res> implements $RunContextCopyWith<$
   factory _$RunContextCopyWith(_RunContext value, $Res Function(_RunContext) _then) = __$RunContextCopyWithImpl;
 @override @useResult
 $Res call({
- String topic, int chainNumber, bool selfHosting, Budgets budgets, LadderConfig ladderConfig, String sdk, bool retry, String historyPath, Log log, DateTime started, GateOverride? gateOverride, TrustedRoot? root, Board? board, Supervisor? supervisor, Future<void> Function()? resolveDependencies, Future<List<String>> Function()? checkSdk
+ String topic, int chainNumber, bool selfHosting, Budgets budgets, LadderConfig ladderConfig, String sdk, bool retry, String historyPath, Log log, DateTime started, GateOverride? gateOverride, TrustedRoot? root, BoardRepositoryInterface? board, Supervisor? supervisor, Future<void> Function()? resolveDependencies, Future<List<String>> Function()? checkSdk
 });
 
 
@@ -322,7 +322,7 @@ as Log,started: null == started ? _self.started : started // ignore: cast_nullab
 as DateTime,gateOverride: freezed == gateOverride ? _self.gateOverride : gateOverride // ignore: cast_nullable_to_non_nullable
 as GateOverride?,root: freezed == root ? _self.root : root // ignore: cast_nullable_to_non_nullable
 as TrustedRoot?,board: freezed == board ? _self.board : board // ignore: cast_nullable_to_non_nullable
-as Board?,supervisor: freezed == supervisor ? _self.supervisor : supervisor // ignore: cast_nullable_to_non_nullable
+as BoardRepositoryInterface?,supervisor: freezed == supervisor ? _self.supervisor : supervisor // ignore: cast_nullable_to_non_nullable
 as Supervisor?,resolveDependencies: freezed == resolveDependencies ? _self.resolveDependencies : resolveDependencies // ignore: cast_nullable_to_non_nullable
 as Future<void> Function()?,checkSdk: freezed == checkSdk ? _self.checkSdk : checkSdk // ignore: cast_nullable_to_non_nullable
 as Future<List<String>> Function()?,

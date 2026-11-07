@@ -6,9 +6,10 @@ import 'package:injectable/injectable.dart';
 
 import '../../../core/failure.dart';
 import '../../../core/failure_bridge.dart';
-import '../../../orchestrator/retry.dart';
-import '../../../result.dart';
-import '../../../workspace.dart';
+import '../../../core/infra_failure.dart';
+import '../../../core/result.dart';
+import '../../../workspace/domain/retry.dart';
+import '../../../workspace/domain/workspace.dart';
 import '../../domain/entities/github_entities.dart';
 import '../../domain/repositories/git_hub_repository_interface.dart';
 import '../datasources/gh_command.dart';
@@ -30,12 +31,23 @@ class GitHubRepository with IssueForwards {
   @override
   final GitHubIssues issues;
 
-  Future<String> _gh(List<String> args, {String? input}) =>
-      ghCommand(ws.shell, ws.root, args, input: input, retry: retry).orThrow();
+  Future<String> _gh(List<String> args, {String? input}) => ghCommand(
+    ws.shell,
+    ws.root,
+    args,
+    input: input,
+    retry: retry,
+    files: ws.files,
+  ).orThrow();
 
   /// One try, for a call inside a [retry] of its own.
-  Future<String> _once(List<String> args, {String? input}) =>
-      ghCommand(ws.shell, ws.root, args, input: input).orThrow();
+  Future<String> _once(List<String> args, {String? input}) => ghCommand(
+    ws.shell,
+    ws.root,
+    args,
+    input: input,
+    files: ws.files,
+  ).orThrow();
 
   /// [body] with a thrown gate error or exhausted retry as a `Left`.
   Future<Either<Failure, T>> _guard<T>(Future<T> Function() body) async {

@@ -1,8 +1,9 @@
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:test/test.dart';
 
 import '../../../support/fake_github.dart';
@@ -115,7 +116,7 @@ void main() {
     expect(rows.single, isA<InterruptedRow>());
     expect((rows.single as InterruptedRow).key, '01-01/green');
     expect(
-      StatusFile.load(u.paths.status, files: u.files)?.state,
+      StatusFile.load(u.paths.status, files: u.files, clock: u.clock)?.state,
       'interrupted',
     );
     expect(r.interruptRecorded, isTrue);

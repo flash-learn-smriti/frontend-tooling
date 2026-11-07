@@ -1,13 +1,13 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/review/review_pipeline.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -139,7 +139,13 @@ void main() {
     fixer: fixer,
     chainGate: chainGate,
     committer: committer,
-    records: RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths),
+    records: RunRecords(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      clock: u.clock,
+    ),
     reporter: reporter,
     lessons: lessons,
   );

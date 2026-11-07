@@ -1,8 +1,9 @@
 import 'dart:io';
 
 import 'package:agentctl/src/gates/data/archive_base_tests.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -57,7 +58,11 @@ void main() {
   test("runAtBase runs each package's files from that package's dir in the "
       'extract (A26)', () async {
     final cwds = <String>[];
-    final ws = Workspace(f.dir.path, _ObservedShell(cwds.add));
+    final ws = Workspace(
+      f.dir.path,
+      _ObservedShell(cwds.add),
+      files: const IoFileStore(),
+    );
 
     final runs = await ArchiveBaseTests().runAtBase(ws, await head(), extract, {
       'packages/demo': ['test/a_test.dart'],
@@ -90,6 +95,7 @@ void main() {
               .readAsStringSync();
         }
       }),
+      files: const IoFileStore(),
     );
 
     await ArchiveBaseTests().runAtBase(ws, base, extract, {
@@ -120,6 +126,7 @@ void main() {
           p.join(extract, 'apps/smriti/.dart_tool/pub/workspace_ref.json'),
         );
       }),
+      files: const IoFileStore(),
     );
 
     await ArchiveBaseTests().runAtBase(ws, await head(), extract, {
@@ -140,6 +147,7 @@ void main() {
       final ok = Workspace(
         f.dir.path,
         _ObservedShell((_) => existedDuring = Directory(extract).existsSync()),
+        files: const IoFileStore(),
       );
       final base = await head();
       final files = {
@@ -154,6 +162,7 @@ void main() {
       final failing = Workspace(
         f.dir.path,
         _ObservedShell((_) => throw StateError('boom')),
+        files: const IoFileStore(),
       );
       await expectLater(
         ArchiveBaseTests().runAtBase(failing, base, extract, files),

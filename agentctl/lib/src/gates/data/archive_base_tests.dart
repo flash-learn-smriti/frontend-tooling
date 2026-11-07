@@ -1,11 +1,11 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
-import '../../flutter_tests.dart';
-import '../../result.dart';
-import '../../workspace.dart';
+import '../../workspace/domain/workspace.dart';
 import '../domain/base_tests.dart';
+import '../domain/flutter_tests.dart';
 
 @Injectable(as: BaseTests)
 class ArchiveBaseTests implements BaseTests {

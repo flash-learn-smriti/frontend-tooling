@@ -10,8 +10,8 @@ import 'package:agentctl/src/chain/presentation/run/chain_run_scope.dart';
 import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Repo;
-import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Repo;
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
 
@@ -42,7 +42,7 @@ void main() {
       initial: u.store.value,
       git: git,
       github: FakeGitHub(),
-      repo: Repo(u.ws, git: git),
+      repo: Repo(u.ws, environment: const {}, git: git),
       runner: FakeRunner((spec) => throw StateError('no agent runs')),
       gates: FakeGates(),
       launcher: RunShLauncher(u.shell, u.paths),

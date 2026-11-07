@@ -1,5 +1,5 @@
 import 'package:agentctl/src/plan/domain/amendment_rules.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:test/test.dart';
 
 import '../../support/plan_builders.dart';

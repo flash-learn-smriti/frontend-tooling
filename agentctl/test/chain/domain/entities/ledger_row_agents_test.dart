@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:agentctl/src/orchestrator/ledger.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:test/test.dart';
 
 String _json(LedgerRow row) => jsonEncode(row.toJson());

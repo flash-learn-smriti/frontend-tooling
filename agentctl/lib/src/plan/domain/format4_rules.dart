@@ -1,9 +1,9 @@
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../workspace/domain/workspace.dart';
 import 'copy_rules.dart';
 import 'note_id_rules.dart';
 import 'note_link_rules.dart';
 import 'note_rules.dart';
+import 'spec.dart';
 import 'spec_notes.dart';
 import 'spec_text.dart';
 

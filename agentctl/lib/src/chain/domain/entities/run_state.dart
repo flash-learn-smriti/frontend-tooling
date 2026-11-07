@@ -1,8 +1,8 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'run_state.freezed.dart';

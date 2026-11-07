@@ -1,7 +1,8 @@
 import 'dart:io';
 
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:test/test.dart';
 
 import '../_fixture.dart';
@@ -22,6 +23,7 @@ void main() {
     (f, origin) = await chainFixture();
     paths = StatePaths(
       Directory.systemTemp.createTempSync('agentctl_state_').path,
+      files: const IoFileStore(),
     );
   });
   tearDown(() {

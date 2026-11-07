@@ -30,13 +30,20 @@ void main() {
     );
   });
 
-  test('lib/agentctl.dart and orchestrator/entry.dart may construct (A8)', () {
+  test('lib/agentctl.dart may construct (A8)', () {
+    expect(
+      constructionIssues({'lib/agentctl.dart': 'final r = Repo(a);\n'}),
+      isEmpty,
+    );
+  });
+
+  test('orchestrator/entry.dart constructing BoardRepository is reported '
+      '(A4)', () {
     expect(
       constructionIssues({
-        'lib/agentctl.dart': 'final r = Repo(a);\n',
         'lib/src/orchestrator/entry.dart': 'final b = BoardRepository(a);\n',
       }),
-      isEmpty,
+      ['lib/src/orchestrator/entry.dart:1: constructs BoardRepository'],
     );
   });
 
@@ -79,4 +86,35 @@ void main() {
       );
     },
   );
+
+  const adapterLines = <String, String>{
+    'IoFileStore': 'final f = IoFileStore();\n',
+    'SystemClock': 'final f = const SystemClock();\n',
+    'IoProcessControl': 'final f = IoProcessControl(c);\n',
+    'IoLockStore': 'final f = IoLockStore();\n',
+    'IoConfigFiles': 'final f = IoConfigFiles(x);\n',
+    'IoHostEnvironment': 'final f = IoHostEnvironment();\n',
+  };
+
+  test('a system adapter built outside data/, core/di/ and lib/agentctl.dart '
+      'is reported (A4)', () {
+    for (final MapEntry(key: type, value: line) in adapterLines.entries) {
+      expect(constructionIssues({'lib/src/gates/domain/x.dart': line}), [
+        'lib/src/gates/domain/x.dart:1: constructs $type',
+      ], reason: type);
+    }
+  });
+
+  test('a system adapter built in data/, core/di/ or lib/agentctl.dart '
+      'is not reported (A4)', () {
+    final source = adapterLines.values.join();
+    expect(
+      constructionIssues({
+        'lib/src/workspace/data/x.dart': source,
+        'lib/src/core/di/x.dart': source,
+        'lib/agentctl.dart': source,
+      }),
+      isEmpty,
+    );
+  });
 }

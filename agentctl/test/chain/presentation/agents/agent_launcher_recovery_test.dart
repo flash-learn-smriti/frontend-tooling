@@ -1,8 +1,8 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/entities/status_record.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -52,7 +52,11 @@ void main() {
     expect(second.sessionId, isNot('sess-1'));
     expect(second.resume, isFalse);
     expect(second.prompt, 'the prompt');
-    final record = InProgress.load(u.paths.inProgress, files: u.files);
+    final record = InProgress.load(
+      u.paths.inProgress,
+      files: u.files,
+      clock: u.clock,
+    );
     expect(record!.session, second.sessionId);
   });
 
@@ -145,7 +149,7 @@ void main() {
     () async {
       StatusRecord? seen;
       build((spec) {
-        seen = StatusFile.load(u.paths.status, files: u.files);
+        seen = StatusFile.load(u.paths.status, files: u.files, clock: u.clock);
         return doneOutcome(spec);
       });
       await run();

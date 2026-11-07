@@ -1,8 +1,9 @@
+import 'package:agentctl/src/chain/domain/gate_override.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
-import 'package:agentctl/src/orchestrator/entry.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/core/di/chain_run_root.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
@@ -45,6 +46,7 @@ class RunChainCommand extends AgentctlCommand {
                   (throw GateError('$name: missing --reason=<value>\n$usage')),
             )
           : null,
+      host: GetIt.instance<HostEnvironment>(),
     );
   }
 }

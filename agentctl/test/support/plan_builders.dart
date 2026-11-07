@@ -1,7 +1,7 @@
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 String two(int n) => n.toString().padLeft(2, '0');
 

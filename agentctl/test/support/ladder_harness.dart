@@ -1,10 +1,10 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -66,6 +66,7 @@ class LadderHarness {
       final a = i.positionalArguments;
       return ladderSpec(a[5] as String, a[7] as String);
     });
+    when(() => agents.clock).thenReturn(u.clock);
     when(() => arbiter.workSoFar(any())).thenAnswer((_) async => 'WORK');
     when(() => arbiter.diagnose(any(), any())).thenAnswer((_) async => 'DIAG');
   }

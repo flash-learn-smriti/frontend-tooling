@@ -2,9 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../../orchestrator/supervisor.dart';
 import '../domain/process_control.dart';
 import '../domain/shell.dart';
+import '../domain/supervisor.dart';
 import 'io_process_control.dart';
 import 'system_clock.dart';
 

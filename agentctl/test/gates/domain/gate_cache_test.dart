@@ -1,0 +1,349 @@
+import 'dart:io';
+
+import 'package:agentctl/src/gates/domain/gate_cache.dart';
+import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../../_fixture.dart';
+import '../../_gate_workspace.dart';
+
+const _demo = 'int demo() {\n  var a = 1;\n  a++;\n  return a;\n}\n';
+const _lcov =
+    'SF:lib/demo.dart\nDA:1,1\nDA:2,1\nDA:3,1\nDA:4,1\nend_of_record\n';
+
+void main() {
+  late GateWorkspace g;
+  late Directory cacheDir;
+  late String base;
+
+  setUp(() async {
+    g = await GateWorkspace.create();
+    cacheDir = Directory.systemTemp.createTempSync('gate_cache_');
+    base = await g.git(['rev-parse', 'HEAD']);
+  });
+  tearDown(() {
+    g.dispose();
+    cacheDir.deleteSync(recursive: true);
+  });
+
+  GateCache cache() => GateCache(cacheDir.path, '01', files: g.ws.files);
+
+  Future<String> hash(String dir) => inputHash(
+    g.ws,
+    GitRepository(g.ws, InfraRetry(clock: const SystemClock())),
+    dir,
+  );
+
+  group('inputHash', () {
+    test('is the same for the same tree', () async {
+      expect(await hash('packages/demo'), await hash('packages/demo'));
+    });
+
+    for (final (what, path) in [
+      ('the package', 'packages/demo/lib/demo.dart'),
+      ('a package it depends on', 'packages/core/lib/core.dart'),
+      ('a package it depends on, transitively', 'packages/core/lib/core.dart'),
+      ('the lockfile', 'pubspec.lock'),
+      ('the root pubspec', 'pubspec.yaml'),
+      ('the analysis options', 'analysis_options.yaml'),
+      ('the app assets', 'apps/smriti/assets/fonts/f.ttf'),
+      ('the agentctl config', 'tool/agentctl/config.yaml'),
+    ]) {
+      test('changes when $what changes', () async {
+        final dir = what.endsWith('transitively')
+            ? 'apps/smriti'
+            : 'packages/demo';
+        final before = await hash(dir);
+        g.write(path, 'changed\n');
+        expect(await hash(dir), isNot(before));
+      });
+    }
+
+    test('changes for a file the package gained, tracked or not', () async {
+      final before = await hash('packages/demo');
+      g.write('packages/demo/test/new_test.dart', '// new\n');
+      expect(await hash('packages/demo'), isNot(before));
+    });
+
+    test('does not change when an unrelated package changes', () async {
+      final before = await hash('packages/demo');
+      g.write('packages/other/lib/other.dart', 'int other() => 2;\n');
+      g.write('packages/notest/lib/notest.dart', 'int x() => 2;\n');
+      g.write('packages/demo/coverage/lcov.info', 'SF:x\n');
+      expect(await hash('packages/demo'), before);
+    });
+
+    test(
+      'does not depend on commits: committing the same tree keeps it',
+      () async {
+        g.write('packages/demo/lib/demo.dart', _demo);
+        final before = await hash('packages/demo');
+        await g.commit('same tree');
+        expect(await hash('packages/demo'), before);
+      },
+    );
+  });
+
+  group('dependencyClosure', () {
+    test('lists the workspace packages a package depends on, transitively', () {
+      expect(dependencyClosure(g.ws, 'apps/smriti'), [
+        'packages/core',
+        'packages/demo',
+      ]);
+      expect(dependencyClosure(g.ws, 'packages/demo'), ['packages/core']);
+      expect(dependencyClosure(g.ws, 'packages/other'), isEmpty);
+    });
+  });
+
+  group('the chain gate with a cache', () {
+    test('a second run with nothing changed runs no flutter test and '
+        'reports every package as cached', () async {
+      final first = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      expect(first.ok, isTrue, reason: first.summary);
+      expect(g.shell.flutter, hasLength(4));
+      g.shell.flutter.clear();
+
+      final second = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+
+      expect(second.ok, isTrue, reason: second.summary);
+      expect(g.shell.flutter, isEmpty);
+      expect(second.data['cached'], [
+        'apps/smriti',
+        'packages/core',
+        'packages/demo',
+        'packages/other',
+      ]);
+      expect(second.data['packages_run'], 0);
+    });
+
+    test(
+      'changing packages/core re-runs every package that depends on it',
+      () async {
+        await workspaceGate(
+          g.ws,
+          gitFor(g.ws),
+          'chain-gate',
+          base,
+          cache: cache(),
+        );
+        g.shell.flutter.clear();
+        g.write('packages/core/lib/core.dart', 'int core() => 2;\n');
+
+        final r = await workspaceGate(
+          g.ws,
+          gitFor(g.ws),
+          'chain-gate',
+          base,
+          cache: cache(),
+        );
+
+        expect(g.shell.packagesRun, [
+          'apps/smriti',
+          'packages/core',
+          'packages/demo',
+        ]);
+        expect(r.data['cached'], ['packages/other']);
+      },
+    );
+
+    test('a failed package is never cached', () async {
+      g.shell.failing['packages/other'] = ['other fails'];
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      g.shell.flutter.clear();
+
+      final r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+
+      expect(g.shell.packagesRun, ['packages/other']);
+      expect(r.ok, isFalse);
+      expect(r.data['cached'], [
+        'apps/smriti',
+        'packages/core',
+        'packages/demo',
+      ]);
+    });
+
+    test('--no-cache runs everything, and still records what passed', () async {
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      g.shell.flutter.clear();
+
+      final r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+        noCache: true,
+      );
+      expect(g.shell.flutter, hasLength(4));
+      expect(r.data['cached'], isEmpty);
+      g.shell.flutter.clear();
+
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      expect(g.shell.flutter, isEmpty);
+    });
+
+    test('a package cached without coverage runs again once the chain '
+        'touches it, then is reused with its coverage', () async {
+      g.write('packages/demo/lib/demo.dart', _demo);
+      g.shell.lcov['packages/demo'] = _lcov;
+      final changed = await g.commit('change demo');
+
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        changed,
+        cache: cache(),
+      );
+      g.shell.flutter.clear();
+
+      final second = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      expect(g.shell.packagesRun, ['packages/demo']);
+      expect(g.shell.flutter.single.coverage, isTrue);
+      expect(second.data['diff_coverage'], '100% (4/4 lines)');
+      g.shell.flutter.clear();
+
+      final third = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      expect(g.shell.flutter, isEmpty);
+      expect(third.data['diff_coverage'], '100% (4/4 lines)');
+      expect(third.data['cached'], contains('packages/demo'));
+    });
+
+    test('a cached package whose saved coverage is gone runs again', () async {
+      g.write('packages/demo/lib/demo.dart', _demo);
+      g.shell.lcov['packages/demo'] = _lcov;
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      for (final f in cacheDir.listSync(recursive: true).whereType<File>()) {
+        if (!f.path.endsWith('.json')) f.deleteSync();
+      }
+      g.shell.flutter.clear();
+
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+
+      expect(g.shell.packagesRun, ['packages/demo']);
+    });
+
+    test('lint, format and docs run every time', () async {
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+      g.shell.others.clear();
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+
+      final tools = [
+        for (final (exe, args) in g.shell.others) '$exe ${args.first}',
+      ];
+      expect(tools, containsAll(['just lint', 'dart format']));
+    });
+
+    test('caches are per chain', () async {
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: GateCache(cacheDir.path, '01', files: g.ws.files),
+      );
+      g.shell.flutter.clear();
+
+      await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: GateCache(cacheDir.path, '02', files: g.ws.files),
+      );
+
+      expect(g.shell.flutter, hasLength(4));
+    });
+
+    test('a damaged cache file is a cache miss, not an error', () async {
+      File(p.join(cacheDir.path, '01.json')).writeAsStringSync('{not json');
+
+      final r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        cache: cache(),
+      );
+
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(g.shell.flutter, hasLength(4));
+    });
+  });
+}

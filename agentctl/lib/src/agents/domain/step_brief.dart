@@ -3,15 +3,15 @@
 library;
 
 import 'package:agentctl/src/agents/domain/lessons_file.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
 import 'package:agentctl/src/plan/domain/note_text.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/protected_paths.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/protected_paths.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 final _frontmatter = RegExp(r'^---\r?\n.*?\r?\n---\r?\n?', dotAll: true);
 

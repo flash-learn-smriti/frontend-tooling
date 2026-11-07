@@ -78,4 +78,26 @@ void main() {
       isEmpty,
     );
   });
+
+  test('Platform.environment is reported as direct io (A5)', () {
+    expect(
+      directIoIssues({
+        'lib/src/chain/domain/x.dart':
+            "final h = Platform.environment['HOME'];\n",
+      }),
+      ['lib/src/chain/domain/x.dart:1: direct io (Platform.environment)'],
+    );
+  });
+
+  test('Platform.environment in a workspace/data file or a comment is not reported (A5)', () {
+    expect(
+      directIoIssues({
+        'lib/src/workspace/data/x.dart':
+            "final h = Platform.environment['HOME'];\n",
+        'lib/src/chain/domain/y.dart':
+            "// final h = Platform.environment['HOME'];\n",
+      }),
+      isEmpty,
+    );
+  });
 }

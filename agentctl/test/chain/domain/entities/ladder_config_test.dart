@@ -1,12 +1,13 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/roles.dart' as defs;
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/roles.dart' as defs;
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -152,7 +153,7 @@ void main() {
   test('LadderConfig.load reads the worktree file through the shim (A11)', () {
     final dir = Directory.systemTemp.createTempSync('agentctl_ladder_');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final ws = Workspace(dir.path, const IoShell());
+    final ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
     LadderConfig load() => ConfigRepository(ws.abs(_p)).ladder().orThrow();
     expect(load(), const LadderConfig());
     ws.write(

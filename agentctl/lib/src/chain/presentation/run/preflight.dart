@@ -3,27 +3,28 @@ import 'dart:async';
 import 'package:agentctl/src/chain/domain/chain_titles.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/halt_memory.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart' show InProgress;
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/config.dart' show BoardStatus;
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/halt_memory.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart' show InProgress;
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/stack.dart';
-import 'package:agentctl/src/orchestrator/tracking.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/stack.dart';
+import 'package:agentctl/src/feature/domain/tracking.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart'
+    show BoardStatus;
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/plan_rules.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The start of a chain run: plan checks, halt memory, branch and stack
@@ -53,7 +54,7 @@ class Preflight with RunAccess {
   final StatePaths paths;
   final GitRepositoryInterface git;
   final Repo repo;
-  final GitHub github;
+  final GitHubRepositoryInterface github;
   final RunSupport support;
   final Committer committer;
   final Dependencies dependencies;
@@ -105,6 +106,7 @@ class Preflight with RunAccess {
     final issues = await planIssuesAtBase(
       ws,
       plan,
+      git: git,
       budgets: budgets,
       config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
       done: await _doneSteps(),
@@ -123,7 +125,11 @@ class Preflight with RunAccess {
     paths.ensure();
 
     final current = await git.branch().orThrow();
-    final record = InProgress.load(paths.inProgress, files: ws.files);
+    final record = InProgress.load(
+      paths.inProgress,
+      files: ws.files,
+      clock: support.clock,
+    );
     final dirty = await repo.pending();
     // feature-run ends chain N on its branch and starts N+1 from there.
     final onChainBranch = RegExp('^${RegExp.escape(featBranch)}--\\d+\$')
@@ -314,7 +320,12 @@ class Preflight with RunAccess {
   /// head, the uncommitted tree and the plan are what the halt left. `--retry`
   /// runs on, and a halt over a spent ladder is then retried at its last rung.
   Future<void> _checkHaltMemory() async {
-    final halt = HaltRecord.load(paths.halt(tag), log: log, files: ws.files);
+    final halt = HaltRecord.load(
+      paths.halt(tag),
+      log: log,
+      files: ws.files,
+      clock: support.clock,
+    );
     final wanted = gateOverride;
     if (wanted != null) {
       // The override is the change: it replaces the verdict the halt keeps

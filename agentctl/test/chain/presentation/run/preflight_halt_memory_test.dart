@@ -1,6 +1,6 @@
 import 'package:agentctl/src/chain/presentation/run/preflight.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';

@@ -1,12 +1,12 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -46,7 +46,7 @@ void main() {
         .thenAnswer((_) async => right('git@github.com:owner/repo.git'));
     when(() => git.out(any(that: contains('diff-tree'))))
         .thenAnswer((_) async => right(_golden));
-    final repo = Repo(u.ws, git: git);
+    final repo = Repo(u.ws, environment: const {}, git: git);
     reporter = GitHubReporter(
       ctx: u.ctx,
       store: u.store,
@@ -68,7 +68,13 @@ void main() {
         status: u.status,
         clock: u.clock,
       ),
-      records: RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths),
+      records: RunRecords(
+        ctx: u.ctx,
+        store: u.store,
+        ws: u.ws,
+        paths: u.paths,
+        clock: u.clock,
+      ),
     );
   });
 

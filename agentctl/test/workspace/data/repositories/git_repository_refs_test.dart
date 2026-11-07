@@ -1,7 +1,14 @@
+import 'dart:io';
+
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../../../_fixture.dart';
@@ -12,7 +19,7 @@ void main() {
 
   setUp(() async {
     f = await Fixture.create();
-    git = GitRepository(f.ws, InfraRetry());
+    git = GitRepository(f.ws, InfraRetry(clock: const SystemClock()));
   });
   tearDown(() => f.dispose());
 
@@ -84,5 +91,73 @@ void main() {
         'untracked.txt',
       ]),
     );
+  });
+
+  /// A linked worktree of the fixture, and a git over it.
+  Future<(String, GitRepository)> linked() async {
+    final dir = p.join(f.dir.parent.path, '${p.basename(f.dir.path)}_wt');
+    await f.git(['worktree', 'add', '-q', '--detach', dir]);
+    addTearDown(() {
+      final d = Directory(dir);
+      if (d.existsSync()) d.deleteSync(recursive: true);
+    });
+    return (
+      dir,
+      GitRepository(
+        Workspace(dir, const IoShell(), files: const IoFileStore()),
+        InfraRetry(clock: const SystemClock()),
+      ),
+    );
+  }
+
+  test('topLevel answers the repository root (A7)', () async {
+    final top = right(await git.topLevel());
+    expect(
+      Directory(top).resolveSymbolicLinksSync(),
+      f.dir.resolveSymbolicLinksSync(),
+    );
+  });
+
+  test('topLevel outside a repository is a gate failure saying not inside a '
+      'git repository (A7)', () async {
+    final out = Directory.systemTemp.createTempSync('agentctl_nogit_');
+    addTearDown(() => out.deleteSync(recursive: true));
+    final outside = GitRepository(
+      Workspace(out.path, const IoShell(), files: const IoFileStore()),
+      InfraRetry(clock: const SystemClock()),
+    );
+    final failure = (await outside.topLevel()).getLeft().toNullable();
+    expect(failure, isA<GateFailure>());
+    expect(failure!.message, 'not inside a git repository');
+  });
+
+  test('mainWorktree from a linked worktree answers the main checkout '
+      '(A9)', () async {
+    final (_, wt) = await linked();
+    final main = right(await wt.mainWorktree());
+    expect(main, isNotNull);
+    expect(
+      Directory(main!).resolveSymbolicLinksSync(),
+      f.dir.resolveSymbolicLinksSync(),
+    );
+  });
+
+  test("commonDir from a linked worktree answers the main checkout's git dir "
+      '(A9)', () async {
+    final (_, wt) = await linked();
+    final common = right(await wt.commonDir());
+    expect(
+      Directory(common).resolveSymbolicLinksSync(),
+      Directory(p.join(f.dir.path, '.git')).resolveSymbolicLinksSync(),
+    );
+  });
+
+  test('configValue answers a set key (A9)', () async {
+    await f.git(['config', 'core.worktree', '/x']);
+    expect(right(await git.configValue('core.worktree')), '/x');
+  });
+
+  test('configValue answers null for an unset key (A9)', () async {
+    expect(right(await git.configValue('core.worktree')), isNull);
   });
 }

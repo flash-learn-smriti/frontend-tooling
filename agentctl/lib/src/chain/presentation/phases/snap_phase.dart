@@ -7,10 +7,10 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// Renders the step's declared goldens. No agent: whether the pixels are

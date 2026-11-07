@@ -1,3 +1,4 @@
+import 'package:agentctl/src/agents/domain/agent_runner.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
@@ -29,14 +30,13 @@ import 'package:agentctl/src/chain/presentation/run/wrap_up.dart';
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/supervisor.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockClock extends Mock implements Clock {}

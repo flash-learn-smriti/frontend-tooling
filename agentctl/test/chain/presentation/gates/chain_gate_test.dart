@@ -1,8 +1,8 @@
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope;
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -36,6 +36,7 @@ void main() {
     committer = MockCommitter();
     support = MockRunSupport();
     lessons = MockLessons();
+    when(() => support.clock).thenReturn(u.clock);
     when(() => git.head()).thenAnswer((_) async => const Right('abc'));
     when(() => committer.chainBase()).thenAnswer((_) async => 'base');
     when(

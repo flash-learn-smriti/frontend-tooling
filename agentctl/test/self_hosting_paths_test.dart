@@ -1,10 +1,12 @@
 import 'dart:io';
 
-import 'package:agentctl/src/orchestrator/entry.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/protected_paths.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/di/chain_run_root.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/domain/protected_paths.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -73,7 +75,11 @@ void main() {
       f.write('tool/agentctl/lib/x.dart', 'int x = 1;\n');
       f.write('tool/agentctl/lib/new.dart', 'int y = 1;\n');
       expect(
-        await Repo(f.ws, git: gitFor(f.ws)).protectedChanges(selfHosting: true),
+        await Repo(
+          f.ws,
+          environment: const {},
+          git: gitFor(f.ws),
+        ).protectedChanges(selfHosting: true),
         isEmpty,
       );
     });
@@ -85,6 +91,7 @@ void main() {
       f.write('tool/agentctl/lib/x.dart', 'int x = 1\n');
       final changed = await Repo(
         f.ws,
+        environment: const {},
         git: gitFor(f.ws),
       ).protectedChanges(selfHosting: true);
       expect(changed, hasLength(2));
@@ -100,7 +107,11 @@ void main() {
     test('(guard) protectedChanges without the flag reports a modified '
         'tool/agentctl file (A28)', () async {
       f.write('tool/agentctl/lib/x.dart', 'int x = 1;\n');
-      final changed = await Repo(f.ws, git: gitFor(f.ws)).protectedChanges();
+      final changed = await Repo(
+        f.ws,
+        environment: const {},
+        git: gitFor(f.ws),
+      ).protectedChanges();
       expect(changed, [contains('tool/agentctl/lib/x.dart')]);
     });
   });
@@ -112,8 +123,12 @@ void main() {
           f.ws,
           'topic',
           1,
-          paths: StatePaths(p.join(state.path, 'topic')),
+          paths: StatePaths(
+            p.join(state.path, 'topic'),
+            files: const IoFileStore(),
+          ),
           machineLockPath: p.join(state.path, 'machine.lock'),
+          host: const MapHostEnvironment({}),
         );
       } on GateError catch (e) {
         return e;

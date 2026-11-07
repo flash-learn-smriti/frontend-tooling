@@ -1,6 +1,6 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
 
 /// A [GitHubRepositoryInterface] that unwraps each `Either` with `orThrow()`,
 /// so tests can call it with plain returns and thrown errors.

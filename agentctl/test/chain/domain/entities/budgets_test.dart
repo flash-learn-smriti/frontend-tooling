@@ -3,9 +3,10 @@ import 'dart:io';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -99,7 +100,7 @@ void main() {
       'defaults without one (A11)', () {
     final dir = Directory.systemTemp.createTempSync('agentctl_budgets_');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final ws = Workspace(dir.path, const IoShell());
+    final ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
     Budgets load() => ConfigRepository(ws.abs(_p)).budgets().orThrow();
     expect(load(), const Budgets());
     ws.write(_p, 'budgets:\n  run_tokens: 300000\n  max_turns: 20\n');

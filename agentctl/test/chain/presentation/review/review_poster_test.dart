@@ -6,8 +6,8 @@ import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/review/review_poster.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:test/test.dart';
 
 import '../../../support/fake_github.dart';
@@ -46,7 +46,11 @@ void main() {
     u.store.update(
       (s) => s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
     );
-    final repo = Repo(u.ws, git: MockGitRepositoryInterface());
+    final repo = Repo(
+      u.ws,
+      environment: const {},
+      git: MockGitRepositoryInterface(),
+    );
     poster = ReviewPoster(
       ctx: u.ctx,
       store: u.store,

@@ -1,13 +1,16 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/commands/deps.dart';
-import 'package:agentctl/src/config.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/locks.dart';
-import 'package:agentctl/src/orchestrator/state_file.dart';
-import 'package:agentctl/src/orchestrator/tracking.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/feature/domain/tracking.dart';
+import 'package:agentctl/src/gates/domain/deps.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_lock_store.dart';
+import 'package:agentctl/src/workspace/domain/locks.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -28,7 +31,16 @@ void main() {
   test("readJson quarantines a damaged file under the FakeClock's microseconds (A8)", () {
     final path = p.join(dir.path, 'state.json');
     File(path).writeAsStringSync('{"n": ');
-    expect(readJson(path, (j) => j['n'], clock: clock, log: (_) {}), isNull);
+    expect(
+      readJson(
+        path,
+        (j) => j['n'],
+        clock: clock,
+        files: const IoFileStore(),
+        log: (_) {},
+      ),
+      isNull,
+    );
     final stamp = DateTime.utc(2026, 3, 4, 5, 6, 7).microsecondsSinceEpoch;
     expect(File(path).existsSync(), isFalse);
     expect(File('$path.corrupt-$stamp').readAsStringSync(), '{"n": ');
@@ -36,7 +48,11 @@ void main() {
 
   test('RunLock.acquire writes started from the FakeClock (A8)', () {
     final path = p.join(dir.path, 'run.lock');
-    final lock = RunLock.acquire(path, clock: clock);
+    final lock = RunLock.acquire(
+      path,
+      locks: const IoLockStore(),
+      clock: clock,
+    );
     addTearDown(lock.release);
     final record =
         jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
@@ -55,9 +71,17 @@ void main() {
       model: 'sonnet',
       effort: 'medium',
       savedAt: DateTime.utc(2020),
-    ).save(path);
-    InProgress.refresh(path, clock.now());
-    expect(InProgress.load(path)!.savedAt, DateTime.utc(2026, 3, 4, 5, 6, 7));
+    ).save(path, files: const IoFileStore());
+    InProgress.refresh(
+      path,
+      clock.now(),
+      files: const IoFileStore(),
+      clock: clock,
+    );
+    expect(
+      InProgress.load(path, files: const IoFileStore(), clock: clock)!.savedAt,
+      DateTime.utc(2026, 3, 4, 5, 6, 7),
+    );
   });
 
   test("the default chain start in tracking is the FakeClock's day at UTC "

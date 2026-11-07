@@ -3,14 +3,15 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
-import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
+import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope, Halt;
-import 'package:agentctl/src/orchestrator/retry.dart';
+import 'package:agentctl/src/core/result.dart' show GateError;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
-import 'package:agentctl/src/result.dart' show GateError;
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// Applies and commits the step's `deps:` and `version:` before any agent runs.
@@ -23,6 +24,7 @@ class DepsPhase with RunAccess implements Phase {
     required this.committer,
     required this.dependencies,
     required this.infra,
+    required this.host,
   });
 
   @override
@@ -33,6 +35,7 @@ class DepsPhase with RunAccess implements Phase {
   final Committer committer;
   final Dependencies dependencies;
   final InfraRetry infra;
+  final HostEnvironment host;
 
   @override
   int get order => 5;
@@ -47,7 +50,7 @@ class DepsPhase with RunAccess implements Phase {
   Future<void> run(Step s, {bool gateFirst = false}) async {
     try {
       await infra.run('pub add', () async {
-        final r = await DepsApplier(ws, sdk: sdk).apply(s);
+        final r = await DepsApplier(ws, sdk: sdk, host: host).apply(s);
         r.match(
           (f) => throw GateError(f.message, transient: f.transient),
           (_) {},

@@ -1,7 +1,7 @@
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show Halt;
 import 'package:agentctl/src/plan/domain/entities/amendment.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -34,7 +34,13 @@ void main() {
     u = RunUnit();
     amender = MockPlanAmender();
     issues = MockSpecIssues();
-    records = RunRecords(ctx: u.ctx, store: u.store, ws: u.ws, paths: u.paths);
+    records = RunRecords(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      clock: u.clock,
+    );
     records.saveDisputes({
       '01-01': [
         {'dispute': dispute, 'ruling': verdict},

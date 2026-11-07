@@ -1,8 +1,10 @@
 import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../../_fixture.dart';
@@ -14,6 +16,8 @@ Step step(String yaml) =>
 const _declared =
     'packages: [demo]\n'
     'deps: {add: ["collection:^1.19.0", "dev:fuzz_support"], remove: [equatable]}';
+
+const _host = MapHostEnvironment({'PATH': '/host/bin:/host/sbin'});
 
 void main() {
   late Fixture f;
@@ -27,13 +31,13 @@ void main() {
   setUp(() async {
     f = await Fixture.create();
     shell = RecordingShell();
-    ws = Workspace(f.dir.path, shell);
+    ws = Workspace(f.dir.path, shell, files: const IoFileStore());
   });
   tearDown(() => f.dispose());
 
   test("removes, then adds every descriptor in one flutter pub add, in the "
       "package's directory (A1)", () async {
-    final r = await DepsApplier(ws).apply(step(_declared));
+    final r = await DepsApplier(ws, host: _host).apply(step(_declared));
     expect(r.isRight(), isTrue);
     expect(cmds(), [
       'flutter pub remove equatable',
@@ -42,12 +46,24 @@ void main() {
     expect(shell.cwds, [ws.abs('packages/demo'), ws.abs('packages/demo')]);
   });
 
+  test('passes the injected host PATH, SDK first, to pub add', () async {
+    final r = await DepsApplier(
+      ws,
+      host: _host,
+      sdk: '/sdk',
+    ).apply(step(_declared));
+    expect(r.isRight(), isTrue);
+    expect(shell.envs.last['PATH'], '/sdk/bin:/host/bin:/host/sbin');
+  });
+
   test(
     'uses dart pub for a package without a Flutter dependency (A2)',
     () async {
       f.write('packages/pure/pubspec.yaml', 'name: pure\nversion: 0.1.0\n');
-      final r = await DepsApplier(ws)
-          .apply(step('packages: [pure]\ndeps: {add: ["pub_semver:^2.2.0"]}'));
+      final r = await DepsApplier(
+        ws,
+        host: _host,
+      ).apply(step('packages: [pure]\ndeps: {add: ["pub_semver:^2.2.0"]}'));
       expect(r.isRight(), isTrue);
       expect(cmds(), ['dart pub add pub_semver:^2.2.0']);
       expect(shell.cwds, [ws.abs('packages/pure')]);
@@ -56,8 +72,10 @@ void main() {
 
   test('rewrites only the version: line of the pubspec (A3)', () async {
     final before = ws.read('packages/demo/pubspec.yaml');
-    final r = await DepsApplier(ws)
-        .apply(step('packages: [demo]\nversion: 0.2.0'));
+    final r = await DepsApplier(
+      ws,
+      host: _host,
+    ).apply(step('packages: [demo]\nversion: 0.2.0'));
     expect(r.isRight(), isTrue);
     expect(
       ws.read('packages/demo/pubspec.yaml'),
@@ -69,7 +87,10 @@ void main() {
 
   test('runs nothing for a step with neither key (A4)', () async {
     final before = ws.read('packages/demo/pubspec.yaml');
-    final r = await DepsApplier(ws).apply(step('packages: [demo]'));
+    final r = await DepsApplier(
+      ws,
+      host: _host,
+    ).apply(step('packages: [demo]'));
     expect(r.isRight(), isTrue);
     expect(shell.calls, isEmpty);
     expect(ws.read('packages/demo/pubspec.yaml'), before);
@@ -91,7 +112,7 @@ void main() {
         ProcResult(1, [for (var i = 1; i <= 20; i++) 'line $i'].join('\n'), ''),
       );
 
-    final r = await DepsApplier(ws).apply(step(_declared));
+    final r = await DepsApplier(ws, host: _host).apply(step(_declared));
 
     final failure = r.getLeft().toNullable();
     expect(failure, isA<GateFailure>());
@@ -110,7 +131,7 @@ void main() {
       (_, a) => a.contains('add'),
       const ProcResult(1, '', 'Could not resolve host: pub.dev'),
     );
-    final r = await DepsApplier(ws).apply(step(_declared));
+    final r = await DepsApplier(ws, host: _host).apply(step(_declared));
     final failure = r.getLeft().toNullable();
     expect(failure, isA<GateFailure>());
     expect((failure! as GateFailure).isTransient, isTrue);

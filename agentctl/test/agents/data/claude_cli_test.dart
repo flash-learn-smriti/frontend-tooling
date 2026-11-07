@@ -1,8 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agentctl/src/agents/data/claude_cli.dart';
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/claude.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io_process_control.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';

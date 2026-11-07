@@ -1,11 +1,12 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/di/chain_run_root.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/feature/domain/stack.dart';
 import 'package:agentctl/src/github/domain/repositories/board_for.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
-import 'package:agentctl/src/orchestrator/entry.dart';
-import 'package:agentctl/src/orchestrator/stack.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
@@ -34,8 +35,13 @@ class FeatureRunCommand extends AgentctlCommand {
       gh: GetIt.instance<GitHubRepositoryInterface>(),
       board: c == null ? null : GetIt.instance<BoardFor>()(c.board),
       say: say,
-      runChain: (n) =>
-          runChainCommand(ws, topic, n, retry: argResults!.flag('retry')),
+      runChain: (n) => runChainCommand(
+        ws,
+        topic,
+        n,
+        retry: argResults!.flag('retry'),
+        host: GetIt.instance<HostEnvironment>(),
+      ),
     );
   }
 }

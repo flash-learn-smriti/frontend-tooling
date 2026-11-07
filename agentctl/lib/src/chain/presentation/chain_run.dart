@@ -7,16 +7,17 @@ import 'dart:async';
 
 import 'package:injectable/injectable.dart';
 
-import '../../orchestrator/ledger.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/repo.dart';
-import '../../orchestrator/retry.dart';
-import '../../orchestrator/status.dart';
-import '../../orchestrator/supervisor.dart' show Interrupted;
-import '../../result.dart';
-import '../../workspace.dart';
+import '../../core/infra_failure.dart';
+import '../../core/result.dart';
+import '../../workspace/domain/repo.dart';
+import '../../workspace/domain/supervisor.dart' show Interrupted;
+import '../../workspace/domain/workspace.dart';
 import '../domain/entities/run_context.dart';
 import '../domain/entities/run_state.dart';
+import '../domain/exit_codes.dart';
+import '../domain/ledger.dart';
+import '../domain/state_paths.dart';
+import '../domain/status_file.dart';
 import 'agents/budget_guard.dart';
 import 'gates/chain_gate.dart';
 import 'phases/step_pipeline.dart';
@@ -89,13 +90,11 @@ class ChainRun with RunAccess {
 
   // -------------------------------------------------------------- the run
 
-  /// Exit code asking the caller to start agentctl again: preflight's switch
-  /// or restack changed the agentctl code this process already runs.
-  static const restartCode = 75;
+  /// See [chainRestartCode].
+  static const restartCode = chainRestartCode;
 
-  /// Exit code of a run that stopped on the network, GitHub or an orchestrator
-  /// error, not on the work: re-running it unchanged is right.
-  static const infraCode = 3;
+  /// See [chainInfraCode].
+  static const infraCode = chainInfraCode;
 
   /// Brackets the run on the ledger, so active time is the sum of the spans
   /// and halted time the gaps between them. A kill leaves no `run_end`.

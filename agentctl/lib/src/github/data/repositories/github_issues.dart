@@ -3,8 +3,8 @@ import 'dart:convert';
 import 'package:fpdart/fpdart.dart';
 
 import '../../../core/failure.dart';
-import '../../../orchestrator/retry.dart';
-import '../../../workspace.dart';
+import '../../../workspace/domain/retry.dart';
+import '../../../workspace/domain/workspace.dart';
 import '../../domain/entities/github_entities.dart';
 import '../datasources/gh_command.dart';
 import '../models/issue_dto.dart';
@@ -20,11 +20,18 @@ class GitHubIssues {
   final InfraRetry retry;
 
   Future<Either<Failure, String>> _gh(List<String> args, {String? input}) =>
-      ghCommand(ws.shell, ws.root, args, input: input, retry: retry);
+      ghCommand(
+        ws.shell,
+        ws.root,
+        args,
+        input: input,
+        retry: retry,
+        files: ws.files,
+      );
 
   /// One try, for a call inside a [retry] of its own.
   Future<Either<Failure, String>> _once(List<String> args) =>
-      ghCommand(ws.shell, ws.root, args);
+      ghCommand(ws.shell, ws.root, args, files: ws.files);
 
   Future<Either<Failure, Unit>> _unit(
     List<String> args, {
@@ -86,16 +93,22 @@ class GitHubIssues {
         if (found != null) return right(found);
       }
       tried = true;
-      final url = await ghCommand(ws.shell, ws.root, [
-        'issue',
-        'create',
-        '--title',
-        title,
-        '--body-file',
-        '@INPUT',
-        for (final l in labels) ...['--label', l],
-        if (assignMe) ...['--assignee', '@me'],
-      ], input: body);
+      final url = await ghCommand(
+        ws.shell,
+        ws.root,
+        [
+          'issue',
+          'create',
+          '--title',
+          title,
+          '--body-file',
+          '@INPUT',
+          for (final l in labels) ...['--label', l],
+          if (assignMe) ...['--assignee', '@me'],
+        ],
+        input: body,
+        files: ws.files,
+      );
       return url.map((u) => Issue(int.parse(u.split('/').last), u, 'OPEN'));
     });
   }

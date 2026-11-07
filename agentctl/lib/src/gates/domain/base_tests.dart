@@ -1,5 +1,6 @@
-import '../../flutter_tests.dart';
-import '../../workspace.dart';
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+
+import '../../workspace/domain/workspace.dart';
 
 /// Test runs at a commit other than the working tree's.
 abstract interface class BaseTests {

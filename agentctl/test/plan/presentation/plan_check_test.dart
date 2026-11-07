@@ -1,7 +1,10 @@
 import 'dart:io';
 
 import 'package:agentctl/src/plan/presentation/plan_check.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
@@ -49,6 +52,7 @@ void main() {
     await planAndBump('0.2.0', branchAt: '0.2.0');
     final r = await planCheck(
       f.ws,
+      GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
       'topic',
       configFiles: IoConfigFiles(f.ws.files),
     );
@@ -61,6 +65,7 @@ void main() {
     await planAndBump('0.3.0', branchAt: '0.2.0');
     final r = await planCheck(
       f.ws,
+      GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
       'topic',
       configFiles: IoConfigFiles(f.ws.files),
     );
@@ -80,6 +85,7 @@ void main() {
       Future<List<Object?>> issues() async =>
           (await planCheck(
                 f.ws,
+                GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
                 'topic',
                 configFiles: IoConfigFiles(f.ws.files),
               )).data['issues']!

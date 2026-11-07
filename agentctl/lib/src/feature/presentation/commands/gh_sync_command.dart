@@ -1,13 +1,14 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
+import 'package:agentctl/src/feature/domain/tracking.dart';
 import 'package:agentctl/src/github/domain/repositories/board_for.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
-import 'package:agentctl/src/orchestrator/tracking.dart';
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
@@ -35,6 +36,7 @@ class GhSyncCommand extends GateCommand {
       config: c,
       read: GetIt.instance<TrustedRoot>().read,
       repoFor: GetIt.instance<RepoFor>(),
+      clock: GetIt.instance<Clock>(),
     );
   }
 }

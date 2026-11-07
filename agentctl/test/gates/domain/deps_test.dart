@@ -1,0 +1,244 @@
+import 'dart:io';
+
+import 'package:agentctl/src/gates/domain/deps.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+import '../../_fixture.dart';
+import '../../support/recording_shell.dart';
+
+const _host = MapHostEnvironment({'PATH': '/host/bin:/host/sbin'});
+
+void main() {
+  late Fixture f;
+  setUp(() async => f = await Fixture.create());
+  tearDown(() => f.dispose());
+
+  GitRepository git() =>
+      GitRepository(f.ws, InfraRetry(clock: const SystemClock()));
+
+  void demo(String deps) => f.write(
+    'packages/demo/pubspec.yaml',
+    'name: demo\nversion: 0.1.0\n$deps',
+  );
+
+  group('pubspecProblems', () {
+    test('a version bump and new version constraints pass', () async {
+      f.write(
+        'packages/demo/pubspec.yaml',
+        'name: demo\nversion: 0.2.0\ndependencies:\n'
+            '  collection: ^1.19.0\n  meta: ">=1.0.0 <2.0.0"\n  args: any\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), isEmpty);
+    });
+
+    test('sdk, workspace and sibling path dependencies pass', () async {
+      f.write('packages/core/pubspec.yaml', 'name: core\n');
+      demo(
+        'dependencies:\n'
+        '  flutter: {sdk: flutter}\n'
+        '  core: {path: ../core}\n'
+        '  test_support: {workspace: true}\n'
+        'dev_dependencies:\n'
+        '  flutter_test:\n    sdk: flutter\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), isEmpty);
+    });
+
+    for (final (name, entry) in [
+      ('git', '  evil:\n    git: https://example.com/x.git\n'),
+      (
+        'hosted url',
+        '  evil:\n    hosted: https://example.com\n    version: ^1.0.0\n',
+      ),
+      ('path outside the workspace', '  evil: {path: ../../outside}\n'),
+    ]) {
+      test('a $name dependency is a problem naming it', () async {
+        demo('dependencies:\n$entry');
+        expect(await pubspecProblems(f.ws, git: git()), [
+          contains('packages/demo/pubspec.yaml: dependencies.evil'),
+        ]);
+      });
+    }
+
+    test('a path is resolved, not compared as a string', () async {
+      final outside = Directory.systemTemp.createTempSync('agentctl_out_');
+      addTearDown(() => outside.deleteSync(recursive: true));
+      File(p.join(outside.path, 'pubspec.yaml')).writeAsStringSync('name: x\n');
+      Link(f.ws.abs('packages/x')).createSync(outside.path);
+      demo('dependencies:\n  x: {path: ../x}\n');
+      expect(await pubspecProblems(f.ws, git: git()), [
+        contains('dependencies.x'),
+      ]);
+    });
+
+    test('a changed entry is checked; an unchanged one is not', () async {
+      demo('dev_dependencies:\n  old:\n    git: https://example.com/old.git\n');
+      await f.git(['commit', '-qam', 'a human added it']);
+      f.write(
+        'packages/demo/pubspec.yaml',
+        'name: demo\nversion: 0.2.0\n'
+            'dev_dependencies:\n  old:\n    git: https://example.com/old.git\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), isEmpty);
+      demo('dev_dependencies:\n  old:\n    git: https://example.com/new.git\n');
+      expect(await pubspecProblems(f.ws, git: git()), [
+        contains('dev_dependencies.old'),
+      ]);
+    });
+
+    test('a new dependency_overrides section is a problem', () async {
+      demo('dependency_overrides:\n  collection: ^1.18.0\n');
+      expect(await pubspecProblems(f.ws, git: git()), [
+        contains('dependency_overrides'),
+      ]);
+    });
+
+    test('a root pubspec change is a problem', () async {
+      f.write('pubspec.yaml', 'name: root\nworkspace: [packages/demo]\n');
+      expect(await pubspecProblems(f.ws, git: git()), [
+        startsWith('pubspec.yaml'),
+      ]);
+    });
+
+    test(
+      'a pubspec_overrides.yaml is a problem, even an ignored one',
+      () async {
+        f.write('.gitignore', 'pubspec_overrides.yaml\n');
+        f.write(
+          'packages/demo/pubspec_overrides.yaml',
+          'dependency_overrides:\n  collection: ^1.18.0\n',
+        );
+        expect(await pubspecProblems(f.ws, git: git()), [
+          startsWith('packages/demo/pubspec_overrides.yaml'),
+        ]);
+      },
+    );
+
+    test('a new package with a git dependency is a problem', () async {
+      f.write(
+        'packages/fresh/pubspec.yaml',
+        'name: fresh\ndependencies:\n  evil:\n    git: https://example.com/x\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), [
+        contains('packages/fresh/pubspec.yaml: dependencies.evil'),
+      ]);
+    });
+
+    group('tool/agentctl', () {
+      void agentctl(String entry) => f.write(
+        'tool/agentctl/pubspec.yaml',
+        'name: agentctl\nversion: 0.2.0\ndependencies:\n$entry',
+      );
+
+      test(
+        'under the flag a path dependency is a problem naming it (A15)',
+        () async {
+          agentctl('  evil: {path: ../../../outside}\n');
+          expect(await pubspecProblems(f.ws, selfHosting: true, git: git()), [
+            contains('tool/agentctl/pubspec.yaml: dependencies.evil'),
+          ]);
+        },
+      );
+
+      test(
+        'under the flag a git dependency is a problem naming it (A15)',
+        () async {
+          agentctl('  evil:\n    git: https://example.com/x.git\n');
+          expect(await pubspecProblems(f.ws, selfHosting: true, git: git()), [
+            contains('tool/agentctl/pubspec.yaml: dependencies.evil'),
+          ]);
+        },
+      );
+
+      test(
+        '(guard) without the flag it does not read tool/agentctl/pubspec.yaml '
+        '(A28)',
+        () async {
+          agentctl('  evil: {path: ../../../outside}\n');
+          expect(await pubspecProblems(f.ws, git: git()), isEmpty);
+        },
+      );
+    });
+
+    test('an unparsable pubspec is a problem, not "no dependencies"', () async {
+      demo('dependencies: [\n');
+      expect(await pubspecProblems(f.ws, git: git()), [
+        startsWith('packages/demo/pubspec.yaml'),
+      ]);
+    });
+  });
+
+  group('deps', () {
+    late RecordingShell shell;
+    late Workspace ws;
+    setUp(() {
+      shell = RecordingShell(passThrough: (exe, _) => exe == 'git');
+      ws = Workspace(f.dir.path, shell, files: const IoFileStore());
+      f.write('.dart_tool/hooks_runner/shared/sqlite3/download-1/lib.so', '');
+    });
+
+    bool pubGet((String, List<String>) c) =>
+        c.$1 == 'flutter' && c.$2.join(' ') == 'pub get';
+
+    test('runs no pub get when a pubspec has a problem', () async {
+      demo('dependencies:\n  evil:\n    git: https://example.com/x.git\n');
+      final r = await deps(
+        ws,
+        sdk: '/sdk',
+        host: _host,
+        git: git(),
+        clock: const SystemClock(),
+      );
+      expect(r.ok, isFalse);
+      expect(r.data['problems'], [contains('dependencies.evil')]);
+      expect(shell.calls.where(pubGet), isEmpty);
+    });
+
+    test(
+      'resolves with the SDK first on PATH when every change is allowed',
+      () async {
+        demo('dependencies:\n  collection: ^1.19.0\n');
+        final r = await deps(
+          ws,
+          sdk: '/sdk',
+          host: _host,
+          git: git(),
+          clock: const SystemClock(),
+        );
+        expect(r.ok, isTrue);
+        expect(r.summary, 'Dependencies resolved.');
+        expect(shell.calls.where(pubGet), hasLength(1));
+        expect(
+          shell.envs[shell.calls.indexWhere(pubGet)]['PATH'],
+          equals('/sdk/bin:/host/bin:/host/sbin'),
+        );
+      },
+    );
+
+    test('a failed pub get reports the tail of its output', () async {
+      shell.on(
+        (exe, _) => exe == 'flutter',
+        ProcResult(1, [for (var i = 1; i <= 30; i++) 'line $i'].join('\n'), ''),
+      );
+      final r = await deps(
+        ws,
+        sdk: '/sdk',
+        host: _host,
+        git: git(),
+        clock: const SystemClock(),
+      );
+      expect(r.ok, isFalse);
+      final tail = r.data['tail']! as String;
+      expect(tail, startsWith('line 16\n'));
+      expect(tail, endsWith('line 30'));
+    });
+  });
+}

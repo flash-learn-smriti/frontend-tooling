@@ -2,8 +2,9 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/data/datasources/gh_command.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
@@ -26,7 +27,10 @@ void main() {
 
   test("ghCommand returns gh's trimmed stdout", () async {
     shell.on(gh, const ProcResult(0, '  42\n', ''));
-    final r = await ghCommand(shell, '/repo', ['pr', 'list']);
+    final r = await ghCommand(shell, '/repo', [
+      'pr',
+      'list',
+    ], files: const IoFileStore());
     expect(r, right<Failure, String>('42'));
     expect(shell.calls.single.$2, ['pr', 'list']);
     expect(shell.cwds.single, '/repo');
@@ -34,12 +38,13 @@ void main() {
 
   test('ghCommand replaces @INPUT with a temp file holding the input and '
       'deletes it afterwards', () async {
-    final r = await ghCommand(shell, '/repo', [
-      'issue',
-      'edit',
-      '--body-file',
-      '@INPUT',
-    ], input: 'the body');
+    final r = await ghCommand(
+      shell,
+      '/repo',
+      ['issue', 'edit', '--body-file', '@INPUT'],
+      input: 'the body',
+      files: const IoFileStore(),
+    );
     expect(r.isRight(), isTrue);
     expect(shell.inputs.single, 'the body');
     final path = shell.calls.single.$2.last;
@@ -56,7 +61,7 @@ void main() {
       'list',
       '--head',
       'feat-x',
-    ]);
+    ], files: const IoFileStore());
     expect(
       r,
       left<Failure, String>(
@@ -67,7 +72,12 @@ void main() {
 
   test('an outage-looking failure is transient (A1)', () async {
     shell.on(gh, outage);
-    final r = await ghCommand(shell, '/repo', ['pr', 'list', '--head', 'x']);
+    final r = await ghCommand(shell, '/repo', [
+      'pr',
+      'list',
+      '--head',
+      'x',
+    ], files: const IoFileStore());
     expect(
       r,
       left<Failure, String>(
@@ -88,6 +98,7 @@ void main() {
         shell,
         '/repo',
         ['pr', 'list', '--head', 'x'],
+        files: const IoFileStore(),
         retry: InfraRetry(
           clock: FunctionClock(() => clock, (d) async {
             slept.add(d);

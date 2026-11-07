@@ -1,13 +1,14 @@
 import 'dart:io';
 
 import 'package:agentctl/src/chain/presentation/run/plan_checker.dart';
-import 'package:agentctl/src/orchestrator/trailers.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:test/test.dart';
 
 import '../../../_fixture.dart';
+import '../../../support/mocks.dart';
 import '../../../support/plan_builders.dart';
 import '../../../support/run_unit.dart';
 
@@ -65,6 +66,7 @@ void main() {
       store: u.store,
       ws: u.ws,
       configFiles: _Configs(u),
+      git: MockGitRepositoryInterface(),
     );
 
     test('a plan without problems on disk has no issue (A11)', () async {

@@ -1,12 +1,15 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/agents/domain/step_brief.dart';
-import 'package:agentctl/src/config.dart';
-import 'package:agentctl/src/orchestrator/roles.dart';
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/plan/presentation/plan_check.dart';
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -42,6 +45,7 @@ void main() {
       f.write('docs/specs/topic/plan.md', plan);
       final r = await planCheck(
         f.ws,
+        GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
         'topic',
         configFiles: IoConfigFiles(f.ws.files),
       );

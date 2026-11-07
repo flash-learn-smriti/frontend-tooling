@@ -1,16 +1,17 @@
 import 'dart:convert';
-import 'dart:io' show Platform;
 
 import 'package:path/path.dart' as p;
 
+import '../../chain/domain/state_paths.dart';
 import '../../core/failure_bridge.dart';
-import '../../orchestrator/agent_settings.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/roles.dart';
-import '../../orchestrator/state_file.dart';
-import '../../workspace.dart';
 import '../../workspace/domain/file_store.dart';
+import '../../workspace/domain/host_environment.dart';
 import '../../workspace/domain/process_control.dart';
+import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../../workspace/domain/state_file.dart';
+import '../../workspace/domain/workspace.dart';
+import 'agent_settings.dart';
+import 'roles.dart';
 
 /// Environment variables an agent (and so its sandboxed Bash) may see. Tokens
 /// and sockets in the operator's shell stay out.
@@ -32,20 +33,28 @@ bool _passThrough(String key) =>
 
 /// The environment an agent launches with: the operator's pass-through variables, the SDK on
 /// PATH and [common].
-Map<String, String> agentBaseEnv(String sdk, Map<String, String> common) => {
-  for (final e in Platform.environment.entries)
-    if (_passThrough(e.key)) e.key: e.value,
-  'PATH': '$sdk/bin:${Platform.environment['PATH']}',
-  ...common,
-};
+Map<String, String> agentBaseEnv(
+  String sdk,
+  Map<String, String> common, {
+  required HostEnvironment host,
+}) {
+  final env = host.all;
+  return {
+    for (final e in env.entries)
+      if (_passThrough(e.key)) e.key: e.value,
+    'PATH': '$sdk/bin:${env['PATH']}',
+    ...common,
+  };
+}
 
 Future<SandboxLayout> sandboxLayout(
   Workspace ws,
   String sdk, {
   required ProcessControl control,
+  required HostEnvironment host,
+  required GitRepositoryInterface git,
 }) async {
-  final common = (await ws.git(['rev-parse', '--git-common-dir'])).stdout
-      .trim();
+  final common = (await git.commonDir()).getOrElse((_) => '');
   final uid = await control.userId().orThrow();
   final tmpNames = ws.files.exists('/tmp')
       ? [
@@ -62,7 +71,7 @@ Future<SandboxLayout> sandboxLayout(
         .resolveLinks(p.isAbsolute(common) ? common : ws.abs(common))
         .orThrow(),
     sdk: sdk,
-    home: Platform.environment['HOME']!,
+    home: host['HOME']!,
     hostSockets: [
       for (final path in hostSocketCandidates(uid, tmpNames))
         if (ws.files.type(path, followLinks: false) != EntryType.notFound) path,
@@ -71,7 +80,7 @@ Future<SandboxLayout> sandboxLayout(
       sysctl.fold((_) => null, (v) => v),
       nestedUsernsBlocked: await control.nestedUsernsBlocked(),
     ),
-    sdkEntries: listSdkEntries(sdk),
+    sdkEntries: listSdkEntries(sdk, files: ws.files),
   );
 }
 
@@ -92,6 +101,7 @@ void writeSettings(
           r,
           tooling: paths.toolingDir,
           selfHosting: selfHosting,
+          files: files,
         ),
       ),
       files: files,

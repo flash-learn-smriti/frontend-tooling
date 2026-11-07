@@ -1,9 +1,9 @@
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -62,7 +62,11 @@ void main() {
   test('sleep writes status sleeping with chain, key and the time it sleeps until, then sleeps that long on the clock (A17)', () async {
     final before = u.clock.now();
     await support().sleep(const Duration(minutes: 5), key: '01-01/green');
-    final record = StatusFile.load(u.paths.status, files: u.files)!;
+    final record = StatusFile.load(
+      u.paths.status,
+      files: u.files,
+      clock: u.clock,
+    )!;
     expect(record.state, 'sleeping');
     expect(record.chain, u.ctx.tag);
     expect(record.key, '01-01/green');
@@ -95,7 +99,11 @@ void main() {
     "markGatePhase writes the gate's in-progress record through ws.files (A17)",
     () {
       support().markGatePhase('chain-gate');
-      final record = InProgress.load(u.paths.inProgress, files: u.files)!;
+      final record = InProgress.load(
+        u.paths.inProgress,
+        files: u.files,
+        clock: u.clock,
+      )!;
       expect(record.chain, u.ctx.tag);
       expect(record.key, 'chain-gate');
       expect(record.role, 'gate');

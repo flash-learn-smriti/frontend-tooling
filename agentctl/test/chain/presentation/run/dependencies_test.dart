@@ -1,9 +1,12 @@
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/orchestrator/sdk_manifest.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/shell.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/sdk_manifest.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:test/test.dart';
 
 import '../../../support/run_unit.dart';
@@ -22,6 +25,12 @@ void main() {
     store: u.store,
     ws: u.ws,
     infra: InfraRetry(clock: u.clock),
+    clock: u.clock,
+    host: MapHostEnvironment(const {
+      'HOME': '/home/t',
+      'PATH': '/usr/bin:/bin',
+    }),
+    git: GitRepository(u.ws, InfraRetry(clock: const SystemClock())),
   );
 
   bool isPubGet(String exe, List<String> args) =>

@@ -1,15 +1,15 @@
-import '../../commands/docs_check.dart';
 import '../../core/failure_bridge.dart';
-import '../../diff_coverage.dart';
-import '../../flutter_tests.dart';
-import '../../gate_cache.dart';
-import '../../result.dart';
-import '../../shell.dart';
-import '../../workspace.dart';
+import '../../core/result.dart';
 import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/workspace.dart';
 import '../domain/base_failures.dart';
+import '../domain/diff_coverage.dart';
 import '../domain/entities/line_coverage.dart';
+import '../domain/flutter_tests.dart';
+import '../domain/gate_cache.dart';
 import '../domain/human_only_failures.dart';
+import 'docs_check.dart';
 
 const coverageThreshold = 90;
 
@@ -67,7 +67,7 @@ Future<GateResult> workspaceGate(
     final coverage = touched.contains(dir);
     final hash = cache == null
         ? null
-        : await inputHash(ws, dir, fileHashes: fileHashes);
+        : await inputHash(ws, git, dir, fileHashes: fileHashes);
     final entry = entries[dir];
     if (!noCache &&
         entry != null &&
@@ -107,7 +107,7 @@ Future<GateResult> workspaceGate(
   if (changes.any((c) => c.path.startsWith('$agentctlDir/'))) {
     final hash = cache == null
         ? null
-        : await inputHash(ws, agentctlDir, fileHashes: fileHashes);
+        : await inputHash(ws, git, agentctlDir, fileHashes: fileHashes);
     final entry = entries[agentctlDir];
     final stored = entry == null || !entry.coverage
         ? null
@@ -180,7 +180,7 @@ Future<GateResult> workspaceGate(
     ws.run('dart', ['format', '--output=none', '--set-exit-if-changed', '.']),
   );
 
-  final docs = await docsCheck(ws);
+  final docs = await docsCheck(ws, git);
   checks['docs'] = docs.ok;
   if (!docs.ok) details['docs'] = docs.details['issues'];
 

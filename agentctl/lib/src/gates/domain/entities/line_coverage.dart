@@ -1,5 +1,5 @@
-import 'package:agentctl/src/dart_source.dart';
-import 'package:agentctl/src/diff_coverage.dart';
+import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/gates/domain/diff_coverage.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'line_coverage.freezed.dart';

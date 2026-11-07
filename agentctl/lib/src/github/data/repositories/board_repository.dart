@@ -2,11 +2,12 @@ import 'dart:convert';
 
 import 'package:fpdart/fpdart.dart';
 
-import '../../../config.dart';
 import '../../../core/failure.dart';
-import '../../../orchestrator/retry.dart';
-import '../../../shell.dart';
-import '../../../workspace.dart';
+import '../../../workspace/domain/file_store.dart';
+import '../../../workspace/domain/retry.dart';
+import '../../../workspace/domain/shell.dart';
+import '../../../workspace/domain/workspace.dart';
+import '../../domain/entities/board_config.dart';
 import '../../domain/repositories/board_repository_interface.dart';
 import '../datasources/gh_command.dart';
 
@@ -92,10 +93,12 @@ class _Stop implements Exception {
 class BoardRepository implements BoardRepositoryInterface {
   BoardRepository(Workspace ws, this.config, {this.retry})
     : shell = ws.shell,
-      cwd = ws.root;
+      cwd = ws.root,
+      files = ws.files;
 
   final Shell shell;
   final String cwd;
+  final FileStore files;
   final BoardConfig config;
 
   /// Retries an outage; none without one.
@@ -121,6 +124,7 @@ class BoardRepository implements BoardRepositoryInterface {
         args,
         input: input,
         retry: retry,
+        files: files,
       )).getOrElse((f) => throw _Stop(f));
 
   Future<Map<String, Object?>> _graphql(

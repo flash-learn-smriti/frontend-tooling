@@ -13,7 +13,7 @@ void main() {
     expect(issues[1], startsWith('lib/src/plan/util/x.dart: '));
   });
 
-  test('a folder under lib/src that is not core, an area or a legacy folder '
+  test('a folder under lib/src that is not core or an area '
       'is reported once (A6)', () {
     final issues = placementIssues([
       'lib/src/stuff/a.dart',
@@ -22,6 +22,7 @@ void main() {
     ]);
     expect(issues, hasLength(1));
     expect(issues.single, startsWith('lib/src/stuff: '));
+    expect(issues.single, endsWith('not core or an area'));
   });
 
   test("files under an area's domain, data and presentation pass (A7)", () {
@@ -36,19 +37,31 @@ void main() {
     );
   });
 
-  test('core, legacy folders, top-level src files and lib/agentctl.dart '
-      'pass (A7)', () {
+  test('core and lib/agentctl.dart pass (A7)', () {
     expect(
       placementIssues([
         'lib/agentctl.dart',
-        'lib/src/spec.dart',
         'lib/src/core/failure.dart',
         'lib/src/core/di/injection.dart',
         'lib/src/core/layout/layout_rules.dart',
+      ]),
+      isEmpty,
+    );
+  });
+
+  test('a top-level src file and the commands and orchestrator folders '
+      'are reported (A2)', () {
+    expect(
+      placementIssues([
+        'lib/src/spec.dart',
         'lib/src/commands/run.dart',
         'lib/src/orchestrator/run_chain.dart',
       ]),
-      isEmpty,
+      [
+        'lib/src/spec.dart: not in core or an area',
+        'lib/src/commands: not core or an area',
+        'lib/src/orchestrator: not core or an area',
+      ],
     );
   });
 

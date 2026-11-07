@@ -1,7 +1,8 @@
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+
 import '../../core/failure_bridge.dart';
-import '../../flutter_tests.dart';
-import '../../result.dart';
-import '../../workspace.dart';
+import '../../core/result.dart';
+import '../../workspace/domain/workspace.dart';
 import 'entities/line_coverage.dart';
 
 /// The line coverage of the package at [packageDir]'s own test run.

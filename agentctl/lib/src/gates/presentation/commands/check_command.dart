@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/check_gate.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/step_context.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:get_it/get_it.dart';
@@ -35,7 +34,8 @@ class CheckCommand extends GateCommand {
       ctx,
       configFiles: GetIt.instance<ConfigFiles>(),
       configPath: argResults!.option('config'),
-      selfHosting: Platform.environment['AGENT_SELF_HOSTING'] == '1',
+      selfHosting:
+          GetIt.instance<HostEnvironment>()['AGENT_SELF_HOSTING'] == '1',
     );
   }
 

@@ -1,12 +1,15 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/github/data/repositories/github_repository.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/shell.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import 'support/function_clock.dart';
@@ -32,7 +35,12 @@ void main() {
   late ThrowingGitHub gh;
   setUp(() {
     shell = RecordingShell();
-    gh = ThrowingGitHub(GitHubRepository(Workspace('/w', shell), InfraRetry()));
+    gh = ThrowingGitHub(
+      GitHubRepository(
+        Workspace('/w', shell, files: const IoFileStore()),
+        InfraRetry(clock: const SystemClock()),
+      ),
+    );
   });
 
   group('findPr', () {
@@ -513,7 +521,7 @@ void main() {
       records = [];
       gh = ThrowingGitHub(
         GitHubRepository(
-          Workspace('/w', shell),
+          Workspace('/w', shell, files: const IoFileStore()),
           InfraRetry(
             clock: FunctionClock(() => clock, (d) async {
               slept.add(d);

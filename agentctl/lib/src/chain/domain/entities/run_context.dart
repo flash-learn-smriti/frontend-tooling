@@ -1,10 +1,10 @@
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
-import 'package:agentctl/src/orchestrator/board.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/supervisor.dart' show Supervisor;
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart' show Supervisor;
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'run_context.freezed.dart';
@@ -30,7 +30,7 @@ abstract class RunContext with _$RunContext {
     required DateTime started,
     GateOverride? gateOverride,
     TrustedRoot? root,
-    Board? board,
+    BoardRepositoryInterface? board,
     Supervisor? supervisor,
     Future<void> Function()? resolveDependencies,
     Future<List<String>> Function()? checkSdk,

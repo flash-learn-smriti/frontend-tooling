@@ -1,6 +1,6 @@
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../workspace/domain/workspace.dart';
 import 'entities/linked_note.dart';
+import 'spec.dart';
 import 'spec_text.dart';
 
 /// Ids a step names in `decisions:` or cites in its file that no note of

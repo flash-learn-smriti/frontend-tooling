@@ -2,10 +2,10 @@ import 'dart:convert';
 
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/cli/agentctl_runner.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 class _NoShell implements Shell {

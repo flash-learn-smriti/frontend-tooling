@@ -1,5 +1,5 @@
-import '../../spec.dart';
 import 'entities/linked_note.dart';
+import 'spec.dart';
 import 'spec_text.dart';
 
 /// Note links of the spec that resolve to no file, and behaviour or

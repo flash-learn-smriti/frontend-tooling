@@ -1,6 +1,6 @@
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
-import 'package:agentctl/src/result.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 List<String> dirsOf(Workspace ws, Step s) => [
   for (final n in s.packages)

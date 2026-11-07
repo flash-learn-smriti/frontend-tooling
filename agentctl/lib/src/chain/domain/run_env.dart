@@ -1,4 +1,4 @@
-import 'package:agentctl/src/orchestrator/paths.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 
 /// The environment every launch and gate of a run shares. Hooks and the gate
 /// sandbox learn self hosting from `AGENT_SELF_HOSTING`.

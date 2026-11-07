@@ -1,23 +1,25 @@
-import 'dart:io' show Platform;
-
 import 'package:fpdart/fpdart.dart';
 
 import '../../../core/failure.dart';
-import '../../../flutter_tests.dart' show usesFlutter;
-import '../../../orchestrator/retry.dart' show transientText;
+import '../../../gates/domain/flutter_tests.dart' show usesFlutter;
 import '../../../plan/domain/entities/dep_entry.dart';
 import '../../../plan/domain/entities/step.dart';
-import '../../../workspace.dart';
+import '../../../workspace/domain/host_environment.dart';
+import '../../../workspace/domain/retry.dart' show transientText;
 import '../../../workspace/domain/shell.dart' show tail;
+import '../../../workspace/domain/workspace.dart';
 
 /// Applies a step's `deps:` and `version:` to the worktree; commits nothing.
 class DepsApplier {
-  DepsApplier(this.ws, {this.sdk});
+  DepsApplier(this.ws, {required this.host, this.sdk});
 
   final Workspace ws;
 
   /// The SDK whose `bin` goes first on PATH; PATH as is when null.
   final String? sdk;
+
+  /// Where PATH is read from.
+  final HostEnvironment host;
 
   static const _lock = 'pubspec.lock';
 
@@ -35,9 +37,7 @@ class DepsApplier {
         '$dir/pubspec.yaml': ws.read('$dir/pubspec.yaml'),
       if (ws.exists(_lock)) _lock: ws.read(_lock),
     };
-    final env = {
-      if (sdk != null) 'PATH': '$sdk/bin:${Platform.environment['PATH']}',
-    };
+    final env = {if (sdk != null) 'PATH': '$sdk/bin:${host['PATH']}'};
 
     for (final MapEntry(key: pkg, value: dir) in dirs.entries) {
       final deps = step.deps[pkg];

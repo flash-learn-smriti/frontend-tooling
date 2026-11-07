@@ -1,8 +1,9 @@
 import 'dart:io';
 
-import 'package:agentctl/src/orchestrator/claude.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -30,6 +31,7 @@ void main() {
     (f, origin) = await chainFixture();
     paths = StatePaths(
       Directory.systemTemp.createTempSync('agentctl_state_').path,
+      files: const IoFileStore(),
     );
     f.write(
       'docs/specs/topic/requirements.md',
@@ -69,7 +71,7 @@ void main() {
     trusted = Directory.systemTemp.createTempSync('agentctl_trusted_');
     final base = await f.git(['rev-parse', 'origin/dev']);
     await f.git(['worktree', 'add', '-q', '--detach', trusted.path, base]);
-    root = TrustedRoot(trusted.path, base);
+    root = TrustedRoot(trusted.path, base, files: const IoFileStore());
     gates = CheckGates(f.ws, p.join(trusted.path, 'tool/agentctl/config.yaml'));
   });
   tearDown(() async {

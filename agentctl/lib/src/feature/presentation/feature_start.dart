@@ -1,22 +1,22 @@
-import 'dart:io' show Platform;
-
 import 'package:path/path.dart' as p;
 
-import '../../commands/deps.dart' show markResolved;
-import '../../commands/spec_docs.dart' show setFrontmatterValue;
+import '../../chain/domain/state_paths.dart';
 import '../../core/failure_bridge.dart';
+import '../../core/result.dart';
 import '../../gates/domain/coverage.dart';
-import '../../orchestrator/board.dart';
-import '../../orchestrator/github.dart';
-import '../../orchestrator/lifecycle.dart';
-import '../../orchestrator/native_assets.dart';
-import '../../orchestrator/paths.dart';
-import '../../orchestrator/repo.dart';
-import '../../result.dart';
-import '../../shell.dart';
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../gates/domain/deps.dart' show markResolved;
+import '../../github/domain/repositories/board_repository_interface.dart';
+import '../../github/domain/repositories/git_hub_repository_interface.dart';
+import '../../plan/domain/spec.dart';
+import '../../plan/domain/spec_docs.dart' show setFrontmatterValue;
+import '../../workspace/domain/clock.dart';
+import '../../workspace/domain/host_environment.dart';
+import '../../workspace/domain/native_assets.dart';
+import '../../workspace/domain/repo.dart';
+import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/workspace.dart';
 import '../domain/local_env.dart';
+import 'lifecycle.dart';
 import 'local_env_files.dart';
 
 /// Creates `<repo>-wk-<topic>` on `feat-<topic>` from `origin/dev`, moves the
@@ -31,8 +31,10 @@ Future<GateResult> featureStart(
   String sdk,
   Say say, {
   required RepoFor repoFor,
-  GitHub? gh,
-  Board? board,
+  required HostEnvironment host,
+  required Clock clock,
+  GitHubRepositoryInterface? gh,
+  BoardRepositoryInterface? board,
   bool force = false,
   bool selfHosting = false,
 }) async {
@@ -147,10 +149,7 @@ Future<GateResult> featureStart(
     ]).orThrow();
   }
 
-  final env = {
-    'PATH': '$sdk/bin:${Platform.environment['PATH']}',
-    'ENV': 'dev',
-  };
+  final env = {'PATH': '$sdk/bin:${host['PATH']}', 'ENV': 'dev'};
   for (final (cmd, args) in [
     ('flutter', ['pub', 'get']),
     ('just', ['codegen']),
@@ -161,8 +160,8 @@ Future<GateResult> featureStart(
       throw GateError('$cmd ${args.join(' ')} failed:\n${tail(r.output, 30)}');
     }
   }
-  markResolved(wtWs);
-  await seedNativeAssets(wtWs);
+  markResolved(wtWs, clock: clock);
+  await seedNativeAssets(wtWs, wtRepo.gitRepository);
   // Codegen emits unformatted code over the committed, formatted files.
   await ws.shell.runWithEnv('just', ['format'], cwd: wt, env: env);
   // Anything still different lagged its sources on dev: start from a tree
@@ -212,7 +211,8 @@ Future<GateResult> featureStart(
   }
 
   final mono = p.dirname(ws.root);
-  final ignored = await repoFor(Workspace(mono, ws.shell)).gitRepository
+  final ignored = await repoFor(Workspace(mono, ws.shell, files: ws.files))
+      .gitRepository
       .run(['check-ignore', '-q', wt])
       .orThrow();
   if (!ignored.ok) {

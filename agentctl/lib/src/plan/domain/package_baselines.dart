@@ -1,17 +1,17 @@
-import '../../spec.dart';
-import '../../workspace.dart';
+import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../../workspace/domain/workspace.dart';
 import 'entities/package_baseline.dart';
+import 'spec.dart';
 
 /// Each package a step of [plan] names, from its pubspec at
 /// `git merge-base HEAD origin/dev` (HEAD when that fails).
 Future<Map<String, PackageBaseline>> packageBaselines(
   Workspace ws,
-  Plan plan,
-) async {
-  final mb = await ws.git(['merge-base', 'HEAD', 'origin/dev']);
-  final base = mb.exitCode == 0 && mb.stdout.trim().isNotEmpty
-      ? mb.stdout.trim()
-      : 'HEAD';
+  Plan plan, {
+  required GitRepositoryInterface git,
+}) async {
+  final mb = await git.mergeBase('HEAD', 'origin/dev');
+  final base = mb.fold((_) => 'HEAD', (v) => v.isEmpty ? 'HEAD' : v);
   final names = {
     for (final chain in plan.chains)
       for (final step in chain.steps) ...step.packages,
@@ -20,10 +20,9 @@ Future<Map<String, PackageBaseline>> packageBaselines(
   for (final name in names) {
     final dir = ws.packageDir(name);
     if (dir == null) continue;
-    final shown = await ws.git(['show', '$base:$dir/pubspec.yaml']);
-    if (shown.exitCode != 0) continue;
-    PackageBaseline.fromPubspec(shown.stdout)
-        .fold((_) {}, (b) => out[name] = b);
+    final text = (await git.showFile(base, '$dir/pubspec.yaml')).toNullable();
+    if (text == null) continue;
+    PackageBaseline.fromPubspec(text).fold((_) {}, (b) => out[name] = b);
   }
   return out;
 }

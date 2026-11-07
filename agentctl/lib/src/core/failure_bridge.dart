@@ -1,6 +1,6 @@
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/orchestrator/retry.dart';
-import 'package:agentctl/src/result.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:fpdart/fpdart.dart';
 
 extension FailureOrThrow<T> on Either<Failure, T> {

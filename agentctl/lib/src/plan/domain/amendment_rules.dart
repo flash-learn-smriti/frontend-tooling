@@ -3,7 +3,7 @@ import 'dart:convert';
 import 'package:agentctl/src/plan/domain/changed_lines.dart';
 import 'package:agentctl/src/plan/domain/entities/package_deps.dart';
 import 'package:agentctl/src/plan/domain/step_size_rules.dart' show maxFiles;
-import 'package:agentctl/src/spec.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 /// One issue per path in [paths] that is neither [disputed]'s file nor the

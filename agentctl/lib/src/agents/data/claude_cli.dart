@@ -6,12 +6,12 @@ import 'package:fpdart/fpdart.dart';
 
 import '../../core/failure.dart';
 import '../../core/failure_bridge.dart';
-import '../../orchestrator/supervisor.dart';
 import '../../workspace/domain/clock.dart';
 import '../../workspace/domain/file_store.dart';
 import '../../workspace/domain/process_control.dart';
+import '../../workspace/domain/supervisor.dart';
 import '../domain/agent_runner.dart';
-import 'stream_parser.dart';
+import '../domain/stream_parser.dart';
 
 /// Runs `claude -p` in the worktree, streaming a one-line summary of each tool
 /// call to [log] and the raw transcript to [transcriptPath].

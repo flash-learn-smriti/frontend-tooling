@@ -1,6 +1,6 @@
-import 'package:agentctl/src/config.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/result.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 

@@ -1,8 +1,11 @@
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/roles.dart' show role;
 import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
@@ -10,14 +13,11 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
-import 'package:agentctl/src/orchestrator/gate_runner.dart' show GateOutcome;
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/repo.dart' show CommitScope;
-import 'package:agentctl/src/orchestrator/roles.dart' show role;
+import 'package:agentctl/src/gates/domain/gates.dart' show GateOutcome;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
 /// The polish phase: format, fix, and a lint-fixer when lints remain.
@@ -57,7 +57,11 @@ class PolishPhase with RunAccess implements Phase {
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
     final key = '${s.id}/polish';
-    final record = InProgress.load(paths.inProgress, files: ws.files);
+    final record = InProgress.load(
+      paths.inProgress,
+      files: ws.files,
+      clock: support.clock,
+    );
     final verify = GateCall.polish(topic, s.id, verify: true).toArgs();
     // Re-snapshot the tests only if the lint-fixer hasn't started editing.
     // Polish verifies in the same invocation when it leaves nothing to fix;

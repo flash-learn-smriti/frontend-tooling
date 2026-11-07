@@ -3,9 +3,9 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/orchestrator/github.dart';
-import 'package:agentctl/src/orchestrator/repo.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:injectable/injectable.dart';
 
 /// The GitHub issues opened when the arbiter rules the spec wrong or amends
@@ -25,7 +25,7 @@ class SpecIssues with RunAccess {
   @override
   final RunStateStore store;
   final Repo repo;
-  final GitHub github;
+  final GitHubRepositoryInterface github;
   final GitHubReporter reporter;
 
   Future<void> openSpecDefect(

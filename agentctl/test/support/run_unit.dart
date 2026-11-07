@@ -2,17 +2,17 @@ import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
-import 'package:agentctl/src/orchestrator/board.dart';
-import 'package:agentctl/src/orchestrator/gate_override.dart';
-import 'package:agentctl/src/orchestrator/ledger.dart';
-import 'package:agentctl/src/orchestrator/paths.dart';
-import 'package:agentctl/src/orchestrator/status.dart';
-import 'package:agentctl/src/orchestrator/supervisor.dart' show Supervisor;
-import 'package:agentctl/src/orchestrator/trailers.dart';
-import 'package:agentctl/src/orchestrator/trusted_root.dart';
-import 'package:agentctl/src/spec.dart';
-import 'package:agentctl/src/workspace.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart' show Supervisor;
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 import '../_fixture.dart';
 import 'fake_clock.dart';
@@ -30,7 +30,7 @@ class RunUnit {
     bool retry = false,
     GateOverride? gateOverride,
     TrustedRoot? root,
-    Board? board,
+    BoardRepositoryInterface? board,
     Supervisor? supervisor,
   }) : plan = plan ?? _defaultPlan() {
     ws = Workspace('/w', shell, files: files);
