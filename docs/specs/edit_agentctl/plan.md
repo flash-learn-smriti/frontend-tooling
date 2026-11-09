@@ -2,7 +2,7 @@
 tags:
   - spec
 topic: edit_agentctl
-format: 2
+format: 4
 ---
 # Edit agentctl — plan
 
@@ -21,40 +21,38 @@ Adds [[specs/edit_agentctl/notes/self_hosting|self hosting]], the
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Execution | One human chain (`runner: human` on every step), done interactively; steps sized like agent steps (≤ 3 lib files, ≤ 6 cases) though plan-check does not enforce size on human steps. |
-| D2 | Flag | `self_hosting: true` in the committed requirements.md frontmatter; absent or `false` is off. `just feature-start TOPIC= ISSUE= SELF_HOSTING=1` (`feature-start --self-hosting`) writes it; the template gets no key (A3). |
-| D3 | Trust scope | Under the flag everything a run executes or reads from `tool/agentctl` comes from the merge-base of `HEAD` with `origin/dev`: the orchestrator process, the gate binary, `run.sh`, the hooks, prompts, templates and `config.yaml` (A4–A7). |
-| D4 | Without the flag | Today's sources stay: `HEAD` for the snapshot, the working tree for compile, prompts, templates and config. A feature's human-chain changes to agentctl keep reaching its own agent chains (A28). |
-| D5 | Launcher | `tool/agentctl_trusted.sh <topic> <args…>` (protected, outside `tool/agentctl`; `<topic>` is consumed, the rest passed on). Reads the flag from `git show HEAD:docs/specs/<topic>/requirements.md` with exactly `frontmatterFlag`'s rule; off → `exec dart run tool/agentctl/bin/agentctl.dart "$@"`. On: `git fetch origin dev` (failure → exit 3), merge-base, `git worktree prune`, a detached worktree at `<state>/agentctl/<topic>/trusted` (`checkout --force --detach` + `git clean -fd` to move it), `flutter pub get --enforce-lockfile`, `dart compile exe` into `<state>/agentctl/<topic>/trusted-bin/agentctl` unless its `.sha` matches, exec with `AGENT_TRUSTED_ROOT`. `feature-finish` removes the root with `git worktree remove --force` (A7). *(planner: name, layout, hardening)* |
-| D6 | Restart | Under the flag the exit-75 restart compares the merge-base's `tool/agentctl` tree before and after preflight, not `HEAD`'s (A9). *(planner)* |
-| D7 | Recipes | Every `justfile` recipe that takes `TOPIC` (chain, feature-run, restack, gh-sync, publish-plan, progress, status, rollback, …) calls agentctl through the launcher, re-runs on 75 and 3 included. `just plan-check` and `just agentctl-test` keep running the worktree's code on purpose. |
-| D8 | Write paths | Under the flag, for `tool/agentctl` only: agent settings `denyWrite` and Edit/Write denies list every `tool/` entry but `agentctl`; `pre_edit.sh` allows it; `run.sh` binds it read-write; `Repo.protectedChanges` and the startup check exclude it; `StepContext.agentChanges` keeps it (tracked and untracked); `inAnyPackage` includes it (A8, A10–A13). Hooks and `run.sh` in the worktree become data: they execute from the snapshot. *(planner)* |
-| D9 | `files:` in agentctl | A `tool/agentctl` step's `files:` may name any hand-written non-test file under it (lib, bin, prompts, templates, hooks, sandbox, `config.yaml`, `build.yaml`); check fails an unlisted one. Generated files and `pubspec.yaml` need no listing (A14). *(planner)* |
-| D10 | plan-check | An agent step on `tool/agentctl` needs the flag (A1, A2). Its `verify:` must name test files: `dart test` without a `_test.dart` argument and `just agentctl-test` are whole-suite commands and rejected (A22). |
-| D11 | Codegen | Under the flag, when `tool/agentctl/pubspec.yaml` lists `build_runner` and this phase's pending changes touch `tool/agentctl`, the orchestrator runs `dart run build_runner build -d` there through the tooling snapshot's `run.sh` (gate sandbox, offline; `agentctl deps` already resolved outside) before the phase commit (A16, A17). A non-zero exit is logged and the next gate judges the tree *(planner)*. Changed after the plan-critic showed unsandboxed codegen runs agent-controlled code (package config, cached build script, build hooks). |
-| D12 | Test runner | `flutter_tests.dart` picks `dart test` for a package whose pubspec has no `sdk: flutter` dependency, `flutter test` otherwise; same JSON reporter and `--timeout` (A18). *(planner: by SDK, not by path)* |
-| D13 | Per-step tests | For a `dart test` package, polish `--verify`, check's fallback and the quick gate run the named plus touched test files (A19, A20); Flutter packages unchanged. `dart test` has no `--no-pub`: a resolution failure inside the sandbox is an infra failure. |
-| D14 | Chain gate | When the chain changed `tool/agentctl`: `dart analyze --fatal-infos` and the full `dart test` there once (about 9 min; within the workspace gate's budget). Under the flag a failure gets the per-package fixer; without it (a human's change) the failure halts. Diff coverage stays `packages/` and `apps/` (A21). |
-| D15 | Boundaries | Polish skips `check_import_boundaries.sh` for a directory outside `packages/` and `apps/` until `agentctl_foundation` extends the script. *(planner)* |
-| D16 | Refactor scope | `tdd: refactor` is allowed in any package, flag or not (the app will use it). |
-| D17 | Refactor plan rules | No `tests:`, `stubs:`, `goldens:` or `passes_at_red:`; 1–3 `files:`; the usual size rules (A23). |
-| D18 | Refactor run | No red. The implementer may edit, move and split tests: the run sets `AGENT_TDD` for every launch and `pre_edit.sh` lets the implementer edit tests when it is `refactor`; the green gate skips its test-edit check; check skips the red-snapshot drift (A24). *(planner: env var)* |
-| D19 | Case identity | The multiset of non-`group` declaration names over the package's test files at `StepContext.base()`, file and group ignored. A name whose count drops is lost → `lost_cases`; a drop in the package's total `assertionCount` → `weakened_tests`; both human-only → halt (A25, A26, A29). *(planner: multiset, groups ignored, assertion total)* |
-| D20 | Refactor tests run | Modified test files plus test files importing a modified or deleted lib file, following `export` directives inside `lib/` (A27). *(planner: export-following)* |
-| D21 | Failing case | A selected case that fails is `failing_cases`: check fails and the fixer runs; only a lost name halts (A27). *(planner)* |
-| D22 | Coverage | The ≥ 90 % rule does not apply to this human chain; every new branch has a named case. |
-| D23 | Property tests | None: agentctl has no `fuzz_support` / `kiri_check`; pure functions get example cases. *(planner)* |
-| D24 | Docs | Minimal: `planning.md` (tdd modes, a Self hosting section, the agentctl `verify:` form), `workflow_enforcement.md` (trust rule), the `/plan-feature` skill and the `plan-critic` agent. |
-| D25 | Version | `tool/agentctl` 0.27.0 → 0.28.0 in 01-01, once for the chain. *(planner)* |
-| D26 | Sandbox proof | 01-10 runs the full agentctl suite inside the gate sandbox with the flag and fixes the test environment it needs (git identity, `HOME`), recording the result in `docs/workflow/workflow_sandbox_findings.md`. *(planner)* |
-| D27 | Analyzer config | `tool/agentctl/analysis_options.yaml` stays protected under the flag: `pre_edit.sh` checks it before the agentctl arm, `protectedChanges` filters `tool/agentctl/**` in Dart except it, `run.sh` ro-binds it inside the read-write `tool/agentctl` (A8). *(planner, plan-critic)* |
-| D28 | Briefs | Under the flag a `read:` entry under `tool/agentctl` is no longer protected, so it is not inlined and the agent reads it itself (A30). *(planner, plan-critic)* |
-| D29 | Flag at run time | Every run reads the flag from `HEAD`'s requirements.md (`selfHostingAtHead`), as the launcher does. `AGENT_TRUSTED_ROOT` set and the flag on must agree, else `GateError`; a root at an older merge-base exits 75 so the launcher moves it (A7). *(planner, plan-critic)* |
-| D30 | Forbid in agentctl | Under the flag `forbid:` and `forbid_global` apply to every added non-test line under `tool/agentctl`, not only `lib/`; the check gate reads `forbid_global` from the trusted `config.yaml` that `snapshotTooling` copies into the read-only bin dir; missing → the gate fails (A31). *(planner, plan-critic)* |
-| D31 | Commit template | Phase commit messages come from the trusted root's `templates/commit.md`, so an agent cannot forge `Agent-Phase: human` (A32). *(plan-critic)* |
-| D32 | Human-chain fixes | A seam found by a later step (01-28) is fixed in a separate `fix(agentctl)` commit carrying the owning step's `Agent-Step`. *(planner)* |
+- [[specs/edit_agentctl/notes/d1_execution|D1 — Execution]]
+- [[specs/edit_agentctl/notes/d2_flag|D2 — Flag]]
+- [[specs/edit_agentctl/notes/d3_trust_scope|D3 — Trust scope]]
+- [[specs/edit_agentctl/notes/d4_without_the_flag|D4 — Without the flag]]
+- [[specs/edit_agentctl/notes/d5_launcher|D5 — Launcher]]
+- [[specs/edit_agentctl/notes/d6_restart|D6 — Restart]]
+- [[specs/edit_agentctl/notes/d7_recipes|D7 — Recipes]]
+- [[specs/edit_agentctl/notes/d8_write_paths|D8 — Write paths]]
+- [[specs/edit_agentctl/notes/d9_files_in_agentctl|D9 — files: in agentctl]]
+- [[specs/edit_agentctl/notes/d10_plan_check|D10 — plan-check]]
+- [[specs/edit_agentctl/notes/d11_codegen|D11 — Codegen]]
+- [[specs/edit_agentctl/notes/d12_test_runner|D12 — Test runner]]
+- [[specs/edit_agentctl/notes/d13_per_step_tests|D13 — Per-step tests]]
+- [[specs/edit_agentctl/notes/d14_chain_gate|D14 — Chain gate]]
+- [[specs/edit_agentctl/notes/d15_boundaries|D15 — Boundaries]]
+- [[specs/edit_agentctl/notes/d16_refactor_scope|D16 — Refactor scope]]
+- [[specs/edit_agentctl/notes/d17_refactor_plan_rules|D17 — Refactor plan rules]]
+- [[specs/edit_agentctl/notes/d18_refactor_run|D18 — Refactor run]]
+- [[specs/edit_agentctl/notes/d19_case_identity|D19 — Case identity]]
+- [[specs/edit_agentctl/notes/d20_refactor_tests_run|D20 — Refactor tests run]]
+- [[specs/edit_agentctl/notes/d21_failing_case|D21 — Failing case]]
+- [[specs/edit_agentctl/notes/d22_coverage|D22 — Coverage]]
+- [[specs/edit_agentctl/notes/d23_property_tests|D23 — Property tests]]
+- [[specs/edit_agentctl/notes/d24_docs|D24 — Docs]]
+- [[specs/edit_agentctl/notes/d25_version|D25 — Version]]
+- [[specs/edit_agentctl/notes/d26_sandbox_proof|D26 — Sandbox proof]]
+- [[specs/edit_agentctl/notes/d27_analyzer_config|D27 — Analyzer config]]
+- [[specs/edit_agentctl/notes/d28_briefs|D28 — Briefs]]
+- [[specs/edit_agentctl/notes/d29_flag_at_run_time|D29 — Flag at run time]]
+- [[specs/edit_agentctl/notes/d30_forbid_in_agentctl|D30 — Forbid in agentctl]]
+- [[specs/edit_agentctl/notes/d31_commit_template|D31 — Commit template]]
+- [[specs/edit_agentctl/notes/d32_human_chain_fixes|D32 — Human-chain fixes]]
 
 ## Facts found while planning
 

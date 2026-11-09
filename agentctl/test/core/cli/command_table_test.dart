@@ -47,6 +47,7 @@ final _rows = <String, _Row>{
   'publish-milestone': _none,
   'env-check': _none,
   'dev-env': _none,
+  'migrate-notes': _row(flags: {'force'}),
 };
 
 void main() {
@@ -83,9 +84,13 @@ void main() {
     }
   }
 
-  test('the container registers exactly the 33 commands of the CLI (A2)', () {
+  test('the container registers exactly the 34 commands of the CLI', () {
     expect(commands.keys.toSet(), _rows.keys.toSet());
-    expect(commands, hasLength(33));
+    expect(commands, hasLength(34));
+  });
+
+  test('migrate-notes is registered and declares only --force (A8)', () {
+    expectOptions(['migrate-notes']);
   });
 
   test("the step gates declare today's flags and options (A5)", () {

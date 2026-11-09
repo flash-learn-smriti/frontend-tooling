@@ -2,6 +2,7 @@
 tags:
   - spec
 topic: orchestrator_v3
+format: 4
 ---
 # Orchestrator v3 — plan
 
@@ -17,40 +18,38 @@ Four workflow upgrades: [[specs/orchestrator_v3/notes/linked_notes|linked notes]
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Execution | Hybrid: chains 01–04 are [[specs/orchestrator_v3/notes/human_chain\|human chains]] (`runner: human`) done by you in interactive sessions; chains 05–06 run through `agentctl`. Agents never get write access to `tool/`, `.claude/`, `docs/`, `justfile`. |
-| D2 | `runner: human` | New optional step key, values `agent` (default) \| `human`. plan-check rejects any other value and a chain that mixes runners (A8); `run-chain` refuses a human chain before touching git or GitHub (A7); `feature-run` stops at an unfinished human chain. |
-| D3 | Spec notes | `docs/specs/<topic>/notes/<snake>.md` with `tags: [spec-note]`, `topic`, `kind`; linked path-qualified on first mention per file. Notes replace per-entity bullets in **Facts found while planning**. See [[specs/orchestrator_v3/notes/linked_notes\|linked notes]]. |
-| D4 | Repeated-identifier rule | plan-check error: a backticked PascalCase identifier (≥ 2 humps, exact backtick content) in the bodies of ≥ 3 of requirements.md, plan.md and step files needs `notes/<snake_case>.md` and ≥ 1 link to it from those files. Frontmatter and notes don't count; a spec without a `notes/` folder is exempt, so `improve_identification` stays valid (A1–A3). *(planner: the ≥ 2-humps filter and snake mapping)* |
-| D5 | Briefs inline notes | `stepContext` adds a `Linked notes` section: each distinct `[[specs/<topic>/notes/…]]` target in the step file, body without frontmatter, first-appearance order, depth 1; other links not inlined (A4, A5). |
-| D6 | Acceptance lines | Briefs and the chain issue take an example's continuation lines up to the next list item, heading or blank line (A6). One shared function serves `briefs.dart` and `feature.dart`'s `_acceptanceFor`. |
-| D7 | Planner updates | `/plan-feature`, `plan-critic`, [[planning]] and [[documentation]] adopt linked notes; `plan-critic` also checks for missing or unlinked notes and missing property cases; `docs/bases/notes.base` lists spec notes. |
-| D8 | Stacking | Chain NN+1 needs chain NN's PR ready (open, not draft) or merged; branches from and targets `feat-<t>--NN` while NN is unmerged (A9, A10). See [[specs/orchestrator_v3/notes/stacking\|stacking]]. |
-| D9 | Merge commits | Chain PRs merge with a merge commit, bottom-up. Restack merges and fast-forward pushes only; the preflight rebase and its force push are removed. Squash, closed-unmerged and out-of-order merges halt (A11–A13, A17). The feature PR into `dev` may still squash. |
-| D10 | Restack triggers | Every chain preflight, and `just restack TOPIC=`. Hand fixes on a lower chain are merged upward at the next chain boundary; a chain that has already started gets no merge into its own branch until it's done (a mid-step merge would pollute the step's diff), only its PR retarget; a conflict aborts, pushes nothing, halts (A14). Preflight accepts any clean `feat-<t>--NN` branch as its starting point. *(planner: mid-run deferral)* |
-| D11 | `feature-run` | `just feature-run TOPIC=` runs, in order, every chain whose PR is not ready or merged, stopping at the first non-zero exit; `just feature-run` re-runs it while it exits 75 (agentctl changed), at most 10 times (A15, A16). *(planner: restart handling)* |
-| D12 | Review comments | Agents never act on PR review comments; you fix by hand with `Agent-Phase: human`. |
-| D13 | Chain sub-issue order | `publish-plan` marks each chain sub-issue blocked by the previous one; idempotent; never read back (A41). |
-| D14 | Board | The existing **Smriti** user project (#8). Items are feature issues. Status options Backlog, Draft, Ready, In progress, In review, Done; you add `Draft` by hand once; every board-writing command checks the options before its first write (A23). See [[specs/orchestrator_v3/notes/board\|board]]. |
-| D15 | Config | `tool/agentctl/config.yaml` holds the board (owner, number, field and status names) and `steps_per_day: 10`. No file → no board writes. See [[specs/orchestrator_v3/notes/agentctl_config\|config]]. *(planner: file location and shape)* |
-| D16 | Transitions | Backlog (new item from `publish-milestone`) → Draft (`feature-start`) → Ready (`publish-plan`) → In progress (chain preflight) → In review (wrap-up when every chain is ready or merged) → Done (`feature-finish`). A halt changes nothing (A25–A30). |
-| D17 | Milestone planner | New interactive skill `/plan-milestone <slug>` (Opus) writes `docs/milestones/<slug>.md` in the main checkout on `dev`; `just publish-milestone SLUG=` commits it straight to `dev`, pushes, then creates or updates the GitHub milestone, feature issues, dependencies and board fields (A18–A22, A50). See [[specs/orchestrator_v3/notes/milestone_note\|milestone note]]. |
-| D18 | Publish idempotence | Milestone matched by title; a feature by its `issue:` or by exact issue title within the milestone. Never deletes or closes; a feature dropped from the note is reported (A19, A20). Items already on the board keep their Status. |
-| D19 | Feature dependencies | `depends_on` → GitHub native "blocked by" links. `feature-start` refuses while a blocker is open; `FORCE=1` proceeds and records it in the metadata table; cycles fail before any GitHub call; cross-milestone blockers allowed as `'#<n>'` (A21, A22, A24). |
-| D20 | Milestone propagation | `feature-start` reads the issue's milestone and brief (Overview, `**Milestone**` row); `publish-plan` sets the milestone on the feature PR and chain sub-issues; preflight on each chain PR (A25–A28). |
-| D21 | Estimates | Priority P0–P2 and a step range per feature; Size and days from the upper bound and `steps_per_day`; sequential calendar-day schedule from `start:`; milestone due = latest target (A42, A43). See [[specs/orchestrator_v3/notes/estimates\|estimates]]. |
-| D22 | Re-estimate and actuals | `publish-plan` writes `planned_steps` (agent steps only — human chains have no measured actuals) / `planned_days` and the board Estimate; the In-review wrap-up writes `actual_days` / `steps_per_day_actual` and comments the drift on the feature issue (A44, A45). *(planner: start = earliest `Agent-Phase: start` commit; Target date recompute)* |
-| D23 | Estimate tracking | Numbers live in each requirements.md's frontmatter (no shared log to conflict); `docs/bases/estimates.base` shows them; `agentctl estimates` recommends the median once ≥ 3 features are finished (A46). |
-| D24 | Chain dependencies | No `depends_on` between chains: chain order already is the dependency, enforced by preflight. |
-| D25 | `tdd: characterize` | New mode for tests that pin existing behaviour: red needs every case to pass, no stubs, no `lib/` change (the step's `pubspec.yaml` bullets are applied in red); no green; the test-writer gets no red self-check and a failing case halts with its output even when it reports done (A47–A49). The check gate learns to see `fuzzProperty` cases. See [[specs/orchestrator_v3/notes/characterize\|characterize]]. |
-| D26 | Fuzz library | `kiri_check` 1.3.x behind `packages/fuzz_support`: `fuzzProperty` with fixed `fuzzSeed = 20260930`, `fuzzRuns = 100`, `shrink: false` for async bodies; `fuzzText()` generates BMP text without lone surrogates; database properties use `runs: 50`. Depends only on `flutter_test` + `kiri_check`, so `core` can use it (A31). *(planner: seed value, DB run count, and **no** re-export from `test_support` — kiri_check's top-level names would clash)* |
-| D27 | Learning-steps codec | `parseSteps` / `formatSteps` move to `packages/feature_deck/lib/src/domain/codecs/learning_steps_codec.dart`; `_formatStep` writes exact decimal seconds by integer arithmetic (`500 ms` → `0.5s`, `1234 ms` → `1.234s`) (A32). |
-| D28 | Fuzz targets | A32–A40 as in the requirements; A39 reworded: a DAO `Left(StorageException)` of any cause maps to `Left(Failure)`, never a throw. |
-| D29 | `comparisonKey` fix | `comparisonKey('a. .')` is `'a.'` but `comparisonKey('a.')` is `'a'` — not idempotent. The trailing pattern becomes `[.,;:!?।\s]+$` so trailing punctuation and spaces strip together (A36, A51). *(planner — found while planning; audit)* |
-| D30 | Where tests go | agentctl tests in `tool/agentctl/test/`; human chains end each goal with `just agentctl-test`, `just docs-check`, `just plan-check TOPIC=orchestrator_v3`. |
-| D31 | Staging | Chains 05–06 waited in `staged/` until step 01-08 moved them into `chains/`; `publish-plan` is re-run after chain 01 merges. *(planner)* |
-| D32 | Versions | `tool/agentctl` `version:` bumps once per human chain (first step); each package once per chain, in that chain's first step touching it. |
+- [[specs/orchestrator_v3/notes/d1_execution|D1 — Execution]]
+- [[specs/orchestrator_v3/notes/d2_runner_human|D2 — runner: human]]
+- [[specs/orchestrator_v3/notes/d3_spec_notes|D3 — Spec notes]]
+- [[specs/orchestrator_v3/notes/d4_repeated_identifier_rule|D4 — Repeated-identifier rule]]
+- [[specs/orchestrator_v3/notes/d5_briefs_inline_notes|D5 — Briefs inline notes]]
+- [[specs/orchestrator_v3/notes/d6_acceptance_lines|D6 — Acceptance lines]]
+- [[specs/orchestrator_v3/notes/d7_planner_updates|D7 — Planner updates]]
+- [[specs/orchestrator_v3/notes/d8_stacking|D8 — Stacking]]
+- [[specs/orchestrator_v3/notes/d9_merge_commits|D9 — Merge commits]]
+- [[specs/orchestrator_v3/notes/d10_restack_triggers|D10 — Restack triggers]]
+- [[specs/orchestrator_v3/notes/d11_feature_run|D11 — feature-run]]
+- [[specs/orchestrator_v3/notes/d12_review_comments|D12 — Review comments]]
+- [[specs/orchestrator_v3/notes/d13_chain_sub_issue_order|D13 — Chain sub-issue order]]
+- [[specs/orchestrator_v3/notes/d14_board|D14 — Board]]
+- [[specs/orchestrator_v3/notes/d15_config|D15 — Config]]
+- [[specs/orchestrator_v3/notes/d16_transitions|D16 — Transitions]]
+- [[specs/orchestrator_v3/notes/d17_milestone_planner|D17 — Milestone planner]]
+- [[specs/orchestrator_v3/notes/d18_publish_idempotence|D18 — Publish idempotence]]
+- [[specs/orchestrator_v3/notes/d19_feature_dependencies|D19 — Feature dependencies]]
+- [[specs/orchestrator_v3/notes/d20_milestone_propagation|D20 — Milestone propagation]]
+- [[specs/orchestrator_v3/notes/d21_estimates|D21 — Estimates]]
+- [[specs/orchestrator_v3/notes/d22_re_estimate_and_actuals|D22 — Re-estimate and actuals]]
+- [[specs/orchestrator_v3/notes/d23_estimate_tracking|D23 — Estimate tracking]]
+- [[specs/orchestrator_v3/notes/d24_chain_dependencies|D24 — Chain dependencies]]
+- [[specs/orchestrator_v3/notes/d25_tdd_characterize|D25 — tdd: characterize]]
+- [[specs/orchestrator_v3/notes/d26_fuzz_library|D26 — Fuzz library]]
+- [[specs/orchestrator_v3/notes/d27_learning_steps_codec|D27 — Learning-steps codec]]
+- [[specs/orchestrator_v3/notes/d28_fuzz_targets|D28 — Fuzz targets]]
+- [[specs/orchestrator_v3/notes/d29_comparisonkey_fix|D29 — comparisonKey fix]]
+- [[specs/orchestrator_v3/notes/d30_where_tests_go|D30 — Where tests go]]
+- [[specs/orchestrator_v3/notes/d31_staging|D31 — Staging]]
+- [[specs/orchestrator_v3/notes/d32_versions|D32 — Versions]]
 
 ## Facts found while planning
 

@@ -110,18 +110,18 @@ filesystem and the ledger, state and config DTOs moved to a follow-up feature (D
 
 ## Acceptance examples
 
-- **A1** — Given `gh` exits 1 with `HTTP 502` on `pr list`, when `GitHubRepository.findPr` runs without a retry, then it returns `Left(Failure.gate('gh pr list --head … failed: …', transient: true))`, and `orThrow()` on it throws a `GateError` with exactly that message and `transient: true` — today's text and flag.
-- **A2** — Given an operation whose `Left` stays transient past the retry budget, when `InfraRetry.runEither` gives up, then it returns `Left(Failure.infra(what, last))`, and `orThrow()` throws an `InfraFailure` whose `what` and `lastError` are today's, so its message reads `<what>: still failing after retries: <last>`.
-- **A3** — Given the JSON `gh pr list --json` prints, when it is parsed into a `PullRequestDto` and mapped, then the `PullRequest` has the number, url, state, draft flag, base (`baseRefName`), head (`headRefName`), head sha (`headRefOid`), body and linked issues (`closingIssuesReferences`) today's mapper gives; a REST issue's lower-case `state` is upper-cased, as `_issue` does today.
-- **A4** — Given a repository with a modified, an added, a deleted, a renamed and an untracked file, when `GitRepository.dirty()` and `changesSince('HEAD')` run, then they return the same paths and `Change` values `Git.dirty()` and `Git.changesSince` return today; a failing git command returns `Left(Failure.gate('git <args> failed: <stderr>'))`.
-- **A5** — Given a claude stream with an `init` line (one `mcp__` tool), two `assistant` lines of one message id and one of another, a rejected `rate_limit_event`, a `result` line and a garbage line, when `StreamParser` reads it, then calls, usage, first and peak context, tools, leaked tools, `rejectedUntil` and the `AgentOutcome` equal today's; the garbage line is skipped.
-- **A6** — Given the claude process cannot be started (`Process.start` throws, e.g. its worktree directory is missing), when `ClaudeCli.run` launches, then it returns `Left(Failure.process(<executable>, 127, <error>))` instead of throwing, and the chain run halts at that unit with that message (D20).
-- **A7** — Given `configureDependencies(GetIt.asNewInstance())` and a run scope pushed with a `Workspace`, an `InfraRetry`, `StatePaths` and a `Ledger`, when the interfaces are resolved, then each is its `data/` implementation, and the `Ledger` is the one instance the scope holds; popping the scope removes them.
-- **A8** — Given a `lib/` file outside `lib/src/core/di/` and `lib/src/*/data/` that calls `Repo(`, `Git(`, `GhCli(`, `GhBoard(`, `ClaudeCli(`, `IoShell(`, `GitRepository(`, `GitHubRepository(`, `BoardRepository(` or `RunShLauncher(`, when the structure test runs, then it reports `<path>:<line>: constructs <Type>`; generated files, the entry points `lib/agentctl.dart` and `lib/src/orchestrator/entry.dart` (D16), a class's own constructor declaration and test files are exempt.
-- **A9** — Given `SystemClock`, when `now()` is read and `sleep(d)` awaited, then `now()` lies between two `DateTime.now()` reads around it and `sleep` waits at least `d`; `FakeClock` advances `now()` by every `sleep` and records the durations.
-- **A10** — Given a process group started with `setsid`, when `ProcessControl.killGroup(pid)` runs, then no member is left and `isAlive(pid)` is false; `isAlive` of this process is true; `userId()` equals `id -u`.
-- **A11** — Given `SandboxLauncher.run(['flutter', '--version'], …)`, when it runs, then it calls `bash <run.sh> flutter --version` with the given cwd, env and timeout and returns the process result as today's call sites read it (exit code as data, 124 on timeout).
-- **A12** — Every test case name in `tool/agentctl/test` at the feature's start exists and passes at its end, with the package's total assertion count not lower (the `tdd: refactor` gate); `structure_test.dart` passes with `claude.dart`, `repo.dart` and `github.dart` off the allowlist.
+- [[specs/agentctl_repo/notes/a1_given_gh_exits_1_with_http|A1 — Given gh exits 1 with HTTP]]
+- [[specs/agentctl_repo/notes/a2_given_an_operation_whose_left_stays|A2 — Given an operation whose Left stays]]
+- [[specs/agentctl_repo/notes/a3_given_the_json_gh_pr_list|A3 — Given the JSON gh pr list]]
+- [[specs/agentctl_repo/notes/a4_given_a_repository_with_a_modified|A4 — Given a repository with a modified]]
+- [[specs/agentctl_repo/notes/a5_given_a_claude_stream_with_an|A5 — Given a claude stream with an]]
+- [[specs/agentctl_repo/notes/a6_given_the_claude_process_cannot_be|A6 — Given the claude process cannot be]]
+- [[specs/agentctl_repo/notes/a7_given_configuredependencies_getit_asnewinstance_and_a|A7 — Given configureDependencies(GetIt.asNewInstance()) and a run scope]]
+- [[specs/agentctl_repo/notes/a8_given_a_lib_file_outside_lib|A8 — Given a lib/ file outside lib/src/core/di/]]
+- [[specs/agentctl_repo/notes/a9_given_systemclock|A9 — Given SystemClock]]
+- [[specs/agentctl_repo/notes/a10_given_a_process_group_started_with|A10 — Given a process group started with]]
+- [[specs/agentctl_repo/notes/a11_given_sandboxlauncher_run_flutter|A11 — Given SandboxLauncher.run('flutter']]
+- [[specs/agentctl_repo/notes/a12_every_test_case_name_in_tool|A12 — Every test case name in tool/agentctl/test]]
 
 ## States
 
@@ -181,4 +181,4 @@ None open; see the Decisions table in `plan.md`.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

@@ -94,61 +94,22 @@ every file agentctl writes is byte for byte the same. Leaves out `ReviewState` a
 <!-- Given/When/Then for the behaviours you care most about. The planner derives the rest with
      you, and every step's tests trace back to one of these. Number them A1, A2, ... -->
 
-- **A1** — Given a temp directory, when `IoFileStore.write(path, text)` then `read(path)`,
-  then `Right(text)`, parents were created, and `read` of a missing path is
-  `Left(Failure.fileSystem(path, reason))` with the OS message as `reason` — nothing throws.
-- **A2** — Given an existing file, when `writeAtomic(path, text)`, then the content is
-  replaced, no `<path>.tmp` remains, and a stray `<path>.tmp` left by a kill never changes
-  what `read(path)` returns.
-- **A3** — Given a missing file, when `append(path, line)` twice, then the file holds
-  `line\nline\n`; `delete` of a missing path is `Right(unit)`; `delete(dir, recursive: true)`
-  removes a tree; `createDir` creates every missing parent.
-- **A4** — Given a tree with a file, a directory and a symlink, then `type` answers
-  `file`/`directory`/`notFound`, and `link` only with `followLinks: false`; `list(dir)`
-  returns its entries with their types sorted by path, `recursive: true` descends;
-  `list` of a missing directory is a `Left`; `stat` gives type, mtime and size and
-  `setModified` changes the mtime.
-- **A5** — Given an `openAppend` sink, when `writeln` is called per stdout line and once
-  with `# stderr: …`, then after `close` the file equals today's transcript (append mode:
-  earlier content kept, parent created).
-- **A6** — Given every ledger row kind as the orchestrator writes it today, when
-  `jsonEncode(row.toJson())`, then the string equals the literal the current map literal
-  produces (`ts` first when written by the `Ledger`, conditional keys only when present,
-  `cost_usd` `0` on a reconciled agent row); `InProgress`, `HaltRecord` and `LockRecord`
-  JSON likewise.
-- **A7** — Given the real `lib/` tree, when the structure test runs, then no hand-written
-  file outside `lib/src/workspace/data/` (and the rule file) matches `File(`, `Directory(`, `Link(`, `File.`, `Directory.`,
-  `FileSystemEntity`, `RandomAccessFile`, `IOSink`, `FileMode`, `FileLock` or
-  `DateTime.now(`.
-- **A8** — Given a `FakeClock`, when the ledger appends, a lock is taken, a damaged state
-  file is quarantined, the status heartbeat refreshes `current.json`, `newSpec`/`progress`
-  stamp a date, `tracking`/`publish-plan` pick today, and `deps` marks a resolve, then every
-  timestamp is the fake's and none is `DateTime.now()`.
-- **A9** — Given another process holding `run.lock`, when `IoLockStore.acquire`, then
-  `Left(Failure.gate('another chain run holds <path> (pid <n>)'))`; when free, the file holds
-  `{"pid":<pid>,"started":"<UTC ISO>"}` with no newline and the lock is held until `release`.
-- **A10** — Given a ledger written by today's orchestrator (every kind, an unknown kind, a
-  half line), when `rows()`, then each row parses to the case it was written as, the unknown
-  kind survives as `LedgerRow.unknown`, the half line is skipped and counted, and
-  `run_notes_test`'s expected notes and costs are unchanged.
-- **A11** — Given `tool/agentctl/config.yaml` as committed, when the config repository
-  loads it, then the values equal today's; given each malformed shape `config_test.dart`
-  covers, then the `Failure.parse` message folded by `orThrow` equals today's `GateError`
-  text word for word; given no file, then the board is null and the rest are defaults.
-- **A12** — Given the structure test, then `config.dart` is not on the line-cap allowlist
-  and no allowlist entry is stale.
-- **A13** — Given an fs failure a caller catches today (`FileSystemException` in the crash
-  log, the SDK writability probe, the secret scan read; `PathNotFoundException` in the config
-  reader), then the caller folds the `Left` and surfaces the same outcome as today — the
-  secret-scan text with the OS message (`Permission denied`) where Dart's generic
-  `Cannot open file` was.
-- **A14** — Given `MemoryFileStore`, when the contract cases of A1–A4 run against it, then
-  it answers like `IoFileStore`.
-- **A15** — Given `status.json` after `update(chain, state)` then `update(key, role, model)`,
-  then the keys are in the fixed order `pid, since, chain, key, role, model, state,
-  last_event` with `until` only while sleeping, and `agentctl status` renders as today.
-- **A16** — Given the container, then `FileStore` resolves to an `IoFileStore` and
-  `LockStore` to an `IoLockStore`.
+- [[specs/agentctl_filesys/notes/a1_given_a_temp_directory|A1 — Given a temp directory]]
+- [[specs/agentctl_filesys/notes/a2_given_an_existing_file|A2 — Given an existing file]]
+- [[specs/agentctl_filesys/notes/a3_given_a_missing_file|A3 — Given a missing file]]
+- [[specs/agentctl_filesys/notes/a4_given_a_tree_with_a_file|A4 — Given a tree with a file]]
+- [[specs/agentctl_filesys/notes/a5_given_an_openappend_sink|A5 — Given an openAppend sink]]
+- [[specs/agentctl_filesys/notes/a6_given_every_ledger_row_kind_as|A6 — Given every ledger row kind as]]
+- [[specs/agentctl_filesys/notes/a7_given_the_real_lib_tree|A7 — Given the real lib/ tree]]
+- [[specs/agentctl_filesys/notes/a8_given_a_fakeclock|A8 — Given a FakeClock]]
+- [[specs/agentctl_filesys/notes/a9_given_another_process_holding_run_lock|A9 — Given another process holding run.lock]]
+- [[specs/agentctl_filesys/notes/a10_given_a_ledger_written_by_today|A10 — Given a ledger written by today's]]
+- [[specs/agentctl_filesys/notes/a11_given_tool_agentctl_config_yaml_as|A11 — Given tool/agentctl/config.yaml as committed]]
+- [[specs/agentctl_filesys/notes/a12_given_the_structure_test|A12 — Given the structure test]]
+- [[specs/agentctl_filesys/notes/a13_given_an_fs_failure_a_caller|A13 — Given an fs failure a caller]]
+- [[specs/agentctl_filesys/notes/a14_given_memoryfilestore|A14 — Given MemoryFileStore]]
+- [[specs/agentctl_filesys/notes/a15_given_status_json_after_update_chain|A15 — Given status.json after update(chain]]
+- [[specs/agentctl_filesys/notes/a16_given_the_container|A16 — Given the container]]
 
 ## States
 
@@ -201,4 +162,4 @@ None left after planning; see the Decisions table in `plan.md`.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

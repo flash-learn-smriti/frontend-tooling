@@ -49,6 +49,6 @@ Which check failures go to the fixer and which halt for a human is pinned on Che
 From `test/e2e/phases/check_phase_test.dart`:
 
 - "a red check gets the fixer and a check-fix commit" → case 1
-- "a check failure outside the step halts without an agent", "lost_cases halts the run without an agent (A25, A26, A29)", "weakened_tests halts the run without an agent (A25, A26, A29)", "a check that reports pubspec_edits halts the step without a fixer (A9)" → case 2
+- "a check failure outside the step halts without an agent", "lost_cases halts the run without an agent (A25, A26)", "weakened_tests halts the run without an agent (A25, A26)", "a check that reports pubspec_edits halts the step without a fixer (A9)" → case 2
 - "a check that reports only a forbid match still goes to the fixer" → case 3
 - case 4 pins the done commit the end-to-end runs made on every step.

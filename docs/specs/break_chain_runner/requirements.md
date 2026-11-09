@@ -100,30 +100,12 @@ pyramid.
 <!-- Given/When/Then for the behaviours you care most about. The planner derives the rest with
      you, and every step's tests trace back to one of these. Number them A1, A2, ... -->
 
-- **A1** — Given the test case names and the assertion total of `tool/agentctl/test` at a
-  step's base, when the step ends, then every name still exists (file and group ignored) and
-  the assertion total is not lower — the `check` gate of every `tdd: refactor` step.
-- **A2** — Given the finished feature, when `test/structure_test.dart` runs, then
-  `lib/src/orchestrator/run_chain.dart` does not exist, `lineCapAllowlist` has no entry for
-  it, `lib/src/chain/presentation/chain_run.dart` and every other new file are at or under
-  400 lines, and the placement and import rules pass.
-- **A3** — Given the existing tests, unchanged in their assertions, when they run against
-  the split code, then commit subjects and trailers, ledger rows, PR bodies, halt reports,
-  `current.json`, the halt memory and the disputes file are what they are today.
-- **A4** — Given a `review-<stage>.json` as today's code writes it, when it is read into a
-  `ReviewState` and written back, then the JSON string is identical (keys `posted, complete,
-  reviewed, findings`; each finding `id, data, refuted, skeptic, challenged, source,
-  deferred, defer_reason, replied`); a file without `challenged` or `complete` reads them as
-  `true`, without `reviewed` as `[]`, without `source` or `skeptic` as `''`, without
-  `refuted`, `deferred` or `replied` as `false`.
-- **A5** — Given the run scope built with the test fakes, when `getAll<Phase>()` is read and
-  sorted by `order`, then it yields red, green, snap, polish, check with orders 10, 20, 30,
-  40, 50; a `strict` step with goldens runs all five in that order, a `refactor` step skips
-  red, a `characterize` step skips green, a step without goldens skips snap.
-- **A6** — Given a chain halted mid-step by today's code (trailers, `current.json`, the halt
-  memory and a review state on disk), when the split code re-runs it, then it resumes at the
-  same unit with the same session decision as today — pinned by the existing resume, halt
-  memory and review-resume cases.
+- [[specs/break_chain_runner/notes/a1_given_the_test_case_names_and|A1 — Given the test case names and]]
+- [[specs/break_chain_runner/notes/a2_given_the_finished_feature|A2 — Given the finished feature]]
+- [[specs/break_chain_runner/notes/a3_given_the_existing_tests|A3 — Given the existing tests]]
+- [[specs/break_chain_runner/notes/a4_given_a_review_stage_json_as|A4 — Given a review-<stage>.json as today's code]]
+- [[specs/break_chain_runner/notes/a5_given_the_run_scope_built_with|A5 — Given the run scope built with]]
+- [[specs/break_chain_runner/notes/a6_given_a_chain_halted_mid_step|A6 — Given a chain halted mid-step by]]
 
 ## States
 
@@ -175,4 +157,4 @@ None left; settled in the plan's Decisions.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

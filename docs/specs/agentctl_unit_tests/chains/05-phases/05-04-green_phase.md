@@ -55,6 +55,6 @@ From `test/e2e/phases/green_phase_test.dart` unless named:
 - "a test dispute ruled test_wrong commits a red-fix, then green" → case 2 (and smoke `test/e2e/test_dispute_test.dart`)
 - "test disputes a second dispute in a step continues, a third halts", "test disputes disputes_per_step: 1 halts on the second dispute" → case 4
 - "a human fix after a halt re-runs that phase gate first" → case 3 (and 04-03)
-- `test/e2e/phases/red_phase_test.dart` "a characterize step goes from red to polish without launching an implementer (A47)", "a characterize step a resumed characterize step after red does not launch the implementer (A47)" → case 5
+- `test/e2e/phases/red_phase_test.dart` "a characterize step goes from red to polish without launching an implementer", "a characterize step a resumed characterize step after red does not launch the implementer" → case 5
 - `test/e2e/phases/step_pipeline_test.dart` "a refactor step the refactor green brief allows moving and splitting tests and forbids changing assertions (A24)" → case 6
 - case 1 pins the green commit the end-to-end runs made on every step.

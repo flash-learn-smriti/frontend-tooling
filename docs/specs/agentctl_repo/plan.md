@@ -2,7 +2,7 @@
 tags:
   - spec
 topic: agentctl_repo
-format: 2
+format: 4
 ---
 # Agentctl repo — plan
 
@@ -35,38 +35,36 @@ Entities and components: [[specs/agentctl_repo/notes/fake_git_hub|FakeGitHub]], 
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Flag | `self_hosting: true` added to requirements.md by the planner (the feature was started without `SELF_HOSTING=1`); `publish-plan` commits it. (user: no objection) |
-| D2 | Scope split | This feature: git, `gh`, the board, claude, the gate sandbox, process control, the clock, `Either` at their domain interfaces, the container. Out, to a follow-up feature `agentctl_files_and_dtos` (~30 steps): every `File`/`Directory`/`FileSystemEntity` site behind a filesystem interface, and freezed DTOs for ledger rows (a sealed union, one case per kind, all 19, `toJson` in today's key order with `ts` first), state files and `config.yaml` (`config.dart` off the allowlist). (user) |
-| D3 | Areas and names | `workspace`: git, `Shell`, `Clock`, `ProcessControl`; `github`: gh, board, entities, DTOs; `agents`: claude; `gates`: the sandbox launcher. App naming: `XRepositoryInterface` in `domain/repositories/`, `XRepository` in `data/repositories/`. (user: no objection) |
-| D4 | Either | The domain interfaces return `Either<Failure, T>`: git, GitHub, board, `AgentRunner`, `ProcessControl.userId`; every legacy caller folds with `orThrow()`. (user) |
-| D5 | Failure cases | `Failure.gate(text, {isTransient})` and `Failure.infra(what, lastError)` carry today's exact `GateError` and `InfraFailure` texts, so no message changes. *(planner)* |
-| D6 | Bridge | `orThrow()` on `Either` and `Future<Either>`, and `fromThrown`, in `core/failure_bridge.dart`; `InfraRetry.runEither` retries a transient `Left` with today's delays. *(planner)* |
-| D7 | Moves | A moved type stays importable from its old file through an `export`; a temporary default construction is allowed until the step that ends its migration; at most three lib files per step. *(planner)* |
-| D8 | GitHub migration | Call sites are folded first with a transitional passthrough `orThrow` (in `core/failure_bridge.dart`), the logic moves into native adapters, then the interfaces flip. The passthrough lives in `core/failure_bridge.dart` with the real `orThrow`, so a folded file imports one library either way (plan-critic); `GitHub` and `Board` stay as typedefs of the new interfaces (`ponytail:`) until `agentctl_commands` moves their users. Dart's extension resolution was checked while planning. *(planner)* |
-| D9 | Callers | Every caller migrates in this feature, `run_chain.dart` included; the throwing `GitHub` and `Board` interfaces are deleted. (user) |
-| D10 | gh adapters | `GhCli` splits into `GitHubIssues` and `GitHubRepository` (each under 400 lines), `GhBoard` becomes `BoardRepository`; `RedactingGitHub` decorates the new interface; `GhCli`/`GhBoard` survive as constructor shims until 07-08. The adapters take a `Workspace` (not a shell and a path), so the container can build `GitHubRepository`; `BoardRepository` is built by the entry points, since each command loads its own board config. *(planner, plan-critic)* |
-| D11 | Container | Adapters register by annotation; a run scope (`pushRunScope`) holds `Workspace`, `Shell`, a lazily built `InfraRetry`, `StatePaths` and the `Ledger`; `lib/agentctl.dart` `run` and `entry.dart` `_runChain` configure, push, resolve and pop. *(planner)* |
-| D12 | Clock | Our own `Clock` (`now`, `sleep`), no `package:clock`. It replaces time in `ChainRun`, `InfraRetry`, `StatusFile`, `Supervisor`/`IoProcessControl` and `ClaudeCli`; the other `DateTime.now()` calls (ledger, state files, locks, tracking, feature, deps, `agentctl.dart`, `entry.dart`'s status callback) go with the follow-up feature. Timers stay real. Test helpers that took `now`/`sleep` functions build a `FunctionClock` from them (`test/support/`), keeping each test's time semantics. *(planner, plan-critic)* |
-| D13 | Test support | `test/support/`: the stateful fakes move there as `extends Fake implements …` with their recording API, plus `mocks.dart` with one `Mock` per new interface. (user) |
-| D14 | Assertions | No matcher changes, only setup and imports; where the object under test is built inside an `expect(...)` (`board_test`, `estimates_test`, `self_hosting_paths_test`) or a value call needs `.orThrow()`, the receiver may change and the matcher may not; `github_cli_test.dart` and `board_test.dart` drive the new adapters through test-only throwing wrappers. *(planner)* |
-| D15 | Process seams | `Shell` keeps `ProcResult` (a non-zero exit is data) (user); `SandboxLauncher` likewise; `ProcessControl` sits below `Shell` and uses `dart:io` directly. *(planner)* |
-| D16 | Composition points | `lib/agentctl.dart` and `lib/src/orchestrator/entry.dart` may construct; stateless system adapters (`SystemClock`, `IoProcessControl`) may be `const` default parameters of legacy classes until `agentctl_commands`. *(planner)* |
-| D17 | Git reach | `out` and `run` are the raw escape hatch (`ponytail:`); the raw `ws.git` calls in `gate_cache`, `spec`, `trusted_root`, `native_assets`, `deps`, `docs_check`, `entry` and `Workspace.discover` stay, for `agentctl_commands`. *(planner)* |
-| D18 | Verify | A refactor step's `verify:` is `dart analyze --fatal-infos` plus up to five small direct test importers; check runs the rest; `run_chain_test.dart` is never in `verify:`. *(planner)* |
-| D19 | Repo | `Repo` stays a throwing policy class (`commit`, scope, drift, secrets, `protectedChanges`) with `gitRepository` injected; `Halt` is untouched; the `Git` class is deleted in 03-10. *(planner)* |
-| D20 | Launch failure | `ClaudeCli` returns `Left(Failure.process(executable, 127, message))` when `Process.start` throws (a missing worktree directory; a missing executable is not one: `setsid` starts and exits 127, a `crash` outcome as today); the chain run halts that unit with the `GateError` text (exit 1) where it used to report a crash. The one deliberate output change. *(planner)* |
-| D21 | DTOs | gh and claude-stream DTOs only parse; nothing is written back, so key order is moot here. *(planner)* |
-| D22 | Agent entities | `AgentOutcome` becomes freezed; `AgentSpec` keeps its hand-written `copyWith`, `resumed` and `args()`. *(planner)* |
-| D23 | Versions | `tool/agentctl` 0.33.2 → 0.34.0 (01-01), 0.35.0 (02-01), 0.36.0 (03-01), 0.37.0 (04-01), 0.38.0 (05-01), 0.39.0 (06-01), 0.40.0 (07-01): one minor per chain. *(planner)* |
-| D24 | Out of scope | `Platform.environment` (`agentctl_commands`); `ReviewState`, `Finding`, run state (`agentctl_chain_run_split`); `CommandRunner`; docs. *(planner)* |
-| D25 | Property tests | None: `fuzz_support` depends on Flutter; pure functions get example cases (app_style_structure D20). *(planner)* |
-| D26 | Coverage | The chain gate's diff coverage doesn't measure agentctl; ≥ 90 % holds by every new branch having a named case (app_style_structure D21). *(planner)* |
-| D27 | Line cap | A step that may shrink an allowlisted file lists `core/layout/line_cap.dart` and drops the entry when the file ends at ≤ 400 lines: `repo.dart` (02-06), `github.dart` (05-02 or 05-03), `claude.dart` (06-02). 07-11 pins all three off. *(planner)* |
-| D28 | Test layout | New tests mirror `lib/src/` under `test/`. *(planner)* |
-| D29 | Gate time | `step_gate_minutes` raised from 15 to 40 on `dev` (68a1435e, agentctl 0.33.2) before chain 01, and merged into this branch. (user) |
-| D30 | Construction rule | `constructionIssues` reports `Repo(`, `Git(`, `GhCli(`, `GhBoard(`, `ClaudeCli(`, `IoShell(`, `GitRepository(`, `GitHubRepository(`, `BoardRepository(`, `RunShLauncher(` outside `core/di/`, `*/data/`, the two entry points, generated files and a class's own declaration (A8). *(planner)* |
+- [[specs/agentctl_repo/notes/d1_flag|D1 — Flag]]
+- [[specs/agentctl_repo/notes/d2_scope_split|D2 — Scope split]]
+- [[specs/agentctl_repo/notes/d3_areas_and_names|D3 — Areas and names]]
+- [[specs/agentctl_repo/notes/d4_either|D4 — Either]]
+- [[specs/agentctl_repo/notes/d5_failure_cases|D5 — Failure cases]]
+- [[specs/agentctl_repo/notes/d6_bridge|D6 — Bridge]]
+- [[specs/agentctl_repo/notes/d7_moves|D7 — Moves]]
+- [[specs/agentctl_repo/notes/d8_github_migration|D8 — GitHub migration]]
+- [[specs/agentctl_repo/notes/d9_callers|D9 — Callers]]
+- [[specs/agentctl_repo/notes/d10_gh_adapters|D10 — gh adapters]]
+- [[specs/agentctl_repo/notes/d11_container|D11 — Container]]
+- [[specs/agentctl_repo/notes/d12_clock|D12 — Clock]]
+- [[specs/agentctl_repo/notes/d13_test_support|D13 — Test support]]
+- [[specs/agentctl_repo/notes/d14_assertions|D14 — Assertions]]
+- [[specs/agentctl_repo/notes/d15_process_seams|D15 — Process seams]]
+- [[specs/agentctl_repo/notes/d16_composition_points|D16 — Composition points]]
+- [[specs/agentctl_repo/notes/d17_git_reach|D17 — Git reach]]
+- [[specs/agentctl_repo/notes/d18_verify|D18 — Verify]]
+- [[specs/agentctl_repo/notes/d19_repo|D19 — Repo]]
+- [[specs/agentctl_repo/notes/d20_launch_failure|D20 — Launch failure]]
+- [[specs/agentctl_repo/notes/d21_dtos|D21 — DTOs]]
+- [[specs/agentctl_repo/notes/d22_agent_entities|D22 — Agent entities]]
+- [[specs/agentctl_repo/notes/d23_versions|D23 — Versions]]
+- [[specs/agentctl_repo/notes/d24_out_of_scope|D24 — Out of scope]]
+- [[specs/agentctl_repo/notes/d25_property_tests|D25 — Property tests]]
+- [[specs/agentctl_repo/notes/d26_coverage|D26 — Coverage]]
+- [[specs/agentctl_repo/notes/d27_line_cap|D27 — Line cap]]
+- [[specs/agentctl_repo/notes/d28_test_layout|D28 — Test layout]]
+- [[specs/agentctl_repo/notes/d29_gate_time|D29 — Gate time]]
+- [[specs/agentctl_repo/notes/d30_construction_rule|D30 — Construction rule]]
 
 ## Facts found while planning
 

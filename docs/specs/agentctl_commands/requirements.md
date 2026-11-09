@@ -104,53 +104,17 @@ in-process call (D6). Before chain 01, `dev` needs the
 <!-- Given/When/Then for the behaviours you care most about. The planner derives the rest with
      you, and every step's tests trace back to one of these. Number them A1, A2, ... -->
 
-- **A1** — Given the test case names and the assertion total of `tool/agentctl/test` at a
-  step's base, when a `tdd: refactor` step ends, then every name still exists (file and group
-  ignored) and the assertion total is not lower.
-- **A2** — Given agentctl run in a git checkout, when it gets no arguments, then it prints the
-  usage on stdout and exits 2; when it gets `--help`, then the usage names every one of the
-  31 commands and it exits 0.
-- **A3** — Given agentctl run in a git checkout, when it gets `nope`, `plan-check` (no topic),
-  `quick t` (no `--since`), `status nosuch` (no run) or `plan-check nosuch` (no spec), then
-  stdout is one JSON line with exactly the keys `gate`, `ok` (false) and `error`, the error's
-  first line is `unknown command "nope"`, `plan-check: missing <topic>`,
-  `quick: missing --since=<value>`, `no run has written a status yet: <path>` or
-  `no such spec: docs/specs/nosuch`, and it exits 2.
-- **A4** — Given a gate command, when it runs, then stdout is exactly one JSON line whose
-  keys are `gate, ok, summary`, then `report` when one was written, then its data keys in
-  order; it exits 0 when `ok` and 1 otherwise; and it writes
-  `.agent/runs/<topic>/<report name>.json` (that map without `report`, plus `details`, two-space
-  indent) only
-  when `docs/specs/<topic>` exists (`motion-check` in an empty checkout: exit 0, no report;
-  `plan-check demo` with an empty `docs/specs/demo/`: exit 1, report written).
-- **A5** — Given a command, when it gets an unknown flag (`motion-check --bogus`), then it
-  prints the JSON error `motion-check: Could not find an option named "--bogus".` (first
-  line) and exits 2; when it gets `--since HEAD`, then it behaves as with `--since=HEAD`.
-- **A6** — Given a `GateResult('g', ok: true, summary: 's', data: {'b': 1, 'a': 2})`, when
-  `toJson(report: 'r')` runs, then the keys are `gate, ok, summary, report, b, a`; without
-  `report` there is no `report` key; `details` never appears in `toJson`; `writeReport` writes
-  `JsonEncoder.withIndent('  ')` of `{...toJson(report: null), 'details': details}` to
-  `.agent/runs/<topic>/<name>.json` and returns that relative path; polish-verify's
-  `failing_tests` and `dependent_errors` follow `diagnostics, boundary_violations` and
-  `regressions`.
-- **A7** — Given each `GateCall` of the gate call note, when `toArgs()` runs, then it equals
-  today's argv (for example `GateCall.red('t', '01-02', fix: true)` →
-  `['red', 't', '01-02', '--fix']`), and parsing it through the runner selects the command
-  named by its first element with no usage error.
-- **A8** — Given the chain-run tests with `FakeGates`, when a chain runs, then every argv
-  sent to the sandbox is today's (the existing `calls` assertions), and no file in
-  `lib/src/chain/presentation/` writes a gate argv as a list literal.
-- **A9** — Given a container with an `AgentctlCommand` registered, when the runner gets its
-  name, then that command runs and its exit code is returned; nothing but the new file and
-  the generated container config changed.
-- **A10** — Given a `config.yaml` at a path, when `ConfigFiles.at(path)` reads it, then
-  budgets, ladder, board and `forbid_global` equal `ConfigRepository(path)`'s; a missing file
-  gives the same defaults and unparsable YAML the same `Failure`.
-- **A11** — Given the finished feature, when `test/structure_test.dart` runs, then no
-  hand-written `lib/` file is over 400 lines, `lineCapAllowlist` does not exist,
-  `commands/orchestrator_gates.dart`, `commands/plan_check.dart`, `orchestrator/briefs.dart`
-  and `orchestrator/feature.dart` do not exist, `lib/agentctl.dart` has no `switch`, and the
-  placement and import rules pass with the `feature` area.
+- [[specs/agentctl_commands/notes/a1_given_the_test_case_names_and|A1 — Given the test case names and]]
+- [[specs/agentctl_commands/notes/a2_given_agentctl_run_in_a_git|A2 — Given agentctl run in a git]]
+- [[specs/agentctl_commands/notes/a3_given_agentctl_run_in_a_git|A3 — Given agentctl run in a git]]
+- [[specs/agentctl_commands/notes/a4_given_a_gate_command|A4 — Given a gate command]]
+- [[specs/agentctl_commands/notes/a5_given_a_command|A5 — Given a command]]
+- [[specs/agentctl_commands/notes/a6_given_a_gateresult_g|A6 — Given a GateResult('g']]
+- [[specs/agentctl_commands/notes/a7_given_each_gatecall_of_the_gate|A7 — Given each GateCall of the gate]]
+- [[specs/agentctl_commands/notes/a8_given_the_chain_run_tests_with|A8 — Given the chain-run tests with FakeGates]]
+- [[specs/agentctl_commands/notes/a9_given_a_container_with_an_agentctlcommand|A9 — Given a container with an AgentctlCommand]]
+- [[specs/agentctl_commands/notes/a10_given_a_config_yaml_at_a|A10 — Given a config.yaml at a path]]
+- [[specs/agentctl_commands/notes/a11_given_the_finished_feature|A11 — Given the finished feature]]
 
 ## States
 
@@ -204,4 +168,4 @@ None.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

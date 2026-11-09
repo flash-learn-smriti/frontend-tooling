@@ -91,68 +91,27 @@ spec.
 
 ## Acceptance examples
 
-- **A1** — Given a note file whose frontmatter holds `tags: [spec-note]` (flow or block),
-  `topic: topic`, `kind: decision` and `id: D2`, when the spec's notes are loaded, then the note
-  carries those four values and a body with the frontmatter stripped and trimmed; an absent key
-  reads as null.
-- **A2** — Given a spec whose `notes/` folder holds two `.md` files and one `.png`, when its
-  notes are loaded, then the two notes come back in path order and nothing else; a spec with no
-  `notes/` folder has none.
-- **A3** — Given a spec, when its bodies are collected, then `requirements.md` and `plan.md`
-  appear under their paths with their frontmatter stripped, and every step under its path with
-  its body; a missing `requirements.md` or `plan.md` is left out.
-- **A4** — Given a note whose `kind:` is `decison`, one without the `spec-note` tag and one
-  whose `topic:` is another spec's, when the notes are checked, then each gets one issue, and
-  the `kind` issue names the six allowed kinds.
-- **A5** — Given a behaviour note with no `id:`, a decision note with `id: X2` and an entity
-  note carrying `id: A9`, when the notes are checked, then each gets one issue.
-- **A6** — Given two notes of the spec both declaring `id: A1`, when the notes are checked, then
-  one issue names the spec and both note paths.
-- **A7** — Given a format-4 spec, when a step's `decisions:` names `D22` and no decision note
-  declares it, then `plan-check` reports `decision D22 has no note`; with the note it reports
-  nothing, and the format-3 message `decision D22 is not in plan.md` is never reported at
-  format 4.
-- **A8** — Given a format-4 spec whose step cites `A31` in a test case name and `A3` in another,
-  when `plan-check` runs, then `A31` is reported as citing no behaviour note of the spec and
-  `A3` is not.
-- **A9** — Given a format-4 spec with `[[specs/topic/notes/missing]]` in `requirements.md`,
-  `plan.md` and a step body, when `plan-check` runs, then each file gets an issue naming the
-  file and the link.
-- **A10** — Given a format-4 spec with a behaviour note no file links and a decision note linked
-  only from a step, when `plan-check` runs, then the behaviour note is reported as linked from
-  nowhere in `requirements.md` and the decision note as linked from nowhere in `plan.md`.
-- **A11** — Given a note whose prose holds a line of 40 characters or more, when that line
-  appears verbatim in `requirements.md`, `plan.md` or a step body, then `plan-check` reports it
-  naming the file and the note; a line of 39 characters, one inside a fenced block on either
-  side, one in frontmatter, the note's `#` heading, or a line holding only a wikilink is not
-  reported, and a copy differing only in leading, trailing or repeated inner whitespace is.
-- **A12** — Given a format-4 spec, when `plan.md` holds a `| D7 | … |` Decisions row or
-  `requirements.md` holds an `- **A1** — Given …` bullet, then `plan-check` reports each one.
-- **A13** — Given a format-3 spec with a Decisions table, inline acceptance bullets and no
-  `notes/` folder, when `plan-check` runs, then it reports exactly what it reports today and no
-  note rule fires.
-- **A14** — Given a format-4 spec whose step names `decisions: [D2, D3]`, when the implementer's
-  brief is built, then its Decisions section holds each note's body under its id and no markdown
-  table; a step naming no decision has no Decisions section.
-- **A15** — Given a format-4 spec whose step cites `A3`, when a brief is built, then its
-  acceptance section holds the whole body of the `A3` behaviour note, blank lines and all.
-- **A16** — Given a format-4 step that both cites `A3` and links `[[specs/topic/notes/a3_x]]`,
-  when a brief is built, then the note's body appears once, the Linked notes section does not
-  repeat it, and the note's path appears once in the brief's `inlined` list.
-- **A17** — Given a format-3 spec, when a brief is built, then its Decisions section is the
-  plan.md table rows and its acceptance section the requirements.md bullets, exactly as today.
-- **A18** — Given a format-4 spec, when a chain's sub-issue body is rendered, then its
-  acceptance section holds the bodies of the behaviour notes its steps cite; a format-3 spec
-  renders the inline bullets as today.
-- **A19** — Given a format-4 spec, when the spec-reviewer's brief is built for a step, then it
-  names the paths of the decision notes the step declares and the behaviour notes it cites; at
-  format 3 it names `plan.md` and `requirements.md` as today.
-- **A20** — Given the finished templates, when `just docs-check` runs, then it is green, and
-  `docs/_templates/spec_behaviour.md` and `spec_decision.md` each hold `tags: [spec-note]`,
-  `topic: {{topic}}`, their `kind:` and an `id:` placeholder.
-- **A21** — Given the rewritten `docs/guides/planning.md`, `/plan-feature` skill and
-  `plan-critic` agent, when `just plan-check TOPIC=agentctl_linked_notes` and `just docs-check`
-  run, then both are green and no file still describes decisions as a `plan.md` table row.
+- [[specs/agentctl_linked_notes/notes/a1_given_a_note_file_whose_frontmatter|A1 — Given a note file whose frontmatter]]
+- [[specs/agentctl_linked_notes/notes/a2_given_a_spec_whose_notes_folder|A2 — Given a spec whose notes/ folder]]
+- [[specs/agentctl_linked_notes/notes/a3_given_a_spec|A3 — Given a spec]]
+- [[specs/agentctl_linked_notes/notes/a4_given_a_note_whose_kind_is|A4 — Given a note whose kind: is]]
+- [[specs/agentctl_linked_notes/notes/a5_given_a_behaviour_note_with_no|A5 — Given a behaviour note with no]]
+- [[specs/agentctl_linked_notes/notes/a6_given_two_notes_of_the_spec|A6 — Given two notes of the spec]]
+- [[specs/agentctl_linked_notes/notes/a7_given_a_format_4_spec|A7 — Given a format-4 spec]]
+- [[specs/agentctl_linked_notes/notes/a8_given_a_format_4_spec_whose|A8 — Given a format-4 spec whose step]]
+- [[specs/agentctl_linked_notes/notes/a9_given_a_format_4_spec_with|A9 — Given a format-4 spec with specs/topic/notes/missing]]
+- [[specs/agentctl_linked_notes/notes/a10_given_a_format_4_spec_with|A10 — Given a format-4 spec with a]]
+- [[specs/agentctl_linked_notes/notes/a11_given_a_note_whose_prose_holds|A11 — Given a note whose prose holds]]
+- [[specs/agentctl_linked_notes/notes/a12_given_a_format_4_spec|A12 — Given a format-4 spec]]
+- [[specs/agentctl_linked_notes/notes/a13_given_a_format_3_spec_with|A13 — Given a format-3 spec with a]]
+- [[specs/agentctl_linked_notes/notes/a14_given_a_format_4_spec_whose|A14 — Given a format-4 spec whose step]]
+- [[specs/agentctl_linked_notes/notes/a15_given_a_format_4_spec_whose|A15 — Given a format-4 spec whose step]]
+- [[specs/agentctl_linked_notes/notes/a16_given_a_format_4_step_that|A16 — Given a format-4 step that both]]
+- [[specs/agentctl_linked_notes/notes/a17_given_a_format_3_spec|A17 — Given a format-3 spec]]
+- [[specs/agentctl_linked_notes/notes/a18_given_a_format_4_spec|A18 — Given a format-4 spec]]
+- [[specs/agentctl_linked_notes/notes/a19_given_a_format_4_spec|A19 — Given a format-4 spec]]
+- [[specs/agentctl_linked_notes/notes/a20_given_the_finished_templates|A20 — Given the finished templates]]
+- [[specs/agentctl_linked_notes/notes/a21_given_the_rewritten_docs_guides_planning|A21 — Given the rewritten docs/guides/planning.md]]
 
 ## States
 
@@ -215,4 +174,4 @@ None open; everything settled is in the plan's Decisions.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

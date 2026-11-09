@@ -2,7 +2,7 @@
 tags:
   - spec
 topic: agentctl_filesys
-format: 2
+format: 4
 ---
 # Agentctl filesys — plan
 
@@ -48,38 +48,36 @@ Legacy types the steps touch: [[specs/agentctl_filesys/notes/state_paths|StatePa
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Flag | `self_hosting: true` added to requirements.md by the planner (the feature was started without `SELF_HOSTING=1`); `publish-plan` commits it. *(planner)* |
-| D2 | Real scope | 46 lib files touch the filesystem (about 210 direct `dart:io` lines, 150 `Workspace.exists/read/write`, 28 `writeAtomic`/`appendLine`/`readJson`), not 30 files; the op set includes bytes, recursive lists with entity types, copy, rename, mtime read and set, symlink resolution, temp dirs, an append sink and an fcntl lock. All of it migrates; ledger readers migrate too. (user) |
-| D3 | FileStore shape | Synchronous, absolute paths, `Either<Failure, T>` out of every operation that can fail; `exists`, `type` and `stat` are plain values (they cannot fail: `statSync` answers `notFound`). (user: no objection) |
-| D4 | Method set | `read`, `readBytes`, `write`, `writeAtomic`, `append`, `exists`, `type`, `list`, `createDir`, `delete`, `rename`, `copy`, `stat`, `setModified`, `resolveLinks`, `createTemp`, `openAppend` — one interface, the adapter split into `part` files. `chmod` stays a `ws.shell.run` (a process, not a file op). (user: no objection) |
-| D5 | Workspace | `Workspace(root, shell, {gitDir, FileStore files = const IoFileStore()})` keeps its throwing `exists/read/write(rel)` as a facade over `files`; legacy code reaches the store through `ws.files` where it has a `Workspace`, else a `FileStore files = const IoFileStore()` parameter or field. An area data file outside `workspace/` cannot name `IoFileStore` (import layers): `ClaudeCli` takes `required FileStore files` (two construction sites), `ghCommand` uses `createTempDir`/`deleteTree` helpers with defaults in the legacy `state_file.dart` ([[specs/agentctl_filesys/notes/store_defaults|store defaults]]). (user: no objection) |
-| D6 | Seam goal | "No `dart:io` file API outside `lib/src/workspace/data/`", pinned by a `core/layout` rule in `structure_test.dart`; `const IoFileStore()`, `const IoLockStore()` and `ConfigRepository(path)` defaults are allowed in legacy classes like `SystemClock` (agentctl_repo D16) and are not added to `constructedOnlyInData`. Injecting the store into every class is `agentctl_commands`'. (user) |
-| D7 | Error semantics | A failing op is `Left(Failure.fileSystem(path, reason))`, `reason` the `OSError` message (`e.osError?.message ?? e.message`); `orThrow()` makes it `GateError('<path>: <reason>')`. Behaviour changes, all on failure paths: an fs exception that escaped uncaught today surfaces as that `GateError`; the secret-scan text carries the OS message (`Permission denied`) where it carried Dart's `Cannot open file`; invalid YAML in `config.yaml` is a `Failure.parse` instead of an uncaught yaml exception. Every other site that catches `FileSystemException`/`PathNotFoundException` today folds the `Left` and keeps its text (A13). *(planner, plan-critic)* |
-| D8 | Op semantics | `delete` of a missing path is `Right(unit)`; `list` returns full paths sorted; `createDir` is recursive; `write`, `writeAtomic`, `append`, `copy` and `openAppend` create parents; `append(path, line)` writes `'$line\n'` flushed; `writeAtomic` is tmp + rename with flush; `read` of invalid UTF-8 is a `Left`. *(planner)* |
-| D9 | Locks | A separate [[specs/agentctl_filesys/notes/lock_store|LockStore]] port (`acquire(path, LockRecord) → Either<Failure, HeldLock>`), `IoLockStore` in `workspace/data/`; `RunLock` keeps its API over it. fcntl locking cannot be a `FileStore` method. *(planner, no objection)* |
-| D10 | Transcript | `ClaudeCli` writes through `FileStore.openAppend` → [[specs/agentctl_filesys/notes/line_sink|LineSink]] (`writeln`, `close`), same lines and order. *(planner, no objection)* |
-| D11 | Ledger union | [[specs/agentctl_filesys/notes/ledger_row|LedgerRow]] is a freezed sealed domain entity in `chain/domain/entities/`: one case per row *shape* (20 + `unknown`), `agent` one case with a `reconciled` flag, `watchdog` and `gateWatchdog` two cases; `toJson` and `fromJson` hand-written (json_serializable cannot reproduce conditional keys, a written `null` and `0` vs `0.0`), the class annotated `@Freezed(fromJson: false, toJson: false)` — freezed 4 otherwise sees a `fromJson` factory and generates JSON code that overrides the hand-written one and expects a json_serializable part. No separate DTO: the ledger is agentctl's own format. *(planner)* |
-| D12 | Ledger API | `Ledger.record(LedgerRow)` and `rows()` are added; `read()` (raw maps) stays for tests and `skippedLines`; `append(Map)` is deleted once every writer moved. Readers (`run_stats`, `run_notes`, `pr_body`, `ChainRun`) take `List<LedgerRow>`. (user: readers; planner: names) |
-| D13 | `ts` | The `Ledger` stamps `ts` from its `Clock`, first, as today; `toJson` never writes it; `fromJson` reads it into the row's `ts` field (every case has one). *(planner)* |
-| D14 | Status file | [[specs/agentctl_filesys/notes/status_record|StatusRecord]] with the fixed order `pid, since, chain, key, role, model, state, until, last_event`, nulls omitted: the one byte change ([[specs/agentctl_filesys/notes/byte_identity|byte identity]]). (user) |
-| D15 | In place | `InProgress` (ledger.dart) and `HaltRecord` (halt_memory.dart) become freezed where they are, persistence methods kept with store defaults; moving them with the run state is `agentctl_chain_run_split`'s. `LockRecord`, `StatusRecord`, `LedgerRow` and `Usage` are new or moved files in an area's domain. *(planner)* |
-| D16 | Config | Entities freezed; `parseBudgets`, `parseLadder`, `parseRoles`, `parseForbidGlobal`, `parseAgentctlConfig` are pure functions over the decoded YAML node in `domain/`, returning `Left(Failure.parse('tool/agentctl/config.yaml', reason))` with today's reasons (its `message` is today's `GateError` text); each entity keeps a static `load(ws, {read})` shim until its callers moved; [[specs/agentctl_filesys/notes/config_repository|ConfigRepository]] takes the config *file* path (the trusted root's, the worktree's or a gate's `--config`), so `ConfigReader` goes. *(planner)* |
-| D17 | config.dart | Shrinks below the cap in 05-01 (the line-cap entry is dropped there) and ends as an export barrel; its importers are not rewritten (`agentctl_commands`). *(planner)* |
-| D18 | Clock sites | `Ledger`, `readJson`, `RunLock` (which stamps the `LockRecord`), `entry.dart`'s status callback, `agentctl.dart` (`now`, `status`), `tracking`, `feature` (publish-plan dates) and `deps.markResolved` take `Clock clock = const SystemClock()`; tests pass a `FakeClock`. *(planner, no objection)* |
-| D19 | MemoryFileStore | `lib/src/workspace/data/memory_file_store.dart`, an in-memory `FileStore` for tests (and the later test pyramid); agentctl has no `test_support` package, and `plan-check` needs a `lib/` file per step. *(planner)* |
-| D20 | Versions | `tool/agentctl` 0.54.2 → 0.55.0 (01-01), 0.56.0 (02-01), 0.57.0 (03-01), 0.58.0 (04-01), 0.59.0 (05-01): one minor per chain, only in the chain's first step. *(planner)* |
-| D21 | Verify | A refactor step's `verify:` is `dart analyze --fatal-infos` plus up to five small direct test importers; check runs the rest; `run_chain_test.dart` never ([[specs/agentctl_filesys/notes/refactor_verify|refactor verify]]). *(planner)* |
-| D22 | Byte pins | A literal-string test per row shape and per state file (`expect(jsonEncode(x.toJson()), '<literal>')`) is where byte identity is pinned; no test compares raw bytes today. *(planner)* |
-| D23 | Direct-io rule | `directIoIssues(sources)` in `core/layout/direct_io_rules.dart`: after `stripComments`, a line of a non-generated file outside `lib/src/workspace/data/` matching `\b(File|Directory|Link)\(`, `\b(File|Directory)\.`, `\bFileSystemEntity\b`, `\bRandomAccessFile\b`, `\bIOSink\b`, `\bFileMode\b`, `\bFileLock\b` or `\bDateTime\.now\(` is an issue; the rule file itself is exempt. String literals are not stripped (same as the stub scan), so no step leaves these tokens in a string. *(planner)* |
-| D24 | Out of scope | `ReviewState`, `Finding`, run state (`agentctl_chain_run_split`); `Platform.environment`, full injection, `GitHub`/`Board` typedefs (`agentctl_commands`); `chmod`; a freezed `Usage`. *(planner)* |
-| D25 | Property tests | None: `fuzz_support` depends on Flutter; pure functions get example cases (app_style_structure D20). *(planner)* |
-| D26 | Coverage | The chain gate's diff coverage doesn't measure agentctl; ≥ 90 % holds by every new branch having a named case. *(planner)* |
-| D27 | Test layout | New tests mirror `lib/src/` under `test/` (`test/workspace/data/io_file_store_test.dart`); tests of a legacy file go under `test/orchestrator/`. *(planner)* |
-| D28 | Codegen deliverables | A step that adds a freezed class lists its generated freezed part file as a deliverable in **Do**, and any `export` line that keeps old importers compiling; the implementer runs `agentctl gen tool/agentctl` and commits the output. Every freezed class with a hand-written `toJson`/`fromJson` (`LedgerRow`, `InProgress`, `HaltRecord`, `StatusRecord`, `LockRecord`) is annotated `@Freezed(fromJson: false, toJson: false)`. *(planner, plan-critic)* |
-| D29 | Usage | `Usage` moves to `chain/domain/entities/usage.dart` (hand-written as today) with an `export` from `ledger.dart`, so `LedgerRow` doesn't import a legacy file. *(planner)* |
-| D30 | Failure text for missing | `read`/`readBytes` of a missing path: `reason` is the OS text (`No such file or directory`); `resolveLinks` likewise; `list` of a missing dir likewise. *(planner)* |
+- [[specs/agentctl_filesys/notes/d1_flag|D1 — Flag]]
+- [[specs/agentctl_filesys/notes/d2_real_scope|D2 — Real scope]]
+- [[specs/agentctl_filesys/notes/d3_filestore_shape|D3 — FileStore shape]]
+- [[specs/agentctl_filesys/notes/d4_method_set|D4 — Method set]]
+- [[specs/agentctl_filesys/notes/d5_workspace|D5 — Workspace]]
+- [[specs/agentctl_filesys/notes/d6_seam_goal|D6 — Seam goal]]
+- [[specs/agentctl_filesys/notes/d7_error_semantics|D7 — Error semantics]]
+- [[specs/agentctl_filesys/notes/d8_op_semantics|D8 — Op semantics]]
+- [[specs/agentctl_filesys/notes/d9_locks|D9 — Locks]]
+- [[specs/agentctl_filesys/notes/d10_transcript|D10 — Transcript]]
+- [[specs/agentctl_filesys/notes/d11_ledger_union|D11 — Ledger union]]
+- [[specs/agentctl_filesys/notes/d12_ledger_api|D12 — Ledger API]]
+- [[specs/agentctl_filesys/notes/d13_ts|D13 — ts]]
+- [[specs/agentctl_filesys/notes/d14_status_file|D14 — Status file]]
+- [[specs/agentctl_filesys/notes/d15_in_place|D15 — In place]]
+- [[specs/agentctl_filesys/notes/d16_config|D16 — Config]]
+- [[specs/agentctl_filesys/notes/d17_config_dart|D17 — config.dart]]
+- [[specs/agentctl_filesys/notes/d18_clock_sites|D18 — Clock sites]]
+- [[specs/agentctl_filesys/notes/d19_memoryfilestore|D19 — MemoryFileStore]]
+- [[specs/agentctl_filesys/notes/d20_versions|D20 — Versions]]
+- [[specs/agentctl_filesys/notes/d21_verify|D21 — Verify]]
+- [[specs/agentctl_filesys/notes/d22_byte_pins|D22 — Byte pins]]
+- [[specs/agentctl_filesys/notes/d23_direct_io_rule|D23 — Direct-io rule]]
+- [[specs/agentctl_filesys/notes/d24_out_of_scope|D24 — Out of scope]]
+- [[specs/agentctl_filesys/notes/d25_property_tests|D25 — Property tests]]
+- [[specs/agentctl_filesys/notes/d26_coverage|D26 — Coverage]]
+- [[specs/agentctl_filesys/notes/d27_test_layout|D27 — Test layout]]
+- [[specs/agentctl_filesys/notes/d28_codegen_deliverables|D28 — Codegen deliverables]]
+- [[specs/agentctl_filesys/notes/d29_usage|D29 — Usage]]
+- [[specs/agentctl_filesys/notes/d30_failure_text_for_missing|D30 — Failure text for missing]]
 
 ## Facts found while planning
 

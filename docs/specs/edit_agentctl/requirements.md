@@ -102,38 +102,38 @@ Terms: [[specs/edit_agentctl/notes/self_hosting|self hosting]], [[specs/edit_age
 
 ## Acceptance examples
 
-- **A1** — Given `self_hosting: true` in requirements.md, when plan-check runs an agent step with `packages: [tool/agentctl]`, then it reports no issue about the package.
-- **A2** — Given no `self_hosting` key, when plan-check runs an agent step with `packages: [tool/agentctl]`, then it reports `tool/agentctl needs self_hosting: true`; a `runner: human` step naming `tool/agentctl` still passes.
-- **A3** — Given `SELF_HOSTING=1`, when `feature-start` creates requirements.md, then its frontmatter has `self_hosting: true`; without it the key is absent and the flag reads false.
-- **A4** — Given the flag, when a chain run starts and `HEAD`'s `sandbox/run.sh` and `hooks/pre_edit.sh` differ from the merge-base's, then the tooling snapshot holds the merge-base's bytes; without the flag it holds `HEAD`'s.
-- **A5** — Given the flag, when the worktree's `tool/agentctl/lib` differs from the merge-base, then the gate binary is compiled from the trusted root's sources and its stamp ignores the worktree.
-- **A6** — Given the flag, when the worktree's `config.yaml` budgets, a prompt or a template differ from the merge-base, then the run uses the trusted root's versions.
-- **A7** — Given the flag, when `just chain` or `just feature-run` starts, then the launcher prepares the trusted root at the merge-base, compiles it and execs that binary, never `dart run` of the worktree; a run under the flag with no `AGENT_TRUSTED_ROOT`, or a trusted binary started where the committed flag is off, fails before any git or GitHub call; a root at an older merge-base exits 75 so the launcher moves it; without the flag the recipes run as today.
-- **A8** — Given the flag, when `tool/agentctl/**` is modified, then neither the startup protected-path check nor the after-agent check fires; a modified `tool/agentctl/analysis_options.yaml`, `tool/check_import_boundaries.sh`, `justfile` or `docs/` file still fails or halts.
-- **A9** — Given the flag, when preflight changes the merge-base's `tool/agentctl` tree, then the run exits 75; when only `HEAD`'s `tool/agentctl` changes (a lower chain merged up), it continues.
-- **A10** — Given the flag, then the agent settings deny writes to every entry of `tool/` except `tool/agentctl` (and to every other protected path); without the flag `tool` is denied whole.
-- **A11** — Given `AGENT_SELF_HOSTING=1` and `AGENT_PACKAGES=tool/agentctl`, when an agent edits `tool/agentctl/lib/x.dart`, then `pre_edit.sh` allows it; `tool/setup/x.sh` and `justfile` are denied; without the variable `tool/agentctl/lib/x.dart` is denied.
-- **A12** — Given `AGENT_SELF_HOSTING=1`, inside `run.sh` a write to `tool/agentctl/lib/x.dart` succeeds and a write to `tool/check_import_boundaries.sh` fails; without it both fail.
-- **A13** — Given the flag, when an agent changed or created files under `tool/agentctl`, then the step's agent changes include them and the phase commit stages them.
-- **A14** — Given a `tool/agentctl` step with `files: [tool/agentctl/lib/a.dart]`, when its agent also changed `tool/agentctl/config.yaml`, then check fails naming it; with `config.yaml` in `files:` it passes; generated files and `pubspec.yaml` never need listing.
-- **A15** — Given the flag, when an agent saves `tool/agentctl/pubspec.yaml`, then the post-edit hook resolves it through `agentctl deps`; a `path:` dependency in it is a pubspec problem.
-- **A16** — Given the flag and `build_runner` in `tool/agentctl/pubspec.yaml`, when an agent phase that changed `tool/agentctl` ends, then the orchestrator runs `dart run build_runner build -d` in `tool/agentctl` and the generated files are in that phase commit; without `build_runner`, or when this phase changed nothing there, no codegen runs.
-- **A17** — Given the flag, when the orchestrator runs agentctl codegen, then it runs through the tooling snapshot's `run.sh` with `AGENT_SELF_HOSTING=1` (gate sandbox, no network), never directly on the host.
-- **A18** — Given a step in `tool/agentctl`, when the red gate runs, then it runs `dart test --reporter json <files>` in `tool/agentctl` and judges each case as for `flutter test`.
-- **A19** — Given a step in `tool/agentctl`, when polish `--verify` runs, then it runs `dart analyze --fatal-infos` and `dart test` on the step's named and touched test files only, not the whole suite.
-- **A20** — Given changes under `tool/agentctl`, when the quick gate runs, then it analyzes `tool/agentctl` and tests its touched test files.
-- **A21** — Given a chain that changed `tool/agentctl`, when the chain gate runs, then it runs `dart analyze --fatal-infos` and the full `dart test` there once, and a failure gets a fixer scoped to `tool/agentctl`; a chain that did not change it skips both.
-- **A22** — Given the flag, when plan-check reads an agent step's `verify:` in `tool/agentctl`, then `cd tool/agentctl && dart test` without a file and `just agentctl-test` are rejected, and `cd tool/agentctl && dart test test/x_test.dart` passes.
-- **A23** — Given `tdd: refactor`, when plan-check runs, then a step with no `tests:` and 1–3 `files:` passes in any package; one with `tests:`, `stubs:`, `goldens:` or `passes_at_red:` is rejected.
-- **A24** — Given a `tdd: refactor` step, when the chain runs it, then red is skipped, the implementer may edit, move and split test files (the edit hook and the green gate allow it), and polish and check follow.
-- **A25** — Given a `tdd: refactor` step, when a case moved to another file or group keeps its name, then check passes; when a case was renamed or deleted, then check halts naming it; an added case is fine.
-- **A26** — Given two cases named `x` in the package at the step's start and one at its end, when check runs, then it halts naming `x`.
-- **A27** — Given a `tdd: refactor` step, when a test file it modified, or one importing a lib file it modified or deleted, has a failing case, then check fails naming it and the fixer runs; test files of the package that neither changed nor import a changed lib file are not run.
-- **A29** — Given a `tdd: refactor` step, when the package's total assertion count at its end is lower than at its start, then check halts naming `weakened_tests`.
-- **A30** — Given the flag, when a step lists `read: [tool/agentctl/lib/src/spec.dart]`, then the brief does not inline it and the agent may read it whole; without the flag it is inlined as today.
-- **A31** — Given the flag, when the check gate runs, then `forbid_global` comes from the trusted root's `config.yaml` and `forbid:` patterns apply to every added non-test line under `tool/agentctl` (hooks, prompts, config included); a missing trusted config fails the gate.
-- **A32** — Given the flag, when a phase commit is written, then its message comes from the trusted root's `templates/commit.md`, so an agent's edit to that template cannot change the commit's trailers.
-- **A28** — Given no `self_hosting` key, when a chain runs, then snapshot, compile, settings, hooks, sandbox, protected-path checks, scope and plan-check behave as before this feature.
+- [[specs/edit_agentctl/notes/a1_given_self_hosting_true_in_requirements|A1 — Given self_hosting: true in requirements.md]]
+- [[specs/edit_agentctl/notes/a2_given_no_self_hosting_key|A2 — Given no self_hosting key]]
+- [[specs/edit_agentctl/notes/a3_given_self_hosting_1|A3 — Given SELF_HOSTING=1]]
+- [[specs/edit_agentctl/notes/a4_given_the_flag|A4 — Given the flag]]
+- [[specs/edit_agentctl/notes/a5_given_the_flag|A5 — Given the flag]]
+- [[specs/edit_agentctl/notes/a6_given_the_flag|A6 — Given the flag]]
+- [[specs/edit_agentctl/notes/a7_given_the_flag|A7 — Given the flag]]
+- [[specs/edit_agentctl/notes/a8_given_the_flag|A8 — Given the flag]]
+- [[specs/edit_agentctl/notes/a9_given_the_flag|A9 — Given the flag]]
+- [[specs/edit_agentctl/notes/a10_given_the_flag|A10 — Given the flag]]
+- [[specs/edit_agentctl/notes/a11_given_agent_self_hosting_1_and|A11 — Given AGENT_SELF_HOSTING=1 and AGENT_PACKAGES=tool/agentctl]]
+- [[specs/edit_agentctl/notes/a12_given_agent_self_hosting_1|A12 — Given AGENT_SELF_HOSTING=1]]
+- [[specs/edit_agentctl/notes/a13_given_the_flag|A13 — Given the flag]]
+- [[specs/edit_agentctl/notes/a14_given_a_tool_agentctl_step_with|A14 — Given a tool/agentctl step with files]]
+- [[specs/edit_agentctl/notes/a15_given_the_flag|A15 — Given the flag]]
+- [[specs/edit_agentctl/notes/a16_given_the_flag_and_build_runner|A16 — Given the flag and build_runner in]]
+- [[specs/edit_agentctl/notes/a17_given_the_flag|A17 — Given the flag]]
+- [[specs/edit_agentctl/notes/a18_given_a_step_in_tool_agentctl|A18 — Given a step in tool/agentctl]]
+- [[specs/edit_agentctl/notes/a19_given_a_step_in_tool_agentctl|A19 — Given a step in tool/agentctl]]
+- [[specs/edit_agentctl/notes/a20_given_changes_under_tool_agentctl|A20 — Given changes under tool/agentctl]]
+- [[specs/edit_agentctl/notes/a21_given_a_chain_that_changed_tool|A21 — Given a chain that changed tool/agentctl]]
+- [[specs/edit_agentctl/notes/a22_given_the_flag|A22 — Given the flag]]
+- [[specs/edit_agentctl/notes/a23_given_tdd_refactor|A23 — Given tdd: refactor]]
+- [[specs/edit_agentctl/notes/a24_given_a_tdd_refactor_step|A24 — Given a tdd: refactor step]]
+- [[specs/edit_agentctl/notes/a25_given_a_tdd_refactor_step|A25 — Given a tdd: refactor step]]
+- [[specs/edit_agentctl/notes/a26_given_two_cases_named_x_in|A26 — Given two cases named x in]]
+- [[specs/edit_agentctl/notes/a27_given_a_tdd_refactor_step|A27 — Given a tdd: refactor step]]
+- [[specs/edit_agentctl/notes/a29_given_a_tdd_refactor_step|A29 — Given a tdd: refactor step]]
+- [[specs/edit_agentctl/notes/a30_given_the_flag|A30 — Given the flag]]
+- [[specs/edit_agentctl/notes/a31_given_the_flag|A31 — Given the flag]]
+- [[specs/edit_agentctl/notes/a32_given_the_flag|A32 — Given the flag]]
+- [[specs/edit_agentctl/notes/a28_given_no_self_hosting_key|A28 — Given no self_hosting key]]
 
 ## States
 
@@ -182,4 +182,4 @@ None open; see the Decisions table.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

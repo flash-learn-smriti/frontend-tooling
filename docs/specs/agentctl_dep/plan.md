@@ -2,7 +2,7 @@
 tags:
   - spec
 topic: agentctl_dep
-format: 3
+format: 4
 ---
 # Agentctl dep — plan
 
@@ -31,41 +31,39 @@ bumps the version by hand (D17).
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Flag | `self_hosting: true` added to requirements.md while planning; `publish-plan` commits it. (user) |
-| D2 | Human steps | A new `agentctl step-deps <topic> <CC-SS>` (and `just step-deps`, 05-02) applies a human step's `deps:` and `version:` exactly as the deps phase does and makes the same `Agent-Phase: deps` commit; the human-chain procedure runs it first. (user) |
-| D3 | Increments | A package's `To` is exactly the next patch, minor (patch 0) or major (minor and patch 0) of its `From`; a version with a build number raises it by exactly one; one without may not gain one. (user) |
-| D4 | Baseline | Measured from each pubspec at `git merge-base HEAD origin/dev`, `HEAD` when that fails. A `dev` that moved past a planned version fails plan-check until the row is re-planned. (user) |
-| D5 | Rollout | The new rules apply to `format: 3` plans only. Format 2 validates as today (its agents can no longer edit pubspecs, so they bump nothing; the ground rules tell them to skip a **Do** bullet that bumps or edits a pubspec). A format-2 step with `version:` or `deps:` is rejected. *(user; the rejection and the skip: planner)* |
-| D6 | Grammar | `add:` entries are pub-add descriptors `[dev:]name[:constraint]`; a pub.dev name needs a real constraint (not `any`); a workspace package is the bare name; `{` sources, `override:`, invalid names and Flutter SDK packages are rejected; `remove:` takes bare names; `deps:` has no other keys. A name missing from pub.dev halts the deps phase. (user: no objection) |
-| D7 | Constraint changes | Adding a package that is already a dependency, or removing one that isn't, is rejected, judged from the baseline plus every earlier step's `deps:` in plan order. (user: no objection) |
-| D8 | pub add | One `pub add` call per package with every descriptor (`dev:` passed through) instead of a separate `--dev` call; a bare workspace name is passed as `name:any`; removals run before adds. (user: no objection) |
-| D9 | fuzz_support | A `characterize` step must add `dev:fuzz_support` only in a Flutter package without it; `tool/agentctl` and `fuzz_support` itself are exempt. (user: no objection) |
-| D10 | Multi-package | On a step naming several packages (human only), `version:` and `deps:` are maps keyed by package. (user: no objection) |
-| D11 | Failure | A failing pub call puts the pubspecs and `pubspec.lock` back as they were and halts at `<id> deps` with pub's last 15 lines; an outage-looking output is retried by `InfraRetry` first; the halt is not overridable. (user: no objection) |
-| D12 | check | `check` halts (no fixer, no override) on a `pubspec.yaml` or `pubspec_overrides.yaml` in the agents' diff; deps and human commits are left out; `pubspec.lock` is not judged, since the orchestrator's own `pub get` rewrites it and the pre-edit hook denies it to agents. (user: no objection) |
-| D13 | Disputes | No new arbitration path: an undeclared dependency is a `test_dispute`; the arbiter prompt rules it `spec_wrong` when the planned behaviour needs it. (user: no objection) |
-| D14 | Hooks | `pre_bash.sh` also denies `pub remove`; both hooks share the message of the pubspec guard note. (user: no objection) |
-| D15 | Package guides | 05-03 rewrites the "Bump `version:`" lines of the package guides by hand; a guide-only edit bumps no package version, so the human steps name only `tool/agentctl`. *(planner)* |
-| D16 | Lesson | 05-03 deletes the 2026-10-15 version-bump entry of `docs/lessons/planner.md`: plan-check now enforces it. (user: no objection) |
-| D17 | This plan | Format 3 with `version:` on each chain's first step and a Versions table, plus a Do bullet that bumps `tool/agentctl` by hand, because the trusted root still runs today's hooks and prompts. No step declares `deps:`. Chain 05's bump (05-01) is there to exercise `step-deps` on a real step (A18). *(planner)* |
-| D18 | Versions | One minor per chain for `tool/agentctl`, as the Versions table lists. *(planner)* |
-| D19 | Deps phase | `DepsPhase`, order 5, `appliesTo` = `declaresDeps`, done on a `deps` commit; commit subject `build(<scope>): <id> deps and version`; scope the step's packages' `pubspec.yaml` and `pubspec.lock`; `Dependencies.resolve` runs before the commit. *(planner)* |
-| D20 | Applier | `DepsApplier` is a plain class in `chain/presentation/run/`, built by the phase and `stepDeps`, restoring from a `ws.files` snapshot rather than git. *(planner)* |
-| D21 | Layout | Entities, rules, the merge-base reader `package_baselines` and `planIssuesAtBase` (in `plan_rules.dart`) in `plan/domain/` (`dep_entry`, `package_deps`, `package_baseline`, `deps_rules`, `version_steps`, `version_rules`, `versions_table`, `dep_state_rules`, `format3_rules`), because `chain` and `feature` may import only `plan/domain`; the applier, phase, `stepDeps` and command in `chain/presentation/`. *(planner, plan-critic)* |
-| D22 | Messages | Issue texts are exactly those of the notes; tests assert them with `contains`. *(planner)* |
-| D23 | New packages | A package without a pubspec at the baseline needs only a well-formed first version, and the state rules start it with no dependencies and no Flutter. Agents can no longer write a pubspec, so a new package is scaffolded in a human step; `DepsApplier` refuses a package with no directory. *(planner, plan-critic)* |
-| D24 | Pre-release | Versions are digits only (`major.minor.patch`, `+build` for the app); pre-release versions are rejected. *(planner)* |
-| D25 | Workspace names | Workspace packages are the directory names of the root pubspec's `workspace:` entries; a workspace without a root pubspec has none. *(planner)* |
-| D26 | Table | plan.md's `## Versions` section, rows `\| Package \| From \| To \| Step \|`, backticks allowed in cells. *(planner)* |
-| D27 | Hook timeout | `post_edit.sh` keeps its 300 s timeout in `agent_settings.dart`; only the comment there about resolving dependencies changes. *(planner)* |
-| D28 | Phase lists | `pr_body.dart`, `github_reporter.dart` and `gate_override.dart` keep their phase lists; `deps` is unoverridable because `_allowed` already excludes it. *(planner)* |
-| D29 | Property tests | None: `fuzz_support` depends on Flutter. *(planner)* |
-| D30 | Out of scope | Changing a constraint (`dependency_upgrades`), retiring format 2, moving test fixtures to format 3, amending `import_data`'s plan, overrides and non-pub.dev sources. (user) |
-| D31 | Codegen | A step adding a freezed class or an injectable annotation commits the generated part and `injection.config.dart`, made with `dart run tool/agentctl/bin/gen.dart tool/agentctl` from the repo root. *(planner)* |
-| D32 | step-deps scope | `step-deps` refuses agent steps, commits locally and never pushes; the logic is `stepDeps()`, the command a thin `GateCommand`. *(planner)* |
-| D33 | Verify | `dart analyze --fatal-infos lib` (never the frozen tests), `test/structure_test.dart` and the step's test files. *(planner)* |
+- [[specs/agentctl_dep/notes/d1_flag|D1 — Flag]]
+- [[specs/agentctl_dep/notes/d2_human_steps|D2 — Human steps]]
+- [[specs/agentctl_dep/notes/d3_increments|D3 — Increments]]
+- [[specs/agentctl_dep/notes/d4_baseline|D4 — Baseline]]
+- [[specs/agentctl_dep/notes/d5_rollout|D5 — Rollout]]
+- [[specs/agentctl_dep/notes/d6_grammar|D6 — Grammar]]
+- [[specs/agentctl_dep/notes/d7_constraint_changes|D7 — Constraint changes]]
+- [[specs/agentctl_dep/notes/d8_pub_add|D8 — pub add]]
+- [[specs/agentctl_dep/notes/d9_fuzz_support|D9 — fuzz_support]]
+- [[specs/agentctl_dep/notes/d10_multi_package|D10 — Multi-package]]
+- [[specs/agentctl_dep/notes/d11_failure|D11 — Failure]]
+- [[specs/agentctl_dep/notes/d12_check|D12 — check]]
+- [[specs/agentctl_dep/notes/d13_disputes|D13 — Disputes]]
+- [[specs/agentctl_dep/notes/d14_hooks|D14 — Hooks]]
+- [[specs/agentctl_dep/notes/d15_package_guides|D15 — Package guides]]
+- [[specs/agentctl_dep/notes/d16_lesson|D16 — Lesson]]
+- [[specs/agentctl_dep/notes/d17_this_plan|D17 — This plan]]
+- [[specs/agentctl_dep/notes/d18_versions|D18 — Versions]]
+- [[specs/agentctl_dep/notes/d19_deps_phase|D19 — Deps phase]]
+- [[specs/agentctl_dep/notes/d20_applier|D20 — Applier]]
+- [[specs/agentctl_dep/notes/d21_layout|D21 — Layout]]
+- [[specs/agentctl_dep/notes/d22_messages|D22 — Messages]]
+- [[specs/agentctl_dep/notes/d23_new_packages|D23 — New packages]]
+- [[specs/agentctl_dep/notes/d24_pre_release|D24 — Pre-release]]
+- [[specs/agentctl_dep/notes/d25_workspace_names|D25 — Workspace names]]
+- [[specs/agentctl_dep/notes/d26_table|D26 — Table]]
+- [[specs/agentctl_dep/notes/d27_hook_timeout|D27 — Hook timeout]]
+- [[specs/agentctl_dep/notes/d28_phase_lists|D28 — Phase lists]]
+- [[specs/agentctl_dep/notes/d29_property_tests|D29 — Property tests]]
+- [[specs/agentctl_dep/notes/d30_out_of_scope|D30 — Out of scope]]
+- [[specs/agentctl_dep/notes/d31_codegen|D31 — Codegen]]
+- [[specs/agentctl_dep/notes/d32_step_deps_scope|D32 — step-deps scope]]
+- [[specs/agentctl_dep/notes/d33_verify|D33 — Verify]]
 
 ## Versions
 

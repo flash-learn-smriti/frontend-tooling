@@ -52,7 +52,7 @@ budget are pinned (A17).
 
 From `test/e2e/run/preflight_test.dart` unless named:
 
-- "stacked chains a restack that changes agentctl asks for a restart first", "stacked chains (guard) without the flag a HEAD tool/agentctl change in preflight still exits 75 (A28)" → case 1 (and 10-03)
+- "stacked chains a restack that changes agentctl asks for a restart first", "stacked chains (guard) without the flag a HEAD tool/agentctl change in preflight still exits 75" → case 1 (and 10-03)
 - "stacked chains under the flag preflight exits 75 when the merge-base moved away from the root ref (A9)" → case 2
 - "stacked chains under the flag a HEAD-only tool/agentctl change in preflight does not restart (A9)" → case 3
 - `test/e2e/run/dependencies_test.dart` "the SDK manifest a changed SDK stops preflight before pub get runs" → case 4 (and 09-03)

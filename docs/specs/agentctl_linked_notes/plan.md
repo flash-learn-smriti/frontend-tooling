@@ -2,7 +2,7 @@
 tags:
   - spec
 topic: agentctl_linked_notes
-format: 3
+format: 4
 ---
 # Agentctl linked notes — plan
 
@@ -26,31 +26,29 @@ judged by today's rules (D20).
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Rollout | `format: 4` in plan.md's frontmatter is the switch: a format-4 spec keeps every format-3 rule and adds the note rules. Today's plan-check has no upper bound on `format:`, so nothing in flight is disturbed. (user) |
-| D2 | Old forms | At format 4 a Decisions table row in plan.md and an inline `- **A1** — …` bullet in requirements.md are each rejected, so no spec sits half-migrated. (user) |
-| D3 | Note names | A behaviour note is `a<n>_<slug>.md` and a decision note `d<n>_<slug>.md`; the id is resolved from the frontmatter `id:`, never from the file name. (user) |
-| D4 | Loader | One reader for a spec's notes and prose — `specNotes` and `specBodies` — and the identifier rule moves onto the same bodies map rather than keeping its own. *(planner)* |
-| D5 | Note shape | A decision note's H1 is `# D2 · <topic>` and its body ends with the attribution a table row carries today (`(user)`, `(user: no objection)`, `*(planner)*`); a behaviour note's body is free prose, no longer one bullet. *(planner)* |
-| D6 | Step keys | A step keeps `decisions: [D22]` and keeps citing `(A3)` in a test case name; no new frontmatter key. *(planner)* |
-| D7 | The lists | requirements.md's `## Acceptance examples` and plan.md's `## Decisions` become bullet lists of one link each, the alias starting with the id. *(planner)* |
-| D8 | Kinds | plan-check validates every note of the spec — `tags: spec-note`, `topic:`, and `kind:` among entity, component, rule, term, behaviour, decision — which nothing checks today. (user) |
-| D9 | Ids | A behaviour note needs `id: A<n>`, a decision note `id: D<n>`, any other kind none, and no two notes of a spec share an id. (user) |
-| D10 | Citation surface | A cited A-id is resolved from the whole step file, the surface the brief inlines from, not only from the test case names, so a cited id can never silently inline nothing. *(planner)* |
-| D11 | Messages | Every issue text is exactly the one its note gives; tests assert them with `contains`. *(planner)* |
-| D12 | Orphans | Every behaviour note must be linked from requirements.md and every decision note from plan.md; an unlinked entity, component, rule or term note stays legal. (user) |
-| D13 | Dangling links | plan-check reports a note link of the spec that resolves to no file, in requirements.md, plan.md or a step body. Format-4 only, because docs-check already covers the whole vault. *(user; the format gating: planner)* |
-| D14 | Copy check | Every kind of note is scanned, prose only, trimmed and whitespace-collapsed, 40 characters or more. *(user; the comparison surface: planner)* |
-| D15 | Brief sections | At format 4 the Decisions and acceptance sections hold the notes' bodies; a note inlined there is not repeated under Linked notes and its path is listed once in `inlined`. *(user: the dedupe; planner: the layout)* |
-| D16 | Chains | Three chains, the human one last: 01 the rules, 02 the briefs, 03 the docs, templates and skill. (user) |
-| D17 | Self hosting | `self_hosting: true` is added to requirements.md while planning and `publish-plan` commits it; no `coverage_floor:`, so agentctl coverage stays report-only as for agentctl_dep. *(planner)* |
-| D18 | planning.md | Chain 03 rewrites `docs/guides/planning.md`'s spec-folder, plan.md and step-frontmatter passages; `docs/workflow/*` stays out of this feature. (user) |
-| D19 | Versions | One version per chain for `tool/agentctl`: minor, minor, then a patch for the docs-only chain. *(planner)* |
-| D20 | This plan | Format 3 in the old style, because the agents run the trusted root, which judges a format-4 plan as format 3. *(planner)* |
-| D21 | Reviewer pointer | The spec-reviewer's pointer at the spec becomes a pure function so it is testable, and `prompts/spec-reviewer.md` names the notes. The quality-reviewer, skeptic and finding-fixer briefs are unchanged. *(planner)* |
-| D22 | chain_issue | `_acceptanceFor` becomes a public `chainAcceptance` so its format-4 branch is testable without GitHub. *(planner)* |
-| D23 | Test harness | The new rules are pure functions tested without a temp directory, a git repository or a process: `noteOf`, `planOf(format:)`, `planStep(decisions:, cases:)` and `writeStep` in `test/support/plan_builders.dart` are the shared builders, an in-memory workspace serves where a `Workspace` is needed, and `plan4` in `test/_fixture.dart` is for the wiring step 01-06 alone. Every step that needs no temp directory carries `forbid_tests:` against one. *(planner)* |
+- [[specs/agentctl_linked_notes/notes/d1_rollout|D1 — Rollout]]
+- [[specs/agentctl_linked_notes/notes/d2_old_forms|D2 — Old forms]]
+- [[specs/agentctl_linked_notes/notes/d3_note_names|D3 — Note names]]
+- [[specs/agentctl_linked_notes/notes/d4_loader|D4 — Loader]]
+- [[specs/agentctl_linked_notes/notes/d5_note_shape|D5 — Note shape]]
+- [[specs/agentctl_linked_notes/notes/d6_step_keys|D6 — Step keys]]
+- [[specs/agentctl_linked_notes/notes/d7_the_lists|D7 — The lists]]
+- [[specs/agentctl_linked_notes/notes/d8_kinds|D8 — Kinds]]
+- [[specs/agentctl_linked_notes/notes/d9_ids|D9 — Ids]]
+- [[specs/agentctl_linked_notes/notes/d10_citation_surface|D10 — Citation surface]]
+- [[specs/agentctl_linked_notes/notes/d11_messages|D11 — Messages]]
+- [[specs/agentctl_linked_notes/notes/d12_orphans|D12 — Orphans]]
+- [[specs/agentctl_linked_notes/notes/d13_dangling_links|D13 — Dangling links]]
+- [[specs/agentctl_linked_notes/notes/d14_copy_check|D14 — Copy check]]
+- [[specs/agentctl_linked_notes/notes/d15_brief_sections|D15 — Brief sections]]
+- [[specs/agentctl_linked_notes/notes/d16_chains|D16 — Chains]]
+- [[specs/agentctl_linked_notes/notes/d17_self_hosting|D17 — Self hosting]]
+- [[specs/agentctl_linked_notes/notes/d18_planning_md|D18 — planning.md]]
+- [[specs/agentctl_linked_notes/notes/d19_versions|D19 — Versions]]
+- [[specs/agentctl_linked_notes/notes/d20_this_plan|D20 — This plan]]
+- [[specs/agentctl_linked_notes/notes/d21_reviewer_pointer|D21 — Reviewer pointer]]
+- [[specs/agentctl_linked_notes/notes/d22_chain_issue|D22 — chain_issue]]
+- [[specs/agentctl_linked_notes/notes/d23_test_harness|D23 — Test harness]]
 
 ## Facts found while planning
 

@@ -61,6 +61,6 @@ phases; the run scope's six phases are pinned without a fixture (A13).
 - `test/e2e/phases/phase_registration_test.dart` "a strict step with goldens runs the red, green, snap, polish and check gates in that order (A5)" → case 1 (and 05-05)
 - `test/e2e/phases/phase_registration_test.dart` "a strict step without goldens runs no snap gate (A5)" → case 2 (and 05-05)
 - `test/e2e/phases/step_pipeline_test.dart` "a refactor step a refactor step skips red and runs green, polish and check (A24)" → case 2 (and 05-03)
-- `test/e2e/phases/step_pipeline_test.dart` "a refactor step (guard) a strict step still runs red first (A28)" → case 1 (and 05-03)
+- `test/e2e/phases/step_pipeline_test.dart` "a refactor step (guard) a strict step still runs red first" → case 1 (and 05-03)
 - `test/e2e/phases/green_phase_test.dart` "a human fix after a halt re-runs that phase gate first" → case 3 (and 04-03)
-- `test/e2e/phases/red_phase_test.dart` "a characterize step a resumed characterize step after red does not launch the implementer (A47)" → cases 2, 3 (and 05-03, 05-04)
+- `test/e2e/phases/red_phase_test.dart` "a characterize step a resumed characterize step after red does not launch the implementer" → cases 2, 3 (and 05-03, 05-04)

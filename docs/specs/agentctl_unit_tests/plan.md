@@ -2,7 +2,7 @@
 tags:
   - spec
 topic: agentctl_unit_tests
-format: 3
+format: 4
 ---
 # Agentctl unit tests — plan
 
@@ -23,35 +23,33 @@ has no floor check yet, so the human compares coverage on each chain PR (A11).
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Flag | `self_hosting: true` added to requirements.md while planning; `publish-plan` commits it. (user) |
-| D2 | Unit mode | The unit tests are `tdd: characterize`, not `strict` as the requirement said: the code exists, so a case cannot fail on a stub. Each step changes no `lib/` file; a failing case is a finding and halts. *(planner; the user did not object)* |
-| D3 | Deletions | The end-to-end files are deleted whole in the final human chain 13, one `tdd: none` step per area, each with a table of every deleted case and its replacement. An agent `tdd: none` step can only delete whole test files and must list a `lib/` file. (user) |
-| D4 | Move | Human chain 02 moves the 26 chain-run files of `test/chain/presentation/**` to the same path under `test/e2e/` with names unchanged, so the unit tests can take the mirrored paths. `run/deps_applier_test.dart`, `step_deps_test.dart` and `gate_argv_test.dart` stay. (user) |
-| D5 | Commands | Only commands with logic reachable without a lib change get unit tests: run-chain's argument checks, chain-gate's `--base`, progress's chain number, publish-milestone without a board config, dev-env, estimates (A18). `status`, `restack`, `feature-run`, `feature-start`, `feature-finish`, `rollback` and the gate commands' report names need a lib change and stay out. *(user; the list: planner)* |
-| D6 | Floor source | `feature-start --self-hosting` measures `tool/agentctl`'s line coverage after `pub get` and codegen and writes `coverage_floor:` into the new requirements.md, committed and pushed (A10). This feature's floor, 88.7, was measured while planning. (user) |
-| D7 | Slack | The gate fails only below floor − 0.5, compared in tenths. (user) |
-| D8 | Smoke | Five flows, one file and one case each, under `test/e2e/`: happy path, halt and resume, review fix, test dispute, self-hosted step (A19–A23). (user) |
-| D9 | Target | "Under 60 s" is `dart test` alone in `tool/agentctl` on the 12-core dev machine, without coverage, measured by hand in 13-05 (A26). The budget code holds is the count in `test/test_layers_test.dart` (A24). (user) |
-| D10 | Scale | 67 steps in 13 chains, one feature. (user) |
-| D11 | Coverage tool | `dart test --reporter json --coverage-path=coverage/lcov.info`, built into `package:test`, so no new dependency; hand-written `lib/` lines only; percent rounded down to one decimal. *(planner)* |
-| D12 | Floor key | `coverage_floor: <number>` in requirements.md frontmatter, read by `frontmatterNumber(doc, key)`, moved from `estimates.dart` beside `frontmatterFlag` and tightened. *(planner)* |
-| D13 | Floor read | `ChainGateCommand` reads the floor from the worktree's `docs/specs/<topic>/requirements.md` and passes it to `workspaceGate(…, coverageFloor:)`; agents cannot write `docs/`. *(planner)* |
-| D14 | Report | The coverage goes into the chain gate's summary (so the PR's Gates line shows it) and its data key `agentctl_coverage`; `pr_body.dart` and the PR template do not change. *(planner)* |
-| D15 | Unit style | Solitary: the class under test is built directly, its collaborators are mocktail mocks of the concrete classes in `test/support/mocks.dart`, the I/O edges are the existing fakes and `MemoryFileStore`; shared setup in `test/support/run_unit.dart`. *(planner)* |
-| D16 | No fixtures | Unit steps carry `forbid_tests` against `chainFixture(`, `chainRun(`, `Fixture.create(`, `IoShell(`, `Directory.systemTemp` and `Process.` (except the smoke steps). *(planner)* |
-| D17 | Trust rule | Inside this feature the floor is not enforced: the human runs `just agentctl-coverage` on each chain PR and compares with 88.2 (A11). *(planner, from the requirement)* |
-| D18 | Versions | `tool/agentctl` takes a minor in chain 01 (a new command and gate check) and a patch in every later chain. *(planner)* |
-| D19 | Out of scope | The chain runs in `trusted_root_test.dart` and `agentctl_codegen_test.dart` (allowed by A24), the slow flat files, the app's tests. *(planner)* |
-| D20 | Pure-Dart lcov | `runPackageTests(…, coverage: true)` on a package without the Flutter SDK passes `--coverage-path=coverage/lcov.info`, so the chain gate's diff coverage counts pure-Dart packages under `packages/` too, and the `ponytail:` in `flutter_tests.dart` goes (A3). *(planner)* |
-| D21 | Test files | Unit tests mirror `lib/src/` under `test/`. A class needing more than one step gets one file per step beside it: `<class>_<aspect>_test.dart`. Characterize steps may list several test files (6 cases in all), used to pack small classes. *(planner)* |
-| D22 | Replacements | An existing test that already pins a behaviour counts as its replacement and is named in the deletion table; nothing new is written for it. *(planner)* |
-| D23 | Command | `agentctl coverage <package-dir>` is a `GateCommand` over `measureCoverage` in `gates/domain/coverage.dart`, so `feature-start` (area `feature`) may import it. *(planner)* |
-| D24 | Gate time | The chain gate's agentctl suite always runs with coverage, about 35 % slower than without, until the suite is fast. *(planner)* |
-| D25 | Fixer brief | The chain gate fixer's task text gains a sentence for `agentctl_coverage` (06-04), after the ChainGate unit harness exists. *(planner)* |
-| D26 | Smoke harness | The smoke files use `chain_run_harness.dart` as the moved files do; it stays after chain 13, which deletes only helpers no test uses any more. *(planner)* |
-| D27 | Properties | No `fuzzProperty` cases: `fuzz_support` depends on Flutter and `tool/agentctl` is pure Dart. The new parsing in 01-01 and 01-03 is pinned by example cases, edge values included. *(planner)* |
+- [[specs/agentctl_unit_tests/notes/d1_flag|D1 — Flag]]
+- [[specs/agentctl_unit_tests/notes/d2_unit_mode|D2 — Unit mode]]
+- [[specs/agentctl_unit_tests/notes/d3_deletions|D3 — Deletions]]
+- [[specs/agentctl_unit_tests/notes/d4_move|D4 — Move]]
+- [[specs/agentctl_unit_tests/notes/d5_commands|D5 — Commands]]
+- [[specs/agentctl_unit_tests/notes/d6_floor_source|D6 — Floor source]]
+- [[specs/agentctl_unit_tests/notes/d7_slack|D7 — Slack]]
+- [[specs/agentctl_unit_tests/notes/d8_smoke|D8 — Smoke]]
+- [[specs/agentctl_unit_tests/notes/d9_target|D9 — Target]]
+- [[specs/agentctl_unit_tests/notes/d10_scale|D10 — Scale]]
+- [[specs/agentctl_unit_tests/notes/d11_coverage_tool|D11 — Coverage tool]]
+- [[specs/agentctl_unit_tests/notes/d12_floor_key|D12 — Floor key]]
+- [[specs/agentctl_unit_tests/notes/d13_floor_read|D13 — Floor read]]
+- [[specs/agentctl_unit_tests/notes/d14_report|D14 — Report]]
+- [[specs/agentctl_unit_tests/notes/d15_unit_style|D15 — Unit style]]
+- [[specs/agentctl_unit_tests/notes/d16_no_fixtures|D16 — No fixtures]]
+- [[specs/agentctl_unit_tests/notes/d17_trust_rule|D17 — Trust rule]]
+- [[specs/agentctl_unit_tests/notes/d18_versions|D18 — Versions]]
+- [[specs/agentctl_unit_tests/notes/d19_out_of_scope|D19 — Out of scope]]
+- [[specs/agentctl_unit_tests/notes/d20_pure_dart_lcov|D20 — Pure-Dart lcov]]
+- [[specs/agentctl_unit_tests/notes/d21_test_files|D21 — Test files]]
+- [[specs/agentctl_unit_tests/notes/d22_replacements|D22 — Replacements]]
+- [[specs/agentctl_unit_tests/notes/d23_command|D23 — Command]]
+- [[specs/agentctl_unit_tests/notes/d24_gate_time|D24 — Gate time]]
+- [[specs/agentctl_unit_tests/notes/d25_fixer_brief|D25 — Fixer brief]]
+- [[specs/agentctl_unit_tests/notes/d26_smoke_harness|D26 — Smoke harness]]
+- [[specs/agentctl_unit_tests/notes/d27_properties|D27 — Properties]]
 
 ## Versions
 

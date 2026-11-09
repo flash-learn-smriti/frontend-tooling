@@ -53,10 +53,10 @@ RedPhase over a mocked ladder (A13).
 
 From `test/e2e/phases/red_phase_test.dart` unless named:
 
-- "a characterize step goes from red to polish without launching an implementer (A47)" → cases 1, 3 (and 05-04)
+- "a characterize step goes from red to polish without launching an implementer" → cases 1, 3 (and 05-04)
 - "a characterize step the test-writer's red brief asks for no pubspec change or version bump (A19)" → case 4
 - "a characterize step the test-writer's red brief says the workflow applied deps: and version: and names test_dispute (A19)" → case 4
-- "a characterize step a failing characterize case halts the chain with its output and no implementer (A48)" → case 5 (and 04-04)
-- "a characterize step a resumed characterize step after red does not launch the implementer (A47)" → case 6 (and 05-01, 05-04)
-- `test/e2e/phases/step_pipeline_test.dart` "a refactor step a refactor step skips red and runs green, polish and check (A24)", "a refactor step (guard) a strict step still runs red first (A28)" → case 6
+- "a characterize step a failing characterize case halts the chain with its output and no implementer" → case 5 (and 04-04)
+- "a characterize step a resumed characterize step after red does not launch the implementer" → case 6 (and 05-01, 05-04)
+- `test/e2e/phases/step_pipeline_test.dart` "a refactor step a refactor step skips red and runs green, polish and check (A24)", "a refactor step (guard) a strict step still runs red first" → case 6
 - case 2 pins the strict brief the end-to-end runs used without asserting.

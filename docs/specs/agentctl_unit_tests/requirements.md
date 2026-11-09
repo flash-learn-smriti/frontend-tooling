@@ -104,91 +104,33 @@ of the hand-written `tool/agentctl/lib` is 88.78 % (8,901 of 10,026 lines), reco
 
 ## Acceptance examples
 
-- **A1** — Given an lcov report whose `tool/agentctl/lib` files have 8 of 10 executable lines hit,
-  a generated `lib/src/x.g.dart` with 0 of 5 and a `test/` file with 0 of 3, when the line
-  coverage of `tool/agentctl` is computed, then it is 8 hit of 10 executable, with `SF:` paths
-  absolute (`/home/…/tool/agentctl/lib/a.dart`) or package-relative (`lib/a.dart`) counted alike.
-- **A2** — Given 8,901 of 10,026 lines hit, when the percentage is taken, then it is 88.7
-  (rounded down to one decimal); with no executable line it is 100.0.
-- **A3** — Given a package without the Flutter SDK, when the chain gate tests it with coverage,
-  then it runs `dart test --reporter json --coverage-path=coverage/lcov.info` in that package and
-  that `coverage/lcov.info` feeds diff coverage; a Flutter package still runs
-  `flutter test --no-pub --reporter json --coverage`.
-- **A4** — Given a document whose frontmatter holds `coverage_floor: 88.7`, when the number is read,
-  then it is 88.7; an absent key, a quoted value, a word, or a key only in the body reads as none.
-- **A5** — Given a chain that changed `tool/agentctl` and a floor of 88.7, when the agentctl suite
-  passes at 88.3 %, then the check `agentctl_coverage` passes and the green summary ends
-  `agentctl coverage 88.3% (floor 88.7%)`; at 88.1 % the gate fails with `failed: agentctl_coverage`
-  and its data's `agentctl_coverage` reads `88.1% (881/1000 lines), floor 88.7%`.
-- **A6** — Given no `coverage_floor`, when the agentctl suite passes, then its coverage is reported
-  in the summary (`agentctl coverage 88.3%`) and the data and never fails the gate.
-- **A7** — Given a chain that did not change `tool/agentctl`, the gate runs no agentctl suite and
-  reports no agentctl coverage; given an agentctl suite cached from an earlier pass, the gate
-  reports the coverage stored with it, and re-runs the suite when no lcov was stored.
-- **A8** — Given a chain gate red on `agentctl_coverage`, when the fixer is briefed, then the brief
-  says tool/agentctl's line coverage fell below its floor, to add unit tests for the code the
-  chain added or left untested, and never to lower `coverage_floor`.
-- **A9** — Given `tool/agentctl` with 8,901 of 10,026 lines hit, when `agentctl coverage
-  tool/agentctl` runs, then it reports ok with summary
-  `tool/agentctl line coverage 88.7% (8901/10026 lines)`; when a test fails it reports not ok,
-  naming how many failed, with no percentage.
-- **A10** — Given `feature-start <topic> --self-hosting`, when the worktree is ready, then
-  `tool/agentctl` was tested with coverage there, the new requirements.md carries
-  `coverage_floor: <percent>` beside `self_hosting: true`, and it is committed and pushed as
-  `docs(<topic>): agentctl coverage floor`; a failing suite stops feature-start with the failure
-  and writes no floor; without `--self-hosting` there is no coverage run and no key.
-- **A11** — Given this feature, whose own chains run the trusted root without the new gate code,
-  when each chain PR is reviewed, then the human runs `just agentctl-coverage` on the chain branch
-  and compares it with 88.7 − 0.5 ([[specs/agentctl_unit_tests/notes/human_chain|human chain]]).
-- **A12** — Given the agent collaborators (agent launcher, budget guard, lessons, ladder, ladder
-  attempt, arbiter), when their unit tests run, then every behaviour the end-to-end cases of
-  `test/e2e/agents/` pinned is asserted directly on the class (return value, thrown `Halt`, ledger
-  rows, launches, briefs) with no git repository, temporary directory or subprocess.
-- **A13** — Given the phases and the step pipeline (deps, red, green, snap, polish, check), when
-  their unit tests run, then every behaviour `test/e2e/phases/` pinned is asserted on the phase
-  over mocked ladder, committer and gate runner, the same way.
-- **A14** — Given the gate collaborators (gate runner, chain gate, gate override), when their unit
-  tests run, then every behaviour `test/e2e/gates/` pinned is asserted on the class, the same way.
-- **A15** — Given the review collaborators (review book, review diffs, skeptic, review poster,
-  finding fixer, review pipeline), when their unit tests run, then every behaviour
-  `test/e2e/review/` pinned is asserted on the class, the same way.
-- **A16** — Given the reporting collaborators (GitHub reporter, halt reporter, wrap-up), when their
-  unit tests run, then every behaviour `test/e2e/report/` and the reporting cases of
-  `test/e2e/run/` pinned is asserted on the class over FakeGitHub and FakeBoard.
-- **A17** — Given the run collaborators (run access, run support, dependencies, committer, run
-  records, chain run, preflight), when their unit tests run, then every behaviour the remaining
-  cases of `test/e2e/run/` and `test/e2e/chain_run_test.dart` pinned is asserted on the class.
-- **A18** — Given the commands that hold logic, when they are dispatched in-process with their
-  dependencies registered as fakes, then: `run-chain topic x` exits 2 with `"x" is not a chain
-  number`; `run-chain` with `--override` and no `--reason` exits 2 with
-  `run-chain: missing --reason=<value>`; `chain-gate` with no `--base` exits 2 with
-  `chain-gate: missing --base=<value>`; `progress topic x` exits 2; `publish-milestone` with no
-  board config exits 2 naming `tool/agentctl/config.yaml`; `dev-env` writes `.env.dev` from
-  `.env.example`, leaves an existing one alone and fails without an example; `estimates` uses
-  10 steps a day without a board config and the board's `steps_per_day` with one.
-- **A19** — Given a strict step with goldens, when the chain runs end to end, then it commits red,
-  green, snap, polish and the step's done commit in that order, passes the chain gate and both
-  reviews with no finding, and the wrap-up marks the PR ready.
-- **A20** — Given a gate that fails on every rung, when the chain runs, then it halts with a report
-  and `agent:halted`; after a human commit with `Agent-Phase: human`, the re-run runs that gate
-  first and finishes the chain.
-- **A21** — Given a quality reviewer that reports one finding the skeptic confirms, when the chain
-  runs, then the finding is posted, one fixer run fixes it in a `review-fix` commit, the chain gate
-  runs again, and the PR is ready.
-- **A22** — Given an implementer that disputes a test and an arbiter that rules `test_wrong`, when
-  the chain runs, then a `red-fix` commit comes before green and the chain finishes.
-- **A23** — Given `self_hosting: true` and a step on `tool/agentctl`, when the chain runs, then the
-  step goes red, green, polish and check and commits its `tool/agentctl` files.
-- **A24** — Given the finished feature, when `test/test_layers_test.dart` runs, then no test file
-  outside `test/e2e/` calls `chainRun(` apart from `test/agentctl_codegen_test.dart` and
-  `test/trusted_root_test.dart`, and `test/e2e/` declares exactly five test cases.
-- **A25** — Given a deletion step, when it is reviewed, then every end-to-end case it deletes has
-  a row naming its replacement — a unit case (step and name), an existing test (file and name)
-  or a smoke case — and no deleted case lacks one.
-- **A26** — Given the finished feature on the 12-core dev machine, when `dart test` runs alone in
-  `tool/agentctl` without coverage, then it takes under 60 seconds of wall time.
-- **A27** — Given the finished feature, when `just agentctl-coverage` runs, then the line coverage
-  is at least 88.2 % (the floor 88.7 minus 0.5).
+- [[specs/agentctl_unit_tests/notes/a1_given_an_lcov_report_whose_tool|A1 — Given an lcov report whose tool/agentctl/lib]]
+- [[specs/agentctl_unit_tests/notes/a2_given_8|A2 — Given 8]]
+- [[specs/agentctl_unit_tests/notes/a3_given_a_package_without_the_flutter|A3 — Given a package without the Flutter]]
+- [[specs/agentctl_unit_tests/notes/a4_given_a_document_whose_frontmatter_holds|A4 — Given a document whose frontmatter holds]]
+- [[specs/agentctl_unit_tests/notes/a5_given_a_chain_that_changed_tool|A5 — Given a chain that changed tool/agentctl]]
+- [[specs/agentctl_unit_tests/notes/a6_given_no_coverage_floor|A6 — Given no coverage_floor]]
+- [[specs/agentctl_unit_tests/notes/a7_given_a_chain_that_did_not|A7 — Given a chain that did not]]
+- [[specs/agentctl_unit_tests/notes/a8_given_a_chain_gate_red_on|A8 — Given a chain gate red on]]
+- [[specs/agentctl_unit_tests/notes/a9_given_tool_agentctl_with_8|A9 — Given tool/agentctl with 8]]
+- [[specs/agentctl_unit_tests/notes/a10_given_feature_start_topic_self_hosting|A10 — Given feature-start <topic> --self-hosting]]
+- [[specs/agentctl_unit_tests/notes/a11_given_this_feature|A11 — Given this feature]]
+- [[specs/agentctl_unit_tests/notes/a12_given_the_agent_collaborators_agent_launcher|A12 — Given the agent collaborators (agent launcher]]
+- [[specs/agentctl_unit_tests/notes/a13_given_the_phases_and_the_step|A13 — Given the phases and the step]]
+- [[specs/agentctl_unit_tests/notes/a14_given_the_gate_collaborators_gate_runner|A14 — Given the gate collaborators (gate runner]]
+- [[specs/agentctl_unit_tests/notes/a15_given_the_review_collaborators_review_book|A15 — Given the review collaborators (review book]]
+- [[specs/agentctl_unit_tests/notes/a16_given_the_reporting_collaborators_github_reporter|A16 — Given the reporting collaborators (GitHub reporter]]
+- [[specs/agentctl_unit_tests/notes/a17_given_the_run_collaborators_run_access|A17 — Given the run collaborators (run access]]
+- [[specs/agentctl_unit_tests/notes/a18_given_the_commands_that_hold_logic|A18 — Given the commands that hold logic]]
+- [[specs/agentctl_unit_tests/notes/a19_given_a_strict_step_with_goldens|A19 — Given a strict step with goldens]]
+- [[specs/agentctl_unit_tests/notes/a20_given_a_gate_that_fails_on|A20 — Given a gate that fails on]]
+- [[specs/agentctl_unit_tests/notes/a21_given_a_quality_reviewer_that_reports|A21 — Given a quality reviewer that reports]]
+- [[specs/agentctl_unit_tests/notes/a22_given_an_implementer_that_disputes_a|A22 — Given an implementer that disputes a]]
+- [[specs/agentctl_unit_tests/notes/a23_given_self_hosting_true_and_a|A23 — Given self_hosting: true and a step]]
+- [[specs/agentctl_unit_tests/notes/a24_given_the_finished_feature|A24 — Given the finished feature]]
+- [[specs/agentctl_unit_tests/notes/a25_given_a_deletion_step|A25 — Given a deletion step]]
+- [[specs/agentctl_unit_tests/notes/a26_given_the_finished_feature_on_the|A26 — Given the finished feature on the]]
+- [[specs/agentctl_unit_tests/notes/a27_given_the_finished_feature|A27 — Given the finished feature]]
 
 ## States
 
@@ -247,4 +189,4 @@ None: no UI.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

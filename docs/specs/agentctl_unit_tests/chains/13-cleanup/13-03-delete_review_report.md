@@ -43,16 +43,16 @@ The review and report end-to-end files are gone, and every case they held has a 
 | --- | --- |
 | the board a board missing Draft stops preflight before any GitHub write (A23) | 11-06 "a board whose check fails stops preflight with a GateError before any GitHub call or branch switch (A16)" |
 | the board a run without a board makes no board calls | 08-05 "with no board syncGitHub still ticks the checklist and deletes needs-sync (A16)" |
-| the board actuals the In-review wrap-up writes actual_days and steps_per_day_actual and comments on the feature issue (A45) | 10-02 "on the last chain with a start commit 60 hours earlier and 25 planned steps, requirements.md gets actual_days 2.5 and steps_per_day_actual 10.0 and the feature issue one drift comment (A16)" |
+| the board actuals the In-review wrap-up writes actual_days and steps_per_day_actual and comments on the feature issue | 10-02 "on the last chain with a start commit 60 hours earlier and 25 planned steps, requirements.md gets actual_days 2.5 and steps_per_day_actual 10.0 and the feature issue one drift comment (A16)" |
 | the board actuals without a start commit the wrap-up writes no actuals | 10-02 "without a start commit no actuals are written and the issue gets no comment (A16)" |
-| the board preflight leaves the chain PR out of the feature's milestone (A28) | 11-06 "with chain issue 11, preflight links the PR on feat-topic with 'Closes #11' and moves card 11 to In progress, with no card for the PR and no milestone (A16)" |
+| the board preflight leaves the chain PR out of the feature's milestone | 11-06 "with chain issue 11, preflight links the PR on feat-topic with 'Closes #11' and moves card 11 to In progress, with no card for the PR and no milestone (A16)" |
 | the board preflight links the chain PR to its issue and moves the issue's card to In progress, leaving the PR off the board | 11-06 "with chain issue 11, preflight links the PR on feat-topic with 'Closes #11' and moves card 11 to In progress, with no card for the PR and no milestone (A16)" |
 | the board preflight moves a PR stranded on the default branch back to its base | 11-06 "a found chain PR whose base is the default branch is retargeted to the feature branch (A16)" |
-| the board preflight moves the card to In progress (A28) | 11-06 "the feature issue 7 named in requirements.md gets its card moved to In progress (A16)" |
+| the board preflight moves the card to In progress | 11-06 "the feature issue 7 named in requirements.md gets its card moved to In progress (A16)" |
 | the board the chain PR names the feature PR it rolls up into | 08-05 "renderBody says 'Closes #11' for chain issue 11 and carries the stack line (A16)"; 11-06 "a feature PR into dev makes the stack line 'Targets `feat-topic` · feature PR #20' (A16)" |
 | the board the last chain's wrap-up marks the feature PR ready, the bottom of the stack | 10-02 "when every other chain is ready, wrap-up marks the feature PR ready and moves the feature card to In review (A16)" |
-| the board the last chain's wrap-up moves the card to In review (A29) | 10-02 "when every other chain is ready, wrap-up marks the feature PR ready and moves the feature card to In review (A16)" |
-| the board wrap-up leaves the card In progress while another chain is not ready (A29) | 10-02 "while another chain's PR is a draft, wrap-up leaves the feature PR a draft and the feature card where it is (A16)" |
+| the board the last chain's wrap-up moves the card to In review | 10-02 "when every other chain is ready, wrap-up marks the feature PR ready and moves the feature card to In review (A16)" |
+| the board wrap-up leaves the card In progress while another chain is not ready | 10-02 "while another chain's PR is a draft, wrap-up leaves the feature PR a draft and the feature card where it is (A16)" |
 | the board wrap-up leaves the feature PR a draft while another chain is not ready | 10-02 "while another chain's PR is a draft, wrap-up leaves the feature PR a draft and the feature card where it is (A16)" |
 | the board wrap-up moves the chain issue to In review, leaves its PR off the board and ticks every step in the issue | 08-05 "syncGitHub ready for review ticks this chain's done steps in the chain issue and moves that issue's card to In review, never the PR's (A16)" |
 

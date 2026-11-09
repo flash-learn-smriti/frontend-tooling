@@ -54,5 +54,5 @@ which has no test today (A12).
 - `test/e2e/agents/budget_guard_test.dart` "state files that survive a crash an interrupted run is not an overrun" → case 2
 - `test/e2e/agents/budget_guard_test.dart` "per-run budgets a run over its budget twice halts as a step too big, without reaching Opus" → case 3
 - `test/e2e/agents/ladder_test.dart` "a gate dispute from a non-implementer climbs on after one dispute and the next agent may still pass" → case 4
-- `test/e2e/phases/red_phase_test.dart` "a characterize step a failing characterize case halts the chain with its output and no implementer (A48)" → case 5 (and 05-03)
-- `test/e2e/phases/red_phase_test.dart` "a characterize step a failing characterize case halts even when the test-writer reports done (A48)" → case 6
+- `test/e2e/phases/red_phase_test.dart` "a characterize step a failing characterize case halts the chain with its output and no implementer" → case 5 (and 05-03)
+- `test/e2e/phases/red_phase_test.dart` "a characterize step a failing characterize case halts even when the test-writer reports done" → case 6

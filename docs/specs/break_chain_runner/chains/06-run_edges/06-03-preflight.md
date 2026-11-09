@@ -28,7 +28,7 @@ Part of [[specs/break_chain_runner/plan|plan]] · [[specs/break_chain_runner/not
 - `lib/src/chain/presentation/run/preflight.dart`: `class Preflight with RunAccess`, `@LazySingleton(scope: 'run')`, holding `preflight`, `_checkHaltMemory`, `_hasStepCommits`, `_agentctlCode` and the exception `_HaltRepeated` (public `HaltRepeated` in the same file) moved from `ChainRun` with the private constants they use (see the [[specs/break_chain_runner/notes/collaborators|collaborators]] row). Its constructor takes `ctx`, `store`, the adapters the moved bodies use, and `support`, `committer`, `dependencies` and `reporter`. Commit the regenerated `lib/src/core/di/injection.config.dart`.
 - `run_chain.dart`: delete the moved members; add `late final preflighter = Preflight(…)` built from `ChainRun`'s fields, and point every remaining caller (in `ChainRun` and in earlier collaborators) at `preflighter.`.
 - `ChainRun` keeps `Future<bool> preflight() => preflighter.preflight();`; `_run` catches `HaltRepeated`. If `run_chain.dart` is now 400 lines or fewer, delete its entry in `lineCapAllowlist` (`line_cap.dart`), else leave it (a stale entry fails `structure_test`).
-- Move 'run-chain refuses a human chain before any branch, PR or commit (A7)', 'preflight asks GitHub for the chain PRs once', 'uncommitted changes without an interrupted phase stop preflight' and groups 'stacked chains', 'halt memory' to `test/chain/presentation/run/preflight_test.dart`.
+- Move 'run-chain refuses a human chain before any branch, PR or commit', 'preflight asks GitHub for the chain PRs once', 'uncommitted changes without an interrupted phase stop preflight' and groups 'stacked chains', 'halt memory' to `test/chain/presentation/run/preflight_test.dart`.
 
 ## Don't
 

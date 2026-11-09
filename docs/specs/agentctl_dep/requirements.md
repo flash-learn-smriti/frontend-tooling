@@ -114,70 +114,25 @@ Notes: [[specs/agentctl_dep/notes/deps_declaration|deps declaration]],
 The deps phase is the one in FR5; `demo` is a Flutter package at baseline `0.1.0`, the app is at
 `0.5.9+0`.
 
-- **A1** — Given a Flutter package step with `deps: {add: ["collection:^1.19.0", "dev:fuzz_support"], remove: [equatable]}`,
-  when the deps phase runs, then it runs `flutter pub remove equatable`, then
-  `flutter pub add collection:^1.19.0 dev:fuzz_support:any` in the package's directory, then
-  `agentctl deps`, and makes one commit with `Agent-Phase: deps` holding the pubspec and
-  `pubspec.lock`, before red.
-- **A2** — Given a `tool/agentctl` step adding `pub_semver:^2.2.0`, when the deps phase runs, then
-  it runs `dart pub add pub_semver:^2.2.0` in `tool/agentctl` (no Flutter SDK dependency there).
-- **A3** — Given a step with `version: 0.2.0` and no `deps:`, when the deps phase runs, then only
-  the pubspec's `version:` line changes (`version: 0.2.0`, every other byte the same) and it is
-  committed with `Agent-Phase: deps`.
-- **A4** — Given a step with neither `deps:` nor `version:`, when the chain runs, then there is no
-  deps phase and no deps commit, and the next unit is its red (or green) as today.
-- **A5** — Given a deps commit for 01-01 exists, when the run resumes, then the deps phase is
-  skipped and the next unit is `01-01/red`.
-- **A6** — Given `pub add` fails, when the deps phase runs, then the pubspec and `pubspec.lock`
-  are put back as they were and the run halts at `01-01 deps` with the last 15 lines of pub's
-  output; an output that looks like an outage is retried first, as `pub get` is;
-  `OVERRIDE=01-01/deps` is refused.
-- **A7** — Given any writer role, when it edits `packages/*/pubspec.yaml`,
-  `*/pubspec_overrides.yaml`, `pubspec.lock` or (under self hosting) `tool/agentctl/pubspec.yaml`,
-  then `pre_edit.sh` denies it with a message that the dependencies and versions are the plan's
-  and that an undeclared one is a `test_dispute`; the test-writer's red allowlist has no pubspec.
-- **A8** — Given any role, when it runs `flutter` or `dart pub add|remove|get|upgrade|downgrade`,
-  then `pre_bash.sh` denies it with the same message; when an agent saves a pubspec,
-  `post_edit.sh` runs nothing, and a `.dart` edit is still analyzed.
-- **A9** — Given an agents' commit of step 01-02 that changed `packages/demo/pubspec.yaml`, when
-  `check` runs, then it reports the file under `pubspec_edits` and the run halts with no fixer
-  and no override; the same change in a deps or a human commit is not reported, and neither is
-  `pubspec.lock`.
-- **A10** — Given a format-3 plan, when `plan-check` reads `deps:`, then it rejects
-  `foo:{path: ../foo}`, a git or hosted source, `override:foo:1.0.0`, `Foo`, `flutter_test`,
-  `collection` (no constraint), `collection:any`, `design:^7.0.0` (a workspace package with a
-  constraint), a key other than `add:`/`remove:` and a `remove:` entry with a constraint, and
-  accepts `collection:^1.19.0`, `dev:mocktail:^1.0.0`, `design` and `dev:fuzz_support`.
-- **A11** — Given a format-3 plan, when a step adds a package the baseline already depends on, or
-  one an earlier step added, or removes one that is no dependency, then `plan-check` rejects it;
-  removing a package an earlier step added is accepted.
-- **A12** — Given a `characterize` step in a Flutter package with no `fuzz_support` (at the
-  baseline or added earlier), when it doesn't add `dev:fuzz_support`, then `plan-check` rejects it;
-  it is accepted when it adds it, when an earlier step did, and in a pure Dart package.
-- **A13** — Given chain 01 on `demo`, then a first step without `version:` is rejected, a later
-  step of the chain that sets one is rejected, `0.2` is malformed and `0.1.0 → 0.3.0` skips a step;
-  `0.1.1`, `0.2.0` and `1.0.0` are accepted; chain 02 is measured from chain 01's version.
-- **A14** — Given the app at `0.5.9+0`, then `0.5.10+1` is accepted and `0.5.10+0` and `0.5.10`
-  are rejected; a package version without a build number may not gain one.
-- **A15** — Given plan.md's `## Versions` table with a row `| demo | 0.1.0 | 0.2.0 | 01-01 |`,
-  then `plan-check` rejects a step version with no row, a row with no step, a row whose `To`
-  differs from its step's `version:`, a `From` that isn't the previous row's `To` (the baseline
-  for a package's first row), and a step version with no table at all.
-- **A16** — Given chain 01's deps commit already moved `demo` to `0.2.0` on the feature branch,
-  when `plan-check`, `publish-plan` or preflight runs, then chain 01's `0.1.0 → 0.2.0` is still
-  accepted, because the baseline is each pubspec at `git merge-base HEAD origin/dev` (HEAD when
-  there is no `origin/dev`).
-- **A17** — Given a human step naming `design` and `core`, then `version: {design: 7.16.0, core: 2.9.0}`
-  and `deps: {design: {add: [...]}}` are read per package, and a scalar `version:` or a top-level
-  `add:` on it is rejected.
-- **A18** — Given human step 05-01 declares `version:`, when `agentctl step-deps agentctl_dep 05-01`
-  runs, then it applies it as the deps phase would and commits with `Agent-Topic`, `Agent-Chain`,
-  `Agent-Step` and `Agent-Phase: deps`; a second run reports it already applied and commits
-  nothing; a step with neither key reports nothing to apply; an agent step is refused.
-- **A19** — Given a test-writer, implementer or quality-reviewer brief, then none asks for a
-  version bump or a pubspec change; the ground rules say the workflow applied `deps:` and
-  `version:` and that an undeclared dependency is a `test_dispute`; the arbiter prompt rules
-  such a dispute `spec_wrong` when the planned behaviour needs the dependency.
+- [[specs/agentctl_dep/notes/a1_given_a_flutter_package_step_with|A1 — Given a Flutter package step with]]
+- [[specs/agentctl_dep/notes/a2_given_a_tool_agentctl_step_adding|A2 — Given a tool/agentctl step adding pub_semver:2.2.0]]
+- [[specs/agentctl_dep/notes/a3_given_a_step_with_version_0|A3 — Given a step with version: 0.2.0]]
+- [[specs/agentctl_dep/notes/a4_given_a_step_with_neither_deps|A4 — Given a step with neither deps]]
+- [[specs/agentctl_dep/notes/a5_given_a_deps_commit_for_01|A5 — Given a deps commit for 01-01]]
+- [[specs/agentctl_dep/notes/a6_given_pub_add_fails|A6 — Given pub add fails]]
+- [[specs/agentctl_dep/notes/a7_given_any_writer_role|A7 — Given any writer role]]
+- [[specs/agentctl_dep/notes/a8_given_any_role|A8 — Given any role]]
+- [[specs/agentctl_dep/notes/a9_given_an_agents_commit_of_step|A9 — Given an agents' commit of step]]
+- [[specs/agentctl_dep/notes/a10_given_a_format_3_plan|A10 — Given a format-3 plan]]
+- [[specs/agentctl_dep/notes/a11_given_a_format_3_plan|A11 — Given a format-3 plan]]
+- [[specs/agentctl_dep/notes/a12_given_a_characterize_step_in_a|A12 — Given a characterize step in a]]
+- [[specs/agentctl_dep/notes/a13_given_chain_01_on_demo|A13 — Given chain 01 on demo]]
+- [[specs/agentctl_dep/notes/a14_given_the_app_at_0_5|A14 — Given the app at 0.5.9+0]]
+- [[specs/agentctl_dep/notes/a15_given_plan_md_s_versions_table|A15 — Given plan.md's Versions table with a]]
+- [[specs/agentctl_dep/notes/a16_given_chain_01_s_deps_commit|A16 — Given chain 01's deps commit already]]
+- [[specs/agentctl_dep/notes/a17_given_a_human_step_naming_design|A17 — Given a human step naming design]]
+- [[specs/agentctl_dep/notes/a18_given_human_step_05_01_declares|A18 — Given human step 05-01 declares version]]
+- [[specs/agentctl_dep/notes/a19_given_a_test_writer|A19 — Given a test-writer]]
 
 ## States
 
@@ -222,4 +177,4 @@ None left; see the Decisions in `plan.md`.
 
 ## Decisions
 
-Settled during planning — see the **Decisions** table in `plan.md` beside this note.
+Settled during planning — see the **Decisions** list of links in `plan.md` beside this note.

@@ -50,7 +50,7 @@ WrapUp over FakeGitHub and FakeBoard (A16).
 
 From `test/e2e/report/github_reporter_test.dart`:
 
-- "the board wrap-up leaves the card In progress while another chain is not ready (A29)", "the board wrap-up leaves the feature PR a draft while another chain is not ready" → case 1
-- "the board the last chain's wrap-up moves the card to In review (A29)", "the board the last chain's wrap-up marks the feature PR ready, the bottom of the stack" → case 2 (and `test/feature_run_test.dart` "the feature PR, the bottom of the stack turns ready once every chain is ready or merged")
-- "the board actuals the In-review wrap-up writes actual_days and steps_per_day_actual and comments on the feature issue (A45)" → case 3 (and `test/estimates_test.dart` actualsFor and driftReport cases)
+- "the board wrap-up leaves the card In progress while another chain is not ready", "the board wrap-up leaves the feature PR a draft while another chain is not ready" → case 1
+- "the board the last chain's wrap-up moves the card to In review", "the board the last chain's wrap-up marks the feature PR ready, the bottom of the stack" → case 2 (and `test/feature_run_test.dart` "the feature PR, the bottom of the stack turns ready once every chain is ready or merged")
+- "the board actuals the In-review wrap-up writes actual_days and steps_per_day_actual and comments on the feature issue" → case 3 (and `test/estimates_test.dart` actualsFor and driftReport cases)
 - "the board actuals without a start commit the wrap-up writes no actuals" → case 4

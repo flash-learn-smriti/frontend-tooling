@@ -51,8 +51,8 @@ FakeBoard (A16).
 From `test/e2e/report/github_reporter_test.dart`:
 
 - "the board preflight links the chain PR to its issue and moves the issue's card to In progress, leaving the PR off the board" → case 1 (and `test/tracking_test.dart` "linkPr appends the closing keyword a body lacks", "linkPr leaves the PR on [base] when given")
-- "the board preflight leaves the chain PR out of the feature's milestone (A28)" → case 1
+- "the board preflight leaves the chain PR out of the feature's milestone" → case 1
 - "the board preflight moves a PR stranded on the default branch back to its base" → case 2
 - "the board the chain PR names the feature PR it rolls up into" → case 3 (and 08-05)
-- "the board preflight moves the card to In progress (A28)" → case 4
+- "the board preflight moves the card to In progress" → case 4
 - "the board a board missing Draft stops preflight before any GitHub write (A23)" → case 5 (and `test/board_test.dart` "ensureReady fails naming every missing Status option before any write (A23)")

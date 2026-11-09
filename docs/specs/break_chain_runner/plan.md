@@ -2,7 +2,7 @@
 tags:
   - spec
 topic: break_chain_runner
-format: 2
+format: 4
 ---
 # Break chain runner — plan
 
@@ -43,39 +43,37 @@ chain. Every step is `tdd: refactor` except two `characterize` pins (01-02, 07-0
 
 ## Decisions
 
-| # | Topic | Decision |
-| --- | --- | --- |
-| D1 | Flag | `self_hosting: true` added to requirements.md by the planner (the feature was started without `SELF_HOSTING=1`); `publish-plan` commits it. (user) |
-| D2 | End state | `lib/src/orchestrator/run_chain.dart` is deleted; `ChainRun` lives in `lib/src/chain/presentation/chain_run.dart` at 400 lines or fewer, off the allowlist. (user) |
-| D3 | Phase registration | Each phase is `@LazySingleton(as: Phase, scope: 'run')`; the container gets `@InjectableInit(allowMultipleRegistrations: true)` (a `ponytail:`: the generator's duplicate check is off for the whole container), and `pushRunScope` calls `enableRegisteringMultipleInstancesOfOneType()` before the generated `initRunScope()` (which doesn't); `StepPipeline` takes `getAll<Phase>()` and sorts by `Phase.order` (10 … 50), never by generated order. (user: getAll; planner: order, `StepPipeline` registered by hand in `pushChainRunScope`) |
-| D4 | Pin before freezing | A `characterize` step (01-02) pins today's review-state JSON as literal strings before `Finding` and `ReviewState` change. (user) |
-| D5 | Injection | Every collaborator is `@LazySingleton(scope: 'run')`, annotated in the step that creates it; `pushRunScope` opens the scope with the generated `initRunScope()` (07-01); `pushChainRunScope` in `chain/presentation/run/` registers `RunContext`, `RunStateStore`, the hand-built adapters and `StepPipeline` (07-02); `entry.dart` and the harness resolve `ChainRun` (07-03). (user: run scope; planner: lazy singletons, names) |
-| D6 | Step | `Step` and `TestSpec` move to `lib/src/plan/domain/entities/step.dart`, freezed over today's fields (`path`, `fields`, `body`, `issues`; `file`, `cases`) with their getters; `spec.dart` re-exports them. (user) |
-| D7 | Tests reach the run | Through `test/support/chain_run_harness.dart`. Moved tests keep driving `chainRun(…).run()`; `ChainRun` keeps one-line forwards for the members tests and `entry.dart` call (`preflight`, `reportHalt`, `syncGitHub`, `recordInterrupt`, `reconcileLedger`, `resolveDependencies`, `ledger`, `restartCode`, `infraCode`). (user: harness; planner: the forwards, since no test calls an inner method) |
-| D8 | Placement | Entities in `chain/domain/entities/`; `phase.dart`, `chain_titles.dart`, `package_paths.dart`, `review_batches.dart` in `chain/domain/`; collaborators in `chain/presentation/{run,phases,agents,gates,review,report}/`. (user: presentation; planner: subfolders) |
-| D9 | Collaborator set | The 27 classes of the collaborators note, which add `Preflight`, `Dependencies`, `BudgetGuard`, `AgentLauncher`, `ChainGate`, `Lessons`, `RunSupport`, `RunRecords` and `ReviewDiffs` to the brief's list. (user: no objection; planner, plan-critic: `LadderAttempt` split off `Ladder` to stay under 400 lines) |
-| D10 | Migration | Until chain 07, `ChainRun` keeps its constructor and builds each collaborator in a `late final` field; moved bodies stay textually the same but for collaborator prefixes, dropped underscores and `RunAccess` names; no delegate is left behind except D7's forwards. 07-02 adds the injected constructor and keeps the hand wiring in `ChainRun.standalone`, which 07-03 deletes. (user: no objection) |
-| D11 | RunAccess | A mixin over `ctx` and `store` exposing today's member names (private ones made public: `lastAgent`, `retryUnit`, `retryExhausted`, `haltStale`, `currentKey`, `interruptRecorded`, `pendingOverride`, `overrideReason`, `started`) plus `has`, `lastFor`, `nextUnit`, `trailersFor`, `inRunPackages`, `where` and the top-level `hasRed` (both needed before their users move); no getter for `ctx`'s two test hooks, which would clash with `ChainRun.resolveDependencies()`. *(planner, plan-critic)* |
-| D12 | RunContext | Freezed: the constructor's per-run values, `started`, the nullable `board`, `supervisor`, `root`, `gateOverride` (GetIt cannot register null) and the `resolveDependencies` / `checkSdk` test hooks; `typedef Log` moves into it. *(planner)* |
-| D13 | RunState | Freezed value of every mutable `ChainRun` member, in a plain `RunStateStore` (`value`, `update`). *(planner)* |
-| D14 | Frozen entities | `Finding`, `ReviewState` hand-write JSON (`@Freezed(fromJson: false, toJson: false)`), byte for byte; a running review holds its state in a mutable `ReviewBook`; a finding read after an update is the returned copy. `LadderResult` freezed, no JSON. *(planner)* |
-| D15 | Behaviour | None changes: commits, trailers, ledger rows, PR bodies, halt reports, state files and resume decisions are today's (A3, A6). (user) |
-| D16 | Test slices | Whole top-level groups move to `test/chain/presentation/<group>/<collaborator>_test.dart` per the test slices note; what is left becomes `chain_run_test.dart` (07-05). *(planner)* |
-| D17 | Verify | `dart analyze --fatal-infos`, `test/structure_test.dart` and the slices the step moves; `run_chain_test.dart` never ([[specs/break_chain_runner/notes/refactor_verify\|refactor verify]]). *(planner)* |
-| D18 | Line cap | The `run_chain.dart` allowlist entry is deleted in the step where the file reaches 400 lines or fewer; 06-03, 07-03 and 07-05 list `line_cap.dart`; nothing is ever added. *(planner)* |
-| D19 | Versions | `tool/agentctl` `0.59.*` → `0.60.0` (01-01), `0.61.0` (02-01), `0.62.0` (03-01), `0.63.0` (04-01), `0.64.0` (05-01), `0.65.0` (06-01), `0.66.0` (07-01): one minor per chain, in its first step only. *(planner)* |
-| D20 | Codegen | A step that adds a freezed or injectable annotation commits the generated part and the regenerated container config; the implementer runs `dart run tool/agentctl/bin/gen.dart tool/agentctl` from the repo root before its self-check. *(planner)* |
-| D21 | Area imports | A collaborator imports another area only through its `domain/` (and legacy files); `BudgetGuard.tokenBudget` takes `required FileStore files` instead of today's `IoFileStore` default. *(planner)* |
-| D22 | Out of scope | New behaviour; the gate commands; the test pyramid; the `GitHub`/`Board` typedefs; shrinking `entry.dart`; the `commonEnv` cycle; freezing `Plan`, `Chain`, `GateOutcome`, `AgentSpec`, `Role`, `Rung`, `TrailerCommit`. (user) |
-| D23 | Property tests | None: `fuzz_support` depends on Flutter (app_style_structure D20). *(planner)* |
-| D24 | Coverage | The chain gate's diff coverage doesn't measure agentctl; every moved line keeps the tests that covered it. *(planner)* |
-| D25 | HaltRepeated | `_HaltRepeated` becomes public `HaltRepeated` in `preflight.dart`; `ChainRun._run` catches it. *(planner)* |
-| D26 | Chain titles | `chainIssueTitle`, `titleOfChain`, `featureIssueNumber` move to `chain/domain/chain_titles.dart` (01-01), re-exported by `run_chain.dart` until 06-04 and 07-06 repoint their importers. *(planner)* |
-| D27 | Lessons method | `ChainRun._lessons(role)` becomes `Lessons.forRole(role)` (a public `lessons` would read `lessons.lessons`). *(planner)* |
-| D28 | Package guide | 07-07 updates the **Layout** section of `tool/agentctl/AGENTS.md` for the chain area and the harness. *(planner)* |
-| D29 | Phase loop | `StepPipeline.run` is today's `runStep` made generic: skip a phase that doesn't apply or is done, else `run(s, gateFirst: human)` then `human = false`; snap and check ignore `gateFirst`, check is never done. *(planner)* |
-| D30 | Stale findings | Once `Finding` is frozen, `challengeFindings` re-reads every finding by id (`current(f)`) before checking `challenged` or ruling it, so its local lists never hold stale copies (else a needless `-retry` skeptic runs and real verdicts are overwritten). *(planner, plan-critic)* |
-| D31 | Date helper | `_date` moves to `RunSupport` (02-01): `Lessons` (03-05) and `WrapUp` (06-02) both use it. *(planner, plan-critic)* |
+- [[specs/break_chain_runner/notes/d1_flag|D1 — Flag]]
+- [[specs/break_chain_runner/notes/d2_end_state|D2 — End state]]
+- [[specs/break_chain_runner/notes/d3_phase_registration|D3 — Phase registration]]
+- [[specs/break_chain_runner/notes/d4_pin_before_freezing|D4 — Pin before freezing]]
+- [[specs/break_chain_runner/notes/d5_injection|D5 — Injection]]
+- [[specs/break_chain_runner/notes/d6_step|D6 — Step]]
+- [[specs/break_chain_runner/notes/d7_tests_reach_the_run|D7 — Tests reach the run]]
+- [[specs/break_chain_runner/notes/d8_placement|D8 — Placement]]
+- [[specs/break_chain_runner/notes/d9_collaborator_set|D9 — Collaborator set]]
+- [[specs/break_chain_runner/notes/d10_migration|D10 — Migration]]
+- [[specs/break_chain_runner/notes/d11_runaccess|D11 — RunAccess]]
+- [[specs/break_chain_runner/notes/d12_runcontext|D12 — RunContext]]
+- [[specs/break_chain_runner/notes/d13_runstate|D13 — RunState]]
+- [[specs/break_chain_runner/notes/d14_frozen_entities|D14 — Frozen entities]]
+- [[specs/break_chain_runner/notes/d15_behaviour|D15 — Behaviour]]
+- [[specs/break_chain_runner/notes/d16_test_slices|D16 — Test slices]]
+- [[specs/break_chain_runner/notes/d17_verify|D17 — Verify]]
+- [[specs/break_chain_runner/notes/d18_line_cap|D18 — Line cap]]
+- [[specs/break_chain_runner/notes/d19_versions|D19 — Versions]]
+- [[specs/break_chain_runner/notes/d20_codegen|D20 — Codegen]]
+- [[specs/break_chain_runner/notes/d21_area_imports|D21 — Area imports]]
+- [[specs/break_chain_runner/notes/d22_out_of_scope|D22 — Out of scope]]
+- [[specs/break_chain_runner/notes/d23_property_tests|D23 — Property tests]]
+- [[specs/break_chain_runner/notes/d24_coverage|D24 — Coverage]]
+- [[specs/break_chain_runner/notes/d25_haltrepeated|D25 — HaltRepeated]]
+- [[specs/break_chain_runner/notes/d26_chain_titles|D26 — Chain titles]]
+- [[specs/break_chain_runner/notes/d27_lessons_method|D27 — Lessons method]]
+- [[specs/break_chain_runner/notes/d28_package_guide|D28 — Package guide]]
+- [[specs/break_chain_runner/notes/d29_phase_loop|D29 — Phase loop]]
+- [[specs/break_chain_runner/notes/d30_stale_findings|D30 — Stale findings]]
+- [[specs/break_chain_runner/notes/d31_date_helper|D31 — Date helper]]
 
 ## Facts found while planning
 

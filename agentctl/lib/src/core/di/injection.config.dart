@@ -137,6 +137,8 @@ import 'package:agentctl/src/github/data/repositories/github_repository.dart'
     as _i558;
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart'
     as _i983;
+import 'package:agentctl/src/plan/presentation/commands/migrate_notes_command.dart'
+    as _i31;
 import 'package:agentctl/src/plan/presentation/commands/new_spec_command.dart'
     as _i942;
 import 'package:agentctl/src/plan/presentation/commands/plan_check_command.dart'
@@ -182,6 +184,7 @@ extension GetItInjectableX on _i174.GetIt {
     final gh = _i526.GetItHelper(this, environment, environmentFilter);
     gh.factory<_i134.AgentctlCommand>(() => _i19.ProgressCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i200.PlanCheckCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i31.MigrateNotesCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i380.ProbeContextCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i205.RestackCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i493.EstimatesCommand());

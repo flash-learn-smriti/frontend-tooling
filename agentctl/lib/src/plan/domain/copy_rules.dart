@@ -14,10 +14,10 @@ List<String> copiedLineIssues(
   List<LinkedNote> notes,
   Map<String, String> bodies,
 ) {
-  final noteLines = {for (final n in notes) n.name: _proseLines(n.body)};
+  final noteLines = {for (final n in notes) n.name: proseLines(n.body)};
   final issues = <String>[];
   for (final MapEntry(key: file, value: body) in bodies.entries) {
-    final fileLines = _proseLines(body).toSet();
+    final fileLines = proseLines(body).toSet();
     for (final note in notes) {
       for (final line in noteLines[note.name]!) {
         if (!fileLines.contains(line)) continue;
@@ -33,7 +33,7 @@ List<String> copiedLineIssues(
 }
 
 /// Distinct normalised prose lines of [text], in order.
-List<String> _proseLines(String text) {
+List<String> proseLines(String text) {
   final lines = <String>{};
   var fenced = false;
   for (final raw in text.split('\n')) {
@@ -42,14 +42,23 @@ List<String> _proseLines(String text) {
       fenced = !fenced;
       continue;
     }
-    if (fenced || trimmed.startsWith('#')) continue;
-    final line = trimmed
-        .replaceFirst(_marker, '')
-        .replaceAll(RegExp(r'\s+'), ' ')
-        .trim();
-    if (line.length < _minLength) continue;
-    if (!line.replaceAll(_wikilink, '').contains(_wordChar)) continue;
-    lines.add(line);
+    if (fenced) continue;
+    final line = proseLine(raw);
+    if (line != null) lines.add(line);
   }
   return lines.toList();
+}
+
+/// The normalised form of [raw], or null for a heading, a short line or one
+/// without a letter or digit outside wikilinks.
+String? proseLine(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.startsWith('#')) return null;
+  final line = trimmed
+      .replaceFirst(_marker, '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (line.length < _minLength) return null;
+  if (!line.replaceAll(_wikilink, '').contains(_wordChar)) return null;
+  return line;
 }
