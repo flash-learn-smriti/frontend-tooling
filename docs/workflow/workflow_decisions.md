@@ -961,3 +961,11 @@ Format 2 plans validate as before (D5). See [[specs/agentctl_dep/plan|agentctl_d
 
 **Why:** an agent that edited a pubspec could pull any dependency in and bump versions
 inconsistently; a plan that names both is reviewable before any agent runs.
+
+## W76: A plan may change a constraint it owns
+
+*U · accepted · 2026-11-09*
+
+A step's `deps:` takes an `upgrade:` list of bare `name:constraint` entries for an existing pub.dev dependency; its section is kept and it never shares a name with `add:` or `remove:` (D4). `plan-check` compares the constraint semantically, in plan order. The deps phase runs `pub remove`, then one `pub add` with upgrades and adds; a version-solving failure halts as a plan defect naming the pinning pubspecs (D18). A workspace-wide `pub upgrade` stays out of scope. See [[specs/agentctl_constraints/plan|the plan]].
+
+**Why:** a plan that owns dependencies must be able to move a constraint it set; otherwise a newer API needs a hand edit outside the workflow.

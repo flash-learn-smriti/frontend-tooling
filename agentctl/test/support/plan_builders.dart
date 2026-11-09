@@ -42,6 +42,7 @@ Step planStep(
   String? tdd,
   List<String> add = const [],
   List<String> remove = const [],
+  List<String> upgrade = const [],
   List<String> decisions = const [],
   List<String> cases = const [],
 }) {
@@ -50,11 +51,12 @@ Step planStep(
   final path = 'docs/specs/topic/chains/$c-a/$id-a.md';
   final v = version == null ? '' : 'version: $version\n';
   final t = tdd == null ? '' : 'tdd: $tdd\n';
-  final deps = add.isEmpty && remove.isEmpty
+  final deps = add.isEmpty && remove.isEmpty && upgrade.isEmpty
       ? ''
       : 'deps:\n'
             '  add: [${add.map((e) => '"$e"').join(', ')}]\n'
-            '  remove: [${remove.join(', ')}]\n';
+            '  remove: [${remove.join(', ')}]\n'
+            '  upgrade: [${upgrade.map((e) => '"$e"').join(', ')}]\n';
   final d = decisions.isEmpty ? '' : 'decisions: [${decisions.join(', ')}]\n';
   final tests = cases.isEmpty
       ? ''

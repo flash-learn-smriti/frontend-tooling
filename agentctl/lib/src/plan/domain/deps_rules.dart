@@ -52,16 +52,25 @@ const _multiMessage =
 
 List<String> _packageIssues(Object? deps, Set<String> workspacePackages) {
   if (deps is! Map) {
-    return const ['deps: only add: and remove: lists of strings (found deps)'];
+    return const [
+      'deps: only add:, remove: and upgrade: lists of strings (found deps)',
+    ];
   }
   final issues = <String>[];
   for (final e in deps.entries) {
     final key = '${e.key}';
     final value = e.value;
-    if ((key != 'add' && key != 'remove') ||
+    if ((key != 'add' && key != 'remove' && key != 'upgrade') ||
         value is! List ||
         value.any((v) => v is! String)) {
-      issues.add('deps: only add: and remove: lists of strings (found $key)');
+      issues.add(
+        'deps: only add:, remove: and upgrade: lists of strings (found $key)',
+      );
+    } else if (key == 'upgrade') {
+      for (final raw in value.cast<String>()) {
+        final issue = _upgradeIssue(raw, workspacePackages);
+        if (issue != null) issues.add(issue);
+      }
     } else if (key == 'add') {
       for (final raw in value.cast<String>()) {
         final issue = _addIssue(raw, workspacePackages);
@@ -75,7 +84,43 @@ List<String> _packageIssues(Object? deps, Set<String> workspacePackages) {
       }
     }
   }
+  final upgrade = _listOf(deps['upgrade']);
+  for (final raw in upgrade) {
+    final name = DepEntry.parse(raw)?.name;
+    if (name == null) continue;
+    if (_listOf(deps['add']).any((a) => DepEntry.parse(a)?.name == name)) {
+      issues.add('deps: $name is in both upgrade: and add:');
+    }
+    if (_listOf(deps['remove']).contains(name)) {
+      issues.add('deps: $name is in both upgrade: and remove:');
+    }
+  }
   return issues;
+}
+
+List<String> _listOf(Object? value) =>
+    value is List ? value.whereType<String>().toList() : const [];
+
+String? _upgradeIssue(String raw, Set<String> workspacePackages) {
+  if (raw.startsWith('dev:')) {
+    return 'deps: upgrade: takes no dev: prefix ("$raw")';
+  }
+  final entry = DepEntry.parse(raw);
+  if (entry == null) {
+    return 'deps: upgrade: "$raw" is not name:constraint with a pub.dev '
+        'version constraint';
+  }
+  final name = entry.name;
+  if (flutterSdkPackages.contains(name)) {
+    return 'deps: $name is a Flutter SDK package';
+  }
+  if (workspacePackages.contains(name)) {
+    return 'deps: upgrade: $name is a workspace package';
+  }
+  if (entry.constraint == null || entry.constraint == 'any') {
+    return 'deps: upgrade: $name needs a version constraint';
+  }
+  return null;
 }
 
 String? _addIssue(String raw, Set<String> workspacePackages) {

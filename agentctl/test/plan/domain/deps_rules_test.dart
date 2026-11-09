@@ -91,18 +91,97 @@ deps:
       );
     });
 
-    test('rejects another key under deps: and a remove: entry with a constraint (A10)', () {
+    test('accepts upgrade: entries beside add: and remove:, and keyed by package in a multi-package step (A2)', () {
+      expect(
+        issues('''
+packages: [feature_deck]
+deps:
+  add: ["collection:^1.19.0"]
+  remove: [equatable]
+  upgrade: ["path:^1.9.0", "meta:>=1.15.0 <2.0.0"]
+'''),
+        isEmpty,
+      );
+      expect(
+        issues('''
+packages: [design, core]
+version: {design: 7.16.0, core: 2.9.0}
+deps:
+  design:
+    upgrade: ["path:^1.9.0"]
+  core:
+    upgrade: ["meta:^1.15.0"]
+'''),
+        isEmpty,
+      );
+    });
+
+    test('rejects an upgrade entry with a dev: prefix, without a constraint, or with any (A2)', () {
       final found = issues('''
 packages: [feature_deck]
 deps:
-  upgrade: [collection]
+  upgrade: ["dev:path:^1.9.0", "meta", "args:any"]
+''');
+      expect(found, hasLength(3));
+      expect(
+        found,
+        hasIssue('deps: upgrade: takes no dev: prefix ("dev:path:^1.9.0")'),
+      );
+      expect(found, hasIssue('deps: upgrade: meta needs a version constraint'));
+      expect(found, hasIssue('deps: upgrade: args needs a version constraint'));
+    });
+
+    test('rejects an upgrade entry with a non-pub.dev source, a Flutter SDK package or a workspace package (A2)', () {
+      final found = issues('''
+packages: [feature_deck]
+deps:
+  upgrade: ["path:{git: x}", "flutter_test:^1.0.0", "design:^7.0.0"]
+''');
+      expect(found, hasLength(3));
+      expect(
+        found,
+        hasIssue(
+          'deps: upgrade: "path:{git: x}" is not name:constraint with a '
+          'pub.dev version constraint',
+        ),
+      );
+      expect(found, hasIssue('deps: flutter_test is a Flutter SDK package'));
+      expect(found, hasIssue('deps: upgrade: design is a workspace package'));
+    });
+
+    test('rejects a name in both upgrade: and add:, and in both upgrade: and remove: (A2)', () {
+      expect(
+        issues('''
+packages: [feature_deck]
+deps:
+  add: ["path:^1.9.0"]
+  upgrade: ["path:^1.9.1"]
+'''),
+        hasIssue('deps: path is in both upgrade: and add:'),
+      );
+      expect(
+        issues('''
+packages: [feature_deck]
+deps:
+  remove: [path]
+  upgrade: ["path:^1.9.1"]
+'''),
+        hasIssue('deps: path is in both upgrade: and remove:'),
+      );
+    });
+
+    test('rejects another key under deps: and a remove: entry with a constraint, naming upgrade: among the lists (A2)', () {
+      final found = issues('''
+packages: [feature_deck]
+deps:
+  pin: [collection]
   remove: ["equatable:^2.0.0"]
 ''');
       expect(found, hasLength(2));
       expect(
         found,
         hasIssue(
-          'deps: only add: and remove: lists of strings (found upgrade)',
+          'deps: only add:, remove: and upgrade: lists of strings (found pin)',
         ),
       );
       expect(

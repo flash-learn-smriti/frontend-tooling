@@ -23,7 +23,7 @@ Anything else refuses the amendment.
 - In the frontmatter you may change only `tests:` cases, `deps:`, `files:` and `passes_at_red:`.
   Every other key, `stubs:` included, keeps its value.
 - `tests:` cases may change; the `file:` values stay as they are, in order.
-- In the disputed step `deps:` may only gain new `add:` entries; `remove:` stays. A later
+- In the disputed step `deps:` may only gain new `add:` entries; `remove:` and `upgrade:` stay as they are. A later
   step's `deps:` may change freely.
 - `files:` and `passes_at_red:` only gain entries: keep every old one. `files:` lists at most 3.
 - The text above `## Goal` and the `##` headings stay unchanged.

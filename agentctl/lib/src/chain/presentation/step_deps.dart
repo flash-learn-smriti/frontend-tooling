@@ -4,6 +4,8 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
 import 'package:agentctl/src/gates/domain/deps.dart';
+import 'package:agentctl/src/gates/domain/solve_conflict.dart'
+    show unresolvable;
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
@@ -51,7 +53,9 @@ Future<GateResult> stepDeps(
     return GateResult(
       'step-deps',
       ok: false,
-      summary: 'deps: and version: of $id could not be applied',
+      summary: unresolvable(failure.message)
+          ? 'plan defect: deps: of $id do not resolve with the workspace'
+          : 'deps: and version: of $id could not be applied',
       data: {'tail': failure.message},
     );
   }

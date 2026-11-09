@@ -169,6 +169,10 @@ abstract class Step with _$Step {
       if (m['remove'] is List)
         for (final e in m['remove']! as List) '$e',
     ],
+    upgrade: [
+      if (m['upgrade'] is List)
+        for (final e in m['upgrade']! as List) '$e',
+    ],
   );
 
   static Object? _plain(Object? v) => switch (v) {

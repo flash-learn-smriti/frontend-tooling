@@ -143,7 +143,9 @@ Designing a step:
   it's the contract between the test-writer and the implementer.
 - **`version:`** on the chain's first step touching each package (the Versions row's `To`);
   **`deps:`** for every dependency a test or **Do** needs (grammar in `planning.md`), including
-  `dev:fuzz_support` for property cases in a package without it. Agents never write either.
+  `dev:fuzz_support` for property cases in a package without it. A step that needs a raised,
+  lowered or tightened constraint on an existing dependency lists it under `upgrade:`, never as
+  `remove:` + `add:`. Agents never write either.
 - **`runner`:** omit it (agent) unless the step is under a protected path — see **Human steps**.
 - **Properties:** every new pure function, mapper, converter or DAO round trip gets ≥ 1
   `fuzzProperty` case (rules: `docs/guides/testing.md`, *Property tests*). Tests that pin

@@ -14,9 +14,12 @@ abstract class PackageBaseline with _$PackageBaseline {
     required Set<String> deps,
     required Set<String> devDeps,
     required bool flutter,
+    @Default({}) Map<String, String> constraints,
   }) = _PackageBaseline;
 
-  /// A pubspec's version, dependency names and whether it depends on Flutter.
+  /// A pubspec's version, dependency names and whether it depends on Flutter,
+  /// plus each dependency whose value is a string, name → constraint as
+  /// written.
   static Either<Failure, PackageBaseline> fromPubspec(String text) {
     final Object? yaml;
     try {
@@ -39,6 +42,11 @@ abstract class PackageBaseline with _$PackageBaseline {
         flutter: sections.any(
           (s) => s.values.any((v) => v is YamlMap && v['sdk'] == 'flutter'),
         ),
+        constraints: {
+          for (final s in sections)
+            for (final e in s.entries)
+              if (e.value is String) '${e.key}': e.value as String,
+        },
       ),
     );
   }

@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$PackageDeps {
 
- List<String> get add; List<String> get remove;
+ List<String> get add; List<String> get remove; List<String> get upgrade;
 /// Create a copy of PackageDeps
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -26,16 +26,16 @@ $PackageDepsCopyWith<PackageDeps> get copyWith => _$PackageDepsCopyWithImpl<Pack
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageDeps&&const DeepCollectionEquality().equals(other.add, add)&&const DeepCollectionEquality().equals(other.remove, remove));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageDeps&&const DeepCollectionEquality().equals(other.add, add)&&const DeepCollectionEquality().equals(other.remove, remove)&&const DeepCollectionEquality().equals(other.upgrade, upgrade));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(add),const DeepCollectionEquality().hash(remove));
+int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(add),const DeepCollectionEquality().hash(remove),const DeepCollectionEquality().hash(upgrade));
 
 @override
 String toString() {
-  return 'PackageDeps(add: $add, remove: $remove)';
+  return 'PackageDeps(add: $add, remove: $remove, upgrade: $upgrade)';
 }
 
 
@@ -46,7 +46,7 @@ abstract mixin class $PackageDepsCopyWith<$Res>  {
   factory $PackageDepsCopyWith(PackageDeps value, $Res Function(PackageDeps) _then) = _$PackageDepsCopyWithImpl;
 @useResult
 $Res call({
- List<String> add, List<String> remove
+ List<String> add, List<String> remove, List<String> upgrade
 });
 
 
@@ -63,10 +63,11 @@ class _$PackageDepsCopyWithImpl<$Res>
 
 /// Create a copy of PackageDeps
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? add = null,Object? remove = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? add = null,Object? remove = null,Object? upgrade = null,}) {
   return _then(PackageDeps(
 add: null == add ? _self.add : add // ignore: cast_nullable_to_non_nullable
 as List<String>,remove: null == remove ? _self.remove : remove // ignore: cast_nullable_to_non_nullable
+as List<String>,upgrade: null == upgrade ? _self.upgrade : upgrade // ignore: cast_nullable_to_non_nullable
 as List<String>,
   ));
 }
@@ -152,10 +153,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<String> add,  List<String> remove)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( List<String> add,  List<String> remove,  List<String> upgrade)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _PackageDeps() when $default != null:
-return $default(_that.add,_that.remove);case _:
+return $default(_that.add,_that.remove,_that.upgrade);case _:
   return orElse();
 
 }
@@ -173,10 +174,10 @@ return $default(_that.add,_that.remove);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<String> add,  List<String> remove)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( List<String> add,  List<String> remove,  List<String> upgrade)  $default,) {final _that = this;
 switch (_that) {
 case _PackageDeps():
-return $default(_that.add,_that.remove);case _:
+return $default(_that.add,_that.remove,_that.upgrade);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -193,10 +194,10 @@ return $default(_that.add,_that.remove);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<String> add,  List<String> remove)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( List<String> add,  List<String> remove,  List<String> upgrade)?  $default,) {final _that = this;
 switch (_that) {
 case _PackageDeps() when $default != null:
-return $default(_that.add,_that.remove);case _:
+return $default(_that.add,_that.remove,_that.upgrade);case _:
   return null;
 
 }
@@ -208,7 +209,7 @@ return $default(_that.add,_that.remove);case _:
 
 
 class _PackageDeps extends PackageDeps {
-  const _PackageDeps({ List<String> add = const [],  List<String> remove = const []}): _add = add,_remove = remove,super._();
+  const _PackageDeps({ List<String> add = const [],  List<String> remove = const [],  List<String> upgrade = const []}): _add = add,_remove = remove,_upgrade = upgrade,super._();
   
 
  final  List<String> _add;
@@ -225,6 +226,13 @@ class _PackageDeps extends PackageDeps {
   return EqualUnmodifiableListView(_remove);
 }
 
+ final  List<String> _upgrade;
+@override@JsonKey() List<String> get upgrade {
+  if (_upgrade is EqualUnmodifiableListView) return _upgrade;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_upgrade);
+}
+
 
 /// Create a copy of PackageDeps
 /// with the given fields replaced by the non-null parameter values.
@@ -236,16 +244,16 @@ _$PackageDepsCopyWith<_PackageDeps> get copyWith => __$PackageDepsCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageDeps&&const DeepCollectionEquality().equals(other._add, _add)&&const DeepCollectionEquality().equals(other._remove, _remove));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageDeps&&const DeepCollectionEquality().equals(other._add, _add)&&const DeepCollectionEquality().equals(other._remove, _remove)&&const DeepCollectionEquality().equals(other._upgrade, _upgrade));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_add),const DeepCollectionEquality().hash(_remove));
+int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_add),const DeepCollectionEquality().hash(_remove),const DeepCollectionEquality().hash(_upgrade));
 
 @override
 String toString() {
-  return 'PackageDeps(add: $add, remove: $remove)';
+  return 'PackageDeps(add: $add, remove: $remove, upgrade: $upgrade)';
 }
 
 
@@ -256,7 +264,7 @@ abstract mixin class _$PackageDepsCopyWith<$Res> implements $PackageDepsCopyWith
   factory _$PackageDepsCopyWith(_PackageDeps value, $Res Function(_PackageDeps) _then) = __$PackageDepsCopyWithImpl;
 @override @useResult
 $Res call({
- List<String> add, List<String> remove
+ List<String> add, List<String> remove, List<String> upgrade
 });
 
 
@@ -273,10 +281,11 @@ class __$PackageDepsCopyWithImpl<$Res>
 
 /// Create a copy of PackageDeps
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? add = null,Object? remove = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? add = null,Object? remove = null,Object? upgrade = null,}) {
   return _then(_PackageDeps(
 add: null == add ? _self._add : add // ignore: cast_nullable_to_non_nullable
 as List<String>,remove: null == remove ? _self._remove : remove // ignore: cast_nullable_to_non_nullable
+as List<String>,upgrade: null == upgrade ? _self._upgrade : upgrade // ignore: cast_nullable_to_non_nullable
 as List<String>,
   ));
 }

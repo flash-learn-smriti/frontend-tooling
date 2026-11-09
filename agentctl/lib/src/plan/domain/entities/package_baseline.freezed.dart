@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$PackageBaseline {
 
- String get version; Set<String> get deps; Set<String> get devDeps; bool get flutter;
+ String get version; Set<String> get deps; Set<String> get devDeps; bool get flutter; Map<String, String> get constraints;
 /// Create a copy of PackageBaseline
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -26,16 +26,16 @@ $PackageBaselineCopyWith<PackageBaseline> get copyWith => _$PackageBaselineCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.deps, deps)&&const DeepCollectionEquality().equals(other.devDeps, devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.deps, deps)&&const DeepCollectionEquality().equals(other.devDeps, devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter)&&const DeepCollectionEquality().equals(other.constraints, constraints));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(deps),const DeepCollectionEquality().hash(devDeps),flutter);
+int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(deps),const DeepCollectionEquality().hash(devDeps),flutter,const DeepCollectionEquality().hash(constraints));
 
 @override
 String toString() {
-  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter)';
+  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter, constraints: $constraints)';
 }
 
 
@@ -46,7 +46,7 @@ abstract mixin class $PackageBaselineCopyWith<$Res>  {
   factory $PackageBaselineCopyWith(PackageBaseline value, $Res Function(PackageBaseline) _then) = _$PackageBaselineCopyWithImpl;
 @useResult
 $Res call({
- String version, Set<String> deps, Set<String> devDeps, bool flutter
+ String version, Set<String> deps, Set<String> devDeps, bool flutter, Map<String, String> constraints
 });
 
 
@@ -63,13 +63,14 @@ class _$PackageBaselineCopyWithImpl<$Res>
 
 /// Create a copy of PackageBaseline
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? version = null,Object? deps = null,Object? devDeps = null,Object? flutter = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? version = null,Object? deps = null,Object? devDeps = null,Object? flutter = null,Object? constraints = null,}) {
   return _then(PackageBaseline(
 version: null == version ? _self.version : version // ignore: cast_nullable_to_non_nullable
 as String,deps: null == deps ? _self.deps : deps // ignore: cast_nullable_to_non_nullable
 as Set<String>,devDeps: null == devDeps ? _self.devDeps : devDeps // ignore: cast_nullable_to_non_nullable
 as Set<String>,flutter: null == flutter ? _self.flutter : flutter // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,constraints: null == constraints ? _self.constraints : constraints // ignore: cast_nullable_to_non_nullable
+as Map<String, String>,
   ));
 }
 
@@ -154,10 +155,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter,  Map<String, String> constraints)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _PackageBaseline() when $default != null:
-return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
+return $default(_that.version,_that.deps,_that.devDeps,_that.flutter,_that.constraints);case _:
   return orElse();
 
 }
@@ -175,10 +176,10 @@ return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter,  Map<String, String> constraints)  $default,) {final _that = this;
 switch (_that) {
 case _PackageBaseline():
-return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
+return $default(_that.version,_that.deps,_that.devDeps,_that.flutter,_that.constraints);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -195,10 +196,10 @@ return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String version,  Set<String> deps,  Set<String> devDeps,  bool flutter,  Map<String, String> constraints)?  $default,) {final _that = this;
 switch (_that) {
 case _PackageBaseline() when $default != null:
-return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
+return $default(_that.version,_that.deps,_that.devDeps,_that.flutter,_that.constraints);case _:
   return null;
 
 }
@@ -210,7 +211,7 @@ return $default(_that.version,_that.deps,_that.devDeps,_that.flutter);case _:
 
 
 class _PackageBaseline implements PackageBaseline {
-  const _PackageBaseline({required this.version, required  Set<String> deps, required  Set<String> devDeps, required this.flutter}): _deps = deps,_devDeps = devDeps;
+  const _PackageBaseline({required this.version, required  Set<String> deps, required  Set<String> devDeps, required this.flutter,  Map<String, String> constraints = const {}}): _deps = deps,_devDeps = devDeps,_constraints = constraints;
   
 
 @override final  String version;
@@ -229,6 +230,13 @@ class _PackageBaseline implements PackageBaseline {
 }
 
 @override final  bool flutter;
+ final  Map<String, String> _constraints;
+@override@JsonKey() Map<String, String> get constraints {
+  if (_constraints is EqualUnmodifiableMapView) return _constraints;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableMapView(_constraints);
+}
+
 
 /// Create a copy of PackageBaseline
 /// with the given fields replaced by the non-null parameter values.
@@ -240,16 +248,16 @@ _$PackageBaselineCopyWith<_PackageBaseline> get copyWith => __$PackageBaselineCo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other._deps, _deps)&&const DeepCollectionEquality().equals(other._devDeps, _devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other._deps, _deps)&&const DeepCollectionEquality().equals(other._devDeps, _devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter)&&const DeepCollectionEquality().equals(other._constraints, _constraints));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(_deps),const DeepCollectionEquality().hash(_devDeps),flutter);
+int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(_deps),const DeepCollectionEquality().hash(_devDeps),flutter,const DeepCollectionEquality().hash(_constraints));
 
 @override
 String toString() {
-  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter)';
+  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter, constraints: $constraints)';
 }
 
 
@@ -260,7 +268,7 @@ abstract mixin class _$PackageBaselineCopyWith<$Res> implements $PackageBaseline
   factory _$PackageBaselineCopyWith(_PackageBaseline value, $Res Function(_PackageBaseline) _then) = __$PackageBaselineCopyWithImpl;
 @override @useResult
 $Res call({
- String version, Set<String> deps, Set<String> devDeps, bool flutter
+ String version, Set<String> deps, Set<String> devDeps, bool flutter, Map<String, String> constraints
 });
 
 
@@ -277,13 +285,14 @@ class __$PackageBaselineCopyWithImpl<$Res>
 
 /// Create a copy of PackageBaseline
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? version = null,Object? deps = null,Object? devDeps = null,Object? flutter = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? version = null,Object? deps = null,Object? devDeps = null,Object? flutter = null,Object? constraints = null,}) {
   return _then(_PackageBaseline(
 version: null == version ? _self.version : version // ignore: cast_nullable_to_non_nullable
 as String,deps: null == deps ? _self._deps : deps // ignore: cast_nullable_to_non_nullable
 as Set<String>,devDeps: null == devDeps ? _self._devDeps : devDeps // ignore: cast_nullable_to_non_nullable
 as Set<String>,flutter: null == flutter ? _self.flutter : flutter // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,constraints: null == constraints ? _self._constraints : constraints // ignore: cast_nullable_to_non_nullable
+as Map<String, String>,
   ));
 }
 

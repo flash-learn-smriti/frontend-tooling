@@ -11,8 +11,17 @@ Step _step(
   String pkg, {
   List<String> add = const [],
   List<String> remove = const [],
+  List<String> upgrade = const [],
   String tdd = 'strict',
-}) => planStep(chain, n, pkg, add: add, remove: remove, tdd: tdd);
+}) => planStep(
+  chain,
+  n,
+  pkg,
+  add: add,
+  remove: remove,
+  upgrade: upgrade,
+  tdd: tdd,
+);
 
 Plan _plan(List<Step> steps) => planOf([steps]);
 
@@ -20,9 +29,10 @@ void main() {
   final baselines = {
     'demo': PackageBaseline(
       version: '0.1.0',
-      deps: {'collection'},
+      deps: {'collection', 'fpdart', 'local'},
       devDeps: {},
       flutter: true,
+      constraints: {'collection': '^1.19.0', 'fpdart': '^1.2.0'},
     ),
     'tool/agentctl': PackageBaseline(
       version: '0.1.0',
@@ -33,24 +43,22 @@ void main() {
   };
 
   group('dependency state rules', () {
-    test('rejects adding a package the baseline already depends on (A11)', () {
+    test('rejects adding a package the baseline already depends on, '
+        'pointing at upgrade: (A3)', () {
       final issues = depStateIssues(
         _plan([
-          _step(1, 1, 'demo', add: ['collection:^1.19.0']),
+          _step(1, 1, 'demo', add: ['fpdart:^1.3.0']),
         ]),
         baselines,
       );
-      expect(issues, hasLength(1));
-      expect(
-        issues.single,
-        contains(
-          'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo already '
-          'depends on collection; changing a constraint is out of scope',
-        ),
-      );
+      expect(issues, [
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo already '
+            'depends on fpdart; change its constraint with upgrade:',
+      ]);
     });
 
-    test('rejects adding a package an earlier step added (A11)', () {
+    test('rejects adding a package an earlier step added, pointing at '
+        'upgrade: (A3)', () {
       final issues = depStateIssues(
         _plan([
           _step(1, 1, 'demo', add: ['equatable:^2.0.0']),
@@ -58,14 +66,96 @@ void main() {
         ]),
         baselines,
       );
-      expect(issues, hasLength(1));
-      expect(
-        issues.single,
-        contains(
-          'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo already '
-          'depends on equatable; changing a constraint is out of scope',
-        ),
+      expect(issues, [
+        'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo already '
+            'depends on equatable; change its constraint with upgrade:',
+      ]);
+    });
+
+    test('accepts an upgrade to a new constraint and rejects one equal '
+        'to the current constraint (A3)', () {
+      final accepted = depStateIssues(
+        _plan([
+          _step(1, 1, 'demo', upgrade: ['fpdart:^1.3.0']),
+        ]),
+        baselines,
       );
+      expect(accepted, isEmpty);
+
+      final rejected = depStateIssues(
+        _plan([
+          _step(1, 1, 'demo', upgrade: ['fpdart:>=1.2.0 <2.0.0']),
+        ]),
+        baselines,
+      );
+      expect(rejected, [
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: upgrade: fpdart '
+            'is already ^1.2.0 in demo',
+      ]);
+    });
+
+    test('rejects an upgrade of a package not depended on, including one '
+        'an earlier step removed (A3)', () {
+      final unknown = depStateIssues(
+        _plan([
+          _step(1, 1, 'demo', upgrade: ['dartz:^0.10.0']),
+        ]),
+        baselines,
+      );
+      expect(unknown, [
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo does not '
+            'depend on dartz',
+      ]);
+
+      final removed = depStateIssues(
+        _plan([
+          _step(1, 1, 'demo', remove: ['fpdart']),
+          _step(1, 2, 'demo', upgrade: ['fpdart:^1.3.0']),
+        ]),
+        baselines,
+      );
+      expect(removed, [
+        'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo does not '
+            'depend on fpdart',
+      ]);
+    });
+
+    test('rejects an upgrade of a dependency with no pub.dev constraint '
+        '(A3)', () {
+      final issues = depStateIssues(
+        _plan([
+          _step(1, 1, 'demo', upgrade: ['local:^1.0.0']),
+        ]),
+        baselines,
+      );
+      expect(issues, [
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: upgrade: demo '
+            'does not depend on local from pub.dev',
+      ]);
+    });
+
+    test("an earlier step's upgrade or add sets the constraint a later "
+        'upgrade is compared with (A3)', () {
+      final upgraded = depStateIssues(
+        _plan([
+          _step(1, 1, 'demo', upgrade: ['fpdart:^1.3.0']),
+          _step(1, 2, 'demo', upgrade: ['fpdart:^1.3.0']),
+        ]),
+        baselines,
+      );
+      expect(upgraded, [
+        'docs/specs/topic/chains/01-a/01-02-a.md: deps: upgrade: fpdart '
+            'is already ^1.3.0 in demo',
+      ]);
+
+      final added = depStateIssues(
+        _plan([
+          _step(1, 1, 'demo', add: ['equatable:^2.0.0']),
+          _step(1, 2, 'demo', upgrade: ['equatable:^2.0.5']),
+        ]),
+        baselines,
+      );
+      expect(added, isEmpty);
     });
 
     test('rejects removing a package that is no dependency and accepts '

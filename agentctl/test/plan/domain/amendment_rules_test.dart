@@ -232,6 +232,70 @@ void main() {
     });
   });
 
+  group('upgrade:', () {
+    const path = 'docs/specs/topic/chains/01-a/01-02-a.md';
+    const depsIssue = '$path: amends deps: beyond new add: entries';
+    const withUpgrade = 'remove: [path]\n  upgrade: ["path:^1.9.0"]';
+    final base = _source.replaceFirst('remove: [path]', withUpgrade);
+    final before = _parse(base);
+    String edit(String to) => base.replaceFirst(withUpgrade, to);
+    List<String> deps(String edited, {required bool disputed}) =>
+        amendedDepsIssues(before, _parse(edited), disputed: disputed);
+
+    test('in the disputed step a changed, grown or dropped upgrade: is an '
+        'issue (A8)', () {
+      expect(base, contains(withUpgrade));
+      for (final to in [
+        'remove: [path]\n  upgrade: ["path:^1.9.1"]',
+        'remove: [path]\n  upgrade: ["path:^1.9.0", "meta:^1.16.0"]',
+        'remove: [path]',
+      ]) {
+        expect(deps(edit(to), disputed: true), equals([depsIssue]));
+      }
+    });
+
+    test('in the disputed step a package new to deps: with upgrade: entries '
+        'is an issue (A8)', () {
+      String twoPackages(String second) => _source
+          .replaceFirst(
+            '[tool/agentctl]\n',
+            '[tool/agentctl, packages/design]\n',
+          )
+          .replaceFirst(
+            'deps:\n  add: [yaml]\n  remove: [path]\n',
+            'deps:\n  tool/agentctl:\n    add: [yaml]\n    remove: [path]\n'
+                '$second',
+          );
+      final multi = _parse(twoPackages(''));
+      final withNew = twoPackages(
+        '  packages/design:\n    upgrade: ["path:^1.9.0"]\n',
+      );
+      expect(
+        amendedDepsIssues(multi, _parse(withNew), disputed: true),
+        equals([depsIssue]),
+      );
+    });
+
+    test('in the disputed step new add: entries with upgrade: unchanged '
+        'have no issue (A8)', () {
+      final edited = edit('remove: [path]\n  upgrade: ["path:^1.9.0"]')
+          .replaceFirst('[yaml]', '[yaml, "collection:^1.19.0"]');
+      expect(edited, contains('collection:^1.19.0'));
+      expect(deps(edited, disputed: true), equals([]));
+    });
+
+    test("a later step's upgrade: may change (A8)", () {
+      expect(
+        deps(
+          edit('remove: [path]\n  upgrade: ["path:^1.9.1"]'),
+          disputed: false,
+        ),
+        equals([]),
+      );
+      expect(deps(edit('remove: [path]'), disputed: false), equals([]));
+    });
+  });
+
   group('grownListIssues', () {
     final before = _parse(_source);
     const path = 'docs/specs/topic/chains/01-a/01-02-a.md';

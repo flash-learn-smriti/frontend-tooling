@@ -40,6 +40,45 @@ void main() {
       expect(s.declaresDeps, isTrue);
     });
 
+    test(
+      "a one-package step's deps: upgrade list is keyed by its package (A1)",
+      () {
+        final s = step(
+          'packages: [feature_deck]\n'
+          'deps: {upgrade: ["collection:^1.19.0"]}',
+        );
+        expect(s.deps, {
+          'feature_deck': const PackageDeps(upgrade: ['collection:^1.19.0']),
+        });
+        expect(s.deps['feature_deck']!.add, isEmpty);
+        expect(s.deps['feature_deck']!.remove, isEmpty);
+      },
+    );
+
+    test("a multi-package step's upgrade: is read per package (A1)", () {
+      final s = step(
+        'packages: [design, core]\n'
+        'deps: {design: {upgrade: ["meta:^1.16.0"]}, '
+        'core: {add: ["collection:^1.19.0"]}}',
+      );
+      expect(s.deps['design']!.upgrade, ['meta:^1.16.0']);
+      expect(s.deps['core']!.upgrade, isEmpty);
+    });
+
+    test('a step whose deps: holds only upgrade: declares deps (A1)', () {
+      final s = step(
+        'packages: [feature_deck]\n'
+        'deps: {upgrade: ["collection:^1.19.0"]}',
+      );
+      expect(s.deps['feature_deck']!.isEmpty, isFalse);
+      expect(s.declaresDeps, isTrue);
+    });
+
+    test('a deps: without upgrade: reads an empty upgrade list (A1)', () {
+      final s = step('packages: [demo]\ndeps: {add: [a:^1.0.0], remove: [b]}');
+      expect(s.deps['demo']!.upgrade, isEmpty);
+    });
+
     test('a step with neither key declares nothing (A4)', () {
       final s = step('packages: [demo]');
       expect(s.versions, isEmpty);

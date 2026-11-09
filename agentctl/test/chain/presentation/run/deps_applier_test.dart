@@ -136,4 +136,94 @@ void main() {
     expect(failure, isA<GateFailure>());
     expect((failure! as GateFailure).isTransient, isTrue);
   });
+
+  group('upgrade:', () {
+    const a4 =
+        'name: demo\nversion: 0.1.0\n'
+        'dependencies:\n  equatable: ^2.0.0\n  path: ^1.8.0\n'
+        'dev_dependencies:\n  args: ^2.4.0\n';
+
+    test('runs pub remove, then one pub add with the upgrade descriptors '
+        'before the add descriptors (A4)', () async {
+      f.write('packages/demo/pubspec.yaml', a4);
+      final r = await DepsApplier(ws, host: _host).apply(
+        step(
+          'packages: [demo]\n'
+          'deps: {remove: [equatable], add: ["collection:^1.19.0"], '
+          'upgrade: ["path:^1.9.0", "args:^2.5.0"]}',
+        ),
+      );
+      expect(r.isRight(), isTrue);
+      expect(cmds(), [
+        'dart pub remove equatable',
+        'dart pub add path:^1.9.0 dev:args:^2.5.0 collection:^1.19.0',
+      ]);
+      expect(shell.cwds, [ws.abs('packages/demo'), ws.abs('packages/demo')]);
+    });
+
+    test('an upgrade of a dev dependency passes the dev: prefix so it '
+        'stays one (A4)', () async {
+      f.write('packages/demo/pubspec.yaml', a4);
+      final r = await DepsApplier(
+        ws,
+        host: _host,
+      ).apply(step('packages: [demo]\ndeps: {upgrade: ["args:^2.5.0"]}'));
+      expect(r.isRight(), isTrue);
+      expect(cmds(), ['dart pub add dev:args:^2.5.0']);
+    });
+
+    test('an upgrade-only step runs only pub add (A4)', () async {
+      f.write('packages/demo/pubspec.yaml', a4);
+      final r = await DepsApplier(
+        ws,
+        host: _host,
+      ).apply(step('packages: [demo]\ndeps: {upgrade: ["path:^1.9.0"]}'));
+      expect(r.isRight(), isTrue);
+      expect(cmds(), ['dart pub add path:^1.9.0']);
+    });
+
+    test('a version-solving failure puts the pubspecs back and returns '
+        'the conflict report, never transient (A5)', () async {
+      const demo =
+          'name: demo\nversion: 0.1.0\ndependencies:\n  path: ^1.8.0\n';
+      f.write('packages/demo/pubspec.yaml', demo);
+      f.write(
+        'pubspec.yaml',
+        'name: root\nworkspace:\n  - packages/demo\n  - packages/b\n',
+      );
+      f.write(
+        'packages/b/pubspec.yaml',
+        'name: b\nversion: 0.1.0\ndependencies:\n  path: ">=1.8.0 <1.9.2"\n',
+      );
+      f.write('pubspec.lock', '# lock\npackages: {}\n');
+      final lock = ws.read('pubspec.lock');
+      shell.onCall((_, a) => a.contains('add'), (_) {
+        f.write('packages/demo/pubspec.yaml', 'name: demo\n# changed\n');
+        f.write('pubspec.lock', '# changed lock\n');
+        return const ProcResult(
+          65,
+          'Resolving dependencies...\n'
+              'Because b depends on path >=1.8.0 <1.9.2 and demo depends on '
+              'path ^1.9.2, version solving failed.\n'
+              'HTTP 503\n',
+          '',
+        );
+      });
+
+      final r = await DepsApplier(
+        ws,
+        host: _host,
+      ).apply(step('packages: [demo]\ndeps: {upgrade: ["path:^1.9.2"]}'));
+
+      final failure = r.getLeft().toNullable();
+      expect(failure, isA<GateFailure>());
+      expect(
+        failure!.message,
+        contains('- packages/b/pubspec.yaml: path >=1.8.0 <1.9.2'),
+      );
+      expect((failure as GateFailure).isTransient, isFalse);
+      expect(ws.read('packages/demo/pubspec.yaml'), demo);
+      expect(ws.read('pubspec.lock'), lock);
+    });
+  });
 }

@@ -6,7 +6,9 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
 import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart' show GateError;
+import 'package:agentctl/src/gates/domain/solve_conflict.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
@@ -56,7 +58,17 @@ class DepsPhase with RunAccess implements Phase {
           (_) {},
         );
       });
+    } on InfraFailure {
+      rethrow;
     } on GateError catch (e) {
+      if (unresolvable(e.message)) {
+        throw Halt(
+          '${s.id} deps',
+          "plan defect: the step's deps: do not resolve with the workspace",
+          details: e.message,
+          step: s.id,
+        );
+      }
       throw Halt(
         '${s.id} deps',
         "the step's deps: or version: could not be applied",

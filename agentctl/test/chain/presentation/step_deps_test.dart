@@ -136,9 +136,13 @@ void main() {
     expect(await head(), before);
   });
 
-  test('a failing pub add leaves the pubspec as it was and is not ok '
-      '(A6, A18)', () async {
-    writeSteps(extra01: 'deps: {add: ["collection:^1.19.0"]}\n');
+  test('a version-solving failure is not ok with the plan-defect summary and '
+      'the conflict report, leaving the pubspec and HEAD (A7)', () async {
+    writeSteps(extra01: 'deps: {upgrade: ["collection:^1.19.0"]}\n');
+    f.write(
+      'packages/demo/pubspec.yaml',
+      'name: demo\nversion: 0.1.0\ndependencies:\n  collection: ^1.18.0\n',
+    );
     await commitAll();
     final before = await head();
     final pubspec = File(f.ws.abs('packages/demo/pubspec.yaml'));
@@ -153,9 +157,61 @@ void main() {
     final r = await run('01-01');
 
     expect(r.ok, isFalse);
+    expect(
+      r.summary,
+      'plan defect: deps: of 01-01 do not resolve with the workspace',
+    );
+    expect(
+      r.data['tail'],
+      contains('version solving failed (a plan defect, not an outage)'),
+    );
+    expect(pubspec.readAsBytesSync(), bytes);
+    expect(await head(), before);
+  });
+
+  test('any other failing pub add leaves the pubspec as it was and keeps '
+      'the could-not-be-applied summary (A7)', () async {
+    writeSteps(extra01: 'deps: {add: ["collection:^1.19.0"]}\n');
+    await commitAll();
+    final before = await head();
+    final pubspec = File(f.ws.abs('packages/demo/pubspec.yaml'));
+    final bytes = pubspec.readAsBytesSync();
+    shell.onCall((exe, args) => args.contains('pub') && args.contains('add'), (
+      _,
+    ) {
+      pubspec.writeAsStringSync('name: demo\nversion: 0.1.0\ngarbage: 1\n');
+      return const ProcResult(
+        1,
+        '',
+        'Could not find package nope at https://pub.dev',
+      );
+    });
+
+    final r = await run('01-01');
+
+    expect(r.ok, isFalse);
     expect(r.summary, 'deps: and version: of 01-01 could not be applied');
     expect(pubspec.readAsBytesSync(), bytes);
     expect(await head(), before);
+  });
+
+  test("applies a human step's upgrade: and commits it with the deps "
+      'trailers (A7)', () async {
+    writeSteps(extra01: 'deps: {upgrade: ["collection:^1.19.0"]}\n');
+    f.write(
+      'packages/demo/pubspec.yaml',
+      'name: demo\nversion: 0.1.0\ndependencies:\n  collection: ^1.18.0\n',
+    );
+    await commitAll();
+    final before = await head();
+
+    final r = await run('01-01');
+
+    expect(r.ok, isTrue, reason: r.summary);
+    expect(await head(), isNot(before));
+    final message = await f.git(['log', '-1', '--format=%B']);
+    expect(message, contains('Agent-Step: 01-01'));
+    expect(message, contains('Agent-Phase: deps'));
   });
 }
 

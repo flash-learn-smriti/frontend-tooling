@@ -30,7 +30,9 @@ Look for:
 4. **Order** — a step using something a later step creates; a step that breaks a package
    depending on its own (a non-additive API change); a chain that can't end workspace-green;
    the Versions table disagreeing with the steps' `version:`, or a step more than one semver step
-   from the last; a dependency a test or **Do** needs that is not in `deps:`.
+   from the last; a dependency a test or **Do** needs that is not in `deps:`; a step needing a newer constraint than its
+   package's pubspec has, without an `upgrade:` entry; an `upgrade:` that another member's pin makes
+   unresolvable, when you can see it.
 5. **Conflicts** — decision notes contradicting each other, the requirements, or the codebase
    (check the code).
 6. **Implementer traps** — ambiguous Do bullets a Sonnet-class model would guess at; a **Don't**

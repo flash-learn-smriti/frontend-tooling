@@ -52,7 +52,7 @@ List<String> amendedTestsIssues(Step before, Step after) =>
     : ['${after.path}: amends the test files of tests:'];
 
 /// In the [disputed] step, an issue unless `deps:` only gained `add:`
-/// entries; in a later step, none.
+/// entries (`remove:` and `upgrade:` stay); in a later step, none.
 List<String> amendedDepsIssues(
   Step before,
   Step after, {
@@ -65,10 +65,13 @@ List<String> amendedDepsIssues(
   final ok = b.entries.every((e) {
     final now = a[e.key] ?? const PackageDeps();
     return eq.equals(e.value.remove, now.remove) &&
+        eq.equals(e.value.upgrade, now.upgrade) &&
         e.value.add.every(now.add.contains);
   });
   final newPackagesKeepRemove = a.entries.every(
-    (e) => b.containsKey(e.key) || e.value.remove.isEmpty,
+    (e) =>
+        b.containsKey(e.key) ||
+        (e.value.remove.isEmpty && e.value.upgrade.isEmpty),
   );
   return ok && newPackagesKeepRemove
       ? []

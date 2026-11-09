@@ -1,4 +1,5 @@
 import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/data/io_host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
@@ -18,7 +19,7 @@ void main() {
   late MockDependencies dependencies;
   late Step declaring;
   late List<String> events;
-  late bool pubAddFails;
+  late String? pubAddError;
 
   setUpAll(() {
     registerFallbackValue(CommitScope(allowed: (_) => true));
@@ -48,11 +49,11 @@ void main() {
       )
       ..write('/w/pubspec.lock', '# lock\n');
     events = [];
-    pubAddFails = false;
+    pubAddError = null;
     u.shell.onCall((e, a) => a.first == 'pub', (a) {
       events.add('pub ${a.skip(1).join(' ')}');
-      return pubAddFails && a[1] == 'add'
-          ? const ProcResult(1, '', 'version solving failed')
+      return pubAddError != null && a[1] == 'add'
+          ? ProcResult(1, '', pubAddError!)
           : const ProcResult(0, '', '');
     });
     committer = MockCommitter();
@@ -72,13 +73,13 @@ void main() {
     });
   });
 
-  DepsPhase phase() => DepsPhase(
+  DepsPhase phase({InfraRetry? retry}) => DepsPhase(
     ctx: u.ctx,
     store: u.store,
     ws: u.ws,
     committer: committer,
     dependencies: dependencies,
-    infra: InfraRetry(clock: u.clock),
+    infra: retry ?? InfraRetry(clock: u.clock),
     host: MapHostEnvironment(const {'PATH': '/usr/bin:/bin'}),
   );
 
@@ -153,15 +154,32 @@ void main() {
     expect(phase().isDone(declaring), isTrue);
   });
 
-  test("a failing pub add throws a non-overridable Halt at '01-01 deps' carrying pub's output, with no resolve and no commit (A13)", () async {
-    pubAddFails = true;
+  void verifyNoResolveNorCommit() {
+    verifyNever(() => dependencies.resolve(any()));
+    verifyNever(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    );
+  }
+
+  test("a version-solving failure halts at '01-01 deps' as a plan defect after one pub add, with no resolve and no commit (A6)", () async {
+    pubAddError = 'version solving failed';
 
     await expectLater(
       phase().run(declaring),
       throwsA(
         isA<Halt>()
             .having((h) => h.where, 'where', '01-01 deps')
+            .having(
+              (h) => h.reason,
+              'reason',
+              "plan defect: the step's deps: do not resolve with the workspace",
+            )
             .having((h) => h.overridable, 'overridable', isFalse)
+            .having((h) => h.infra, 'infra', isFalse)
             .having((h) => h.step, 'step', '01-01')
             .having(
               (h) => h.details,
@@ -171,13 +189,64 @@ void main() {
       ),
     );
 
-    verifyNever(() => dependencies.resolve(any()));
-    verifyNever(
-      () => committer.commitPhase(
-        subject: any(named: 'subject'),
-        trailers: any(named: 'trailers'),
-        scope: any(named: 'scope'),
-      ),
-    );
+    expect(events.where((e) => e.startsWith('pub add')), hasLength(1));
+    verifyNoResolveNorCommit();
   });
+
+  test(
+    'any other failing pub add keeps the could-not-be-applied halt (A6)',
+    () async {
+      pubAddError = 'Could not find package nope at https://pub.dev';
+
+      await expectLater(
+        phase().run(declaring),
+        throwsA(
+          isA<Halt>()
+              .having((h) => h.where, 'where', '01-01 deps')
+              .having(
+                (h) => h.reason,
+                'reason',
+                "the step's deps: or version: could not be applied",
+              )
+              .having((h) => h.overridable, 'overridable', isFalse)
+              .having((h) => h.step, 'step', '01-01')
+              .having(
+                (h) => h.details,
+                'details',
+                contains('Could not find package nope at https://pub.dev'),
+              ),
+        ),
+      );
+
+      verifyNoResolveNorCommit();
+    },
+  );
+
+  test('an exhausted pub outage propagates as an InfraFailure, not a deps halt (A6)', () async {
+    pubAddError = 'Could not resolve host: pub.dev';
+
+    await expectLater(
+      phase(
+        retry: InfraRetry(clock: u.clock, budget: Duration.zero),
+      ).run(declaring),
+      throwsA(isA<InfraFailure>()),
+    );
+
+    verifyNoResolveNorCommit();
+  });
+
+  test(
+    'an upgrade-only step runs pub add, resolves and commits its deps (A6)',
+    () async {
+      final upgrading = Step.parse(
+        'docs/specs/topic/chains/01-first/01-01-first.md',
+        stepFile2(fields: {'deps': '{upgrade: ["equatable:^2.1.0"]}'}),
+      );
+
+      expect(phase().appliesTo(upgrading), isTrue);
+      await phase().run(upgrading);
+
+      expect(events, ['pub add equatable:^2.1.0', 'resolve', 'commit']);
+    },
+  );
 }
