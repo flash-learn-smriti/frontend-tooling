@@ -63,14 +63,24 @@ human-readable record — and link spec notes from the requirement text too.
 
 ## Phase 2 — Explore
 
-Delegate recon to the built-in **`Explore`** agent — several in parallel for independent
-questions. Ask concrete things: where a widget lives, how a feature registers its DI scope,
-which packages import a symbol you plan to delete, what the reference implementation in
-`packages/feature_deck/` does, what the existing tests for a bloc look like.
+All codebase exploration goes through the project's **`explorer`** agent (`subagent_type:
+"explorer"`, pinned to Haiku) — several in parallel for independent questions. Never use the
+built-in `Explore`, `general-purpose` or `Plan` agents (they run on your model), and don't
+`Grep`/`Glob`/`Read` `lib/`, `test/` or package `AGENTS.md` files yourself: that is the expensive
+path this delegation exists to avoid. This holds in every phase — a question that comes up while
+writing steps or fixing plan-critic findings (an `exemplar:` candidate, a symbol's importers, a
+signature for `stubs:`) goes to `explorer` too.
 
-Read the root `AGENTS.md`, the package `AGENTS.md` of each package you'll touch, and only the
-`docs/guides/*.md` the plan will cite. Record everything you learn in **Facts found while
-planning** so no agent re-derives it.
+Ask concrete, self-contained questions — it starts with none of your context: where a widget
+lives, how a feature registers its DI scope, which packages import a symbol you plan to delete,
+what the reference implementation in `packages/feature_deck/` does, the shortest existing bloc
+test under 200 lines, the rules, barrel, DI and scope names in a package's `AGENTS.md`. Ask for
+`file:line` in the answer. If a report is thin or ambiguous, send a narrower follow-up question
+rather than reading the files yourself.
+
+You read only the spec, `docs/guides/planning.md`, `docs/lessons/planner.md` and the
+`docs/guides/*.md` sections the plan will cite. Record everything you learn in **Facts found
+while planning** so no agent re-derives it.
 
 ## Phase 3 — Write the plan
 
