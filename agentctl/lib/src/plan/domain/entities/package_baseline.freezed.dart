@@ -26,16 +26,21 @@ $PackageBaselineCopyWith<PackageBaseline> get copyWith => _$PackageBaselineCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.deps, deps)&&const DeepCollectionEquality().equals(other.devDeps, devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter)&&const DeepCollectionEquality().equals(other.constraints, constraints));
+  final _this = this as PackageBaseline;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageBaseline&&(identical(other.version, _this.version) || other.version == _this.version)&&const DeepCollectionEquality().equals(other.deps, _this.deps)&&const DeepCollectionEquality().equals(other.devDeps, _this.devDeps)&&(identical(other.flutter, _this.flutter) || other.flutter == _this.flutter)&&const DeepCollectionEquality().equals(other.constraints, _this.constraints));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(deps),const DeepCollectionEquality().hash(devDeps),flutter,const DeepCollectionEquality().hash(constraints));
+int get hashCode {
+  final _this = this as PackageBaseline;
+  return Object.hash(runtimeType,_this.version,const DeepCollectionEquality().hash(_this.deps),const DeepCollectionEquality().hash(_this.devDeps),_this.flutter,const DeepCollectionEquality().hash(_this.constraints));
+}
 
 @override
 String toString() {
-  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter, constraints: $constraints)';
+  final _this = this as PackageBaseline;
+  return 'PackageBaseline(version: ${_this.version}, deps: ${_this.deps}, devDeps: ${_this.devDeps}, flutter: ${_this.flutter}, constraints: ${_this.constraints})';
 }
 
 
@@ -248,16 +253,18 @@ _$PackageBaselineCopyWith<_PackageBaseline> get copyWith => __$PackageBaselineCo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other._deps, _deps)&&const DeepCollectionEquality().equals(other._devDeps, _devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter)&&const DeepCollectionEquality().equals(other._constraints, _constraints));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageBaseline&&(identical(other.version, version) || other.version == version)&&const DeepCollectionEquality().equals(other.deps, _deps)&&const DeepCollectionEquality().equals(other.devDeps, _devDeps)&&(identical(other.flutter, flutter) || other.flutter == flutter)&&const DeepCollectionEquality().equals(other.constraints, _constraints));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,version,const DeepCollectionEquality().hash(_deps),const DeepCollectionEquality().hash(_devDeps),flutter,const DeepCollectionEquality().hash(_constraints));
+int get hashCode {
+    return Object.hash(runtimeType,version,const DeepCollectionEquality().hash(_deps),const DeepCollectionEquality().hash(_devDeps),flutter,const DeepCollectionEquality().hash(_constraints));
+}
 
 @override
 String toString() {
-  return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter, constraints: $constraints)';
+    return 'PackageBaseline(version: $version, deps: $deps, devDeps: $devDeps, flutter: $flutter, constraints: $constraints)';
 }
 
 

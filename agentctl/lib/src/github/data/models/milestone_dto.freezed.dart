@@ -29,16 +29,21 @@ $MilestoneDtoCopyWith<MilestoneDto> get copyWith => _$MilestoneDtoCopyWithImpl<M
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MilestoneDto&&(identical(other.number, number) || other.number == number)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.state, state) || other.state == state)&&(identical(other.dueOn, dueOn) || other.dueOn == dueOn));
+  final _this = this as MilestoneDto;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is MilestoneDto&&(identical(other.number, _this.number) || other.number == _this.number)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.dueOn, _this.dueOn) || other.dueOn == _this.dueOn));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,number,title,description,state,dueOn);
+int get hashCode {
+  final _this = this as MilestoneDto;
+  return Object.hash(runtimeType,_this.number,_this.title,_this.description,_this.state,_this.dueOn);
+}
 
 @override
 String toString() {
-  return 'MilestoneDto(number: $number, title: $title, description: $description, state: $state, dueOn: $dueOn)';
+  final _this = this as MilestoneDto;
+  return 'MilestoneDto(number: ${_this.number}, title: ${_this.title}, description: ${_this.description}, state: ${_this.state}, dueOn: ${_this.dueOn})';
 }
 
 
@@ -236,16 +241,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _MilestoneDto&&(identical(other.number, number) || other.number == number)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.state, state) || other.state == state)&&(identical(other.dueOn, dueOn) || other.dueOn == dueOn));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MilestoneDto&&(identical(other.number, number) || other.number == number)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.state, state) || other.state == state)&&(identical(other.dueOn, dueOn) || other.dueOn == dueOn));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,number,title,description,state,dueOn);
+int get hashCode {
+    return Object.hash(runtimeType,number,title,description,state,dueOn);
+}
 
 @override
 String toString() {
-  return 'MilestoneDto(number: $number, title: $title, description: $description, state: $state, dueOn: $dueOn)';
+    return 'MilestoneDto(number: $number, title: $title, description: $description, state: $state, dueOn: $dueOn)';
 }
 
 

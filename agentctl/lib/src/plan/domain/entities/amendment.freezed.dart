@@ -26,16 +26,21 @@ $AmendmentCopyWith<Amendment> get copyWith => _$AmendmentCopyWithImpl<Amendment>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Amendment&&(identical(other.summary, summary) || other.summary == summary)&&const DeepCollectionEquality().equals(other.edits, edits));
+  final _this = this as Amendment;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Amendment&&(identical(other.summary, _this.summary) || other.summary == _this.summary)&&const DeepCollectionEquality().equals(other.edits, _this.edits));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,summary,const DeepCollectionEquality().hash(edits));
+int get hashCode {
+  final _this = this as Amendment;
+  return Object.hash(runtimeType,_this.summary,const DeepCollectionEquality().hash(_this.edits));
+}
 
 @override
 String toString() {
-  return 'Amendment(summary: $summary, edits: $edits)';
+  final _this = this as Amendment;
+  return 'Amendment(summary: ${_this.summary}, edits: ${_this.edits})';
 }
 
 
@@ -230,16 +235,18 @@ _$AmendmentCopyWith<_Amendment> get copyWith => __$AmendmentCopyWithImpl<_Amendm
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Amendment&&(identical(other.summary, summary) || other.summary == summary)&&const DeepCollectionEquality().equals(other._edits, _edits));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Amendment&&(identical(other.summary, summary) || other.summary == summary)&&const DeepCollectionEquality().equals(other.edits, _edits));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,summary,const DeepCollectionEquality().hash(_edits));
+int get hashCode {
+    return Object.hash(runtimeType,summary,const DeepCollectionEquality().hash(_edits));
+}
 
 @override
 String toString() {
-  return 'Amendment(summary: $summary, edits: $edits)';
+    return 'Amendment(summary: $summary, edits: $edits)';
 }
 
 

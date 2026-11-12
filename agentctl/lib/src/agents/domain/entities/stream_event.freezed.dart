@@ -21,7 +21,7 @@ mixin _$StreamEvent {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is StreamEvent);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is StreamEvent);
 }
 
 
@@ -30,7 +30,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'StreamEvent()';
+    return 'StreamEvent()';
 }
 
 
@@ -242,16 +242,18 @@ $InitEventCopyWith<InitEvent> get copyWith => _$InitEventCopyWithImpl<InitEvent>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is InitEvent&&const DeepCollectionEquality().equals(other._tools, _tools)&&const DeepCollectionEquality().equals(other._agents, _agents)&&const DeepCollectionEquality().equals(other._skills, _skills)&&const DeepCollectionEquality().equals(other._slashCommands, _slashCommands));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is InitEvent&&const DeepCollectionEquality().equals(other.tools, _tools)&&const DeepCollectionEquality().equals(other.agents, _agents)&&const DeepCollectionEquality().equals(other.skills, _skills)&&const DeepCollectionEquality().equals(other.slashCommands, _slashCommands));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_tools),const DeepCollectionEquality().hash(_agents),const DeepCollectionEquality().hash(_skills),const DeepCollectionEquality().hash(_slashCommands));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_tools),const DeepCollectionEquality().hash(_agents),const DeepCollectionEquality().hash(_skills),const DeepCollectionEquality().hash(_slashCommands));
+}
 
 @override
 String toString() {
-  return 'StreamEvent.init(tools: $tools, agents: $agents, skills: $skills, slashCommands: $slashCommands)';
+    return 'StreamEvent.init(tools: $tools, agents: $agents, skills: $skills, slashCommands: $slashCommands)';
 }
 
 
@@ -319,16 +321,18 @@ $AssistantEventCopyWith<AssistantEvent> get copyWith => _$AssistantEventCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AssistantEvent&&(identical(other.messageId, messageId) || other.messageId == messageId)&&(identical(other.usage, usage) || other.usage == usage)&&const DeepCollectionEquality().equals(other._toolUses, _toolUses));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AssistantEvent&&(identical(other.messageId, messageId) || other.messageId == messageId)&&(identical(other.usage, usage) || other.usage == usage)&&const DeepCollectionEquality().equals(other.toolUses, _toolUses));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,messageId,usage,const DeepCollectionEquality().hash(_toolUses));
+int get hashCode {
+    return Object.hash(runtimeType,messageId,usage,const DeepCollectionEquality().hash(_toolUses));
+}
 
 @override
 String toString() {
-  return 'StreamEvent.assistant(messageId: $messageId, usage: $usage, toolUses: $toolUses)';
+    return 'StreamEvent.assistant(messageId: $messageId, usage: $usage, toolUses: $toolUses)';
 }
 
 
@@ -388,16 +392,18 @@ $RateLimitEventCopyWith<RateLimitEvent> get copyWith => _$RateLimitEventCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RateLimitEvent&&(identical(other.status, status) || other.status == status)&&(identical(other.resetsAt, resetsAt) || other.resetsAt == resetsAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RateLimitEvent&&(identical(other.status, status) || other.status == status)&&(identical(other.resetsAt, resetsAt) || other.resetsAt == resetsAt));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,status,resetsAt);
+int get hashCode {
+    return Object.hash(runtimeType,status,resetsAt);
+}
 
 @override
 String toString() {
-  return 'StreamEvent.rateLimit(status: $status, resetsAt: $resetsAt)';
+    return 'StreamEvent.rateLimit(status: $status, resetsAt: $resetsAt)';
 }
 
 
@@ -456,16 +462,18 @@ $CompactBoundaryEventCopyWith<CompactBoundaryEvent> get copyWith => _$CompactBou
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is CompactBoundaryEvent&&(identical(other.trigger, trigger) || other.trigger == trigger)&&(identical(other.preTokens, preTokens) || other.preTokens == preTokens));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CompactBoundaryEvent&&(identical(other.trigger, trigger) || other.trigger == trigger)&&(identical(other.preTokens, preTokens) || other.preTokens == preTokens));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,trigger,preTokens);
+int get hashCode {
+    return Object.hash(runtimeType,trigger,preTokens);
+}
 
 @override
 String toString() {
-  return 'StreamEvent.compactBoundary(trigger: $trigger, preTokens: $preTokens)';
+    return 'StreamEvent.compactBoundary(trigger: $trigger, preTokens: $preTokens)';
 }
 
 
@@ -529,16 +537,18 @@ $ResultEventCopyWith<ResultEvent> get copyWith => _$ResultEventCopyWithImpl<Resu
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ResultEvent&&const DeepCollectionEquality().equals(other._raw, _raw));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ResultEvent&&const DeepCollectionEquality().equals(other.raw, _raw));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_raw));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_raw));
+}
 
 @override
 String toString() {
-  return 'StreamEvent.result(raw: $raw)';
+    return 'StreamEvent.result(raw: $raw)';
 }
 
 
@@ -595,16 +605,18 @@ $OtherEventCopyWith<OtherEvent> get copyWith => _$OtherEventCopyWithImpl<OtherEv
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OtherEvent&&(identical(other.type, type) || other.type == type));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is OtherEvent&&(identical(other.type, type) || other.type == type));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,type);
+int get hashCode {
+    return Object.hash(runtimeType,type);
+}
 
 @override
 String toString() {
-  return 'StreamEvent.other(type: $type)';
+    return 'StreamEvent.other(type: $type)';
 }
 
 

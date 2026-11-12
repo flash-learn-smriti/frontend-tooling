@@ -26,16 +26,21 @@ $LinkedNoteCopyWith<LinkedNote> get copyWith => _$LinkedNoteCopyWithImpl<LinkedN
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LinkedNote&&(identical(other.path, path) || other.path == path)&&(identical(other.name, name) || other.name == name)&&(identical(other.body, body) || other.body == body)&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.id, id) || other.id == id)&&(identical(other.specNote, specNote) || other.specNote == specNote));
+  final _this = this as LinkedNote;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LinkedNote&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.body, _this.body) || other.body == _this.body)&&(identical(other.topic, _this.topic) || other.topic == _this.topic)&&(identical(other.kind, _this.kind) || other.kind == _this.kind)&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.specNote, _this.specNote) || other.specNote == _this.specNote));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,path,name,body,topic,kind,id,specNote);
+int get hashCode {
+  final _this = this as LinkedNote;
+  return Object.hash(runtimeType,_this.path,_this.name,_this.body,_this.topic,_this.kind,_this.id,_this.specNote);
+}
 
 @override
 String toString() {
-  return 'LinkedNote(path: $path, name: $name, body: $body, topic: $topic, kind: $kind, id: $id, specNote: $specNote)';
+  final _this = this as LinkedNote;
+  return 'LinkedNote(path: ${_this.path}, name: ${_this.name}, body: ${_this.body}, topic: ${_this.topic}, kind: ${_this.kind}, id: ${_this.id}, specNote: ${_this.specNote})';
 }
 
 
@@ -234,16 +239,18 @@ _$LinkedNoteCopyWith<_LinkedNote> get copyWith => __$LinkedNoteCopyWithImpl<_Lin
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LinkedNote&&(identical(other.path, path) || other.path == path)&&(identical(other.name, name) || other.name == name)&&(identical(other.body, body) || other.body == body)&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.id, id) || other.id == id)&&(identical(other.specNote, specNote) || other.specNote == specNote));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LinkedNote&&(identical(other.path, path) || other.path == path)&&(identical(other.name, name) || other.name == name)&&(identical(other.body, body) || other.body == body)&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.kind, kind) || other.kind == kind)&&(identical(other.id, id) || other.id == id)&&(identical(other.specNote, specNote) || other.specNote == specNote));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,path,name,body,topic,kind,id,specNote);
+int get hashCode {
+    return Object.hash(runtimeType,path,name,body,topic,kind,id,specNote);
+}
 
 @override
 String toString() {
-  return 'LinkedNote(path: $path, name: $name, body: $body, topic: $topic, kind: $kind, id: $id, specNote: $specNote)';
+    return 'LinkedNote(path: $path, name: $name, body: $body, topic: $topic, kind: $kind, id: $id, specNote: $specNote)';
 }
 
 

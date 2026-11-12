@@ -26,16 +26,21 @@ $DepEntryCopyWith<DepEntry> get copyWith => _$DepEntryCopyWithImpl<DepEntry>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DepEntry&&(identical(other.name, name) || other.name == name)&&(identical(other.constraint, constraint) || other.constraint == constraint)&&(identical(other.dev, dev) || other.dev == dev));
+  final _this = this as DepEntry;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is DepEntry&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.constraint, _this.constraint) || other.constraint == _this.constraint)&&(identical(other.dev, _this.dev) || other.dev == _this.dev));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,name,constraint,dev);
+int get hashCode {
+  final _this = this as DepEntry;
+  return Object.hash(runtimeType,_this.name,_this.constraint,_this.dev);
+}
 
 @override
 String toString() {
-  return 'DepEntry(name: $name, constraint: $constraint, dev: $dev)';
+  final _this = this as DepEntry;
+  return 'DepEntry(name: ${_this.name}, constraint: ${_this.constraint}, dev: ${_this.dev})';
 }
 
 
@@ -226,16 +231,18 @@ _$DepEntryCopyWith<_DepEntry> get copyWith => __$DepEntryCopyWithImpl<_DepEntry>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _DepEntry&&(identical(other.name, name) || other.name == name)&&(identical(other.constraint, constraint) || other.constraint == constraint)&&(identical(other.dev, dev) || other.dev == dev));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _DepEntry&&(identical(other.name, name) || other.name == name)&&(identical(other.constraint, constraint) || other.constraint == constraint)&&(identical(other.dev, dev) || other.dev == dev));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,name,constraint,dev);
+int get hashCode {
+    return Object.hash(runtimeType,name,constraint,dev);
+}
 
 @override
 String toString() {
-  return 'DepEntry(name: $name, constraint: $constraint, dev: $dev)';
+    return 'DepEntry(name: $name, constraint: $constraint, dev: $dev)';
 }
 
 

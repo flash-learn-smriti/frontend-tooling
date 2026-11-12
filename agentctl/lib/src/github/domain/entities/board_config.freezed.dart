@@ -28,16 +28,21 @@ $BoardConfigCopyWith<BoardConfig> get copyWith => _$BoardConfigCopyWithImpl<Boar
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is BoardConfig&&(identical(other.owner, owner) || other.owner == owner)&&(identical(other.number, number) || other.number == number)&&const DeepCollectionEquality().equals(other.fields, fields)&&const DeepCollectionEquality().equals(other.statuses, statuses));
+  final _this = this as BoardConfig;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is BoardConfig&&(identical(other.owner, _this.owner) || other.owner == _this.owner)&&(identical(other.number, _this.number) || other.number == _this.number)&&const DeepCollectionEquality().equals(other.fields, _this.fields)&&const DeepCollectionEquality().equals(other.statuses, _this.statuses));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,owner,number,const DeepCollectionEquality().hash(fields),const DeepCollectionEquality().hash(statuses));
+int get hashCode {
+  final _this = this as BoardConfig;
+  return Object.hash(runtimeType,_this.owner,_this.number,const DeepCollectionEquality().hash(_this.fields),const DeepCollectionEquality().hash(_this.statuses));
+}
 
 @override
 String toString() {
-  return 'BoardConfig(owner: $owner, number: $number, fields: $fields, statuses: $statuses)';
+  final _this = this as BoardConfig;
+  return 'BoardConfig(owner: ${_this.owner}, number: ${_this.number}, fields: ${_this.fields}, statuses: ${_this.statuses})';
 }
 
 
@@ -246,16 +251,18 @@ _$BoardConfigCopyWith<_BoardConfig> get copyWith => __$BoardConfigCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _BoardConfig&&(identical(other.owner, owner) || other.owner == owner)&&(identical(other.number, number) || other.number == number)&&const DeepCollectionEquality().equals(other._fields, _fields)&&const DeepCollectionEquality().equals(other._statuses, _statuses));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _BoardConfig&&(identical(other.owner, owner) || other.owner == owner)&&(identical(other.number, number) || other.number == number)&&const DeepCollectionEquality().equals(other.fields, _fields)&&const DeepCollectionEquality().equals(other.statuses, _statuses));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,owner,number,const DeepCollectionEquality().hash(_fields),const DeepCollectionEquality().hash(_statuses));
+int get hashCode {
+    return Object.hash(runtimeType,owner,number,const DeepCollectionEquality().hash(_fields),const DeepCollectionEquality().hash(_statuses));
+}
 
 @override
 String toString() {
-  return 'BoardConfig(owner: $owner, number: $number, fields: $fields, statuses: $statuses)';
+    return 'BoardConfig(owner: $owner, number: $number, fields: $fields, statuses: $statuses)';
 }
 
 

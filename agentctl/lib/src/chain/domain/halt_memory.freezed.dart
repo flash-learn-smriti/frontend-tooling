@@ -31,16 +31,21 @@ $HaltRecordCopyWith<HaltRecord> get copyWith => _$HaltRecordCopyWithImpl<HaltRec
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is HaltRecord&&(identical(other.key, key) || other.key == key)&&(identical(other.where, where) || other.where == where)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.head, head) || other.head == head)&&(identical(other.tree, tree) || other.tree == tree)&&(identical(other.plan, plan) || other.plan == plan)&&(identical(other.report, report) || other.report == report)&&(identical(other.exhausted, exhausted) || other.exhausted == exhausted)&&(identical(other.overridable, overridable) || other.overridable == overridable));
+  final _this = this as HaltRecord;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is HaltRecord&&(identical(other.key, _this.key) || other.key == _this.key)&&(identical(other.where, _this.where) || other.where == _this.where)&&(identical(other.reason, _this.reason) || other.reason == _this.reason)&&(identical(other.head, _this.head) || other.head == _this.head)&&(identical(other.tree, _this.tree) || other.tree == _this.tree)&&(identical(other.plan, _this.plan) || other.plan == _this.plan)&&(identical(other.report, _this.report) || other.report == _this.report)&&(identical(other.exhausted, _this.exhausted) || other.exhausted == _this.exhausted)&&(identical(other.overridable, _this.overridable) || other.overridable == _this.overridable));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,key,where,reason,head,tree,plan,report,exhausted,overridable);
+int get hashCode {
+  final _this = this as HaltRecord;
+  return Object.hash(runtimeType,_this.key,_this.where,_this.reason,_this.head,_this.tree,_this.plan,_this.report,_this.exhausted,_this.overridable);
+}
 
 @override
 String toString() {
-  return 'HaltRecord(key: $key, where: $where, reason: $reason, head: $head, tree: $tree, plan: $plan, report: $report, exhausted: $exhausted, overridable: $overridable)';
+  final _this = this as HaltRecord;
+  return 'HaltRecord(key: ${_this.key}, where: ${_this.where}, reason: ${_this.reason}, head: ${_this.head}, tree: ${_this.tree}, plan: ${_this.plan}, report: ${_this.report}, exhausted: ${_this.exhausted}, overridable: ${_this.overridable})';
 }
 
 
@@ -248,16 +253,18 @@ _$HaltRecordCopyWith<_HaltRecord> get copyWith => __$HaltRecordCopyWithImpl<_Hal
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _HaltRecord&&(identical(other.key, key) || other.key == key)&&(identical(other.where, where) || other.where == where)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.head, head) || other.head == head)&&(identical(other.tree, tree) || other.tree == tree)&&(identical(other.plan, plan) || other.plan == plan)&&(identical(other.report, report) || other.report == report)&&(identical(other.exhausted, exhausted) || other.exhausted == exhausted)&&(identical(other.overridable, overridable) || other.overridable == overridable));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _HaltRecord&&(identical(other.key, key) || other.key == key)&&(identical(other.where, where) || other.where == where)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.head, head) || other.head == head)&&(identical(other.tree, tree) || other.tree == tree)&&(identical(other.plan, plan) || other.plan == plan)&&(identical(other.report, report) || other.report == report)&&(identical(other.exhausted, exhausted) || other.exhausted == exhausted)&&(identical(other.overridable, overridable) || other.overridable == overridable));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,key,where,reason,head,tree,plan,report,exhausted,overridable);
+int get hashCode {
+    return Object.hash(runtimeType,key,where,reason,head,tree,plan,report,exhausted,overridable);
+}
 
 @override
 String toString() {
-  return 'HaltRecord(key: $key, where: $where, reason: $reason, head: $head, tree: $tree, plan: $plan, report: $report, exhausted: $exhausted, overridable: $overridable)';
+    return 'HaltRecord(key: $key, where: $where, reason: $reason, head: $head, tree: $tree, plan: $plan, report: $report, exhausted: $exhausted, overridable: $overridable)';
 }
 
 

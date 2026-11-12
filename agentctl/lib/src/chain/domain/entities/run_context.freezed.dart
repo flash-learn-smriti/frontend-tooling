@@ -26,16 +26,21 @@ $RunContextCopyWith<RunContext> get copyWith => _$RunContextCopyWithImpl<RunCont
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RunContext&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.chainNumber, chainNumber) || other.chainNumber == chainNumber)&&(identical(other.selfHosting, selfHosting) || other.selfHosting == selfHosting)&&(identical(other.budgets, budgets) || other.budgets == budgets)&&(identical(other.ladderConfig, ladderConfig) || other.ladderConfig == ladderConfig)&&(identical(other.sdk, sdk) || other.sdk == sdk)&&(identical(other.retry, retry) || other.retry == retry)&&(identical(other.historyPath, historyPath) || other.historyPath == historyPath)&&(identical(other.log, log) || other.log == log)&&(identical(other.started, started) || other.started == started)&&(identical(other.gateOverride, gateOverride) || other.gateOverride == gateOverride)&&(identical(other.root, root) || other.root == root)&&(identical(other.board, board) || other.board == board)&&(identical(other.supervisor, supervisor) || other.supervisor == supervisor)&&(identical(other.resolveDependencies, resolveDependencies) || other.resolveDependencies == resolveDependencies)&&(identical(other.checkSdk, checkSdk) || other.checkSdk == checkSdk));
+  final _this = this as RunContext;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is RunContext&&(identical(other.topic, _this.topic) || other.topic == _this.topic)&&(identical(other.chainNumber, _this.chainNumber) || other.chainNumber == _this.chainNumber)&&(identical(other.selfHosting, _this.selfHosting) || other.selfHosting == _this.selfHosting)&&(identical(other.budgets, _this.budgets) || other.budgets == _this.budgets)&&(identical(other.ladderConfig, _this.ladderConfig) || other.ladderConfig == _this.ladderConfig)&&(identical(other.sdk, _this.sdk) || other.sdk == _this.sdk)&&(identical(other.retry, _this.retry) || other.retry == _this.retry)&&(identical(other.historyPath, _this.historyPath) || other.historyPath == _this.historyPath)&&(identical(other.log, _this.log) || other.log == _this.log)&&(identical(other.started, _this.started) || other.started == _this.started)&&(identical(other.gateOverride, _this.gateOverride) || other.gateOverride == _this.gateOverride)&&(identical(other.root, _this.root) || other.root == _this.root)&&(identical(other.board, _this.board) || other.board == _this.board)&&(identical(other.supervisor, _this.supervisor) || other.supervisor == _this.supervisor)&&(identical(other.resolveDependencies, _this.resolveDependencies) || other.resolveDependencies == _this.resolveDependencies)&&(identical(other.checkSdk, _this.checkSdk) || other.checkSdk == _this.checkSdk));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,chainNumber,selfHosting,budgets,ladderConfig,sdk,retry,historyPath,log,started,gateOverride,root,board,supervisor,resolveDependencies,checkSdk);
+int get hashCode {
+  final _this = this as RunContext;
+  return Object.hash(runtimeType,_this.topic,_this.chainNumber,_this.selfHosting,_this.budgets,_this.ladderConfig,_this.sdk,_this.retry,_this.historyPath,_this.log,_this.started,_this.gateOverride,_this.root,_this.board,_this.supervisor,_this.resolveDependencies,_this.checkSdk);
+}
 
 @override
 String toString() {
-  return 'RunContext(topic: $topic, chainNumber: $chainNumber, selfHosting: $selfHosting, budgets: $budgets, ladderConfig: $ladderConfig, sdk: $sdk, retry: $retry, historyPath: $historyPath, log: $log, started: $started, gateOverride: $gateOverride, root: $root, board: $board, supervisor: $supervisor, resolveDependencies: $resolveDependencies, checkSdk: $checkSdk)';
+  final _this = this as RunContext;
+  return 'RunContext(topic: ${_this.topic}, chainNumber: ${_this.chainNumber}, selfHosting: ${_this.selfHosting}, budgets: ${_this.budgets}, ladderConfig: ${_this.ladderConfig}, sdk: ${_this.sdk}, retry: ${_this.retry}, historyPath: ${_this.historyPath}, log: ${_this.log}, started: ${_this.started}, gateOverride: ${_this.gateOverride}, root: ${_this.root}, board: ${_this.board}, supervisor: ${_this.supervisor}, resolveDependencies: ${_this.resolveDependencies}, checkSdk: ${_this.checkSdk})';
 }
 
 
@@ -270,16 +275,18 @@ _$RunContextCopyWith<_RunContext> get copyWith => __$RunContextCopyWithImpl<_Run
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _RunContext&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.chainNumber, chainNumber) || other.chainNumber == chainNumber)&&(identical(other.selfHosting, selfHosting) || other.selfHosting == selfHosting)&&(identical(other.budgets, budgets) || other.budgets == budgets)&&(identical(other.ladderConfig, ladderConfig) || other.ladderConfig == ladderConfig)&&(identical(other.sdk, sdk) || other.sdk == sdk)&&(identical(other.retry, retry) || other.retry == retry)&&(identical(other.historyPath, historyPath) || other.historyPath == historyPath)&&(identical(other.log, log) || other.log == log)&&(identical(other.started, started) || other.started == started)&&(identical(other.gateOverride, gateOverride) || other.gateOverride == gateOverride)&&(identical(other.root, root) || other.root == root)&&(identical(other.board, board) || other.board == board)&&(identical(other.supervisor, supervisor) || other.supervisor == supervisor)&&(identical(other.resolveDependencies, resolveDependencies) || other.resolveDependencies == resolveDependencies)&&(identical(other.checkSdk, checkSdk) || other.checkSdk == checkSdk));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _RunContext&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.chainNumber, chainNumber) || other.chainNumber == chainNumber)&&(identical(other.selfHosting, selfHosting) || other.selfHosting == selfHosting)&&(identical(other.budgets, budgets) || other.budgets == budgets)&&(identical(other.ladderConfig, ladderConfig) || other.ladderConfig == ladderConfig)&&(identical(other.sdk, sdk) || other.sdk == sdk)&&(identical(other.retry, retry) || other.retry == retry)&&(identical(other.historyPath, historyPath) || other.historyPath == historyPath)&&(identical(other.log, log) || other.log == log)&&(identical(other.started, started) || other.started == started)&&(identical(other.gateOverride, gateOverride) || other.gateOverride == gateOverride)&&(identical(other.root, root) || other.root == root)&&(identical(other.board, board) || other.board == board)&&(identical(other.supervisor, supervisor) || other.supervisor == supervisor)&&(identical(other.resolveDependencies, resolveDependencies) || other.resolveDependencies == resolveDependencies)&&(identical(other.checkSdk, checkSdk) || other.checkSdk == checkSdk));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,chainNumber,selfHosting,budgets,ladderConfig,sdk,retry,historyPath,log,started,gateOverride,root,board,supervisor,resolveDependencies,checkSdk);
+int get hashCode {
+    return Object.hash(runtimeType,topic,chainNumber,selfHosting,budgets,ladderConfig,sdk,retry,historyPath,log,started,gateOverride,root,board,supervisor,resolveDependencies,checkSdk);
+}
 
 @override
 String toString() {
-  return 'RunContext(topic: $topic, chainNumber: $chainNumber, selfHosting: $selfHosting, budgets: $budgets, ladderConfig: $ladderConfig, sdk: $sdk, retry: $retry, historyPath: $historyPath, log: $log, started: $started, gateOverride: $gateOverride, root: $root, board: $board, supervisor: $supervisor, resolveDependencies: $resolveDependencies, checkSdk: $checkSdk)';
+    return 'RunContext(topic: $topic, chainNumber: $chainNumber, selfHosting: $selfHosting, budgets: $budgets, ladderConfig: $ladderConfig, sdk: $sdk, retry: $retry, historyPath: $historyPath, log: $log, started: $started, gateOverride: $gateOverride, root: $root, board: $board, supervisor: $supervisor, resolveDependencies: $resolveDependencies, checkSdk: $checkSdk)';
 }
 
 

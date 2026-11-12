@@ -44,6 +44,10 @@ class GateShell implements Shell {
   final analyzeFails = <String>{};
   final others = <(String, List<String>)>[];
 
+  /// The most `flutter test` / `dart test` runs in flight at once.
+  int peakConcurrent = 0;
+  int _inFlight = 0;
+
   List<String> get packagesRun => [for (final c in flutter) c.package];
 
   @override
@@ -74,6 +78,10 @@ class GateShell implements Shell {
       return const ProcResult(0, '', '');
     }
     (isDartTest ? dartTests : flutter).add(FlutterCall(dir, args, env));
+    _inFlight++;
+    if (_inFlight > peakConcurrent) peakConcurrent = _inFlight;
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    _inFlight--;
     if (args.contains('--coverage') && lcov.containsKey(dir)) {
       File(p.join(root, dir, 'coverage', 'lcov.info'))
         ..parent.createSync(recursive: true)

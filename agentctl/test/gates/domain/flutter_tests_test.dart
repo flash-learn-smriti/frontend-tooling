@@ -95,6 +95,19 @@ void main() {
       ]);
     });
 
+    test('runPackageTests passes --concurrency=N to flutter test and dart test '
+        'when given (A14)', () async {
+      for (final (pubspec, exe) in [
+        (_dartPubspec, 'dart'),
+        (_flutterPubspec, 'flutter'),
+      ]) {
+        final (ws, shell) = _packageWorkspace(pubspec);
+        await runPackageTests(ws, 'packages/x', concurrency: 3);
+        expect(shell.calls.single.$1, exe);
+        expect(shell.calls.single.$2, contains('--concurrency=3'));
+      }
+    });
+
     test('runPackageTests without coverage passes no coverage flag to dart '
         'test (A3)', () async {
       final (ws, shell) = _packageWorkspace(_dartPubspec);

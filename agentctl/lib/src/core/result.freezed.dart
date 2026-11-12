@@ -26,16 +26,21 @@ $GateResultCopyWith<GateResult> get copyWith => _$GateResultCopyWithImpl<GateRes
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GateResult&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.summary, summary) || other.summary == summary)&&const DeepCollectionEquality().equals(other.data, data)&&const DeepCollectionEquality().equals(other.details, details));
+  final _this = this as GateResult;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is GateResult&&(identical(other.gate, _this.gate) || other.gate == _this.gate)&&(identical(other.ok, _this.ok) || other.ok == _this.ok)&&(identical(other.summary, _this.summary) || other.summary == _this.summary)&&const DeepCollectionEquality().equals(other.data, _this.data)&&const DeepCollectionEquality().equals(other.details, _this.details));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,gate,ok,summary,const DeepCollectionEquality().hash(data),const DeepCollectionEquality().hash(details));
+int get hashCode {
+  final _this = this as GateResult;
+  return Object.hash(runtimeType,_this.gate,_this.ok,_this.summary,const DeepCollectionEquality().hash(_this.data),const DeepCollectionEquality().hash(_this.details));
+}
 
 @override
 String toString() {
-  return 'GateResult(gate: $gate, ok: $ok, summary: $summary, data: $data, details: $details)';
+  final _this = this as GateResult;
+  return 'GateResult(gate: ${_this.gate}, ok: ${_this.ok}, summary: ${_this.summary}, data: ${_this.data}, details: ${_this.details})';
 }
 
 
@@ -113,16 +118,18 @@ _$GateResultCopyWith<_GateResult> get copyWith => __$GateResultCopyWithImpl<_Gat
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _GateResult&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.summary, summary) || other.summary == summary)&&const DeepCollectionEquality().equals(other._data, _data)&&const DeepCollectionEquality().equals(other._details, _details));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _GateResult&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.summary, summary) || other.summary == summary)&&const DeepCollectionEquality().equals(other.data, _data)&&const DeepCollectionEquality().equals(other.details, _details));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,gate,ok,summary,const DeepCollectionEquality().hash(_data),const DeepCollectionEquality().hash(_details));
+int get hashCode {
+    return Object.hash(runtimeType,gate,ok,summary,const DeepCollectionEquality().hash(_data),const DeepCollectionEquality().hash(_details));
+}
 
 @override
 String toString() {
-  return 'GateResult._of(gate: $gate, ok: $ok, summary: $summary, data: $data, details: $details)';
+    return 'GateResult._of(gate: $gate, ok: $ok, summary: $summary, data: $data, details: $details)';
 }
 
 

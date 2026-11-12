@@ -29,16 +29,21 @@ $IssueDtoCopyWith<IssueDto> get copyWith => _$IssueDtoCopyWithImpl<IssueDto>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is IssueDto&&(identical(other.number, number) || other.number == number)&&(identical(other.state, state) || other.state == state)&&(identical(other.url, url) || other.url == url)&&(identical(other.htmlUrl, htmlUrl) || other.htmlUrl == htmlUrl)&&(identical(other.title, title) || other.title == title)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other.milestone, milestone));
+  final _this = this as IssueDto;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is IssueDto&&(identical(other.number, _this.number) || other.number == _this.number)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.url, _this.url) || other.url == _this.url)&&(identical(other.htmlUrl, _this.htmlUrl) || other.htmlUrl == _this.htmlUrl)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.body, _this.body) || other.body == _this.body)&&const DeepCollectionEquality().equals(other.milestone, _this.milestone));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,number,state,url,htmlUrl,title,body,const DeepCollectionEquality().hash(milestone));
+int get hashCode {
+  final _this = this as IssueDto;
+  return Object.hash(runtimeType,_this.number,_this.state,_this.url,_this.htmlUrl,_this.title,_this.body,const DeepCollectionEquality().hash(_this.milestone));
+}
 
 @override
 String toString() {
-  return 'IssueDto(number: $number, state: $state, url: $url, htmlUrl: $htmlUrl, title: $title, body: $body, milestone: $milestone)';
+  final _this = this as IssueDto;
+  return 'IssueDto(number: ${_this.number}, state: ${_this.state}, url: ${_this.url}, htmlUrl: ${_this.htmlUrl}, title: ${_this.title}, body: ${_this.body}, milestone: ${_this.milestone})';
 }
 
 
@@ -248,16 +253,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _IssueDto&&(identical(other.number, number) || other.number == number)&&(identical(other.state, state) || other.state == state)&&(identical(other.url, url) || other.url == url)&&(identical(other.htmlUrl, htmlUrl) || other.htmlUrl == htmlUrl)&&(identical(other.title, title) || other.title == title)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other._milestone, _milestone));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _IssueDto&&(identical(other.number, number) || other.number == number)&&(identical(other.state, state) || other.state == state)&&(identical(other.url, url) || other.url == url)&&(identical(other.htmlUrl, htmlUrl) || other.htmlUrl == htmlUrl)&&(identical(other.title, title) || other.title == title)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other.milestone, _milestone));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,number,state,url,htmlUrl,title,body,const DeepCollectionEquality().hash(_milestone));
+int get hashCode {
+    return Object.hash(runtimeType,number,state,url,htmlUrl,title,body,const DeepCollectionEquality().hash(_milestone));
+}
 
 @override
 String toString() {
-  return 'IssueDto(number: $number, state: $state, url: $url, htmlUrl: $htmlUrl, title: $title, body: $body, milestone: $milestone)';
+    return 'IssueDto(number: $number, state: $state, url: $url, htmlUrl: $htmlUrl, title: $title, body: $body, milestone: $milestone)';
 }
 
 

@@ -26,16 +26,21 @@ $RoleRungsCopyWith<RoleRungs> get copyWith => _$RoleRungsCopyWithImpl<RoleRungs>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RoleRungs&&(identical(other.start, start) || other.start == start)&&(identical(other.max, max) || other.max == max));
+  final _this = this as RoleRungs;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is RoleRungs&&(identical(other.start, _this.start) || other.start == _this.start)&&(identical(other.max, _this.max) || other.max == _this.max));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,start,max);
+int get hashCode {
+  final _this = this as RoleRungs;
+  return Object.hash(runtimeType,_this.start,_this.max);
+}
 
 @override
 String toString() {
-  return 'RoleRungs(start: $start, max: $max)';
+  final _this = this as RoleRungs;
+  return 'RoleRungs(start: ${_this.start}, max: ${_this.max})';
 }
 
 
@@ -224,16 +229,18 @@ _$RoleRungsCopyWith<_RoleRungs> get copyWith => __$RoleRungsCopyWithImpl<_RoleRu
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _RoleRungs&&(identical(other.start, start) || other.start == start)&&(identical(other.max, max) || other.max == max));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _RoleRungs&&(identical(other.start, start) || other.start == start)&&(identical(other.max, max) || other.max == max));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,start,max);
+int get hashCode {
+    return Object.hash(runtimeType,start,max);
+}
 
 @override
 String toString() {
-  return 'RoleRungs(start: $start, max: $max)';
+    return 'RoleRungs(start: $start, max: $max)';
 }
 
 
@@ -286,16 +293,21 @@ $LadderConfigCopyWith<LadderConfig> get copyWith => _$LadderConfigCopyWithImpl<L
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LadderConfig&&const DeepCollectionEquality().equals(other.rungs, rungs)&&const DeepCollectionEquality().equals(other.roles, roles));
+  final _this = this as LadderConfig;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LadderConfig&&const DeepCollectionEquality().equals(other.rungs, _this.rungs)&&const DeepCollectionEquality().equals(other.roles, _this.roles));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(rungs),const DeepCollectionEquality().hash(roles));
+int get hashCode {
+  final _this = this as LadderConfig;
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.rungs),const DeepCollectionEquality().hash(_this.roles));
+}
 
 @override
 String toString() {
-  return 'LadderConfig(rungs: $rungs, roles: $roles)';
+  final _this = this as LadderConfig;
+  return 'LadderConfig(rungs: ${_this.rungs}, roles: ${_this.roles})';
 }
 
 
@@ -496,16 +508,18 @@ _$LadderConfigCopyWith<_LadderConfig> get copyWith => __$LadderConfigCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LadderConfig&&const DeepCollectionEquality().equals(other._rungs, _rungs)&&const DeepCollectionEquality().equals(other._roles, _roles));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LadderConfig&&const DeepCollectionEquality().equals(other.rungs, _rungs)&&const DeepCollectionEquality().equals(other.roles, _roles));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_rungs),const DeepCollectionEquality().hash(_roles));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_rungs),const DeepCollectionEquality().hash(_roles));
+}
 
 @override
 String toString() {
-  return 'LadderConfig(rungs: $rungs, roles: $roles)';
+    return 'LadderConfig(rungs: $rungs, roles: $roles)';
 }
 
 

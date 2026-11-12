@@ -31,16 +31,21 @@ $PullRequestCopyWith<PullRequest> get copyWith => _$PullRequestCopyWithImpl<Pull
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PullRequest&&(identical(other.number, number) || other.number == number)&&(identical(other.url, url) || other.url == url)&&(identical(other.state, state) || other.state == state)&&(identical(other.isDraft, isDraft) || other.isDraft == isDraft)&&(identical(other.base, base) || other.base == base)&&(identical(other.head, head) || other.head == head)&&(identical(other.headOid, headOid) || other.headOid == headOid)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other.linkedIssues, linkedIssues));
+  final _this = this as PullRequest;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PullRequest&&(identical(other.number, _this.number) || other.number == _this.number)&&(identical(other.url, _this.url) || other.url == _this.url)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.isDraft, _this.isDraft) || other.isDraft == _this.isDraft)&&(identical(other.base, _this.base) || other.base == _this.base)&&(identical(other.head, _this.head) || other.head == _this.head)&&(identical(other.headOid, _this.headOid) || other.headOid == _this.headOid)&&(identical(other.body, _this.body) || other.body == _this.body)&&const DeepCollectionEquality().equals(other.linkedIssues, _this.linkedIssues));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,number,url,state,isDraft,base,head,headOid,body,const DeepCollectionEquality().hash(linkedIssues));
+int get hashCode {
+  final _this = this as PullRequest;
+  return Object.hash(runtimeType,_this.number,_this.url,_this.state,_this.isDraft,_this.base,_this.head,_this.headOid,_this.body,const DeepCollectionEquality().hash(_this.linkedIssues));
+}
 
 @override
 String toString() {
-  return 'PullRequest(number: $number, url: $url, state: $state, isDraft: $isDraft, base: $base, head: $head, headOid: $headOid, body: $body, linkedIssues: $linkedIssues)';
+  final _this = this as PullRequest;
+  return 'PullRequest(number: ${_this.number}, url: ${_this.url}, state: ${_this.state}, isDraft: ${_this.isDraft}, base: ${_this.base}, head: ${_this.head}, headOid: ${_this.headOid}, body: ${_this.body}, linkedIssues: ${_this.linkedIssues})';
 }
 
 
@@ -255,16 +260,18 @@ _$PullRequestCopyWith<_PullRequest> get copyWith => __$PullRequestCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PullRequest&&(identical(other.number, number) || other.number == number)&&(identical(other.url, url) || other.url == url)&&(identical(other.state, state) || other.state == state)&&(identical(other.isDraft, isDraft) || other.isDraft == isDraft)&&(identical(other.base, base) || other.base == base)&&(identical(other.head, head) || other.head == head)&&(identical(other.headOid, headOid) || other.headOid == headOid)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other._linkedIssues, _linkedIssues));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _PullRequest&&(identical(other.number, number) || other.number == number)&&(identical(other.url, url) || other.url == url)&&(identical(other.state, state) || other.state == state)&&(identical(other.isDraft, isDraft) || other.isDraft == isDraft)&&(identical(other.base, base) || other.base == base)&&(identical(other.head, head) || other.head == head)&&(identical(other.headOid, headOid) || other.headOid == headOid)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other.linkedIssues, _linkedIssues));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,number,url,state,isDraft,base,head,headOid,body,const DeepCollectionEquality().hash(_linkedIssues));
+int get hashCode {
+    return Object.hash(runtimeType,number,url,state,isDraft,base,head,headOid,body,const DeepCollectionEquality().hash(_linkedIssues));
+}
 
 @override
 String toString() {
-  return 'PullRequest(number: $number, url: $url, state: $state, isDraft: $isDraft, base: $base, head: $head, headOid: $headOid, body: $body, linkedIssues: $linkedIssues)';
+    return 'PullRequest(number: $number, url: $url, state: $state, isDraft: $isDraft, base: $base, head: $head, headOid: $headOid, body: $body, linkedIssues: $linkedIssues)';
 }
 
 
@@ -326,16 +333,21 @@ $IssueCopyWith<Issue> get copyWith => _$IssueCopyWithImpl<Issue>(this as Issue, 
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Issue&&(identical(other.number, number) || other.number == number)&&(identical(other.url, url) || other.url == url)&&(identical(other.state, state) || other.state == state)&&(identical(other.title, title) || other.title == title)&&(identical(other.body, body) || other.body == body)&&(identical(other.milestone, milestone) || other.milestone == milestone)&&(identical(other.milestoneNumber, milestoneNumber) || other.milestoneNumber == milestoneNumber));
+  final _this = this as Issue;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Issue&&(identical(other.number, _this.number) || other.number == _this.number)&&(identical(other.url, _this.url) || other.url == _this.url)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.body, _this.body) || other.body == _this.body)&&(identical(other.milestone, _this.milestone) || other.milestone == _this.milestone)&&(identical(other.milestoneNumber, _this.milestoneNumber) || other.milestoneNumber == _this.milestoneNumber));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,number,url,state,title,body,milestone,milestoneNumber);
+int get hashCode {
+  final _this = this as Issue;
+  return Object.hash(runtimeType,_this.number,_this.url,_this.state,_this.title,_this.body,_this.milestone,_this.milestoneNumber);
+}
 
 @override
 String toString() {
-  return 'Issue(number: $number, url: $url, state: $state, title: $title, body: $body, milestone: $milestone, milestoneNumber: $milestoneNumber)';
+  final _this = this as Issue;
+  return 'Issue(number: ${_this.number}, url: ${_this.url}, state: ${_this.state}, title: ${_this.title}, body: ${_this.body}, milestone: ${_this.milestone}, milestoneNumber: ${_this.milestoneNumber})';
 }
 
 
@@ -536,16 +548,18 @@ _$IssueCopyWith<_Issue> get copyWith => __$IssueCopyWithImpl<_Issue>(this, _$ide
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Issue&&(identical(other.number, number) || other.number == number)&&(identical(other.url, url) || other.url == url)&&(identical(other.state, state) || other.state == state)&&(identical(other.title, title) || other.title == title)&&(identical(other.body, body) || other.body == body)&&(identical(other.milestone, milestone) || other.milestone == milestone)&&(identical(other.milestoneNumber, milestoneNumber) || other.milestoneNumber == milestoneNumber));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Issue&&(identical(other.number, number) || other.number == number)&&(identical(other.url, url) || other.url == url)&&(identical(other.state, state) || other.state == state)&&(identical(other.title, title) || other.title == title)&&(identical(other.body, body) || other.body == body)&&(identical(other.milestone, milestone) || other.milestone == milestone)&&(identical(other.milestoneNumber, milestoneNumber) || other.milestoneNumber == milestoneNumber));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,number,url,state,title,body,milestone,milestoneNumber);
+int get hashCode {
+    return Object.hash(runtimeType,number,url,state,title,body,milestone,milestoneNumber);
+}
 
 @override
 String toString() {
-  return 'Issue(number: $number, url: $url, state: $state, title: $title, body: $body, milestone: $milestone, milestoneNumber: $milestoneNumber)';
+    return 'Issue(number: $number, url: $url, state: $state, title: $title, body: $body, milestone: $milestone, milestoneNumber: $milestoneNumber)';
 }
 
 
@@ -604,16 +618,21 @@ $MilestoneCopyWith<Milestone> get copyWith => _$MilestoneCopyWithImpl<Milestone>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Milestone&&(identical(other.number, number) || other.number == number)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.dueOn, dueOn) || other.dueOn == dueOn)&&(identical(other.open, open) || other.open == open));
+  final _this = this as Milestone;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Milestone&&(identical(other.number, _this.number) || other.number == _this.number)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.description, _this.description) || other.description == _this.description)&&(identical(other.dueOn, _this.dueOn) || other.dueOn == _this.dueOn)&&(identical(other.open, _this.open) || other.open == _this.open));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,number,title,description,dueOn,open);
+int get hashCode {
+  final _this = this as Milestone;
+  return Object.hash(runtimeType,_this.number,_this.title,_this.description,_this.dueOn,_this.open);
+}
 
 @override
 String toString() {
-  return 'Milestone(number: $number, title: $title, description: $description, dueOn: $dueOn, open: $open)';
+  final _this = this as Milestone;
+  return 'Milestone(number: ${_this.number}, title: ${_this.title}, description: ${_this.description}, dueOn: ${_this.dueOn}, open: ${_this.open})';
 }
 
 
@@ -809,16 +828,18 @@ _$MilestoneCopyWith<_Milestone> get copyWith => __$MilestoneCopyWithImpl<_Milest
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Milestone&&(identical(other.number, number) || other.number == number)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.dueOn, dueOn) || other.dueOn == dueOn)&&(identical(other.open, open) || other.open == open));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Milestone&&(identical(other.number, number) || other.number == number)&&(identical(other.title, title) || other.title == title)&&(identical(other.description, description) || other.description == description)&&(identical(other.dueOn, dueOn) || other.dueOn == dueOn)&&(identical(other.open, open) || other.open == open));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,number,title,description,dueOn,open);
+int get hashCode {
+    return Object.hash(runtimeType,number,title,description,dueOn,open);
+}
 
 @override
 String toString() {
-  return 'Milestone(number: $number, title: $title, description: $description, dueOn: $dueOn, open: $open)';
+    return 'Milestone(number: $number, title: $title, description: $description, dueOn: $dueOn, open: $open)';
 }
 
 
@@ -874,16 +895,21 @@ $ReviewCommentCopyWith<ReviewComment> get copyWith => _$ReviewCommentCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReviewComment&&(identical(other.path, path) || other.path == path)&&(identical(other.line, line) || other.line == line)&&(identical(other.body, body) || other.body == body));
+  final _this = this as ReviewComment;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReviewComment&&(identical(other.path, _this.path) || other.path == _this.path)&&(identical(other.line, _this.line) || other.line == _this.line)&&(identical(other.body, _this.body) || other.body == _this.body));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,path,line,body);
+int get hashCode {
+  final _this = this as ReviewComment;
+  return Object.hash(runtimeType,_this.path,_this.line,_this.body);
+}
 
 @override
 String toString() {
-  return 'ReviewComment(path: $path, line: $line, body: $body)';
+  final _this = this as ReviewComment;
+  return 'ReviewComment(path: ${_this.path}, line: ${_this.line}, body: ${_this.body})';
 }
 
 
@@ -1074,16 +1100,18 @@ _$ReviewCommentCopyWith<_ReviewComment> get copyWith => __$ReviewCommentCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ReviewComment&&(identical(other.path, path) || other.path == path)&&(identical(other.line, line) || other.line == line)&&(identical(other.body, body) || other.body == body));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ReviewComment&&(identical(other.path, path) || other.path == path)&&(identical(other.line, line) || other.line == line)&&(identical(other.body, body) || other.body == body));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,path,line,body);
+int get hashCode {
+    return Object.hash(runtimeType,path,line,body);
+}
 
 @override
 String toString() {
-  return 'ReviewComment(path: $path, line: $line, body: $body)';
+    return 'ReviewComment(path: $path, line: $line, body: $body)';
 }
 
 

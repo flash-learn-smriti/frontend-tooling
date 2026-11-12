@@ -26,16 +26,21 @@ $OldEntryCopyWith<OldEntry> get copyWith => _$OldEntryCopyWithImpl<OldEntry>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OldEntry&&(identical(other.id, id) || other.id == id)&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.text, text) || other.text == text)&&(identical(other.start, start) || other.start == start)&&(identical(other.end, end) || other.end == end));
+  final _this = this as OldEntry;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is OldEntry&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.topic, _this.topic) || other.topic == _this.topic)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.start, _this.start) || other.start == _this.start)&&(identical(other.end, _this.end) || other.end == _this.end));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,id,topic,text,start,end);
+int get hashCode {
+  final _this = this as OldEntry;
+  return Object.hash(runtimeType,_this.id,_this.topic,_this.text,_this.start,_this.end);
+}
 
 @override
 String toString() {
-  return 'OldEntry(id: $id, topic: $topic, text: $text, start: $start, end: $end)';
+  final _this = this as OldEntry;
+  return 'OldEntry(id: ${_this.id}, topic: ${_this.topic}, text: ${_this.text}, start: ${_this.start}, end: ${_this.end})';
 }
 
 
@@ -230,16 +235,18 @@ _$OldEntryCopyWith<_OldEntry> get copyWith => __$OldEntryCopyWithImpl<_OldEntry>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _OldEntry&&(identical(other.id, id) || other.id == id)&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.text, text) || other.text == text)&&(identical(other.start, start) || other.start == start)&&(identical(other.end, end) || other.end == end));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OldEntry&&(identical(other.id, id) || other.id == id)&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.text, text) || other.text == text)&&(identical(other.start, start) || other.start == start)&&(identical(other.end, end) || other.end == end));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,id,topic,text,start,end);
+int get hashCode {
+    return Object.hash(runtimeType,id,topic,text,start,end);
+}
 
 @override
 String toString() {
-  return 'OldEntry(id: $id, topic: $topic, text: $text, start: $start, end: $end)';
+    return 'OldEntry(id: $id, topic: $topic, text: $text, start: $start, end: $end)';
 }
 
 

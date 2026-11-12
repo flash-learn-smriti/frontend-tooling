@@ -21,7 +21,7 @@ mixin _$GateCall {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GateCall);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateCall);
 }
 
 
@@ -30,7 +30,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'GateCall()';
+    return 'GateCall()';
 }
 
 
@@ -235,16 +235,18 @@ $RedCallCopyWith<RedCall> get copyWith => _$RedCallCopyWithImpl<RedCall>(this, _
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RedCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step)&&(identical(other.fix, fix) || other.fix == fix));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RedCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step)&&(identical(other.fix, fix) || other.fix == fix));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,step,fix);
+int get hashCode {
+    return Object.hash(runtimeType,topic,step,fix);
+}
 
 @override
 String toString() {
-  return 'GateCall.red(topic: $topic, step: $step, fix: $fix)';
+    return 'GateCall.red(topic: $topic, step: $step, fix: $fix)';
 }
 
 
@@ -304,16 +306,18 @@ $GreenCallCopyWith<GreenCall> get copyWith => _$GreenCallCopyWithImpl<GreenCall>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GreenCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GreenCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,step);
+int get hashCode {
+    return Object.hash(runtimeType,topic,step);
+}
 
 @override
 String toString() {
-  return 'GateCall.green(topic: $topic, step: $step)';
+    return 'GateCall.green(topic: $topic, step: $step)';
 }
 
 
@@ -372,16 +376,18 @@ $SnapCallCopyWith<SnapCall> get copyWith => _$SnapCallCopyWithImpl<SnapCall>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SnapCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,step);
+int get hashCode {
+    return Object.hash(runtimeType,topic,step);
+}
 
 @override
 String toString() {
-  return 'GateCall.snap(topic: $topic, step: $step)';
+    return 'GateCall.snap(topic: $topic, step: $step)';
 }
 
 
@@ -442,16 +448,18 @@ $PolishCallCopyWith<PolishCall> get copyWith => _$PolishCallCopyWithImpl<PolishC
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PolishCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step)&&(identical(other.verify, verify) || other.verify == verify)&&(identical(other.thenVerify, thenVerify) || other.thenVerify == thenVerify));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PolishCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step)&&(identical(other.verify, verify) || other.verify == verify)&&(identical(other.thenVerify, thenVerify) || other.thenVerify == thenVerify));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,step,verify,thenVerify);
+int get hashCode {
+    return Object.hash(runtimeType,topic,step,verify,thenVerify);
+}
 
 @override
 String toString() {
-  return 'GateCall.polish(topic: $topic, step: $step, verify: $verify, thenVerify: $thenVerify)';
+    return 'GateCall.polish(topic: $topic, step: $step, verify: $verify, thenVerify: $thenVerify)';
 }
 
 
@@ -513,16 +521,18 @@ $CheckCallCopyWith<CheckCall> get copyWith => _$CheckCallCopyWithImpl<CheckCall>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is CheckCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step)&&(identical(other.config, config) || other.config == config));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is CheckCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step)&&(identical(other.config, config) || other.config == config));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,step,config);
+int get hashCode {
+    return Object.hash(runtimeType,topic,step,config);
+}
 
 @override
 String toString() {
-  return 'GateCall.check(topic: $topic, step: $step, config: $config)';
+    return 'GateCall.check(topic: $topic, step: $step, config: $config)';
 }
 
 
@@ -583,16 +593,18 @@ $ChainGateCallCopyWith<ChainGateCall> get copyWith => _$ChainGateCallCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ChainGateCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.tag, tag) || other.tag == tag)&&(identical(other.base, base) || other.base == base));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ChainGateCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.tag, tag) || other.tag == tag)&&(identical(other.base, base) || other.base == base));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,tag,base);
+int get hashCode {
+    return Object.hash(runtimeType,topic,tag,base);
+}
 
 @override
 String toString() {
-  return 'GateCall.chainGate(topic: $topic, tag: $tag, base: $base)';
+    return 'GateCall.chainGate(topic: $topic, tag: $tag, base: $base)';
 }
 
 
@@ -651,16 +663,18 @@ $BenchCallCopyWith<BenchCall> get copyWith => _$BenchCallCopyWithImpl<BenchCall>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is BenchCall&&(identical(other.topic, topic) || other.topic == topic));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is BenchCall&&(identical(other.topic, topic) || other.topic == topic));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic);
+int get hashCode {
+    return Object.hash(runtimeType,topic);
+}
 
 @override
 String toString() {
-  return 'GateCall.bench(topic: $topic)';
+    return 'GateCall.bench(topic: $topic)';
 }
 
 
@@ -720,16 +734,18 @@ $QuickCallCopyWith<QuickCall> get copyWith => _$QuickCallCopyWithImpl<QuickCall>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is QuickCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.since, since) || other.since == since)&&(identical(other.requireNewTest, requireNewTest) || other.requireNewTest == requireNewTest)&&(identical(other.allowRemoved, allowRemoved) || other.allowRemoved == allowRemoved));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is QuickCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.since, since) || other.since == since)&&(identical(other.requireNewTest, requireNewTest) || other.requireNewTest == requireNewTest)&&(identical(other.allowRemoved, allowRemoved) || other.allowRemoved == allowRemoved));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,topic,since,requireNewTest,allowRemoved);
+int get hashCode {
+    return Object.hash(runtimeType,topic,since,requireNewTest,allowRemoved);
+}
 
 @override
 String toString() {
-  return 'GateCall.quick(topic: $topic, since: $since, requireNewTest: $requireNewTest, allowRemoved: $allowRemoved)';
+    return 'GateCall.quick(topic: $topic, since: $since, requireNewTest: $requireNewTest, allowRemoved: $allowRemoved)';
 }
 
 
@@ -795,16 +811,18 @@ $TestsCallCopyWith<TestsCall> get copyWith => _$TestsCallCopyWithImpl<TestsCall>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is TestsCall&&const DeepCollectionEquality().equals(other._files, _files));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is TestsCall&&const DeepCollectionEquality().equals(other.files, _files));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_files));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_files));
+}
 
 @override
 String toString() {
-  return 'GateCall.tests(files: $files)';
+    return 'GateCall.tests(files: $files)';
 }
 
 

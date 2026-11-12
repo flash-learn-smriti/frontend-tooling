@@ -24,6 +24,26 @@ void main() {
   });
   tearDown(() => g.dispose());
 
+  test('with cores 8 and 6 blocking packages, exactly 4 run at once and every '
+      'package runs once (A14)', () async {
+    g.package('a');
+    g.package('b');
+    g.write(
+      'pubspec.yaml',
+      'name: frontend\nworkspace:\n  - packages/core\n  - packages/demo\n'
+          '  - packages/other\n  - packages/a\n  - packages/b\n'
+          '  - apps/smriti\n  - tool/agentctl\n',
+    );
+    await g.commit('more packages');
+    base = await g.git(['rev-parse', 'HEAD']);
+    await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base, cores: 8);
+
+    expect(g.shell.peakConcurrent, 4);
+    expect(g.shell.packagesRun.toSet().length, g.shell.packagesRun.length);
+    expect(g.shell.packagesRun.length, 6);
+    expect(g.shell.flutter.first.args, contains('--concurrency=2'));
+  });
+
   test('tests every package with a test/ directory once, under CI=false, and '
       'never runs just test', () async {
     await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);

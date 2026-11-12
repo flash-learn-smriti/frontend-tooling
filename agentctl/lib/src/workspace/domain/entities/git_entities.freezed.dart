@@ -26,12 +26,16 @@ $ChangeCopyWith<Change> get copyWith => _$ChangeCopyWithImpl<Change>(this as Cha
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Change&&(identical(other.status, status) || other.status == status)&&(identical(other.path, path) || other.path == path));
+  final _this = this as Change;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Change&&(identical(other.status, _this.status) || other.status == _this.status)&&(identical(other.path, _this.path) || other.path == _this.path));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,status,path);
+int get hashCode {
+  final _this = this as Change;
+  return Object.hash(runtimeType,_this.status,_this.path);
+}
 
 
 
@@ -220,12 +224,14 @@ _$ChangeCopyWith<_Change> get copyWith => __$ChangeCopyWithImpl<_Change>(this, _
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Change&&(identical(other.status, status) || other.status == status)&&(identical(other.path, path) || other.path == path));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Change&&(identical(other.status, status) || other.status == status)&&(identical(other.path, path) || other.path == path));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,status,path);
+int get hashCode {
+    return Object.hash(runtimeType,status,path);
+}
 
 
 

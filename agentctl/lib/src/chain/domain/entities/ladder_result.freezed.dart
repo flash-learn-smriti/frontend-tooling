@@ -28,16 +28,21 @@ $LadderResultCopyWith<LadderResult> get copyWith => _$LadderResultCopyWithImpl<L
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LadderResult&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.dispute, dispute) || other.dispute == dispute));
+  final _this = this as LadderResult;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LadderResult&&(identical(other.rung, _this.rung) || other.rung == _this.rung)&&(identical(other.dispute, _this.dispute) || other.dispute == _this.dispute));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,rung,dispute);
+int get hashCode {
+  final _this = this as LadderResult;
+  return Object.hash(runtimeType,_this.rung,_this.dispute);
+}
 
 @override
 String toString() {
-  return 'LadderResult(rung: $rung, dispute: $dispute)';
+  final _this = this as LadderResult;
+  return 'LadderResult(rung: ${_this.rung}, dispute: ${_this.dispute})';
 }
 
 
@@ -240,16 +245,18 @@ _$LadderResultCopyWith<_LadderResult> get copyWith => __$LadderResultCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LadderResult&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.dispute, dispute) || other.dispute == dispute));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LadderResult&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.dispute, dispute) || other.dispute == dispute));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,rung,dispute);
+int get hashCode {
+    return Object.hash(runtimeType,rung,dispute);
+}
 
 @override
 String toString() {
-  return 'LadderResult(rung: $rung, dispute: $dispute)';
+    return 'LadderResult(rung: $rung, dispute: $dispute)';
 }
 
 

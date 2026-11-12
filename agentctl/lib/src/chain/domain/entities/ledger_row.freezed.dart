@@ -26,16 +26,21 @@ $LedgerRowCopyWith<LedgerRow> get copyWith => _$LedgerRowCopyWithImpl<LedgerRow>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LedgerRow&&(identical(other.ts, ts) || other.ts == ts));
+  final _this = this as LedgerRow;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LedgerRow&&(identical(other.ts, _this.ts) || other.ts == _this.ts));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts);
+int get hashCode {
+  final _this = this as LedgerRow;
+  return Object.hash(runtimeType,_this.ts);
+}
 
 @override
 String toString() {
-  return 'LedgerRow(ts: $ts)';
+  final _this = this as LedgerRow;
+  return 'LedgerRow(ts: ${_this.ts})';
 }
 
 
@@ -336,16 +341,18 @@ $RunStartRowCopyWith<RunStartRow> get copyWith => _$RunStartRowCopyWithImpl<RunS
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RunStartRow&&(identical(other.ts, ts) || other.ts == ts));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RunStartRow&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts);
+int get hashCode {
+    return Object.hash(runtimeType,ts);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.runStart(ts: $ts)';
+    return 'LedgerRow.runStart(ts: $ts)';
 }
 
 
@@ -403,16 +410,18 @@ $RunEndRowCopyWith<RunEndRow> get copyWith => _$RunEndRowCopyWithImpl<RunEndRow>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RunEndRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.exit, exit) || other.exit == exit));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RunEndRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.exit, exit) || other.exit == exit));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,exit);
+int get hashCode {
+    return Object.hash(runtimeType,ts,exit);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.runEnd(ts: $ts, exit: $exit)';
+    return 'LedgerRow.runEnd(ts: $ts, exit: $exit)';
 }
 
 
@@ -471,16 +480,18 @@ $InterruptedRowCopyWith<InterruptedRow> get copyWith => _$InterruptedRowCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is InterruptedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is InterruptedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.interrupted(ts: $ts, key: $key)';
+    return 'LedgerRow.interrupted(ts: $ts, key: $key)';
 }
 
 
@@ -546,16 +557,18 @@ $LaunchRowCopyWith<LaunchRow> get copyWith => _$LaunchRowCopyWithImpl<LaunchRow>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LaunchRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.launch, launch) || other.launch == launch));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is LaunchRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.launch, launch) || other.launch == launch));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key,role,rung,attempt,model,effort,session,launch);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key,role,rung,attempt,model,effort,session,launch);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.launch(ts: $ts, key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, launch: $launch)';
+    return 'LedgerRow.launch(ts: $ts, key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, launch: $launch)';
 }
 
 
@@ -624,16 +637,18 @@ $WatchdogRowCopyWith<WatchdogRow> get copyWith => _$WatchdogRowCopyWithImpl<Watc
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is WatchdogRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.limit, limit) || other.limit == limit)&&(identical(other.session, session) || other.session == session));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WatchdogRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.limit, limit) || other.limit == limit)&&(identical(other.session, session) || other.session == session));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key,role,limit,session);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key,role,limit,session);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.watchdog(ts: $ts, key: $key, role: $role, limit: $limit, session: $session)';
+    return 'LedgerRow.watchdog(ts: $ts, key: $key, role: $role, limit: $limit, session: $session)';
 }
 
 
@@ -697,16 +712,18 @@ $GateWatchdogRowCopyWith<GateWatchdogRow> get copyWith => _$GateWatchdogRowCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GateWatchdogRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.seconds, seconds) || other.seconds == seconds));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateWatchdogRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.seconds, seconds) || other.seconds == seconds));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key,gate,seconds);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key,gate,seconds);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.gateWatchdog(ts: $ts, key: $key, gate: $gate, seconds: $seconds)';
+    return 'LedgerRow.gateWatchdog(ts: $ts, key: $key, gate: $gate, seconds: $seconds)';
 }
 
 
@@ -768,16 +785,18 @@ $SleepRowCopyWith<SleepRow> get copyWith => _$SleepRowCopyWithImpl<SleepRow>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is SleepRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.seconds, seconds) || other.seconds == seconds));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SleepRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.seconds, seconds) || other.seconds == seconds));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key,seconds);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key,seconds);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.sleep(ts: $ts, key: $key, seconds: $seconds)';
+    return 'LedgerRow.sleep(ts: $ts, key: $key, seconds: $seconds)';
 }
 
 
@@ -838,16 +857,18 @@ $OverrideRowCopyWith<OverrideRow> get copyWith => _$OverrideRowCopyWithImpl<Over
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OverrideRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.reason, reason) || other.reason == reason));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is OverrideRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.reason, reason) || other.reason == reason));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key,reason);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key,reason);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.override(ts: $ts, key: $key, reason: $reason)';
+    return 'LedgerRow.override(ts: $ts, key: $key, reason: $reason)';
 }
 
 
@@ -909,16 +930,18 @@ $PassRowCopyWith<PassRow> get copyWith => _$PassRowCopyWithImpl<PassRow>(this, _
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PassRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.lastFailure, lastFailure) || other.lastFailure == lastFailure));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PassRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.lastFailure, lastFailure) || other.lastFailure == lastFailure));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key,rung,lastFailure);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key,rung,lastFailure);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.pass(ts: $ts, key: $key, rung: $rung, lastFailure: $lastFailure)';
+    return 'LedgerRow.pass(ts: $ts, key: $key, rung: $rung, lastFailure: $lastFailure)';
 }
 
 
@@ -982,16 +1005,18 @@ $NoProgressRowCopyWith<NoProgressRow> get copyWith => _$NoProgressRowCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is NoProgressRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.fingerprint, fingerprint) || other.fingerprint == fingerprint)&&(identical(other.action, action) || other.action == action));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is NoProgressRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.fingerprint, fingerprint) || other.fingerprint == fingerprint)&&(identical(other.action, action) || other.action == action));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,key,rung,fingerprint,action);
+int get hashCode {
+    return Object.hash(runtimeType,ts,key,rung,fingerprint,action);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.noProgress(ts: $ts, key: $key, rung: $rung, fingerprint: $fingerprint, action: $action)';
+    return 'LedgerRow.noProgress(ts: $ts, key: $key, rung: $rung, fingerprint: $fingerprint, action: $action)';
 }
 
 
@@ -1084,16 +1109,18 @@ $AgentRowCopyWith<AgentRow> get copyWith => _$AgentRowCopyWithImpl<AgentRow>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.launch, launch) || other.launch == launch)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.subtype, subtype) || other.subtype == subtype)&&(identical(other.status, status) || other.status == status)&&(identical(other.turns, turns) || other.turns == turns)&&(identical(other.durationMs, durationMs) || other.durationMs == durationMs)&&(identical(other.usage, usage) || other.usage == usage)&&(identical(other.costUsd, costUsd) || other.costUsd == costUsd)&&(identical(other.calls, calls) || other.calls == calls)&&(identical(other.firstContext, firstContext) || other.firstContext == firstContext)&&(identical(other.peakContext, peakContext) || other.peakContext == peakContext)&&const DeepCollectionEquality().equals(other._tools, _tools)&&const DeepCollectionEquality().equals(other._denials, _denials)&&(identical(other.reconciled, reconciled) || other.reconciled == reconciled));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.launch, launch) || other.launch == launch)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.subtype, subtype) || other.subtype == subtype)&&(identical(other.status, status) || other.status == status)&&(identical(other.turns, turns) || other.turns == turns)&&(identical(other.durationMs, durationMs) || other.durationMs == durationMs)&&(identical(other.usage, usage) || other.usage == usage)&&(identical(other.costUsd, costUsd) || other.costUsd == costUsd)&&(identical(other.calls, calls) || other.calls == calls)&&(identical(other.firstContext, firstContext) || other.firstContext == firstContext)&&(identical(other.peakContext, peakContext) || other.peakContext == peakContext)&&const DeepCollectionEquality().equals(other.tools, _tools)&&const DeepCollectionEquality().equals(other.denials, _denials)&&(identical(other.reconciled, reconciled) || other.reconciled == reconciled));
 }
 
 
 @override
-int get hashCode => Object.hashAll([runtimeType,ts,launch,key,role,rung,attempt,model,effort,session,subtype,status,turns,durationMs,usage,costUsd,calls,firstContext,peakContext,const DeepCollectionEquality().hash(_tools),const DeepCollectionEquality().hash(_denials),reconciled]);
+int get hashCode {
+    return Object.hashAll([runtimeType,ts,launch,key,role,rung,attempt,model,effort,session,subtype,status,turns,durationMs,usage,costUsd,calls,firstContext,peakContext,const DeepCollectionEquality().hash(_tools),const DeepCollectionEquality().hash(_denials),reconciled]);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.agent(ts: $ts, launch: $launch, key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, subtype: $subtype, status: $status, turns: $turns, durationMs: $durationMs, usage: $usage, costUsd: $costUsd, calls: $calls, firstContext: $firstContext, peakContext: $peakContext, tools: $tools, denials: $denials, reconciled: $reconciled)';
+    return 'LedgerRow.agent(ts: $ts, launch: $launch, key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, subtype: $subtype, status: $status, turns: $turns, durationMs: $durationMs, usage: $usage, costUsd: $costUsd, calls: $calls, firstContext: $firstContext, peakContext: $peakContext, tools: $tools, denials: $denials, reconciled: $reconciled)';
 }
 
 
@@ -1178,16 +1205,18 @@ $GateRowCopyWith<GateRow> get copyWith => _$GateRowCopyWithImpl<GateRow>(this, _
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GateRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.key, key) || other.key == key)&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.exit, exit) || other.exit == exit)&&(identical(other.summary, summary) || other.summary == summary)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.packagesRun, packagesRun) || other.packagesRun == packagesRun)&&(identical(other.packagesCached, packagesCached) || other.packagesCached == packagesCached));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.key, key) || other.key == key)&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.exit, exit) || other.exit == exit)&&(identical(other.summary, summary) || other.summary == summary)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.packagesRun, packagesRun) || other.packagesRun == packagesRun)&&(identical(other.packagesCached, packagesCached) || other.packagesCached == packagesCached));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,gate,key,ok,exit,summary,seconds,packagesRun,packagesCached);
+int get hashCode {
+    return Object.hash(runtimeType,ts,gate,key,ok,exit,summary,seconds,packagesRun,packagesCached);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.gate(ts: $ts, gate: $gate, key: $key, ok: $ok, exit: $exit, summary: $summary, seconds: $seconds, packagesRun: $packagesRun, packagesCached: $packagesCached)';
+    return 'LedgerRow.gate(ts: $ts, gate: $gate, key: $key, ok: $ok, exit: $exit, summary: $summary, seconds: $seconds, packagesRun: $packagesRun, packagesCached: $packagesCached)';
 }
 
 
@@ -1256,16 +1285,18 @@ $HaltRowCopyWith<HaltRow> get copyWith => _$HaltRowCopyWithImpl<HaltRow>(this, _
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is HaltRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.where, where) || other.where == where)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.step, step) || other.step == step)&&(identical(other.infra, infra) || other.infra == infra));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is HaltRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.where, where) || other.where == where)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.step, step) || other.step == step)&&(identical(other.infra, infra) || other.infra == infra));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,where,reason,step,infra);
+int get hashCode {
+    return Object.hash(runtimeType,ts,where,reason,step,infra);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.halt(ts: $ts, where: $where, reason: $reason, step: $step, infra: $infra)';
+    return 'LedgerRow.halt(ts: $ts, where: $where, reason: $reason, step: $step, infra: $infra)';
 }
 
 
@@ -1328,16 +1359,18 @@ $RulingRowCopyWith<RulingRow> get copyWith => _$RulingRowCopyWithImpl<RulingRow>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RulingRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.step, step) || other.step == step)&&(identical(other.verdict, verdict) || other.verdict == verdict));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RulingRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.step, step) || other.step == step)&&(identical(other.verdict, verdict) || other.verdict == verdict));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,step,verdict);
+int get hashCode {
+    return Object.hash(runtimeType,ts,step,verdict);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.ruling(ts: $ts, step: $step, verdict: $verdict)';
+    return 'LedgerRow.ruling(ts: $ts, step: $step, verdict: $verdict)';
 }
 
 
@@ -1400,16 +1433,18 @@ $VerdictRowCopyWith<VerdictRow> get copyWith => _$VerdictRowCopyWithImpl<Verdict
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is VerdictRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.refuted, refuted) || other.refuted == refuted)&&(identical(other.source, source) || other.source == source));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is VerdictRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.refuted, refuted) || other.refuted == refuted)&&(identical(other.source, source) || other.source == source));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,stage,id,refuted,source);
+int get hashCode {
+    return Object.hash(runtimeType,ts,stage,id,refuted,source);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.verdict(ts: $ts, stage: $stage, id: $id, refuted: $refuted, source: $source)';
+    return 'LedgerRow.verdict(ts: $ts, stage: $stage, id: $id, refuted: $refuted, source: $source)';
 }
 
 
@@ -1473,16 +1508,18 @@ $DeferredRowCopyWith<DeferredRow> get copyWith => _$DeferredRowCopyWithImpl<Defe
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is DeferredRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.reason, reason) || other.reason == reason));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is DeferredRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.reason, reason) || other.reason == reason));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,stage,id,reason);
+int get hashCode {
+    return Object.hash(runtimeType,ts,stage,id,reason);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.deferred(ts: $ts, stage: $stage, id: $id, reason: $reason)';
+    return 'LedgerRow.deferred(ts: $ts, stage: $stage, id: $id, reason: $reason)';
 }
 
 
@@ -1550,16 +1587,18 @@ $LessonDroppedRowCopyWith<LessonDroppedRow> get copyWith => _$LessonDroppedRowCo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LessonDroppedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.reason, reason) || other.reason == reason)&&const DeepCollectionEquality().equals(other._entry, _entry));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is LessonDroppedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.reason, reason) || other.reason == reason)&&const DeepCollectionEquality().equals(other.entry, _entry));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,reason,const DeepCollectionEquality().hash(_entry));
+int get hashCode {
+    return Object.hash(runtimeType,ts,reason,const DeepCollectionEquality().hash(_entry));
+}
 
 @override
 String toString() {
-  return 'LedgerRow.lessonDropped(ts: $ts, reason: $reason, entry: $entry)';
+    return 'LedgerRow.lessonDropped(ts: $ts, reason: $reason, entry: $entry)';
 }
 
 
@@ -1621,16 +1660,18 @@ $RetryRowCopyWith<RetryRow> get copyWith => _$RetryRowCopyWithImpl<RetryRow>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RetryRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.what, what) || other.what == what)&&(identical(other.attempts, attempts) || other.attempts == attempts)&&(identical(other.seconds, seconds) || other.seconds == seconds));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RetryRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.what, what) || other.what == what)&&(identical(other.attempts, attempts) || other.attempts == attempts)&&(identical(other.seconds, seconds) || other.seconds == seconds));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,what,attempts,seconds);
+int get hashCode {
+    return Object.hash(runtimeType,ts,what,attempts,seconds);
+}
 
 @override
 String toString() {
-  return 'LedgerRow.retry(ts: $ts, what: $what, attempts: $attempts, seconds: $seconds)';
+    return 'LedgerRow.retry(ts: $ts, what: $what, attempts: $attempts, seconds: $seconds)';
 }
 
 
@@ -1697,16 +1738,18 @@ $RevertedRowCopyWith<RevertedRow> get copyWith => _$RevertedRowCopyWithImpl<Reve
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RevertedRow&&(identical(other.ts, ts) || other.ts == ts)&&const DeepCollectionEquality().equals(other._paths, _paths));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RevertedRow&&(identical(other.ts, ts) || other.ts == ts)&&const DeepCollectionEquality().equals(other.paths, _paths));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,const DeepCollectionEquality().hash(_paths));
+int get hashCode {
+    return Object.hash(runtimeType,ts,const DeepCollectionEquality().hash(_paths));
+}
 
 @override
 String toString() {
-  return 'LedgerRow.reverted(ts: $ts, paths: $paths)';
+    return 'LedgerRow.reverted(ts: $ts, paths: $paths)';
 }
 
 
@@ -1772,16 +1815,18 @@ $RedactedRowCopyWith<RedactedRow> get copyWith => _$RedactedRowCopyWithImpl<Reda
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RedactedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.where, where) || other.where == where)&&const DeepCollectionEquality().equals(other._names, _names));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RedactedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.where, where) || other.where == where)&&const DeepCollectionEquality().equals(other.names, _names));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,where,const DeepCollectionEquality().hash(_names));
+int get hashCode {
+    return Object.hash(runtimeType,ts,where,const DeepCollectionEquality().hash(_names));
+}
 
 @override
 String toString() {
-  return 'LedgerRow.redacted(ts: $ts, where: $where, names: $names)';
+    return 'LedgerRow.redacted(ts: $ts, where: $where, names: $names)';
 }
 
 
@@ -1847,16 +1892,18 @@ $UnknownRowCopyWith<UnknownRow> get copyWith => _$UnknownRowCopyWithImpl<Unknown
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is UnknownRow&&(identical(other.ts, ts) || other.ts == ts)&&const DeepCollectionEquality().equals(other._raw, _raw));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is UnknownRow&&(identical(other.ts, ts) || other.ts == ts)&&const DeepCollectionEquality().equals(other.raw, _raw));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,ts,const DeepCollectionEquality().hash(_raw));
+int get hashCode {
+    return Object.hash(runtimeType,ts,const DeepCollectionEquality().hash(_raw));
+}
 
 @override
 String toString() {
-  return 'LedgerRow.unknown(ts: $ts, raw: $raw)';
+    return 'LedgerRow.unknown(ts: $ts, raw: $raw)';
 }
 
 

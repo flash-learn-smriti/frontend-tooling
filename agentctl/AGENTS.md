@@ -68,7 +68,8 @@ editing the root. Tests pass `GetIt.asNewInstance()`.
    stay. Run one with `dart test <file>` from this directory. No `fuzzProperty` — `fuzz_support`
    depends on Flutter; pure functions get example cases.
 4. **Versions are the plan's**: a feature's steps carry `version:` and `deps:` and the workflow writes them; a direct change outside the workflow bumps this package's `pubspec.yaml` by hand (`docs/guides/code_style.md#Versioning`).
-5. `ponytail:` marks a deliberate limitation — don't remove it in passing.
+5. The chain gate runs package tests on `ws_runner`'s `Scheduler`.
+6. `ponytail:` marks a deliberate limitation — don't remove it in passing.
 
 ## Before you finish
 

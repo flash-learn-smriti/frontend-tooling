@@ -26,16 +26,21 @@ $StatusRecordCopyWith<StatusRecord> get copyWith => _$StatusRecordCopyWithImpl<S
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is StatusRecord&&(identical(other.pid, pid) || other.pid == pid)&&(identical(other.since, since) || other.since == since)&&(identical(other.lastEvent, lastEvent) || other.lastEvent == lastEvent)&&(identical(other.chain, chain) || other.chain == chain)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.model, model) || other.model == model)&&(identical(other.state, state) || other.state == state)&&(identical(other.until, until) || other.until == until));
+  final _this = this as StatusRecord;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is StatusRecord&&(identical(other.pid, _this.pid) || other.pid == _this.pid)&&(identical(other.since, _this.since) || other.since == _this.since)&&(identical(other.lastEvent, _this.lastEvent) || other.lastEvent == _this.lastEvent)&&(identical(other.chain, _this.chain) || other.chain == _this.chain)&&(identical(other.key, _this.key) || other.key == _this.key)&&(identical(other.role, _this.role) || other.role == _this.role)&&(identical(other.model, _this.model) || other.model == _this.model)&&(identical(other.state, _this.state) || other.state == _this.state)&&(identical(other.until, _this.until) || other.until == _this.until));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,pid,since,lastEvent,chain,key,role,model,state,until);
+int get hashCode {
+  final _this = this as StatusRecord;
+  return Object.hash(runtimeType,_this.pid,_this.since,_this.lastEvent,_this.chain,_this.key,_this.role,_this.model,_this.state,_this.until);
+}
 
 @override
 String toString() {
-  return 'StatusRecord(pid: $pid, since: $since, lastEvent: $lastEvent, chain: $chain, key: $key, role: $role, model: $model, state: $state, until: $until)';
+  final _this = this as StatusRecord;
+  return 'StatusRecord(pid: ${_this.pid}, since: ${_this.since}, lastEvent: ${_this.lastEvent}, chain: ${_this.chain}, key: ${_this.key}, role: ${_this.role}, model: ${_this.model}, state: ${_this.state}, until: ${_this.until})';
 }
 
 
@@ -238,16 +243,18 @@ _$StatusRecordCopyWith<_StatusRecord> get copyWith => __$StatusRecordCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _StatusRecord&&(identical(other.pid, pid) || other.pid == pid)&&(identical(other.since, since) || other.since == since)&&(identical(other.lastEvent, lastEvent) || other.lastEvent == lastEvent)&&(identical(other.chain, chain) || other.chain == chain)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.model, model) || other.model == model)&&(identical(other.state, state) || other.state == state)&&(identical(other.until, until) || other.until == until));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _StatusRecord&&(identical(other.pid, pid) || other.pid == pid)&&(identical(other.since, since) || other.since == since)&&(identical(other.lastEvent, lastEvent) || other.lastEvent == lastEvent)&&(identical(other.chain, chain) || other.chain == chain)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.model, model) || other.model == model)&&(identical(other.state, state) || other.state == state)&&(identical(other.until, until) || other.until == until));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,pid,since,lastEvent,chain,key,role,model,state,until);
+int get hashCode {
+    return Object.hash(runtimeType,pid,since,lastEvent,chain,key,role,model,state,until);
+}
 
 @override
 String toString() {
-  return 'StatusRecord(pid: $pid, since: $since, lastEvent: $lastEvent, chain: $chain, key: $key, role: $role, model: $model, state: $state, until: $until)';
+    return 'StatusRecord(pid: $pid, since: $since, lastEvent: $lastEvent, chain: $chain, key: $key, role: $role, model: $model, state: $state, until: $until)';
 }
 
 

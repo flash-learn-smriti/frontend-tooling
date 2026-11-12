@@ -26,16 +26,21 @@ $PackageDepsCopyWith<PackageDeps> get copyWith => _$PackageDepsCopyWithImpl<Pack
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageDeps&&const DeepCollectionEquality().equals(other.add, add)&&const DeepCollectionEquality().equals(other.remove, remove)&&const DeepCollectionEquality().equals(other.upgrade, upgrade));
+  final _this = this as PackageDeps;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is PackageDeps&&const DeepCollectionEquality().equals(other.add, _this.add)&&const DeepCollectionEquality().equals(other.remove, _this.remove)&&const DeepCollectionEquality().equals(other.upgrade, _this.upgrade));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(add),const DeepCollectionEquality().hash(remove),const DeepCollectionEquality().hash(upgrade));
+int get hashCode {
+  final _this = this as PackageDeps;
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.add),const DeepCollectionEquality().hash(_this.remove),const DeepCollectionEquality().hash(_this.upgrade));
+}
 
 @override
 String toString() {
-  return 'PackageDeps(add: $add, remove: $remove, upgrade: $upgrade)';
+  final _this = this as PackageDeps;
+  return 'PackageDeps(add: ${_this.add}, remove: ${_this.remove}, upgrade: ${_this.upgrade})';
 }
 
 
@@ -244,16 +249,18 @@ _$PackageDepsCopyWith<_PackageDeps> get copyWith => __$PackageDepsCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageDeps&&const DeepCollectionEquality().equals(other._add, _add)&&const DeepCollectionEquality().equals(other._remove, _remove)&&const DeepCollectionEquality().equals(other._upgrade, _upgrade));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _PackageDeps&&const DeepCollectionEquality().equals(other.add, _add)&&const DeepCollectionEquality().equals(other.remove, _remove)&&const DeepCollectionEquality().equals(other.upgrade, _upgrade));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_add),const DeepCollectionEquality().hash(_remove),const DeepCollectionEquality().hash(_upgrade));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_add),const DeepCollectionEquality().hash(_remove),const DeepCollectionEquality().hash(_upgrade));
+}
 
 @override
 String toString() {
-  return 'PackageDeps(add: $add, remove: $remove, upgrade: $upgrade)';
+    return 'PackageDeps(add: $add, remove: $remove, upgrade: $upgrade)';
 }
 
 

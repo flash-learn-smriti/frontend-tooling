@@ -26,16 +26,21 @@ $MigratedNoteCopyWith<MigratedNote> get copyWith => _$MigratedNoteCopyWithImpl<M
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is MigratedNote&&(identical(other.entry, entry) || other.entry == entry)&&(identical(other.name, name) || other.name == name)&&(identical(other.title, title) || other.title == title)&&(identical(other.content, content) || other.content == content));
+  final _this = this as MigratedNote;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is MigratedNote&&(identical(other.entry, _this.entry) || other.entry == _this.entry)&&(identical(other.name, _this.name) || other.name == _this.name)&&(identical(other.title, _this.title) || other.title == _this.title)&&(identical(other.content, _this.content) || other.content == _this.content));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,entry,name,title,content);
+int get hashCode {
+  final _this = this as MigratedNote;
+  return Object.hash(runtimeType,_this.entry,_this.name,_this.title,_this.content);
+}
 
 @override
 String toString() {
-  return 'MigratedNote(entry: $entry, name: $name, title: $title, content: $content)';
+  final _this = this as MigratedNote;
+  return 'MigratedNote(entry: ${_this.entry}, name: ${_this.name}, title: ${_this.title}, content: ${_this.content})';
 }
 
 
@@ -237,16 +242,18 @@ _$MigratedNoteCopyWith<_MigratedNote> get copyWith => __$MigratedNoteCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _MigratedNote&&(identical(other.entry, entry) || other.entry == entry)&&(identical(other.name, name) || other.name == name)&&(identical(other.title, title) || other.title == title)&&(identical(other.content, content) || other.content == content));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _MigratedNote&&(identical(other.entry, entry) || other.entry == entry)&&(identical(other.name, name) || other.name == name)&&(identical(other.title, title) || other.title == title)&&(identical(other.content, content) || other.content == content));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,entry,name,title,content);
+int get hashCode {
+    return Object.hash(runtimeType,entry,name,title,content);
+}
 
 @override
 String toString() {
-  return 'MigratedNote(entry: $entry, name: $name, title: $title, content: $content)';
+    return 'MigratedNote(entry: $entry, name: $name, title: $title, content: $content)';
 }
 
 

@@ -1,3 +1,8 @@
+import 'dart:io' show Platform;
+
+import 'package:ws_runner/ws_runner.dart'
+    show Job, JobResult, Scheduler, defaultJobs, perPackageConcurrency;
+
 import '../../core/failure_bridge.dart';
 import '../../core/result.dart';
 import '../../workspace/domain/repositories/git_repository_interface.dart';
@@ -41,6 +46,7 @@ Future<GateResult> workspaceGate(
   bool noCache = false,
   double? coverageFloor,
   Future<Map<String, TestRun>> Function(Map<String, List<String>>)? atBase,
+  int? cores,
 }) async {
   final checks = <String, bool>{};
   final details = <String, Object?>{};
@@ -62,7 +68,9 @@ Future<GateResult> workspaceGate(
   final lcovs = <String, String>{};
   final failing = <String, TestRun>{};
   final cached = <String>[];
+  final hashes = <String, String?>{};
   var ran = 0;
+  final toRun = <String>[];
   for (final dir in packages) {
     final coverage = touched.contains(dir);
     final hash = cache == null
@@ -84,8 +92,35 @@ Future<GateResult> workspaceGate(
     if (coverage && ws.files.exists(lcovPath)) {
       ws.files.delete(lcovPath).orThrow();
     }
-    ran++;
-    final tests = await runPackageTests(ws, dir, coverage: coverage);
+    toRun.add(dir);
+    hashes[dir] = hash;
+  }
+  ran = toRun.length;
+  final coreCount = cores ?? Platform.numberOfProcessors;
+  final jobCount = defaultJobs(coreCount);
+  final runs = <String, TestRun>{};
+  final outcomes = Scheduler(jobs: jobCount).run([
+    for (final dir in toRun)
+      Job(
+        id: dir,
+        run: () async {
+          final tests = await runPackageTests(
+            ws,
+            dir,
+            coverage: touched.contains(dir),
+            concurrency: perPackageConcurrency(coreCount, jobCount),
+          );
+          runs[dir] = tests;
+          return JobResult(ok: tests.allPassed, output: '');
+        },
+      ),
+  ]);
+  await outcomes.drain<void>();
+  for (final dir in [...toRun]..sort()) {
+    final coverage = touched.contains(dir);
+    final tests = runs[dir];
+    if (tests == null) continue;
+    final lcovPath = ws.abs('$dir/coverage/lcov.info');
     final lcov = coverage && ws.files.exists(lcovPath)
         ? ws.files.read(lcovPath).orThrow()
         : '';
@@ -93,7 +128,7 @@ Future<GateResult> workspaceGate(
     if (tests.allPassed) {
       if (cache != null) {
         entries[dir] = CacheEntry(
-          hash!,
+          hashes[dir]!,
           coverage: coverage,
           lcov: coverage ? cache.storeLcov(dir, lcov) : null,
         );

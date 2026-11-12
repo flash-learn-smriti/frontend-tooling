@@ -26,16 +26,21 @@ $ForbidRuleCopyWith<ForbidRule> get copyWith => _$ForbidRuleCopyWithImpl<ForbidR
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ForbidRule&&(identical(other.pattern, pattern) || other.pattern == pattern)&&(identical(other.why, why) || other.why == why));
+  final _this = this as ForbidRule;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ForbidRule&&(identical(other.pattern, _this.pattern) || other.pattern == _this.pattern)&&(identical(other.why, _this.why) || other.why == _this.why));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,pattern,why);
+int get hashCode {
+  final _this = this as ForbidRule;
+  return Object.hash(runtimeType,_this.pattern,_this.why);
+}
 
 @override
 String toString() {
-  return 'ForbidRule(pattern: $pattern, why: $why)';
+  final _this = this as ForbidRule;
+  return 'ForbidRule(pattern: ${_this.pattern}, why: ${_this.why})';
 }
 
 
@@ -224,16 +229,18 @@ _$ForbidRuleCopyWith<_ForbidRule> get copyWith => __$ForbidRuleCopyWithImpl<_For
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ForbidRule&&(identical(other.pattern, pattern) || other.pattern == pattern)&&(identical(other.why, why) || other.why == why));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ForbidRule&&(identical(other.pattern, pattern) || other.pattern == pattern)&&(identical(other.why, why) || other.why == why));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,pattern,why);
+int get hashCode {
+    return Object.hash(runtimeType,pattern,why);
+}
 
 @override
 String toString() {
-  return 'ForbidRule(pattern: $pattern, why: $why)';
+    return 'ForbidRule(pattern: $pattern, why: $why)';
 }
 
 

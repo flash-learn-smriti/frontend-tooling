@@ -26,16 +26,21 @@ $NoteMigrationCopyWith<NoteMigration> get copyWith => _$NoteMigrationCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is NoteMigration&&const DeepCollectionEquality().equals(other.writes, writes)&&const DeepCollectionEquality().equals(other.conflicts, conflicts));
+  final _this = this as NoteMigration;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is NoteMigration&&const DeepCollectionEquality().equals(other.writes, _this.writes)&&const DeepCollectionEquality().equals(other.conflicts, _this.conflicts));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(writes),const DeepCollectionEquality().hash(conflicts));
+int get hashCode {
+  final _this = this as NoteMigration;
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.writes),const DeepCollectionEquality().hash(_this.conflicts));
+}
 
 @override
 String toString() {
-  return 'NoteMigration(writes: $writes, conflicts: $conflicts)';
+  final _this = this as NoteMigration;
+  return 'NoteMigration(writes: ${_this.writes}, conflicts: ${_this.conflicts})';
 }
 
 
@@ -236,16 +241,18 @@ _$NoteMigrationCopyWith<_NoteMigration> get copyWith => __$NoteMigrationCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _NoteMigration&&const DeepCollectionEquality().equals(other._writes, _writes)&&const DeepCollectionEquality().equals(other._conflicts, _conflicts));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _NoteMigration&&const DeepCollectionEquality().equals(other.writes, _writes)&&const DeepCollectionEquality().equals(other.conflicts, _conflicts));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_writes),const DeepCollectionEquality().hash(_conflicts));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_writes),const DeepCollectionEquality().hash(_conflicts));
+}
 
 @override
 String toString() {
-  return 'NoteMigration(writes: $writes, conflicts: $conflicts)';
+    return 'NoteMigration(writes: $writes, conflicts: $conflicts)';
 }
 
 

@@ -26,16 +26,21 @@ $LockRecordCopyWith<LockRecord> get copyWith => _$LockRecordCopyWithImpl<LockRec
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LockRecord&&(identical(other.pid, pid) || other.pid == pid)&&(identical(other.started, started) || other.started == started));
+  final _this = this as LockRecord;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LockRecord&&(identical(other.pid, _this.pid) || other.pid == _this.pid)&&(identical(other.started, _this.started) || other.started == _this.started));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,pid,started);
+int get hashCode {
+  final _this = this as LockRecord;
+  return Object.hash(runtimeType,_this.pid,_this.started);
+}
 
 @override
 String toString() {
-  return 'LockRecord(pid: $pid, started: $started)';
+  final _this = this as LockRecord;
+  return 'LockRecord(pid: ${_this.pid}, started: ${_this.started})';
 }
 
 
@@ -224,16 +229,18 @@ _$LockRecordCopyWith<_LockRecord> get copyWith => __$LockRecordCopyWithImpl<_Loc
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LockRecord&&(identical(other.pid, pid) || other.pid == pid)&&(identical(other.started, started) || other.started == started));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LockRecord&&(identical(other.pid, pid) || other.pid == pid)&&(identical(other.started, started) || other.started == started));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,pid,started);
+int get hashCode {
+    return Object.hash(runtimeType,pid,started);
+}
 
 @override
 String toString() {
-  return 'LockRecord(pid: $pid, started: $started)';
+    return 'LockRecord(pid: $pid, started: $started)';
 }
 
 

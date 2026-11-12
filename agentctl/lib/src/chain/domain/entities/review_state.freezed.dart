@@ -27,16 +27,21 @@ $ReviewStateCopyWith<ReviewState> get copyWith => _$ReviewStateCopyWithImpl<Revi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReviewState&&const DeepCollectionEquality().equals(other.findings, findings)&&(identical(other.posted, posted) || other.posted == posted)&&(identical(other.complete, complete) || other.complete == complete)&&const DeepCollectionEquality().equals(other.reviewed, reviewed));
+  final _this = this as ReviewState;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ReviewState&&const DeepCollectionEquality().equals(other.findings, _this.findings)&&(identical(other.posted, _this.posted) || other.posted == _this.posted)&&(identical(other.complete, _this.complete) || other.complete == _this.complete)&&const DeepCollectionEquality().equals(other.reviewed, _this.reviewed));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(findings),posted,complete,const DeepCollectionEquality().hash(reviewed));
+int get hashCode {
+  final _this = this as ReviewState;
+  return Object.hash(runtimeType,const DeepCollectionEquality().hash(_this.findings),_this.posted,_this.complete,const DeepCollectionEquality().hash(_this.reviewed));
+}
 
 @override
 String toString() {
-  return 'ReviewState(findings: $findings, posted: $posted, complete: $complete, reviewed: $reviewed)';
+  final _this = this as ReviewState;
+  return 'ReviewState(findings: ${_this.findings}, posted: ${_this.posted}, complete: ${_this.complete}, reviewed: ${_this.reviewed})';
 }
 
 
@@ -242,16 +247,18 @@ _$ReviewStateCopyWith<_ReviewState> get copyWith => __$ReviewStateCopyWithImpl<_
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ReviewState&&const DeepCollectionEquality().equals(other._findings, _findings)&&(identical(other.posted, posted) || other.posted == posted)&&(identical(other.complete, complete) || other.complete == complete)&&const DeepCollectionEquality().equals(other._reviewed, _reviewed));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ReviewState&&const DeepCollectionEquality().equals(other.findings, _findings)&&(identical(other.posted, posted) || other.posted == posted)&&(identical(other.complete, complete) || other.complete == complete)&&const DeepCollectionEquality().equals(other.reviewed, _reviewed));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,const DeepCollectionEquality().hash(_findings),posted,complete,const DeepCollectionEquality().hash(_reviewed));
+int get hashCode {
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_findings),posted,complete,const DeepCollectionEquality().hash(_reviewed));
+}
 
 @override
 String toString() {
-  return 'ReviewState(findings: $findings, posted: $posted, complete: $complete, reviewed: $reviewed)';
+    return 'ReviewState(findings: $findings, posted: $posted, complete: $complete, reviewed: $reviewed)';
 }
 
 

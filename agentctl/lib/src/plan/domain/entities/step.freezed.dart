@@ -26,16 +26,21 @@ $TestSpecCopyWith<TestSpec> get copyWith => _$TestSpecCopyWithImpl<TestSpec>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is TestSpec&&(identical(other.file, file) || other.file == file)&&const DeepCollectionEquality().equals(other.cases, cases));
+  final _this = this as TestSpec;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is TestSpec&&(identical(other.file, _this.file) || other.file == _this.file)&&const DeepCollectionEquality().equals(other.cases, _this.cases));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,file,const DeepCollectionEquality().hash(cases));
+int get hashCode {
+  final _this = this as TestSpec;
+  return Object.hash(runtimeType,_this.file,const DeepCollectionEquality().hash(_this.cases));
+}
 
 @override
 String toString() {
-  return 'TestSpec(file: $file, cases: $cases)';
+  final _this = this as TestSpec;
+  return 'TestSpec(file: ${_this.file}, cases: ${_this.cases})';
 }
 
 
@@ -230,16 +235,18 @@ _$TestSpecCopyWith<_TestSpec> get copyWith => __$TestSpecCopyWithImpl<_TestSpec>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _TestSpec&&(identical(other.file, file) || other.file == file)&&const DeepCollectionEquality().equals(other._cases, _cases));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _TestSpec&&(identical(other.file, file) || other.file == file)&&const DeepCollectionEquality().equals(other.cases, _cases));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,file,const DeepCollectionEquality().hash(_cases));
+int get hashCode {
+    return Object.hash(runtimeType,file,const DeepCollectionEquality().hash(_cases));
+}
 
 @override
 String toString() {
-  return 'TestSpec(file: $file, cases: $cases)';
+    return 'TestSpec(file: $file, cases: $cases)';
 }
 
 
@@ -293,16 +300,21 @@ $StepCopyWith<Step> get copyWith => _$StepCopyWithImpl<Step>(this as Step, _$ide
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Step&&(identical(other.path, path) || other.path == path)&&const DeepCollectionEquality().equals(other.fields, fields)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other.issues, issues));
+  final _this = this as Step;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Step&&(identical(other.path, _this.path) || other.path == _this.path)&&const DeepCollectionEquality().equals(other.fields, _this.fields)&&(identical(other.body, _this.body) || other.body == _this.body)&&const DeepCollectionEquality().equals(other.issues, _this.issues));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,path,const DeepCollectionEquality().hash(fields),body,const DeepCollectionEquality().hash(issues));
+int get hashCode {
+  final _this = this as Step;
+  return Object.hash(runtimeType,_this.path,const DeepCollectionEquality().hash(_this.fields),_this.body,const DeepCollectionEquality().hash(_this.issues));
+}
 
 @override
 String toString() {
-  return 'Step(path: $path, fields: $fields, body: $body, issues: $issues)';
+  final _this = this as Step;
+  return 'Step(path: ${_this.path}, fields: ${_this.fields}, body: ${_this.body}, issues: ${_this.issues})';
 }
 
 
@@ -508,16 +520,18 @@ _$StepCopyWith<_Step> get copyWith => __$StepCopyWithImpl<_Step>(this, _$identit
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Step&&(identical(other.path, path) || other.path == path)&&const DeepCollectionEquality().equals(other._fields, _fields)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other._issues, _issues));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Step&&(identical(other.path, path) || other.path == path)&&const DeepCollectionEquality().equals(other.fields, _fields)&&(identical(other.body, body) || other.body == body)&&const DeepCollectionEquality().equals(other.issues, _issues));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,path,const DeepCollectionEquality().hash(_fields),body,const DeepCollectionEquality().hash(_issues));
+int get hashCode {
+    return Object.hash(runtimeType,path,const DeepCollectionEquality().hash(_fields),body,const DeepCollectionEquality().hash(_issues));
+}
 
 @override
 String toString() {
-  return 'Step(path: $path, fields: $fields, body: $body, issues: $issues)';
+    return 'Step(path: $path, fields: $fields, body: $body, issues: $issues)';
 }
 
 

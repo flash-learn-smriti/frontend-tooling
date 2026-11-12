@@ -26,16 +26,21 @@ $LineCoverageCopyWith<LineCoverage> get copyWith => _$LineCoverageCopyWithImpl<L
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LineCoverage&&(identical(other.hit, hit) || other.hit == hit)&&(identical(other.executable, executable) || other.executable == executable));
+  final _this = this as LineCoverage;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LineCoverage&&(identical(other.hit, _this.hit) || other.hit == _this.hit)&&(identical(other.executable, _this.executable) || other.executable == _this.executable));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,hit,executable);
+int get hashCode {
+  final _this = this as LineCoverage;
+  return Object.hash(runtimeType,_this.hit,_this.executable);
+}
 
 @override
 String toString() {
-  return 'LineCoverage(hit: $hit, executable: $executable)';
+  final _this = this as LineCoverage;
+  return 'LineCoverage(hit: ${_this.hit}, executable: ${_this.executable})';
 }
 
 
@@ -224,16 +229,18 @@ _$LineCoverageCopyWith<_LineCoverage> get copyWith => __$LineCoverageCopyWithImp
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _LineCoverage&&(identical(other.hit, hit) || other.hit == hit)&&(identical(other.executable, executable) || other.executable == executable));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LineCoverage&&(identical(other.hit, hit) || other.hit == hit)&&(identical(other.executable, executable) || other.executable == executable));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,hit,executable);
+int get hashCode {
+    return Object.hash(runtimeType,hit,executable);
+}
 
 @override
 String toString() {
-  return 'LineCoverage(hit: $hit, executable: $executable)';
+    return 'LineCoverage(hit: $hit, executable: $executable)';
 }
 
 

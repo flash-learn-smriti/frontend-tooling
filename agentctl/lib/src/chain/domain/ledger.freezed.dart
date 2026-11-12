@@ -29,16 +29,21 @@ $InProgressCopyWith<InProgress> get copyWith => _$InProgressCopyWithImpl<InProgr
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is InProgress&&(identical(other.chain, chain) || other.chain == chain)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.session, session) || other.session == session)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.savedAt, savedAt) || other.savedAt == savedAt));
+  final _this = this as InProgress;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is InProgress&&(identical(other.chain, _this.chain) || other.chain == _this.chain)&&(identical(other.key, _this.key) || other.key == _this.key)&&(identical(other.role, _this.role) || other.role == _this.role)&&(identical(other.rung, _this.rung) || other.rung == _this.rung)&&(identical(other.attempt, _this.attempt) || other.attempt == _this.attempt)&&(identical(other.session, _this.session) || other.session == _this.session)&&(identical(other.model, _this.model) || other.model == _this.model)&&(identical(other.effort, _this.effort) || other.effort == _this.effort)&&(identical(other.savedAt, _this.savedAt) || other.savedAt == _this.savedAt));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,chain,key,role,rung,attempt,session,model,effort,savedAt);
+int get hashCode {
+  final _this = this as InProgress;
+  return Object.hash(runtimeType,_this.chain,_this.key,_this.role,_this.rung,_this.attempt,_this.session,_this.model,_this.effort,_this.savedAt);
+}
 
 @override
 String toString() {
-  return 'InProgress(chain: $chain, key: $key, role: $role, rung: $rung, attempt: $attempt, session: $session, model: $model, effort: $effort, savedAt: $savedAt)';
+  final _this = this as InProgress;
+  return 'InProgress(chain: ${_this.chain}, key: ${_this.key}, role: ${_this.role}, rung: ${_this.rung}, attempt: ${_this.attempt}, session: ${_this.session}, model: ${_this.model}, effort: ${_this.effort}, savedAt: ${_this.savedAt})';
 }
 
 
@@ -244,16 +249,18 @@ _$InProgressCopyWith<_InProgress> get copyWith => __$InProgressCopyWithImpl<_InP
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _InProgress&&(identical(other.chain, chain) || other.chain == chain)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.session, session) || other.session == session)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.savedAt, savedAt) || other.savedAt == savedAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _InProgress&&(identical(other.chain, chain) || other.chain == chain)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.session, session) || other.session == session)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.savedAt, savedAt) || other.savedAt == savedAt));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,chain,key,role,rung,attempt,session,model,effort,savedAt);
+int get hashCode {
+    return Object.hash(runtimeType,chain,key,role,rung,attempt,session,model,effort,savedAt);
+}
 
 @override
 String toString() {
-  return 'InProgress(chain: $chain, key: $key, role: $role, rung: $rung, attempt: $attempt, session: $session, model: $model, effort: $effort, savedAt: $savedAt)';
+    return 'InProgress(chain: $chain, key: $key, role: $role, rung: $rung, attempt: $attempt, session: $session, model: $model, effort: $effort, savedAt: $savedAt)';
 }
 
 

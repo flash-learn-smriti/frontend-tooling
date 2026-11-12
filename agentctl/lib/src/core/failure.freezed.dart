@@ -21,7 +21,7 @@ mixin _$Failure {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Failure);
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Failure);
 }
 
 
@@ -30,7 +30,7 @@ int get hashCode => runtimeType.hashCode;
 
 @override
 String toString() {
-  return 'Failure()';
+    return 'Failure()';
 }
 
 
@@ -217,16 +217,18 @@ $ProcessFailureCopyWith<ProcessFailure> get copyWith => _$ProcessFailureCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ProcessFailure&&(identical(other.command, command) || other.command == command)&&(identical(other.exitCode, exitCode) || other.exitCode == exitCode)&&(identical(other.stderr, stderr) || other.stderr == stderr));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ProcessFailure&&(identical(other.command, command) || other.command == command)&&(identical(other.exitCode, exitCode) || other.exitCode == exitCode)&&(identical(other.stderr, stderr) || other.stderr == stderr));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,command,exitCode,stderr);
+int get hashCode {
+    return Object.hash(runtimeType,command,exitCode,stderr);
+}
 
 @override
 String toString() {
-  return 'Failure.process(command: $command, exitCode: $exitCode, stderr: $stderr)';
+    return 'Failure.process(command: $command, exitCode: $exitCode, stderr: $stderr)';
 }
 
 
@@ -286,16 +288,18 @@ $FileSystemFailureCopyWith<FileSystemFailure> get copyWith => _$FileSystemFailur
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is FileSystemFailure&&(identical(other.path, path) || other.path == path)&&(identical(other.reason, reason) || other.reason == reason));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is FileSystemFailure&&(identical(other.path, path) || other.path == path)&&(identical(other.reason, reason) || other.reason == reason));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,path,reason);
+int get hashCode {
+    return Object.hash(runtimeType,path,reason);
+}
 
 @override
 String toString() {
-  return 'Failure.fileSystem(path: $path, reason: $reason)';
+    return 'Failure.fileSystem(path: $path, reason: $reason)';
 }
 
 
@@ -354,16 +358,18 @@ $ParseFailureCopyWith<ParseFailure> get copyWith => _$ParseFailureCopyWithImpl<P
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ParseFailure&&(identical(other.source, source) || other.source == source)&&(identical(other.reason, reason) || other.reason == reason));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ParseFailure&&(identical(other.source, source) || other.source == source)&&(identical(other.reason, reason) || other.reason == reason));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,source,reason);
+int get hashCode {
+    return Object.hash(runtimeType,source,reason);
+}
 
 @override
 String toString() {
-  return 'Failure.parse(source: $source, reason: $reason)';
+    return 'Failure.parse(source: $source, reason: $reason)';
 }
 
 
@@ -422,16 +428,18 @@ $TimeoutFailureCopyWith<TimeoutFailure> get copyWith => _$TimeoutFailureCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is TimeoutFailure&&(identical(other.command, command) || other.command == command)&&(identical(other.after, after) || other.after == after));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is TimeoutFailure&&(identical(other.command, command) || other.command == command)&&(identical(other.after, after) || other.after == after));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,command,after);
+int get hashCode {
+    return Object.hash(runtimeType,command,after);
+}
 
 @override
 String toString() {
-  return 'Failure.timeout(command: $command, after: $after)';
+    return 'Failure.timeout(command: $command, after: $after)';
 }
 
 
@@ -490,16 +498,18 @@ $GateFailureCopyWith<GateFailure> get copyWith => _$GateFailureCopyWithImpl<Gate
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is GateFailure&&(identical(other.text, text) || other.text == text)&&(identical(other.isTransient, isTransient) || other.isTransient == isTransient));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateFailure&&(identical(other.text, text) || other.text == text)&&(identical(other.isTransient, isTransient) || other.isTransient == isTransient));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,text,isTransient);
+int get hashCode {
+    return Object.hash(runtimeType,text,isTransient);
+}
 
 @override
 String toString() {
-  return 'Failure.gate(text: $text, isTransient: $isTransient)';
+    return 'Failure.gate(text: $text, isTransient: $isTransient)';
 }
 
 
@@ -558,16 +568,18 @@ $RetriesExhaustedCopyWith<RetriesExhausted> get copyWith => _$RetriesExhaustedCo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is RetriesExhausted&&(identical(other.what, what) || other.what == what)&&(identical(other.lastError, lastError) || other.lastError == lastError));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RetriesExhausted&&(identical(other.what, what) || other.what == what)&&(identical(other.lastError, lastError) || other.lastError == lastError));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,what,lastError);
+int get hashCode {
+    return Object.hash(runtimeType,what,lastError);
+}
 
 @override
 String toString() {
-  return 'Failure.infra(what: $what, lastError: $lastError)';
+    return 'Failure.infra(what: $what, lastError: $lastError)';
 }
 
 

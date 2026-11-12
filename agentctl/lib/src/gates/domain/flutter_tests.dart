@@ -261,7 +261,14 @@ Future<TestRun> runPackageTests(
   Workspace ws,
   String packageDir, {
   bool coverage = false,
-}) => _packageTest(ws, packageDir, const [], coverage: coverage);
+  int? concurrency,
+}) => _packageTest(
+  ws,
+  packageDir,
+  const [],
+  coverage: coverage,
+  concurrency: concurrency,
+);
 
 /// Whether the package at [dir] depends on the Flutter SDK. A pubspec that is
 /// missing or unreadable counts as Flutter, as every package was before.
@@ -291,6 +298,7 @@ Future<TestRun> _packageTest(
   List<String> files, {
   String? timeout,
   bool coverage = false,
+  int? concurrency,
 }) async {
   final flutter = usesFlutter(ws, packageDir);
   final r = await ws.runWithEnv(
@@ -301,6 +309,7 @@ Future<TestRun> _packageTest(
       '--reporter',
       'json',
       if (timeout != null) ...['--timeout', timeout],
+      if (concurrency != null) '--concurrency=$concurrency',
       if (coverage)
         flutter ? '--coverage' : '--coverage-path=coverage/lcov.info',
       ...files,

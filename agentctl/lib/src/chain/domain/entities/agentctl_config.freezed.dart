@@ -26,16 +26,21 @@ $AgentctlConfigCopyWith<AgentctlConfig> get copyWith => _$AgentctlConfigCopyWith
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentctlConfig&&(identical(other.board, board) || other.board == board)&&(identical(other.stepsPerDay, stepsPerDay) || other.stepsPerDay == stepsPerDay));
+  final _this = this as AgentctlConfig;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentctlConfig&&(identical(other.board, _this.board) || other.board == _this.board)&&(identical(other.stepsPerDay, _this.stepsPerDay) || other.stepsPerDay == _this.stepsPerDay));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,board,stepsPerDay);
+int get hashCode {
+  final _this = this as AgentctlConfig;
+  return Object.hash(runtimeType,_this.board,_this.stepsPerDay);
+}
 
 @override
 String toString() {
-  return 'AgentctlConfig(board: $board, stepsPerDay: $stepsPerDay)';
+  final _this = this as AgentctlConfig;
+  return 'AgentctlConfig(board: ${_this.board}, stepsPerDay: ${_this.stepsPerDay})';
 }
 
 
@@ -233,16 +238,18 @@ _$AgentctlConfigCopyWith<_AgentctlConfig> get copyWith => __$AgentctlConfigCopyW
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _AgentctlConfig&&(identical(other.board, board) || other.board == board)&&(identical(other.stepsPerDay, stepsPerDay) || other.stepsPerDay == stepsPerDay));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _AgentctlConfig&&(identical(other.board, board) || other.board == board)&&(identical(other.stepsPerDay, stepsPerDay) || other.stepsPerDay == stepsPerDay));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,board,stepsPerDay);
+int get hashCode {
+    return Object.hash(runtimeType,board,stepsPerDay);
+}
 
 @override
 String toString() {
-  return 'AgentctlConfig(board: $board, stepsPerDay: $stepsPerDay)';
+    return 'AgentctlConfig(board: $board, stepsPerDay: $stepsPerDay)';
 }
 
 

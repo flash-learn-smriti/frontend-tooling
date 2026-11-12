@@ -33,16 +33,21 @@ $FindingCopyWith<Finding> get copyWith => _$FindingCopyWithImpl<Finding>(this as
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Finding&&(identical(other.id, id) || other.id == id)&&const DeepCollectionEquality().equals(other.data, data)&&(identical(other.refuted, refuted) || other.refuted == refuted)&&(identical(other.skeptic, skeptic) || other.skeptic == skeptic)&&(identical(other.challenged, challenged) || other.challenged == challenged)&&(identical(other.source, source) || other.source == source)&&(identical(other.deferred, deferred) || other.deferred == deferred)&&(identical(other.deferReason, deferReason) || other.deferReason == deferReason)&&(identical(other.replied, replied) || other.replied == replied));
+  final _this = this as Finding;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Finding&&(identical(other.id, _this.id) || other.id == _this.id)&&const DeepCollectionEquality().equals(other.data, _this.data)&&(identical(other.refuted, _this.refuted) || other.refuted == _this.refuted)&&(identical(other.skeptic, _this.skeptic) || other.skeptic == _this.skeptic)&&(identical(other.challenged, _this.challenged) || other.challenged == _this.challenged)&&(identical(other.source, _this.source) || other.source == _this.source)&&(identical(other.deferred, _this.deferred) || other.deferred == _this.deferred)&&(identical(other.deferReason, _this.deferReason) || other.deferReason == _this.deferReason)&&(identical(other.replied, _this.replied) || other.replied == _this.replied));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,id,const DeepCollectionEquality().hash(data),refuted,skeptic,challenged,source,deferred,deferReason,replied);
+int get hashCode {
+  final _this = this as Finding;
+  return Object.hash(runtimeType,_this.id,const DeepCollectionEquality().hash(_this.data),_this.refuted,_this.skeptic,_this.challenged,_this.source,_this.deferred,_this.deferReason,_this.replied);
+}
 
 @override
 String toString() {
-  return 'Finding(id: $id, data: $data, refuted: $refuted, skeptic: $skeptic, challenged: $challenged, source: $source, deferred: $deferred, deferReason: $deferReason, replied: $replied)';
+  final _this = this as Finding;
+  return 'Finding(id: ${_this.id}, data: ${_this.data}, refuted: ${_this.refuted}, skeptic: ${_this.skeptic}, challenged: ${_this.challenged}, source: ${_this.source}, deferred: ${_this.deferred}, deferReason: ${_this.deferReason}, replied: ${_this.replied})';
 }
 
 
@@ -258,16 +263,18 @@ _$FindingCopyWith<_Finding> get copyWith => __$FindingCopyWithImpl<_Finding>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _Finding&&(identical(other.id, id) || other.id == id)&&const DeepCollectionEquality().equals(other._data, _data)&&(identical(other.refuted, refuted) || other.refuted == refuted)&&(identical(other.skeptic, skeptic) || other.skeptic == skeptic)&&(identical(other.challenged, challenged) || other.challenged == challenged)&&(identical(other.source, source) || other.source == source)&&(identical(other.deferred, deferred) || other.deferred == deferred)&&(identical(other.deferReason, deferReason) || other.deferReason == deferReason)&&(identical(other.replied, replied) || other.replied == replied));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Finding&&(identical(other.id, id) || other.id == id)&&const DeepCollectionEquality().equals(other.data, _data)&&(identical(other.refuted, refuted) || other.refuted == refuted)&&(identical(other.skeptic, skeptic) || other.skeptic == skeptic)&&(identical(other.challenged, challenged) || other.challenged == challenged)&&(identical(other.source, source) || other.source == source)&&(identical(other.deferred, deferred) || other.deferred == deferred)&&(identical(other.deferReason, deferReason) || other.deferReason == deferReason)&&(identical(other.replied, replied) || other.replied == replied));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,id,const DeepCollectionEquality().hash(_data),refuted,skeptic,challenged,source,deferred,deferReason,replied);
+int get hashCode {
+    return Object.hash(runtimeType,id,const DeepCollectionEquality().hash(_data),refuted,skeptic,challenged,source,deferred,deferReason,replied);
+}
 
 @override
 String toString() {
-  return 'Finding(id: $id, data: $data, refuted: $refuted, skeptic: $skeptic, challenged: $challenged, source: $source, deferred: $deferred, deferReason: $deferReason, replied: $replied)';
+    return 'Finding(id: $id, data: $data, refuted: $refuted, skeptic: $skeptic, challenged: $challenged, source: $source, deferred: $deferred, deferReason: $deferReason, replied: $replied)';
 }
 
 
