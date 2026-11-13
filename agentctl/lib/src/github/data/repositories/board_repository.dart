@@ -16,13 +16,15 @@ const _sizes = ['XS', 'S', 'M', 'L', 'XL'];
 
 const _projectQuery = r'''
 query($owner: String!, $number: Int!) {
-  user(login: $owner) {
-    projectV2(number: $number) {
-      id
-      fields(first: 50) {
-        nodes {
-          ... on ProjectV2SingleSelectField { id name options { id name } }
-          ... on ProjectV2Field { id name dataType }
+  repositoryOwner(login: $owner) {
+    ... on ProjectV2Owner {
+      projectV2(number: $number) {
+        id
+        fields(first: 50) {
+          nodes {
+            ... on ProjectV2SingleSelectField { id name options { id name } }
+            ... on ProjectV2Field { id name dataType }
+          }
         }
       }
     }
@@ -161,7 +163,8 @@ class BoardRepository implements BoardRepositoryInterface {
       'number': config.number,
     });
     final project =
-        (data['user']! as Map)['projectV2'] as Map<String, Object?>?;
+        (data['repositoryOwner'] as Map?)?['projectV2']
+            as Map<String, Object?>?;
     if (project == null) {
       _fail('Smriti board #${config.number} of ${config.owner} was not found');
     }

@@ -1,6 +1,6 @@
 board:
-  owner: Shakleen
-  number: 8
+  owner: flash-learn-smriti
+  number: 1
   fields: {status: Status, priority: Priority, size: Size, estimate: Estimate, start: Start date, target: Target date}
   statuses: {backlog: Backlog, draft: Draft, ready: Ready, in_progress: In progress, in_review: In review, done: Done}
 steps_per_day: 10

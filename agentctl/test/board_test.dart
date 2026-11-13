@@ -92,7 +92,7 @@ class _GhShell implements Shell {
 
 String _projectJson({Set<String> without = const {}}) => jsonEncode({
   'data': {
-    'user': {
+    'repositoryOwner': {
       'projectV2': {
         'id': 'PVT_1',
         'fields': {
