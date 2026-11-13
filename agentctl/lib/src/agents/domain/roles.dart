@@ -95,7 +95,7 @@ Map<String, Object?> _enum(List<String> values) => {
 };
 
 /// `test_dispute`: the gate can't pass without changing a frozen test or
-/// `tool/` (a wrong test, or a gate misreading correct code).
+/// a protected path (a wrong test, or a gate misreading correct code).
 final _workResult = _object({
   'status': _enum(['done', 'test_dispute', 'blocked']),
   'summary': _str,

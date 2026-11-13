@@ -21,10 +21,10 @@ flowchart TD
     feature["<b>Feature</b><br/>one issue, one branch, one PR into dev"]
     chain["<b>Task chain</b><br/>one sub-issue, one PR into the feature branch<br/>the unit of one autonomous run"]
     step["<b>Step</b><br/>one red → green unit; the unit of rollback<br/>sized to one agent run's budget"]
-    phase["<b>Phase</b><br/>red · green · snap · polish · check<br/>every boundary is a pushed commit"]
+    phase["<b>Phase</b><br/>deps · red · green · snap · polish, then check<br/>every boundary is a pushed commit"]
     gate["<b>Gate</b><br/>agentctl command, pass/fail JSON"]
 
-    feature -->|"1..n"| chain -->|"1..n"| step -->|"3..5"| phase
+    feature -->|"1..n"| chain -->|"1..n"| step -->|"1..n"| phase
     phase -. "decided by" .-> gate
     chain -. "closed by" .-> gate
 ```
@@ -33,17 +33,21 @@ flowchart TD
 
 | Term | Meaning |
 | --- | --- |
-| **Feature** | One requested change. Backed by a GitHub issue plus `docs/specs/<topic>/requirements.md` and `plan.md`. Lives on branch `feat-<topic>` in worktree `frontend-wk-<topic>`. One PR into `dev`. |
-| **Task chain** | An ordered series of steps that ends **workspace-green**: every package's tests, lint and format pass. Branch `feat-<topic>--NN`, one GitHub sub-issue and one PR into `feat-<topic>`. The unit of one autonomous run. |
-| **Step** | One red → green unit in one package. One step file `docs/specs/<topic>/chains/NN-slug/CC-SS-slug.md`. The unit of rollback, sized by `plan-check` so one agent run fits its token budget ([[planning#Step size]]). |
-| **Budget** | The hard limits on one agent run and one phase (`budgets:` in `tool/agentctl/config.yaml`): tokens, turns and fresh attempts per rung. |
-| **Phase** | One stage of a step: `red`, `green`, `snap` (only with `goldens:`), `polish` or `check`. Every phase boundary is a commit that is pushed. |
-| **Gate** | An `agentctl` command that returns pass/fail as JSON. The only thing that decides a transition. |
-| **Rung** | One level of the model escalation ladder ([[workflow_roles_and_models#Escalation ladder]]). |
-| **green** | All tests pass, no analyzer or boundary errors, no formatting diff, diff coverage met. |
+| **Feature** | One requested change: an issue, branch `feat-<topic>`, worktree `frontend-wk-<topic>` and one PR into `dev` ([[planning#The spec folder]]). |
+| **Task chain** | An ordered series of steps that ends workspace-green, on branch `feat-<topic>--NN` with one sub-issue and one PR; the unit of one run: [[workflow_chain_run]]. |
+| **Human chain** | A chain whose steps all carry `runner: human`, done by you, not by `run-chain`: [[planning#Human chains]]. |
+| **Step** | One red → green unit in one package; the unit of rollback ([[planning#Step size]]). |
+| **Budget** | The hard limits on one agent run, one phase and one chain: [[workflow_ladder#Budgets]]. |
+| **Phase** | One stage of a step, from `deps` to `check`, each ending in a pushed commit: [[workflow_phases]]. |
+| **Gate** | An `agentctl` command that returns pass/fail as JSON and decides a transition: [[workflow_gates]]. A human may overrule one verdict: [[workflow_resumability]]. |
+| **Rung** | One level of the model escalation ladder: [[workflow_ladder#Rungs]]. |
+| **Dispute** | An agent's claim that a test, gate or the plan is wrong: [[workflow_disputes]]. |
+| **Amendment** | The plan change that follows a dispute ruled `spec_wrong`: [[workflow_amendment]]. |
+| **Trusted root** | The detached checkout of the merge-base with `origin/dev` that a self-hosting run executes: [[workflow_self_hosting#Trusted root]]. |
+| **green** | Workspace-green: the chain gate passes ([[workflow_gates#chain gate]]). |
 | **Golden** | An alchemist image test in `<pkg>/test/goldens/`: a PNG with real text (`linux/`, what you review) and one with text as blocks (`ci/`, what CI checks). |
 | **Perf budget** | A performance requirement written as a count (queries, rows, builds, states) and pinned by an ordinary test. Timings are report-only. |
-| **Ledger** | The orchestrator's per-chain JSONL log of every agent invocation and gate: session id, role, rung, tokens, cost and result. Kept outside the worktree, in `~/.local/state/agentctl/<topic>/`. |
+| **Ledger** | The orchestrator's per-chain JSONL log of every agent invocation and gate, kept outside the worktree in `~/.local/state/agentctl/<topic>/`. |
 
 ## Worked example
 
@@ -71,6 +75,7 @@ sequenceDiagram
     participant G as gates
     participant GH as git
 
+    Note over O,GH: a step with deps: runs deps first (Agent-Phase: deps)
     O->>TW: brief for 01-01
     TW->>TW: pin watchCards in card_dao_test.dart, stub it (tdd-stub)
     O->>G: agentctl red
@@ -80,7 +85,10 @@ sequenceDiagram
     O->>G: agentctl green
     G-->>O: tests pass ✔
     O->>GH: commit + push (Agent-Phase: green)
-    O->>G: polish, then check
+    O->>G: polish
+    G-->>O: clean ✔
+    O->>GH: commit + push (Agent-Phase: polish)
+    O->>G: check
     G-->>O: clean ✔
     O->>GH: commit + push (Agent-Phase: done)
 ```

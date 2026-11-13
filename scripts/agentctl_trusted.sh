@@ -16,7 +16,7 @@ fi
 topic=$1
 shift
 
-# frontmatterFlag (tool/agentctl/lib/src/spec.dart), line by line: the document
+# frontmatterFlag (tool/agentctl/lib/src/plan/domain/spec.dart), line by line: the document
 # opens with `---`, the front ends at the first later line (the third on) that
 # starts with `---`, and the first `self_hosting: true|false` line inside decides.
 self_hosting() {

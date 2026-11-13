@@ -37,7 +37,7 @@ Facts verified by probing the real Claude Code sandbox and by building the orche
 
 | Theme | Findings |
 | --- | --- |
-| Escaping the sandbox | 1, 2, 3, 14, 15, 25, 26, 28 |
+| Escaping the sandbox | 1, 2, 3, 14, 15, 25, 26, 28, 30 |
 | Secrets and env | 8, 9, 18 |
 | Toolchain in a sandbox | 4, 5, 6, 7, 16, 17, 21, 23, 27 |
 | Headless control and cost | 10, 11, 12, 13 |
@@ -81,40 +81,7 @@ Facts verified by probing the real Claude Code sandbox and by building the orche
 26. **The gate sandbox overlays the SDK and mounts the pub cache read-only (verified 2026-10-04,** Ubuntu 26.04, bubblewrap 0.11.1, [[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]). `--overlay-src "$SDK" --tmp-overlay "$SDK"` needs bubblewrap 0.11 or newer and mounts the SDK as an overlay whose upper layer is a tmpfs. Inside it, `echo x >> "$SDK/bin/flutter"` succeeds and the real file's hash is unchanged afterwards; `echo x >> ~/.pub-cache/README.md` fails with "Read-only file system". In the main checkout the full `just lint` (69 s: `~/.dartServer` is now an empty tmpfs, so the analyzer starts cold; it was 34 s) and the full `just test` (24/24 packages, 6 min) pass inside it, and so do `flutter test --no-pub`, `dart analyze`, `dart format` and `dart run build_runner build` in one package. A bare `flutter test` (no `--no-pub`) reaches for pub.dev's advisories and fails offline, with the old writable bind as well; gates never run it.
 27. **What `flutter` and `dart` write in the SDK.** After `flutter test --no-pub`, `dart analyze`, `dart format`, `flutter --version` and `dart --version`, `find "$SDK" -newer <marker>` lists only `bin/cache/` itself and five files in it: `lockfile`, `engine.stamp`, `engine.realm`, `libusbmuxd.stamp` and `libimobiledevice.stamp`. `bin/cache` itself changes, so files are created or replaced there, and the directory has to be writable, not just those files. Nothing under `~/.pub-cache` changes. The SDK is a git checkout (`$SDK/.git`) and the tool runs git in it (`bin/internal/update_engine_version.sh`), so its git dir is as sensitive as its executables.
 28. **In the agent sandbox a `denyWrite` under an `allowWrite` holds, an `allowWrite` under an `allowRead` does not** (Claude Code 2.1.284, a Haiku agent running a probe script). With the SDK in `allowRead` and `bin/cache` in `allowWrite`, every write under the SDK failed, `engine.realm` included, and `flutter` failed with "Read-only file system": finding 3 still holds. With the SDK in `allowWrite` and its entries in `denyWrite` ([[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]), appending to `bin/flutter`, `bin/dart`, `bin/internal/`, `.git/config`, `packages/`, `dev/`, `bin/cache/dart-sdk`, `artifacts`, `pkg`, `flutter_web_sdk`, `flutter_tools.snapshot`, `flutter_tools.stamp` and `flutter.version.json` was denied, and so was `echo x >>` into `bin/flutter` and into the pub cache, which stayed readable. The lock and stamp files of finding 27 stayed writable, and `flutter test --no-pub`, `dart analyze` and `dart format` passed. A *new* file at the SDK root or in `bin/cache` can still be created: nothing runs one.
-29. **The AppArmor profile can bite while its sysctl reads 0 (seen 2026-10-04,** Ubuntu 26.04). `kernel.apparmor_restrict_unprivileged_userns` was 0, so finding 24's check left `allowAllUnixSockets` off, but the `bwrap-userns-restrict` profile was loaded and Claude Code's seccomp helper failed as in finding 1 (`apply-seccomp: write /proc/self/setgroups … Permission denied`), with the settings at `HEAD` too. Agents could not run Bash on this host until the workaround was set by hand; the probes for finding 28 ran with it. There the stale sysctl came from `/etc/sysctl.d/20-apparmor.conf`, left by the live ISO, and a user can't list loaded profiles. **Fixed (2026-10-07):** `probeNestedUserns` runs `bwrap` inside `bwrap`, which the profile blocks the way it blocks the helper. The workaround is on when the sysctl is 1 or the inner one fails while the outer one starts. On this host the probe reads blocked; on Arch both start, so the workaround stays off (finding 24).
+29. **The AppArmor profile can bite while its sysctl reads 0 (seen 2026-10-04,** Ubuntu 26.04). `kernel.apparmor_restrict_unprivileged_userns` was 0, so finding 24's check left `allowAllUnixSockets` off, but the `bwrap-userns-restrict` profile was loaded and Claude Code's seccomp helper failed as in finding 1 (`apply-seccomp: write /proc/self/setgroups … Permission denied`), with the settings at `HEAD` too. Agents could not run Bash on this host until the workaround was set by hand; the probes for finding 28 ran with it. There the stale sysctl came from `/etc/sysctl.d/20-apparmor.conf`, left by the live ISO, and a user can't list loaded profiles. **Fixed (2026-10-07):** `ProcessControl.nestedUsernsBlocked()` runs `bwrap` inside `bwrap`, which the profile blocks the way it blocks the helper. The workaround is on when the sysctl is 1 or the inner one fails while the outer one starts. On this host the probe reads blocked; on Arch both start, so the workaround stays off (finding 24).
 30. **Self hosting opens only `tool/agentctl` in the gate sandbox (verified 2026-10-06,** Ubuntu 26.04, bubblewrap 0.11.1, `AGENT_SELF_HOSTING=1`). `run.sh` binds `tool/agentctl` read-write after the protected ro-binds and ro-binds its `analysis_options.yaml` on top. Inside it, `touch tool/agentctl/lib/x.dart` works, while `touch tool/agentctl/analysis_options.yaml`, `touch tool/check_import_boundaries.sh` and creating a file under `tool/` fail with "Read-only file system"; without the variable `tool/agentctl/lib` is read-only too. The full agentctl suite (`cd tool/agentctl && dart test`, 924 cases, 7 min 17 s) passes inside it with nothing changed in the test setup: no test needs a `HOME` write or a git identity from outside. The first two runs failed offline in `dart test`'s own `pub get` (finding 16: the lock was newer than `.dart_tool/package_config.json`); resolving outside the sandbox and touching the package config cleared it, as the orchestrator does before each gate.
 
-## Verified agent sandbox baseline
-
-In this, `<WT>` is the worktree and `<SDK>` is the resolved Flutter SDK (`~/.local/share/mise/installs/flutter/3.47.5`). Launch it as `env -u XDG_RUNTIME_DIR PATH=<SDK>/bin:$PATH claude -p --settings … --permission-mode dontAsk`.
-
-```json
-{
-  "sandbox": {
-    "enabled": true,
-    "failIfUnavailable": true,
-    "allowUnsandboxedCommands": false,
-    "filesystem": {
-      "denyRead": ["~/", "/run/user/1000", "/tmp/.X11-unix", "/tmp/.ICE-unix", "/run/dbus",
-                   "<WT>/**/.env.prod", "<WT>/**/.env.staging"],
-      "allowRead": ["<WT>", "<git dir of the worktree>", "~/.pub-cache"],
-      "allowWrite": ["<SDK>", "~/.dartServer", "~/.dart-tool", "~/.config/flutter"],
-      // Every SDK entry but bin/ and bin/cache/, plus bin/cache's executables (finding 28)
-      "denyWrite": ["<SDK>/.git", "<SDK>/packages", "<SDK>/bin/flutter", "<SDK>/bin/internal",
-                    "<SDK>/bin/cache/dart-sdk", "<SDK>/bin/cache/flutter_tools.snapshot", "…"]
-    },
-    "network": {
-      "allowedDomains": [],
-      "strictAllowlist": true,
-      "allowAllUnixSockets": true   // only under Ubuntu's AppArmor restriction (findings 24, 29)
-    }
-  },
-  "permissions": { "deny": ["Read(**/.env.prod)", "Read(**/.env.staging)"] }
-}
-```
-
-The git-dir entry has to cover the worktree's own git directory **and** the shared object store. For a submodule worktree, that's `smriti-mono/.git/modules/frontend`, which contains `worktrees/<name>` (verified on a real linked worktree). The generated settings add a `denyWrite` for the workflow's own files and permission rules for the file tools; `agentctl sandbox-settings <role>` prints them.
-
-## Verify before building
-
-All checked; the results are findings 10–23 above, and 26–28 for [[workflow_decisions#W60: Sandboxed code cannot change the Flutter SDK or the pub cache|W60]]. Still open: the GitHub calls, which need `gh` (finding 22).
+**Verified agent sandbox baseline.** The settings the probes above ran under are not kept here, since they drifted from the code. `agentctl sandbox-settings <role>` prints the live ones for a role, and [[workflow_enforcement]] explains each layer.

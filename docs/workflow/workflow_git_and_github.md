@@ -55,7 +55,7 @@ gitGraph
 | Chain sub-issue | one per chain, child of `#<n>` | `publish-plan` | preflight of the next chain, or `feature-finish` |
 | Feature PR | `feat-<topic>` → `dev`, draft until every chain's PR is ready, then ready: the bottom of the stack, reviewed first | `publish-plan` | **you merge it, last** |
 | Chain PR | `feat-<topic>--NN` → `feat-<topic>--(NN-1)` while that chain is unmerged (chain 01 → `feat-<topic>`), draft at chain start; `restack` retargets it to `feat-<topic>` once the chain below merges | chain preflight | **you merge it, with a merge commit, bottom-up**. Merging is acceptance. |
-| Spec-defect issue | label `spec-defect`, sub-issue of `#<n>`, assigned to you | orchestrator, when the arbiter rules the spec wrong; also opened, labelled `amended`, when the plan-amender amends the step | you |
+| Spec-defect issue | label `spec-defect`, sub-issue of `#<n>`, assigned to you | orchestrator, when the arbiter rules the spec wrong; also opened, labelled `amended`, when the plan-amender amends the step ([[workflow_amendment]]) | you |
 
 ## Restack
 
@@ -103,7 +103,7 @@ The board's own workflows (auto-add sub-issues, item closed, PR merged) agree wi
 - **Closing keywords don't fire here.** `Closes #x` only auto-closes on merge into the default branch (`main`), and our PRs target `feat-*` and `dev`. The orchestrator closes issues itself.
 - **You can't approve your own PR**, and every PR is opened as you. So acceptance is the merge itself, not a review approval.
 - Review findings are posted as a `COMMENT` review with inline comments on the exact lines.
-- **Labels:** `agent:running`, `agent:halted`, `agent:ready`, `spec-defect`, `amended`, and on a chain PR `agent:overridden` and `agent:deferred` (the review left findings for you).
+- **Labels:** `agent:running`, `agent:halted`, `agent:ready`, `spec-defect`, `amended`, and on a chain PR `agent:overridden` and `agent:deferred` (the review left findings for you, see [[workflow_review#Deferral]]).
 - **A flaky network never duplicates.** A retried `gh pr create` or `gh issue create` first looks the PR (by head branch) or issue (by title) up; every comment and review ends in a hidden `<!-- agentctl:… -->` marker that a retry looks for before posting again.
 - CI runs only on PRs into `main` because of GitHub plan limits. Green is proven locally by the gates. Extending CI to `dev` waits for a paid plan.
 
@@ -134,7 +134,9 @@ Every body is rendered from a template in `tool/agentctl/templates/`. Structure 
   - goldens the chain rendered, linked; you review them in **Files changed**
   - benchmark table against the baselines (report-only)
   - review outcome: confirmed and refuted findings
+  - Deferred findings: what the review left for you ([[workflow_review#Deferral]])
   - arbiter rulings
+  - Overrides: the human overrides the run honoured ([[workflow_resumability]])
   - cost table
   - lessons added
 

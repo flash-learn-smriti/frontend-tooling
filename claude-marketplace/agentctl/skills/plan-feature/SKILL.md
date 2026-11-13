@@ -115,8 +115,8 @@ skill).
 those steps are human steps ([[planning#Self hosting]]).
 
 **Human steps.** A step that changes `tool/`, `.claude/`, `docs/`, `justfile` or the root
-`pubspec.yaml` gets `runner: human` — agents can never write those paths — and so does every
-other step of its chain (chains don't mix runners). Link the procedure from the plan's intro:
+`pubspec.yaml` gets `runner: human` — agents never write those paths, except `tool/agentctl` under self
+hosting (see **Self hosting** above) — and so does every other step of its chain (chains don't mix runners). Link the procedure from the plan's intro:
 `[[specs/<topic>/notes/human_chain|human chain]]`, a note holding the steps for running one;
 its first command per step is `just step-deps TOPIC=<topic> STEP=<CC-SS>`.
 

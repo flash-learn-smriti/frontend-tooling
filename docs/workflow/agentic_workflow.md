@@ -12,9 +12,9 @@ related:
 ---
 # Agentic Workflow
 
-Design of the frontend agent workflow: what it must guarantee, how a feature moves from a spec to a merged PR, and which mechanism enforces each rule. This note is the hub; the detail lives in the notes listed under [[#Where to read next]]. The orchestrator is built (see [[#Implementation]]); [[planning]] is the agents' short version of this design, and [[feature_runbook]] is the step-by-step you follow.
+Design of the frontend agent workflow: what it must guarantee, how a feature moves from a spec to a merged PR, and which mechanism enforces each rule. This note is the hub; the detail lives in the notes listed under [[#Where to read next]]. The orchestrator is built (see [[workflow_architecture]]); [[planning]] is the agents' short version of this design, and [[feature_runbook]] is the step-by-step you follow.
 
-Decisions W1 onward are in [[workflow_decisions]]. The ones with source **P** came from the design session and were never answered explicitly, so audit them.
+Decisions W1–W76 are in [[workflow_decisions]]; later decisions are in their specs' decision notes, which each concept note links under **Why**. The ones with source **P** came from the design session and were never answered explicitly, so audit them.
 
 ## Requirements
 
@@ -25,7 +25,7 @@ All five are **hard requirements**. They hold with no exceptions and settle ever
    - Hooks and the sandbox constrain what an agent can do before, during and after each action.
    - Models write code, tests and findings, and nothing else. Their *output* is not deterministic and isn't expected to be.
 2. **Quality.** Enforce quality through hooks, test-driven development and review. Wherever possible, coded checks (tests, analyzer, format, import boundaries, diff coverage) decide whether everything is OK.
-3. **Cost.** Use the least powerful model and the lowest reasoning effort the work needs. If a Haiku-level model can do something, don't put Opus on it. Cost means **tokens**. We're on the Max plan, so dollar figures are notional.
+3. **Cost.** Use the least powerful model and the lowest reasoning effort the work needs. If a Haiku-level model can do something, don't put Opus on it; the one role that starts above the lowest rung is the test-writer ([[workflow_ladder#Start rungs]]). Cost means **tokens**. We're on the Max plan, so dollar figures are notional.
    - No agent exists just to run a script.
    - Escalation to a stronger model is earned by failing a gate, not assumed up front.
 4. **Documentation.** Document anything useful for humans or agents, from templates wherever possible. All prose lives in the `docs/` Obsidian vault ([[documentation]]), and `agentctl docs-check` keeps its links, names and folders valid.
@@ -50,12 +50,12 @@ flowchart LR
     r4 --- m6["templates · docs-check<br/>lessons log"]
     r5 --- m7["git trailers per phase<br/>ledger · session resume"]
 
-    m1 --> wf1["workflow_chain_run"]
-    m3 --> wf1
-    m2 --> wf2["workflow_enforcement"]
-    m4 --> wf3["workflow_roles_and_models"]
-    m6 --> wf4["workflow_reporting_and_docs"]
-    m7 --> wf5["workflow_resumability"]
+    m1 --> wf1["workflow_gates"]
+    m3 --> wf2["workflow_phases<br/>workflow_review"]
+    m2 --> wf3["workflow_enforcement"]
+    m4 --> wf4["workflow_ladder"]
+    m6 --> wf5["workflow_reporting_and_docs"]
+    m7 --> wf6["workflow_resumability"]
 ```
 
 ## Lifecycle at a glance
@@ -79,9 +79,7 @@ flowchart TD
 
 `just feature-run` loops over the chains while you review: chain NN+1 starts as soon as chain NN's PR is ready (open, not draft) or merged, branches from it and targets its PR at it, and the run stops at the first chain that fails or halts. `just chain` runs one chain. Review comments are never acted on by agents; you fix them by hand and `restack` carries the fix up.
 
-A skill is used only where you are present (`/plan-feature`, `/plan-milestone`). Everything unattended is driven by the `agentctl` orchestrator (Dart, `tool/agentctl/`). It launches each agent as a separate headless `claude -p` process and runs every gate as a plain subprocess. Every entry point is a `just` recipe:
-- `spec`, `publish-milestone`, `feature-start`, `publish-plan`, `feature-run`, `chain`, `restack`, `rollback`, `feature-finish`
-- `env-check`, `plan-check`, `progress`, `estimates`
+A skill is used only where you are present (`/plan-feature`, `/plan-milestone`). Everything unattended is driven by the `agentctl` orchestrator (Dart, `tool/agentctl/`). It launches each agent as a separate headless `claude -p` process and runs every gate as a plain subprocess. Every entry point is a `just` recipe: `just` lists them, the root `AGENTS.md` Commands block explains them, and the feature recipes run through the trusted launcher ([[workflow_self_hosting#Launcher and recipes]]).
 
 ### Who acts at each stage
 
@@ -103,42 +101,65 @@ flowchart LR
     subgraph agents["agents (headless claude -p)"]
         a1["write tests"]
         a2["write code"]
-        a3["review"]
+        a3["judge"]
+        a4["amend the plan"]
+        a5["write text"]
     end
     y0 --> s0 --> y1 --> s1 --> y2 --> s2
     s2 <--> a1
     s2 <--> a2
     s2 <--> a3
+    s2 <--> a4
+    s2 <--> a5
     s2 --> y3 --> y4 --> s3
 ```
 
+Roles, by what they do, in [[workflow_roles_and_models]]:
+- write tests: [[workflow_roles_and_models#test-writer]]
+- write code: [[workflow_roles_and_models#implementer]], [[workflow_roles_and_models#lint-fixer]], [[workflow_roles_and_models#fixer]]
+- judge: [[workflow_roles_and_models#arbiter]], [[workflow_roles_and_models#spec-reviewer]], [[workflow_roles_and_models#quality-reviewer]], [[workflow_roles_and_models#skeptic]], [[workflow_roles_and_models#diagnostician]]
+- amend the plan: [[workflow_roles_and_models#plan-amender]]
+- write text: [[workflow_roles_and_models#scribe]], [[workflow_roles_and_models#lesson-scribe]]
+
 ## Where to read next
+
+**Concepts**
 
 | Note | What it covers |
 | --- | --- |
-| [[workflow_terminology]] | feature, chain, step, phase, gate, rung; a worked example |
-| [[workflow_git_and_github]] | branches, worktrees, labels, issue and PR bodies |
-| [[workflow_chain_run]] | preflight, the per-step phases, disputes, chain gate, review, wrap-up |
-| [[workflow_roles_and_models]] | every agent role, its model, and the escalation ladder |
-| [[workflow_resumability]] | git trailers, the ledger, interruption handling, rollback |
-| [[workflow_enforcement]] | hooks, permissions and the two sandboxes |
-| [[workflow_reporting_and_docs]] | cost reporting, templates, lessons log, plan format |
-| [[workflow_sandbox_findings]] | verified probe results (findings 1–25) and the sandbox baseline |
-| [[workflow_not_included]] | ideas rejected or deferred, and what was adopted from others |
+| [[workflow_gates]] | what each gate checks, its verdict keys, which failures halt |
+| [[workflow_phases]] | the phases of a step and a chain, who runs each one, what each commits |
+| [[workflow_tdd_modes]] | what the run does for each `tdd:` mode |
+| [[workflow_roles_and_models]] | every agent role and its model |
+| [[workflow_ladder]] | the escalation ladder, start rungs, same-failure rule and budgets |
+| [[workflow_disputes]] | who may dispute a test or a gate, who rules, what each ruling does, when disputes halt |
+| [[workflow_amendment]] | when the plan-amender runs, what it may change, what a refusal does |
+| [[workflow_review]] | the chain-end review: stages, skeptic, fixes, deferral |
+| [[workflow_dependencies]] | how a step's `deps:` and `version:` reach the pubspecs, and the guard that keeps agents out |
+| [[workflow_enforcement]] | hooks, permissions, the two sandboxes and the protected paths |
+| [[workflow_self_hosting]] | the self-hosting flag, the trusted root, the launcher, the chain gate under the flag and the coverage floor |
+| [[workflow_architecture]] | how `tool/agentctl` is put together: the areas, a chain run in code, adding a phase, gate, command or role, the tests |
 
-## Implementation
+**The run**
 
-| Piece | Where |
+| Note | What it covers |
 | --- | --- |
-| Entry points | `justfile`: `publish-milestone`, `feature-start`, `publish-plan`, `feature-run`, `chain`, `restack`, `rollback`, `feature-finish`, `env-check` → `agentctl` |
-| Orchestrator | `tool/agentctl/lib/src/orchestrator/run_chain.dart` (the run), `feature.dart` (lifecycle), `stack.dart` (stacking, `feature-run`, `restack`), `entry.dart` (wiring) |
-| Trailers, ledger, state paths | `trailers.dart`, `ledger.dart`, `paths.dart` |
-| `claude -p` launcher, roles, ladder | `claude.dart`, `roles.dart`; role prompts in `tool/agentctl/prompts/` |
-| Briefs and PR bodies | `briefs.dart`, `pr_body.dart`, templates in `tool/agentctl/templates/` |
-| Gates | `tool/agentctl/lib/src/commands/` (`red`, `green`, `polish`, `orchestrator_gates.dart`: `check`, `chain-gate`, `quick`), `diff_coverage.dart` |
-| Agent sandbox and hooks | `agent_settings.dart`; `tool/agentctl/hooks/{session_start,pre_bash,pre_edit,pre_read,post_edit}.sh`, run from the `HEAD` snapshot `snapshotTooling` (`entry.dart`) writes |
-| Gate sandbox | `tool/agentctl/sandbox/run.sh`, run from the same snapshot; `Repo.protectedChanges` and `pinGitDir` (`repo.dart`, `entry.dart`) |
-| Goldens and benchmarks | `snap.dart`, `bench.dart` in `tool/agentctl/lib/src/commands/`; helpers in `packages/test_support`; reference goldens in `packages/design/test/goldens/`; `just goldens`, `just bench`, `just bench-baseline` |
-| GitHub | `github.dart` (`gh` CLI) |
-| Docs vault check | `docs_check.dart` in `tool/agentctl/lib/src/commands/`; `just docs-check`; also run by the chain gate |
-| Tests | `tool/agentctl/test/` — `just agentctl-test`; unit tests per collaborator plus five end-to-end smoke flows against fake agents, gates and GitHub |
+| [[workflow_chain_run]] | preflight, steps, chain gate, review and wrap-up in order |
+| [[workflow_resumability]] | git trailers, the ledger, interruption handling, rollback |
+| [[workflow_git_and_github]] | branches, worktrees, labels, issue and PR bodies |
+| [[workflow_reporting_and_docs]] | cost reporting, templates, lessons log |
+
+**How-to**
+
+| Note | What it covers |
+| --- | --- |
+| [[feature_runbook]] | the step-by-step you follow, from spec to clean-up |
+| [[workflow_terminology]] | feature, chain, step, phase, gate, rung; a worked example |
+
+**History**
+
+| Note | What it covers |
+| --- | --- |
+| [[workflow_decisions]] | decisions W1–W76 |
+| [[workflow_sandbox_findings]] | verified probe results |
+| [[workflow_not_included]] | ideas rejected or deferred, and what was adopted from others |

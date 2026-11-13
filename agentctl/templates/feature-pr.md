@@ -6,7 +6,7 @@
 ## Chains
 
 Each chain is one autonomous run and one PR into `{{branch}}`. Merging a chain PR accepts it;
-the next chain won't start until the previous one is merged.
+the next chain stacks on the previous chain's ready PR.
 
 {{chains}}
 

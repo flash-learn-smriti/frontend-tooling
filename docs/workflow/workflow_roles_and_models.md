@@ -2,33 +2,93 @@
 title: Roles and models
 aliases:
   - roles
-  - escalation ladder
 tags:
   - workflow
 status: current
 related:
   - "[[agentic_workflow]]"
   - "[[workflow_chain_run]]"
+  - "[[workflow_ladder]]"
+  - "[[workflow_phases]]"
+  - "[[workflow_tdd_modes]]"
+  - "[[workflow_enforcement]]"
   - "[[workflow_decisions#W31: Rung 5 gets an Opus diagnosis of rungs 1–4|W31]]"
 ---
 # Roles and models
 
-Which agent does what, on which model, and how a failing phase escalates. Part of the [[agentic_workflow]]; requirement 3 (cost) drives every choice here.
+Which agent does what, on which model, and, in [[workflow_ladder]], how a failing phase escalates. Part of the [[agentic_workflow]]; requirement 3 (cost) drives every choice here. A role is one kind of `claude -p` session the orchestrator launches: it has a prompt under `tool/agentctl/prompts/`, a model, tools, a write scope and a structured result it must return. The orchestrator reads only that result, then runs the phase's gate.
 
-## Roles
+Every role's prompt sits on `prompts/_base.md` when `budgets.system_prompt` is `replace` (the headless-worker rules: trust the brief, keep tool output short, no git writes); with the default `append` the prompt is added to Claude Code's own.
 
-| Role | Model | Writes | Notes |
-| --- | --- | --- | --- |
-| `test-writer` | ladder | `*/test/**`, stub signatures in `*/lib/**` | red phase and `red-fix` |
-| `implementer` | ladder | `*/lib/**`, `.arb` (no `pubspec.yaml`: [[workflow_decisions#W75: The plan owns dependencies and versions|W75]]) | never tests; Stop hook: planned tests must pass |
-| `lint-fixer` | ladder | same as implementer, plus tests (the `polish --verify` snapshot rejects any change in their meaning) | only runs if `dart fix` leaves diagnostics |
-| `fixer` | ladder | same as implementer, and may add or strengthen tests but never weaken or delete them | red chain gate, `check` fixes, every confirmed review finding (one run each, up to rung 2) |
-| `arbiter` | Sonnet, high | nothing (read-only) | one per dispute |
-| `spec-reviewer` | Sonnet, high | nothing | review stage 1, one per step with its diff in the brief |
-| `quality-reviewer` | Sonnet, high | nothing | review stage 2, once per chain with its diff in the brief |
-| `skeptic` | Sonnet, medium | nothing | one per reviewer run, a verdict per finding |
-| `scribe` | Haiku, low | nothing (returns text) | PR narrative, lessons entries |
-| `planner` (`/plan-feature`) | Opus, high | `docs/specs/<topic>/**` | interactive, with you; not part of the run |
+| Role | Model | Effort |
+| --- | --- | --- |
+| `test-writer` | ladder | ladder |
+| `implementer` | ladder | ladder |
+| `lint-fixer` | ladder | ladder |
+| `fixer` | ladder | ladder |
+| `arbiter` | Sonnet | high |
+| `diagnostician` | Opus | high |
+| `plan-amender` | Opus | medium |
+| `spec-reviewer` | Sonnet | high |
+| `quality-reviewer` | Sonnet | high |
+| `skeptic` | Sonnet | medium |
+| `scribe` | Haiku | low |
+| `lesson-scribe` | Haiku | low |
+| `planner` | Opus | high |
+
+The four ladder roles take the model and effort of the [[workflow_ladder#Rungs|rung]] they run on. The write scope of each role is enforced by `pre_edit.sh` and `pre_bash.sh` ([[workflow_enforcement]]); the roles that write nothing get no edit tools, are refused every edit, and the sandbox denies them writes anywhere in the worktree. All of them but the `plan-amender` may also run only reading commands (`git` reads, `cat`, `grep`, `find`, `ls` and similar), no redirection into files.
+
+## test-writer
+
+Writes the step's tests under `*/test/**`, the stub signatures in `*/lib/**` and, for a `goldens:` step, the package's `dart_test.yaml` that declares the `golden` tag. In [[workflow_phases#red-fix|red-fix]] it writes test files only. Runs in [[workflow_phases#red|red]] and red-fix, starting at its own rung ([[workflow_ladder#Start rungs]]). Result: `status` (`done`, `test_dispute` or `blocked`), `summary`, `notes`.
+
+## implementer
+
+Writes `*/lib/**` and `.arb` files in the step's packages, never a pubspec ([[workflow_dependencies#The pubspec guard]]). It edits no test: a test it believes wrong is a dispute, not an edit. Under `tdd: refactor` it may edit, move and split tests ([[workflow_tdd_modes#refactor]]). Runs in [[workflow_phases#green|green]]. Result: the same `status`, `summary` and `notes`, plus a `dispute` (`test_file`, `case`, `claim`, `spec_quote`) when the status is `test_dispute`.
+
+## lint-fixer
+
+Writes what the implementer may, plus tests; the `polish --verify` snapshot rejects any change in their meaning. Runs in [[workflow_phases#polish|polish]], only if `dart fix` leaves diagnostics. Result: `status`, `summary`, `notes`.
+
+## fixer
+
+Writes what the implementer may, and may add or strengthen tests but never weaken or delete them; its gates reject that. Runs for a red [[workflow_phases#check-fix|check]], a red chain gate, and once for every confirmed review finding (on the ladder up to a low rung, see [[workflow_review#Fixes]]). Result: `status`, `summary`, `notes`.
+
+## arbiter
+
+Read-only. Rules on a dispute from the spec alone, in the order of authority in [[workflow_disputes#Test disputes]]; one per dispute. Result: `verdict` (`test_wrong`, `implementer_wrong` or `spec_wrong`), `authority`, `reasoning`, `instructions`. The orchestrator code is the `Arbiter` class.
+
+## diagnostician
+
+Read-only Opus. Runs when the climb reaches a role's last rung with failures to diagnose, and returns the reviewer's notes that the last rung gets ([[workflow_decisions#W31: Rung 5 gets an Opus diagnosis of rungs 1–4|W31]]). Result: `notes`.
+
+## plan-amender
+
+Opus, medium effort, refused every edit. After the arbiter rules the spec wrong it proposes the fix to the step file as a list of `edits` (`path`, `content`), or says `cannot_amend` (`status` is `amended` or `cannot_amend`, with a `summary`); the orchestrator applies and commits it in [[workflow_phases#amend|amend]]. The orchestrator code is the `PlanAmender` class.
+
+## spec-reviewer
+
+Read-only. Review stage 1: one per step, with the step's diff in its brief ([[workflow_chain_run]]). Result: `findings`, each with `title`, `file`, `line`, `category` (`correctness`, `spec`, `convention` or `tests`), `package`, `body`, `spec_ref` and optionally `remove_tests`.
+
+## quality-reviewer
+
+Read-only. Review stage 2: one run per batch of the chain's diff, not one per chain ([[workflow_chain_run]]). Same result as the spec-reviewer.
+
+## skeptic
+
+Read-only. Tries to refute the findings of one reviewer run; a long run is split in batches, see [[workflow_review#Skeptic]]. Result: `verdicts`, one per finding id with `refuted` and `reasoning`.
+
+## scribe
+
+Haiku with no tools; returns text only. Writes the PR narrative at wrap-up, and merges a lessons file that is past its cap. Result: `text`.
+
+## lesson-scribe
+
+Haiku with no tools; returns text only. Turns the chain's disputes, rulings, high-rung phases and confirmed findings into lessons entries at wrap-up ([[workflow_reporting_and_docs#Lessons log]]). Result: `entries`, each with an `audience` (`planner`, `test-writer`, `implementer` or `reviewer`), a `tag`, `what_went_wrong` and a `rule`.
+
+## planner
+
+Opus, high effort; the `/plan-feature` skill, not an orchestrator role and absent from `roles.dart`. Interactive, with you, and not part of the run. Writes `docs/specs/<topic>/**` only.
 
 ## Who runs where
 
@@ -45,68 +105,28 @@ flowchart LR
     end
     subgraph read["read-only judgement"]
         ar["arbiter · Sonnet"]
+        dg["diagnostician · Opus"]
+        pa["plan-amender · Opus"]
         sr["spec-reviewer · Sonnet"]
         qr["quality-reviewer · Sonnet"]
         sk["skeptic · Sonnet"]
     end
     subgraph cheap["text only"]
         sc["scribe · Haiku"]
+        ls["lesson-scribe · Haiku"]
     end
     subgraph code["no model at all"]
         gates["gates · snap · check · bench"]
     end
 ```
 
-## Escalation ladder
+## In the code
 
-It applies per phase and resets at the next phase, or at a human fix commit; the halt names which budget ran out. The rungs are `ladder:` in `tool/agentctl/config.yaml` (five by default, below), and each ladder role has its own start and top rung under `roles:`: the `test-writer` starts at rung 2, the others at rung 1 and end at the last rung. Each rung gets two **fresh** sessions, each followed by that phase's gate; an attempt after a failed one is told the gate's result and the tail of its report, and shown the uncommitted diff, but never resumes the earlier conversation ([[workflow_decisions#W52: Hard per-run token budgets; retries start fresh|W52]]). Every rung has the same turn and token limits (`budgets:` in the same file): a run past `run_tokens` is killed, and a phase that went over budget twice, or spent `phase_tokens`, halts as **step too big** instead of climbing to Opus.
+- `roles` in `agents/domain/roles.dart` defines every role above but the `planner`: model, effort, tools, `maxTurns`, write access and result schema. `basePromptFile` is `prompts/_base.md`.
+- `Arbiter.diagnose` launches the diagnostician; `WrapUp.narrative` the PR narrative; `Lessons.appendLessons` the lesson-scribe; `Lessons.capLessons` the scribe's merge of a lessons file past its cap.
+- `hooks/pre_edit.sh` (`AGENT_ROLE`, `AGENT_PHASE`, `AGENT_TDD`) and `hooks/pre_bash.sh` hold the write scopes and the read-only limits; `Role.writes` decides the edit tools and the sandbox's worktree write deny (`agentSettings`).
 
-```mermaid
-flowchart TD
-    r1["<b>Rung 1</b> · Sonnet low<br/>the step context"]
-    r2["<b>Rung 2</b> · Sonnet medium<br/>+ the last gate failure and the work so far"]
-    r3["<b>Rung 3</b> · Sonnet high<br/>+ the last gate failure and the work so far"]
-    r4["<b>Rung 4</b> · Opus medium<br/>+ the last gate failure and the work so far"]
-    r5["<b>Rung 5</b> · Opus high<br/>+ reviewer's notes (read-only Opus diagnosis)"]
-    ok(["phase passes → next phase, ladder resets"])
-    halt(["HALT: label agent:halted + halt report"])
+## Why
 
-    big(["HALT: step too big"])
-    stuck(["HALT: stuck"])
-    r1 -- "gate fails ×2<br/>(two fresh sessions)" --> r2
-    r2 -- "fails ×2" --> r3
-    r3 -- "fails ×2" --> r4
-    r4 -- "fails ×2" --> r5
-    r5 -- "fails ×2" --> halt
-    r1 -- "same failure twice:<br/>skip to the next model" --> r4
-    r1 & r2 & r3 & r4 & r5 -- "same failure 3 times,<br/>or twice with no other model left" --> stuck
-    r1 & r2 & r3 & r4 & r5 -- "over budget twice" --> big
-    r1 & r2 & r3 & r4 & r5 -- "gate passes" --> ok
-```
+- Cost drives the split: only the roles that write code climb the ladder, and the judging and text roles stay on a fixed model ([[workflow_decisions#W31: Rung 5 gets an Opus diagnosis of rungs 1–4|W31]]).
 
-Any laddered agent may return `test_dispute` when the gate can't pass without changing a frozen
-test or `tool/`. The implementer's goes to the arbiter. Anyone else's rides on the failed gate
-result to the next rung, and a second dispute in a row halts without climbing further: two agents
-agreeing that the gate is wrong is cheaper to settle by hand than three more rungs and a diagnosis.
-
-| Rung | Model | Effort | Gets |
-| --- | --- | --- | --- |
-| 1 | Sonnet | low | the step context |
-| 2 | Sonnet | medium | plus the last gate failure (earlier ones as a line each) and the work so far |
-| 3 | Sonnet | high | the same |
-| 4 | Opus | medium | the same |
-| 5 | Opus | high | plus **reviewer's notes**: a read-only Opus diagnosis of why the earlier rungs failed ([[workflow_decisions#W31: Rung 5 gets an Opus diagnosis of rungs 1–4\|W31]]) |
-
-### When the gate fails the same way
-
-A failure has a fingerprint: a hash of the gate's verdict without the report path, the gate name and the keys the orchestrator adds (`GateOutcome.fingerprint`). After each failed attempt it is compared with the earlier failures of the phase ([[workflow_decisions#W68: The ladder is configured; a phase that fails the same way stops climbing|W68]]):
-
-| The failure is | The orchestrator |
-| --- | --- |
-| identical to the previous attempt's | skips the rest of that model's rungs and continues at the first rung of another model; the next brief says nothing changed and offers `test_dispute` |
-| the same as `stuck_after` (3) failures of this phase, or identical with no other model left | halts as **stuck**, without the diagnosis; a human may [[workflow_resumability|override the gate]] |
-| different from the previous attempt's | climbs as before |
-
-The ledger records each skip and stuck halt as a `no_progress` entry. The diagnosis runs only when the climb reaches the role's last rung with failures to diagnose.
-
-The last rung failing halts. The ledger records which rung passed each phase. After a few chains that data, not guesswork, decides whether the default ladder can be shorter and whether more granular step instructions let Sonnet drop to low effort.

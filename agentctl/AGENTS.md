@@ -3,6 +3,25 @@
 The deterministic gates and orchestrator for the plan → red → green → polish → review workflow.
 A pure Dart package in the melos workspace (`resolution: workspace`); no Flutter.
 
+## Read these when
+
+Read the note before changing what it describes.
+
+| Task | Note |
+| --- | --- |
+| Change what a gate checks or a verdict key | `docs/workflow/workflow_gates.md` |
+| Add or reorder a phase, or read a trailer | `docs/workflow/workflow_phases.md` |
+| Change what a `tdd:` mode does | `docs/workflow/workflow_tdd_modes.md` |
+| Add a role, or change a model, tool or write scope | `docs/workflow/workflow_roles_and_models.md` |
+| Change the escalation ladder or a budget | `docs/workflow/workflow_ladder.md` |
+| Change who may dispute a test or gate, or when a dispute halts | `docs/workflow/workflow_disputes.md` |
+| Change the plan-amender or its limits | `docs/workflow/workflow_amendment.md` |
+| Change the chain review | `docs/workflow/workflow_review.md` |
+| Change `deps:`, `version:` or the pubspec guard | `docs/workflow/workflow_dependencies.md` |
+| Change a hook, the sandbox or a protected path | `docs/workflow/workflow_enforcement.md` |
+| Change anything under self hosting or the trusted root | `docs/workflow/workflow_self_hosting.md` |
+| Add a command, class or DI registration, or place a test | `docs/workflow/workflow_architecture.md` |
+
 ## Layout (`lib/src/`)
 
 - **`core/`** — flat, not an area, no layers: `result.dart`, `infra_failure.dart`, `dart_source.dart`, `cli/` (the command base classes and runner), `di/` (with `chain_run_root.dart`), `layout/`.

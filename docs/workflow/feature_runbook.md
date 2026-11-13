@@ -46,7 +46,7 @@ safe.
 - A GitHub issue exists for the feature. Note its number `<n>`.
 - Pick a `<topic>`: `snake_case`, used for the folder, branch and worktree.
 - `gh` is logged in, and `claude` runs on your machine.
-- Your main checkout is clean. A dirty tree stops `just chain`.
+- Your feature worktree has no uncommitted changes: preflight checks it and stops on a dirty tree, except when resuming, when re-running an unchanged halt with `RETRY=1`, or with an override ([[workflow_resumability]]).
 
 ## 1. Create the worktree
 
@@ -57,7 +57,7 @@ just feature-start TOPIC=<topic> ISSUE=<n>
 ```
 
 It refuses while the issue is blocked by an open issue; add `FORCE=1` to start anyway (the
-requirements table records it). Board: Draft. It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
+requirements table records it). Add `SELF_HOSTING=1` when the feature changes `tool/agentctl` itself ([[workflow_self_hosting#The flag]]). Board: Draft. It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
 copy of your `.env.dev` and `apps/smriti/tls/` (a dummy `.env.dev` if you have none). It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
 template, so the spec is on the feature branch from the start and never on `dev`. If you drafted
 the spec in the main checkout anyway, `feature-start` moves it in.
@@ -144,14 +144,14 @@ Once every chain's PR is ready or merged, the feature PR turns ready too, and th
 ready for review. The last chain's wrap-up does this. If the last chain was run by hand,
 re-running `just feature-run` does it instead.
 
-Per chain: Per step the orchestrator runs
-red → green → (snap) → polish → check. After the last step it runs the chain gate, the
-benchmark, and a two-stage review. It ends by marking the chain PR ready (label `agent:ready`). Phase details: [[planning#A chain run]].
+Per chain: Per step the orchestrator runs the phases from `deps` to `check` ([[workflow_phases]]); a `runner: human` step is yours: run `just step-deps TOPIC=<topic> STEP=<CC-SS>` to apply its `deps:` and `version:` ([[workflow_dependencies#Human steps]]). After the last step it runs the chain gate, the
+benchmark, and the review ([[workflow_review]]). It ends by marking the chain PR ready (label `agent:ready`).
 
 - Leave the terminal running. A usage limit is slept through, not halted.
-- A halt saying **step too big** means a phase hit its token budget; the halt names which budget ran out, and a human fix commit restarts the phase budget. Undo the step's committed
+- A halt saying **step too big** means a phase hit a token budget ([[workflow_ladder#Budgets]]). Undo the step's committed
   phases (`just rollback`), split it in the plan so each part passes `plan-check`
-  ([[planning#Step size]]) — or raise `budgets:` in `tool/agentctl/config.yaml` — commit, and
+  ([[planning#Step size]]) — or raise `budgets:` in `tool/agentctl/config.yaml` (a self-hosted run reads
+  `config.yaml` from the trusted root, so a raise has no effect until it is merged into `dev`: [[workflow_self_hosting#Trusted root]]) — commit, and
   run the chain again.
 - **Stopped for any reason?** Re-run the same command. It resumes.
 - Chain `NN` refuses to start until chain `NN-1`'s PR is ready or merged.
@@ -186,16 +186,18 @@ unit the halt names, and only after a gate verdict; the commit and the PR record
 | Halt cause | What to do |
 | --- | --- |
 | The ladder failed, or the phase is **stuck** (the same gate failure again and again) | Fix the code or the test by hand, as above; a stuck halt often means the gate is wrong, so check that before the work (`OVERRIDE=` replaces one verdict). |
-| Second test dispute | Read the arbiter's ruling; fix the spec or the test, as above. |
+| A dispute past `disputes_per_step` ([[workflow_disputes#Limits]]) | Read the arbiter's ruling; fix the spec or the test, as above. |
+| A second `spec_wrong` in a step | The step was already amended once ([[workflow_amendment#Limits]]). Fix the step file by hand (the spec-defect issue says what is wrong), commit with the trailers, re-run. |
+| A refused amendment | The plan-amender could not fix the step ([[workflow_amendment#Refusal]]). Read the spec-defect issue, fix the step file by hand, commit with the trailers, re-run. |
+| Two disputes in a row from agents that are not arbitrated | Read both reports. Fix the code or the test by hand, or `OVERRIDE=` the gate if it is wrong. |
 | Infrastructure (`⚠️ Chain run stopped: infrastructure`, exit 3) | Nothing to fix. Re-run unchanged once the network or GitHub is back; `just chain` and `just feature-run` already re-run once on their own. A `crash-*.log` named in the report is an orchestrator bug: send it on. |
 | Golden changed outside `snap` | Decide if the visual change is intended. Declare it in the step's `goldens:` or revert it. |
 | Restack conflict, or a squash-merged, closed or out-of-order lower chain | Resolve or fix it yourself, then re-run; agents never do. |
 | Spec was wrong (`spec-defect` issue) | Fix `requirements.md` or `plan.md`, commit with the trailers, re-run. |
-| Spec was amended (`amended` issue) | Review the amend commit in the chain PR; revert or adjust it by hand if it is wrong. |
+| Spec was amended (`amended` issue) | Review the amend commit ([[workflow_amendment#What it commits]]) in the chain PR; revert or adjust it by hand if it is wrong. |
 
 Undo a step: `just rollback TOPIC=<topic> STEP=<CC-SS>` shows what it would do; add `YES=1` to
-do it. Full rules: [[planning#Halts, resuming, rolling back]] and
-[[workflow_resumability]].
+do it. Full rules: [[workflow_resumability]].
 
 ## 6. Review and merge the chain PR
 
@@ -205,7 +207,7 @@ Review the stack bottom-up. Start at the feature PR (`feat-<topic>` → `dev`), 
 chain 02 and so on. The feature PR is reviewed first but merged last (step 7).
 
 1. Open the chain PR (`feat-<topic>--NN` → the chain below it, or `feat-<topic>` for chain 01).
-2. Read the review comments. Confirmed findings are already fixed; refuted ones are listed.
+2. Read the review comments. Confirmed findings are already fixed; refuted ones are listed; deferred ones are left for you ([[workflow_review#Deferral]]).
 3. In **Files changed**, judge every golden image. This is the only visual review.
 4. Check the benchmark table against the baselines. It is report-only.
 5. **Fix by hand what you find.** Agents never act on review comments. Commit the fix on the
@@ -261,9 +263,13 @@ chain and feature branches, and removes the worktree. Board: Done.
 | 3 | `/plan-feature <topic>`, `just plan-check TOPIC=<topic>` | worktree |
 | 4 | `just publish-plan TOPIC=<topic>` | worktree |
 | 5 | `just feature-run TOPIC=<topic>` (or `just chain TOPIC=<topic> N=<NN>`) | worktree |
+| 5 (human step) | `just step-deps TOPIC=<topic> STEP=<CC-SS>` | worktree |
 | 6 | review the stack bottom-up from the feature PR; merge the chain PRs with a merge commit, bottom-up; `just restack TOPIC=<topic>` | GitHub, worktree |
 | 7 | merge the feature PR into `dev` | GitHub |
 | 8 | `just feature-finish TOPIC=<topic> YES=1` | main checkout |
+| — | `just status TOPIC=<topic>` (what the run is doing, or DEAD) | worktree |
+| — | `just gh-sync TOPIC=<topic>` (re-links issues and PRs, board cards, checklists and the feature PR's chain list) | worktree |
+| — | `just migrate-notes TOPIC=<name>` (convert a finished old-format spec to notes) | main checkout |
 | — | `just estimates` (median steps per day of the finished features) | anywhere |
 
 Helpers: `just progress TOPIC=<topic>` refreshes the Progress block. `just env-check` shows

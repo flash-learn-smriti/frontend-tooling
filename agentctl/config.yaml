@@ -13,7 +13,7 @@ budgets:
   attempts_per_rung: 2    # fresh sessions per rung before climbing
   overruns: 2             # launches over run_tokens before "step too big"
   disputes_per_step: 2    # arbitrated test disputes per step; the next one halts
-  brief_tokens: 15000     # plan-check: largest implementer brief of a format-2 step
+  brief_tokens: 15000     # plan-check: the largest implementer or test-writer brief of a step
   system_prompt: append   # replace: prompts/_base.md instead of Claude Code's default
   # Watchdog: a hang is killed, never waited out. The usage-limit sleep is exempt.
   agent_idle_minutes: 15  # no line on the agent's stream for this long; keep above 10

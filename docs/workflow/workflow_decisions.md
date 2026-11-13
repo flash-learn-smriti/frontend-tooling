@@ -111,7 +111,7 @@ The per-step LLM check is replaced by deterministic checks (case names, package 
 
 ## W16: Two-stage chain-end review with a skeptic
 
-*U + P · accepted · 2026-09-28*
+*U + P · revised by [[workflow_review#Stages|the chain review]] and [[workflow_roles_and_models#spec-reviewer|the spec-reviewer's model]] · 2026-09-28*
 
 Chain-end review: stage 1 spec (Opus high), stage 2 quality (Sonnet high), a Sonnet skeptic per finding (since [[workflow_decisions#W69: One skeptic per reviewer run|W69]], per reviewer run). ~~Correctness fixes go through red/green; convention fixes are made directly.~~ Every confirmed finding is fixed by one `fixer` run, or deferred to the reviewer ([[workflow_decisions#W70: Review fixes are one fixer run each, and a finding it cannot fix is deferred|W70]]).
 
@@ -119,7 +119,7 @@ The part marked **P** (skeptic) was proposed by the designer and not explicitly 
 
 ## W17: Keep the arbiter; one dispute per step
 
-*U + P · accepted · 2026-09-28*
+*U + P · revised by [[workflow_disputes#Limits|disputes]] · 2026-09-28*
 
 Keep the arbiter. One dispute per step. "Spec wrong" opens a `spec-defect` issue and halts.
 
@@ -464,7 +464,7 @@ later change had to be made and tested twice.
 
 ## W58: The orchestrator runs only tooling from HEAD
 
-*U · accepted · 2026-10-04*
+*U · revised by [[workflow_self_hosting#Trusted root|the trusted root]] · 2026-10-04*
 
 Agent-written code is treated as hostile, so nothing it could write runs outside a sandbox.
 The gate sandbox mounts `protectedPaths` and the worktree's `.git` read-only (only

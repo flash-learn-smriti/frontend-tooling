@@ -17,7 +17,7 @@ Ideas the [[agentic_workflow]] considered and left out, and what it borrowed ins
 | --- | --- |
 | Test-writer that waits for the implementer | Needs agent teams (experimental, can't resume, about 7× the tokens). Fresh agents already give context isolation. |
 | One test per red/green cycle | About 12+ agent spawns per step instead of 2; not worth the cost. |
-| Per-step LLM reviewer | Replaced by the deterministic check phase and Opus review at chain end. |
+| Per-step LLM reviewer | Replaced by the deterministic check phase and the Sonnet [[workflow_roles_and_models#spec-reviewer|spec-reviewer]] and [[workflow_roles_and_models#quality-reviewer|quality-reviewer]] at chain end. |
 | Haiku `runner` relaying gate output | Pure waste plus a misreporting risk; the orchestrator runs gates itself. |
 | Orchestration by prompt or skill | Unreliable triggering. Skills are used only when you're present. |
 | In-session Workflow tool | It can't run shell, which forced the runner. |
@@ -49,4 +49,4 @@ Frame-timing `integration_test`s (profile mode, `traceAction` → `TimelineSumma
 - [HumanLayer ACE](https://github.com/humanlayer/advanced-context-engineering-for-coding-agents): human review on the plan, and after each chain rather than per step.
 - [Anthropic, Building effective agents](https://www.anthropic.com/engineering/building-effective-agents): prompt chaining with programmatic gates.
 - [AgentCoder](https://arxiv.org/html/2312.13010v3): a separate test designer, with a script (not a model) executing tests.
-- [flutter/agent-plugins](https://github.com/flutter/agent-plugins): the Dart and Flutter MCP server, enabled only for roles that need it.
+- [flutter/agent-plugins](https://github.com/flutter/agent-plugins): the Dart and Flutter MCP server. No agent gets one (`--strict-mcp-config`); see [[workflow_enforcement]].

@@ -1,5 +1,5 @@
 ---
-title: Cost, templates, lessons and plan format
+title: Cost, templates and lessons
 aliases:
   - cost reporting
   - lessons log
@@ -13,9 +13,9 @@ related:
   - "[[documentation]]"
   - "[[workflow_decisions#W32: Lessons files capped at about 40 entries|W32]]"
 ---
-# Cost, templates, lessons and plan format
+# Cost, templates and lessons
 
-What the [[agentic_workflow]] reports, the documents it generates, and what `/plan-feature` must write so the orchestrator can run it.
+What the [[agentic_workflow]] reports and the documents it generates. The plan format is in [[planning]].
 
 ## Cost reporting
 
@@ -68,7 +68,7 @@ The same wrap-up **comments on the feature issue**: a table of estimate, plan an
 
 ## Templates
 
-Templates live in `tool/agentctl/templates/`, except the spec template.
+Templates live in `tool/agentctl/templates/`.
 
 | Template | Filled by |
 | --- | --- |
@@ -80,9 +80,11 @@ Templates live in `tool/agentctl/templates/`, except the spec template.
 | `spec-defect-issue.md` | script, plus the arbiter's ruling |
 | `spec-amendment-issue.md` | script, plus the plan-amender's amendment |
 | `review-finding.md` (inline comment) | script, from the finding and the skeptic's verdict |
+| `review-summary.md` (review body) | script, from the review's findings |
 | `cost-report.md` | script |
 | `lesson.md` (one entry) | Haiku |
-| `docs/_templates/spec_requirements.md` | `just spec` (also an Obsidian template) |
+
+`docs/_templates/` holds the Obsidian templates for notes (`spec_requirements`, `spec_note`, `spec_behaviour`, `spec_decision`, `guide`, `milestone`, `source`). Code reads only `spec_requirements.md`, in both `just spec` and `feature-start`.
 
 ## Lessons log
 
@@ -90,7 +92,7 @@ Split by audience. The files are `docs/lessons/<role>.md` (planner, test-writer,
 
 ```mermaid
 flowchart LR
-    src["chain outcomes<br/>disputes · arbiter rulings ·<br/>phases at rung ≥ 3 · confirmed findings"] --> haiku["Haiku scribe<br/>tag · what went wrong · the rule · PR link"]
+    src["chain outcomes<br/>disputes · arbiter rulings ·<br/>phases at rung ≥ 3 · confirmed findings"] --> haiku["Haiku lesson-scribe<br/>tag · what went wrong · the rule · PR link"]
     haiku --> cap{"file at ~24 entries?"}
     cap -- yes --> merge["Haiku merges duplicates first"] --> file
     cap -- no --> file["docs/lessons/role.md"]
@@ -98,18 +100,9 @@ flowchart LR
     file --> brief["brief: newest lessons_max<br/>whose tag the role needs"]
 ```
 
-- **Source:** at wrap-up, Haiku turns the chain's disputes, arbiter rulings, phases that needed rung ≥ 3, and confirmed review findings into entries: a tag, what went wrong, the rule that prevents it, and a link to the chain PR.
+- **Source:** at wrap-up, the Haiku [[workflow_roles_and_models#lesson-scribe|lesson-scribe]] turns the chain's disputes, arbiter rulings, phases that needed rung ≥ 3, and confirmed review findings into entries: a tag, what went wrong, the rule that prevents it, and a link to the chain PR.
 - **Format:** `- **2026-10-04** · [harness] <what> **Rule:** <rule> (<link>)`. Tags: `harness`, `assertions`, `layout`, `scope`, `docs`, `async`, `general`; a line with no tag reads as `general`. Plain text: `agentctl` parses it.
-- **In a brief** ([[workflow_decisions#W67: A harness kit in the test-writer brief; scoped, capped lessons|W67]]): `lessonsFor` takes the newest `budgets.lessons_max` (default 8) entries whose tag the brief needs, plus `general`. The tags are decided in code (`lessonTags`): a test-writer brief for a `strict` step gets `assertions` and `async`, for a `behaviour` step also `harness`; the implementer, lint-fixer and fixer get `layout`, `scope`, `docs`; the reviewers, skeptic and arbiter get `assertions`, `scope`, `docs`.
+- **In a brief** ([[workflow_decisions#W67: A harness kit in the test-writer brief; scoped, capped lessons|W67]]): `lessonsFor` takes the newest `budgets.lessons_max` entries whose tag the brief needs, plus `general`. The tags are decided in code (`lessonTags`): a test-writer brief for a `strict` step gets `assertions` and `async`, for a `behaviour` step also `harness`; the implementer, lint-fixer and fixer get `layout`, `scope`, `docs`; the reviewers, skeptic and arbiter get `assertions`, `scope`, `docs`.
 - **Facts are not lessons:** what the Flutter test harness does is written once, in `docs/guides/testing.md` under "Harness pitfalls", which every test-writer brief inlines (`strict` and `behaviour` steps). A lesson recorded a third time becomes a `forbid_global` pattern or a lint.
-- **Cap** ([[workflow_decisions#W32: Lessons files capped at about 40 entries|W32]], now 24): about 24 entries per file. Past that, a Haiku pass merges duplicates before new entries are added.
+- **Cap:** the [[workflow_roles_and_models#scribe|scribe]] merges a file that is past its cap ([[workflow_decisions#W32: Lessons files capped at about 40 entries|W32]]).
 - The files are committed on the chain branch, so they reach `dev`.
-
-## Plan format changes (for `/plan-feature`)
-
-- `plan.md` declares `format: 2` in its frontmatter; `plan-check` rejects any other plan ([[workflow_decisions#W57: Format 1 and the old workflow are retired|W57]]).
-- Step frontmatter gains `forbid:`: regexes that must not appear in the step's diff. These make the **Don't** list machine-checkable for the deterministic check phase.
-- IDs stay `CC-SS`.
-- Step frontmatter gains `exemplar:`: one existing `*_test.dart` of at most 200 lines, inlined into the test-writer's brief ([[workflow_decisions#W67: A harness kit in the test-writer brief; scoped, capped lessons|W67]]).
-- `agentctl plan-check` validates every step's size ([[planning#Step size]]), that every `forbid:` pattern and every `forbid_global:` pattern of `config.yaml` compiles, and that an `exemplar:` exists, is a test file and is short. A step with a commit on HEAD has already run, so its size and exemplar length are not re-measured.
-- `/plan-feature` runs inside the feature worktree. It only writes markdown. `publish-plan` performs all GitHub side effects.
