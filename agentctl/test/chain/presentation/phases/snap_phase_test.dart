@@ -1,0 +1,113 @@
+import 'package:agentctl/src/chain/presentation/phases/snap_phase.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
+import 'package:mocktail/mocktail.dart';
+import 'package:test/test.dart';
+
+import '../../../_fixture.dart';
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+void main() {
+  late RunUnit u;
+  late MockRunSupport support;
+  late MockCommitter committer;
+  late MockGateRunner gateRunner;
+  late SnapPhase phase;
+  late Step step;
+  late List<List<String>> gates;
+  late List<String> subjects;
+  late List<Map<String, String>> trailers;
+
+  setUpAll(() {
+    registerFallbackValue(CommitScope(allowed: (_) => true));
+  });
+
+  void build({required GateOutcome outcome}) {
+    u = RunUnit();
+    final text = stepFile(
+      id: '01-01',
+      extra: 'goldens: [packages/demo/test/goldens/a_golden_test.dart]\n',
+    );
+    step = Step.parse(u.step('01-01').path, text);
+    u.seed(step, text);
+    support = MockRunSupport();
+    committer = MockCommitter();
+    gateRunner = MockGateRunner();
+    gates = [];
+    subjects = [];
+    trailers = [];
+    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+        .thenAnswer((i) async {
+          gates.add(i.positionalArguments.first as List<String>);
+          return outcome;
+        });
+    when(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).thenAnswer((i) async {
+      subjects.add(i.namedArguments[#subject] as String);
+      trailers.add(i.namedArguments[#trailers] as Map<String, String>);
+      return 'abcdef123456';
+    });
+    phase = SnapPhase(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      support: support,
+      committer: committer,
+      gateRunner: gateRunner,
+    );
+  }
+
+  test('appliesTo is true only for a step with goldens:, isDone once a snap commit exists, and the order is 30 (A13)', () {
+    build(outcome: GateOutcome(0, {}, ''));
+
+    expect(phase.order, 30);
+    expect(phase.appliesTo(step), isTrue);
+    expect(phase.appliesTo(u.step('01-02')), isFalse);
+    expect(phase.isDone(step), isFalse);
+    u.commit('abcdef123456', '01-01', 'snap');
+    expect(phase.isDone(step), isTrue);
+    expect(phase.isDone(u.step('01-02')), isFalse);
+  });
+
+  test("a passing snap marks the gate phase 01-01/snap, runs the snap gate and commits 'test(demo): 01-01 goldens' with phase snap (A13)", () async {
+    build(outcome: GateOutcome(0, {}, ''));
+    await phase.run(step);
+
+    verify(() => support.markGatePhase('01-01/snap')).called(1);
+    expect(gates, [
+      ['snap', 'topic', '01-01'],
+    ]);
+    expect(subjects, ['test(demo): 01-01 goldens']);
+    expect(trailers.single, containsPair('Phase', 'snap'));
+    expect(trailers.single, containsPair('Step', '01-01'));
+  });
+
+  test("a failing snap throws a non-overridable Halt at '01-01 snap' carrying the summary and commits nothing (A13)", () async {
+    build(outcome: GateOutcome(1, {'summary': 'goldens unstable'}, ''));
+
+    await expectLater(
+      phase.run(step),
+      throwsA(
+        isA<Halt>()
+            .having((h) => h.where, 'where', '01-01 snap')
+            .having((h) => h.reason, 'reason', 'goldens unstable')
+            .having((h) => h.step, 'step', '01-01')
+            .having((h) => h.overridable, 'overridable', isFalse),
+      ),
+    );
+    verifyNever(
+      () => committer.commitPhase(
+        subject: any(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    );
+  });
+}

@@ -1,0 +1,108 @@
+---
+title: Gates
+aliases:
+  - gates
+  - gate verdicts
+tags:
+  - workflow
+status: current
+related:
+  - "[[agentic_workflow]]"
+  - "[[workflow_chain_run]]"
+  - "[[workflow_resumability]]"
+  - "[[workflow_enforcement]]"
+---
+# Gates
+
+A gate is an `agentctl` command that checks one thing about the work and prints a pass/fail JSON verdict. The orchestrator, never a model, reads it and decides the next transition ([[agentic_workflow]]). Seven gates run per step or per chain (`red`, `green`, `snap`, `polish`, `check`, the chain gate, `bench`), `quick` judges a review fix and `docs-check` guards the vault. Gates run in the gate sandbox ([[workflow_enforcement]]), and the unit's phase commit follows a green verdict ([[workflow_chain_run]]).
+
+A red verdict goes to the fixer of its phase on the ladder, with the verdict and the work so far in a fresh session. Where a failure is listed below under *halts*, no agent can fix it: the run stops and a human acts ([[workflow_resumability]]). Any gate that times out twice, or reaches for pub.dev twice, halts too. A human may overrule one gate verdict once: [[workflow_resumability]] has the command and its limits.
+
+## red
+
+`agentctl red` (the test-writer's gate) checks that the step's planned tests compile and that every planned case exists. Each case must fail, except the ones the step names in `passes_at_red:`, and fail for the right reason: a stub or an assertion, not the test's setup. The stubs must be present, and for `goldens:` the package's `dart_test.yaml` must declare the `golden` tag.
+
+Verdict keys:
+
+- `already_passing` lists a case that passes before any implementation.
+- `wrong_reason` lists a case that fails on its setup (a missing mocktail fallback or stub, a GetIt registration, a localization delegate, a theme extension, a provider, a pending timer), with a hint for the fix.
+- `unclassified` lists a failure no pattern knows. It is accepted and reported.
+- `golden_setup` lists a golden whose package does not declare the `golden` tag.
+
+`red --fix` (a test corrected after a ruling) and `tdd: characterize` judge neither reason nor passing cases. A `characterize` step needs every case to pass and no `lib/` file to change; a failing case there is a found bug and halts. A `tdd: none` step has no red phase.
+
+## green
+
+`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass.
+
+## snap
+
+`agentctl snap` renders the declared goldens, compares them once more (a stable render), and runs every other golden in the step's packages: none may have changed. It runs only for steps with `goldens:`. No agent is involved. **A failure always halts**, since whether a visual change is intended is a human's call.
+
+## polish
+
+`agentctl polish` runs format and `dart fix`; `polish --verify` then checks that analyze and the import boundaries are clean, that the code is formatted, that the step packages' tests pass, that test names and assertion counts are unchanged and that no new `// ignore:` appeared. The `lint-fixer` runs only when diagnostics remain.
+
+## check
+
+`agentctl check` is the last gate of a step. It checks:
+
+- every planned case exists by name (`missing_cases`); a name split into adjacent literals counts, and so does a case the scan cannot name when a run of its file reports it, as at red;
+- the files the step's agents changed lie in its packages (`outside_packages`). The judge is the agents' net change, not a human's fix commit, the protected paths or the sandbox's placeholder files ([[workflow_decisions#W65: Gates judge the agents' work; a human may overrule one verdict once|W65]]);
+- the hand-written `lib/` files changed lie in the step's `files:`, when it lists any (`outside_files`);
+- no pubspec was edited (`pubspec_edits`);
+- the step's `forbid:` and `forbid_global:` patterns are absent from the added `lib/` lines (`forbidden`; `forbid_tests:` covers `test/` too);
+- only the declared goldens' images changed (`undeclared_images`);
+- the tests are unchanged since red (`test_drift`).
+
+A `tdd: refactor` step is instead judged on `lost_cases`, `weakened_tests` and `failing_cases`.
+
+**Halts without a fixer:** `outside_packages`, `undeclared_images`, `lost_cases`, `weakened_tests` and `pubspec_edits`, because a fix would commit outside the step, touch a golden, or let an agent decide that a case or an assertion can go. Everything else goes to the `fixer`: `forbidden`, `missing_cases`, `test_drift`, and also `failing_cases` (a refactor broke a test) and `outside_files` (undo the change, or dispute it if the step forces it). The fixer's dispute is arbitrated. A green check commits the step as done.
+
+## chain gate
+
+`agentctl chain-gate` is the only workspace gate, run after the last step ([[workflow_decisions#W57: Format 1 and the old workflow are retired|W57]]). It checks that every package's tests pass, `just lint` and the format check are clean, the docs check passes, and the diff coverage of the chain's changed non-generated `lib/` lines is at least 90 %. Under self hosting it runs more: [[workflow_self_hosting#Chain gate]].
+
+Each package is tested once, and the packages the chain touched are covered in the same run. The first run of a chain tests every package (`--no-cache`). A re-run (after a fixer, a review fix or a halt) skips a package whose inputs are what they were when it last passed: its files, those of the workspace packages it depends on, the lockfile, the lint config, the app fonts and agentctl's config ([[workflow_decisions#W71: The chain gate tests each package once and skips a package whose inputs did not change|W71]]). Only passes are cached, per chain, in the state dir. Lint, format and docs always run.
+
+Verdict keys:
+
+- `cached` lists the packages skipped, and `packages_run` counts the ones run. The ledger's gate record holds both counts.
+- `failing_packages` lists each failing package with its failing tests.
+- `failing_at_base` lists the failing tests that also fail at the chain base. They predate the chain, so they are reported and fail nothing.
+
+A red gate that is only failing tests gets one `fixer` per failing package, told that package's failures. Anything still red goes to a workspace-wide `fixer` on the ladder. A failure reaching for pub.dev means stale dependency resolution, never the code: the orchestrator resolves dependencies and runs the gate once more before any agent, and a second such failure halts.
+
+**Halts without a fixer:** a red `tool/agentctl` when the run is not self hosting, since no agent may write it then. The phase commit carries `Agent-Phase: chain-gate`.
+
+## quick
+
+`agentctl quick <topic> --since=<head>` judges one review fix. The changed packages must analyze clean and pass their tests, and no test may be removed or weakened. Its flags:
+
+- `--since` is the head before the fix; the packages changed since it are the ones judged.
+- `--require-new-test=<package>` is added for a correctness or spec finding in `lib/`. The fix fails with "no test was added for the fix" unless the package gained a test declaration.
+- `--allow-removed=<file>` names a JSON list of test names or test file paths that the finding's `remove_tests` allows removing, when deleting or renaming them is the fix. The gate ignores exactly those removals and the assertions they took.
+
+A fixer that cannot satisfy `quick` by its last rung does not halt the run: the finding is deferred to the human reviewer ([[workflow_review#Deferral]]).
+
+## bench
+
+`agentctl bench` is report-only and involves no agent. It runs every package's `benchmark/*_benchmark.dart`, one package at a time, and compares the median of 7 timed batches against the committed `benchmark/baseline.json`. The table goes into the chain PR and never fails anything. It is kept in the state dir, not committed, because a timing describes the machine and not the code. Only a human writes the baselines (`just bench-baseline`).
+
+## docs-check
+
+`agentctl docs-check` (`just docs-check`) checks the `docs/` vault: folders, frontmatter, unique note names, links and headings, and retired paths ([[documentation]]). It is also one of the chain gate's checks.
+
+## In the code
+
+- Gate classes in `gates/presentation/`: `red_gate`, `green_gate`, `snap_gate`, `polish_gate`, `check_gate`, `quick_gate`, `workspace_gate` (the chain gate), `bench_gate` and `docs_check`. The commands are in `gates/presentation/commands/`.
+- `GateRunner` runs a gate, repeats it once after a timeout or a pub.dev failure, and spends a human override (`GateOverride`).
+- `CheckPhase._humanOnlyCheck` lists the check halts without a fixer; `humanOnlyFailures` (`gates/domain/human_only_failures.dart`) lists the chain gate's.
+- `ChainGate.greenOrFix` runs the chain gate and its fixers; `ChainGate.runBench` runs bench.
+
+## Why
+
+- A gate is code, so a model never decides a transition ([[agentic_workflow]] requirement 1).
+- Gates judge the agents' work, and a human may overrule one verdict ([[workflow_decisions#W65: Gates judge the agents' work; a human may overrule one verdict once|W65]]).
+- The red gate rejects tests that pass or fail on their setup ([[workflow_decisions#W66: The red gate rejects tests that pass or fail on their setup|W66]]).
+- The chain gate tests each package once and caches passes ([[workflow_decisions#W71: The chain gate tests each package once and skips a package whose inputs did not change|W71]]).

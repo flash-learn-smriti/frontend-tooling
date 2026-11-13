@@ -1,0 +1,180 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
+import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
+import 'package:agentctl/src/chain/presentation/run/run_records.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:mocktail/mocktail.dart';
+import 'package:test/test.dart';
+
+import '../../../support/mocks.dart';
+import '../../../support/run_unit.dart';
+
+void main() {
+  late RunUnit u;
+  late MockArbiter arbiter;
+  late MockSpecDisputes specDisputes;
+  late RunRecords records;
+  late GateDisputes disputes;
+
+  const gate = ['check', 'topic', '01-01'];
+  const claim = 'S\n\nN';
+  const dispute = <String, Object?>{'gate': 'check', 'claim': claim};
+  final r = LadderResult(
+    rung: 2,
+    dispute: const AgentOutcome(
+      sessionId: 's',
+      structured: {'status': 'test_dispute', 'summary': 'S', 'notes': 'N'},
+    ),
+  );
+
+  Map<String, Object?> ruling(String verdict) => {
+    'verdict': verdict,
+    'authority': 'a',
+    'reasoning': 'because',
+    'instructions': 'do this',
+  };
+
+  setUpAll(() {
+    registerFallbackValue(RunUnit().step('01-01'));
+    registerFallbackValue(<String, Object?>{});
+  });
+
+  void build({Budgets budgets = const Budgets()}) {
+    u = RunUnit(budgets: budgets);
+    u.seed(u.step('01-01'));
+    arbiter = MockArbiter();
+    specDisputes = MockSpecDisputes();
+    records = RunRecords(
+      ctx: u.ctx,
+      store: u.store,
+      ws: u.ws,
+      paths: u.paths,
+      clock: u.clock,
+    );
+    disputes = GateDisputes(
+      ctx: u.ctx,
+      store: u.store,
+      arbiter: arbiter,
+      specDisputes: specDisputes,
+      records: records,
+      ledger: u.ledger,
+    );
+  }
+
+  void rule(String verdict) {
+    when(
+      () => arbiter.arbitrateGate(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer((_) async => ruling(verdict));
+  }
+
+  Future<String?> settle({String phase = 'check'}) =>
+      disputes.settle(u.step('01-01'), r, phase: phase, gate: gate);
+
+  test("a dispute is arbitrated for its gate and saved with the gate's name in "
+      "the step's disputes (A29)", () async {
+    build();
+    rule('test_wrong');
+
+    await settle();
+
+    verify(
+      () => arbiter.arbitrateGate(any(), dispute, phase: 'check', gate: gate),
+    ).called(1);
+    expect(records.disputes()['01-01'], [
+      {'dispute': dispute, 'ruling': ruling('test_wrong')},
+    ]);
+  });
+
+  test('a dispute past disputes_per_step halts before the arbiter, green\'s '
+      'disputes counting too (A29)', () async {
+    build(budgets: const Budgets(disputesPerStep: 3));
+    rule('test_wrong');
+    records.saveDisputes({
+      '01-01': [
+        for (var i = 0; i < 3; i++)
+          {
+            'dispute': {'claim': 'c$i'},
+            'ruling': ruling('test_wrong'),
+          },
+      ],
+    });
+
+    await expectLater(
+      settle(phase: 'red'),
+      throwsA(
+        isA<Halt>()
+            .having((h) => h.where, 'where', '01-01 red')
+            .having((h) => h.reason, 'reason', contains('gate dispute 4'))
+            .having((h) => h.overridable, 'overridable', isTrue)
+            .having((h) => h.deferrable, 'deferrable', isTrue),
+      ),
+    );
+    verifyNever(
+      () => arbiter.arbitrateGate(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    );
+  });
+
+  test('the ruling is recorded in the ledger (A29)', () async {
+    build();
+    rule('test_wrong');
+
+    await settle();
+
+    final rows = u.ledger.rows().whereType<RulingRow>().toList();
+    expect(rows, hasLength(1));
+    expect(rows.single.step, '01-01');
+    expect(rows.single.verdict, 'test_wrong');
+  });
+
+  test('a spec_wrong ruling goes to SpecDisputes for the phase and settles '
+      'to null (A30)', () async {
+    build();
+    rule('spec_wrong');
+    when(
+      () => specDisputes.amend(any(), any(), any(), phase: any(named: 'phase')),
+    ).thenAnswer((_) async => {'dispute': dispute});
+
+    final result = await settle(phase: 'red');
+
+    expect(result, isNull);
+    verify(
+      () => specDisputes.amend(
+        any(),
+        dispute,
+        ruling('spec_wrong'),
+        phase: 'red',
+      ),
+    ).called(1);
+  });
+
+  test('any other ruling settles to its ruling text (A31)', () async {
+    build();
+    rule('implementation_wrong');
+
+    final result = await settle();
+
+    expect(
+      result,
+      rulingText({
+        'dispute': dispute,
+        'ruling': ruling('implementation_wrong'),
+      }),
+    );
+    verifyNever(
+      () => specDisputes.amend(any(), any(), any(), phase: any(named: 'phase')),
+    );
+  });
+}

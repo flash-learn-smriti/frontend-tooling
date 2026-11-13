@@ -1,0 +1,50 @@
+board:
+  owner: Shakleen
+  number: 8
+  fields: {status: Status, priority: Priority, size: Size, estimate: Estimate, start: Start date, target: Target date}
+  statuses: {backlog: Backlog, draft: Draft, ready: Ready, in_progress: In progress, in_review: In review, done: Done}
+steps_per_day: 10
+
+# Hard limits per agent run (W52). Tokens count cache reads, like the ledger.
+budgets:
+  run_tokens: 1000000     # one claude -p launch; killed past this
+  phase_tokens: 1500000   # every launch of one unit of work (01-03/green)
+  max_turns: 30           # on every ladder rung
+  attempts_per_rung: 2    # fresh sessions per rung before climbing
+  overruns: 2             # launches over run_tokens before "step too big"
+  disputes_per_step: 2    # arbitrated test disputes per step; the next one halts
+  brief_tokens: 15000     # plan-check: the largest implementer or test-writer brief of a step
+  system_prompt: append   # replace: prompts/_base.md instead of Claude Code's default
+  # Watchdog: a hang is killed, never waited out. The usage-limit sleep is exempt.
+  agent_idle_minutes: 15  # no line on the agent's stream for this long; keep above 10
+  agent_max_minutes: 45   # wall clock of one launch
+  step_gate_minutes: 40   # red, green, snap, polish, check, quick, t
+  workspace_gate_minutes: 45  # chain-gate, bench
+  # A gh, git fetch/push or pub get that fails like an outage is retried this long, then halts.
+  infra_retry_minutes: 30
+  # An interrupted agent session is resumed only if it was alive this recently (prompt cache); else a fresh one.
+  resume_within_minutes: 5
+  # Lessons a brief carries: the newest that match its tags (docs/lessons/, W24).
+  lessons_max: 8
+  # The same gate failure this many times in one phase halts it as stuck (W68).
+  stuck_after: 3
+  # Findings of one reviewer run that one skeptic session rules on; a larger run is split (W69).
+  skeptic_batch: 8
+  # The last rung a review fix may climb to; a finding still unfixed is deferred to the reviewer (W70).
+  review_max_rung: 2
+
+# The escalation ladder, rung 1 first (W13). model: haiku|sonnet|opus; effort: low|medium|high.
+ladder:
+  - {model: sonnet, effort: low}
+  - {model: sonnet, effort: medium}
+  - {model: sonnet, effort: high}
+  - {model: opus, effort: medium}
+  - {model: opus, effort: high}
+
+# Where a ladder role (test-writer, implementer, lint-fixer, fixer) starts and stops: start_rung, max_rung.
+roles:
+  test-writer: {start_rung: 2}
+
+# Regexes no lib/ line of any step may add (reported by `check`). Turn a lesson recorded a third
+# time into one; lessons are for what code cannot check. Each: {pattern: '<regex>', why: '<reason>'}.
+forbid_global: []
