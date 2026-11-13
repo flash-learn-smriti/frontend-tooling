@@ -60,14 +60,14 @@ String? _failure(String yaml) =>
 
 void main() {
   test('parseAgentctlConfig of the committed config.yaml gives owner '
-      'Shakleen, number 8, six fields, six statuses, steps_per_day 10 '
+      'flash-learn-smriti, number 1, six fields, six statuses, steps_per_day 10 '
       '(A11)', () {
     final config = parseAgentctlConfig(
       loadYaml(File('config.yaml').readAsStringSync()),
     ).getOrElse((f) => throw StateError(f.message));
 
-    expect(config.board.owner, 'Shakleen');
-    expect(config.board.number, 8);
+    expect(config.board.owner, 'flash-learn-smriti');
+    expect(config.board.number, 1);
     expect(config.board.fields, {
       'status': 'Status',
       'priority': 'Priority',

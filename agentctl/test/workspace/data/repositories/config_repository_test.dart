@@ -40,8 +40,8 @@ void main() {
 
     final board = repo.board().getOrElse((_) => throw StateError('left'))!;
     expect(board.stepsPerDay, 10);
-    expect(board.board.owner, 'Shakleen');
-    expect(board.board.number, 8);
+    expect(board.board.owner, 'flash-learn-smriti');
+    expect(board.board.number, 1);
     expect(board.board.fields['start'], 'Start date');
     expect(board.board.statuses[BoardStatus.inProgress], 'In progress');
 
