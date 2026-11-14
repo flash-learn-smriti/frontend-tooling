@@ -21,7 +21,7 @@ Future<void> seedNativeAssets(Workspace ws, GitRepositoryInterface git) async {
   if (source == null || !_hasDownloads(ws.files, source)) {
     throw GateError(
       'no native-asset cache to seed the sandbox from. Run '
-      '`cd packages/flash_card && flutter test` once in the main checkout '
+      '`cd packages/storage && flutter test test/src/database/sqlite3mc_test.dart` once in the main checkout '
       '(it downloads sqlite), then re-run.',
     );
   }
