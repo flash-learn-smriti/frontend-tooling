@@ -508,7 +508,9 @@ pubspec lists, a few bytes per request; closing that needs an offline mirror.
 
 The gate sandbox mounts the SDK with `--overlay-src` and `--tmp-overlay`, so its writes die with
 the sandbox, and binds `~/.pub-cache` read-only; `~/.dartServer`, `~/.dart-tool` and
-`~/.config/flutter` are empty tmpfs mounts. It needs bubblewrap 0.11 or newer: preflight runs
+`~/.config/flutter` are empty tmpfs mounts. The one persistent analyzer cache is
+`post_edit.sh`'s (`<state dir>/analysis-cache`, bound read-write only when that hook asks):
+the hook runs nothing but `dart analyze`, so agent code never writes it, and a gate never reads it. It needs bubblewrap 0.11 or newer: preflight runs
 `flutter --version` inside it and stops when that fails, with no fallback to a writable bind.
 In the agent sandbox the pub cache is readable only. The SDK stays in `allowWrite`, because a
 write hole under a read-allowed parent is read-only (findings 3 and 28), and every SDK entry

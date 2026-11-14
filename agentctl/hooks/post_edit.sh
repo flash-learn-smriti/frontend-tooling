@@ -19,10 +19,13 @@ case "$rel" in
 esac
 pkg="$(cut -d/ -f1-2 <<<"$rel")"
 cd "$wt" || exit 0
-diags="$("$tooling/run.sh" bash -c '
+# A cold analyzer takes seconds per edit; the cache in the state dir keeps it warm. Only this
+# hook binds it: gates run agent-written code, which could poison it.
+cache="${AGENT_STATE_DIR:+$AGENT_STATE_DIR/analysis-cache}"
+diags="$(AGENT_ANALYSIS_CACHE="$cache" "$tooling/run.sh" bash -c '
   cd "$2" || exit 0
-  dart analyze --format=machine "${1#"$2"/}" 2>&1 | grep -E "^(ERROR|WARNING)\|" || true
-' _ "$rel" "$pkg" 2>/dev/null)"
+  dart analyze --format=machine ${3:+"--cache=$3"} "${1#"$2"/}" 2>&1 | grep -E "^(ERROR|WARNING)\|" || true
+' _ "$rel" "$pkg" "$cache" 2>/dev/null)"
 
 msg=""
 if [[ -n "$diags" ]]; then

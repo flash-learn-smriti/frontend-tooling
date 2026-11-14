@@ -232,6 +232,7 @@ void main() {
         'echo "\$@" >> $argsFile\necho \'{"ok":true}\'',
       ),
       'AGENT_TOOLING': wt,
+      'AGENT_STATE_DIR': p.join(wt, 'state'),
     };
 
     Future<({int code, String out, String err})> post(
@@ -272,6 +273,21 @@ void main() {
       );
     });
 
+    test('analyzes with the persistent analysis cache in the state dir, '
+        'which only the hook asks run.sh to bind', () async {
+      stub(
+        'run.sh',
+        'echo "bind=\$AGENT_ANALYSIS_CACHE" >> $argsFile\n'
+            'printf "%s\\n" "\$@" >> $argsFile',
+      );
+      final r = await post('packages/demo/lib/x.dart', selfHosting: false);
+      expect(r.code, 0, reason: r.err);
+      final cache = p.join(wt, 'state', 'analysis-cache');
+      final args = File(argsFile).readAsLinesSync();
+      expect(args, contains('bind=$cache'));
+      expect(args.last, cache);
+    });
+
     test('analyzes a tool/agentctl lib file in its package under '
         'AGENT_SELF_HOSTING only', () async {
       stub('run.sh', 'printf "%s\\n" "\$@" >> $argsFile');
@@ -282,7 +298,7 @@ void main() {
       final on = await post('tool/agentctl/lib/x.dart', selfHosting: true);
       expect(on.code, 0, reason: on.err);
       final args = File(argsFile).readAsLinesSync();
-      expect(args.sublist(args.length - 2), [
+      expect(args.sublist(args.length - 3, args.length - 1), [
         'tool/agentctl/lib/x.dart',
         'tool/agentctl',
       ]);

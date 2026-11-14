@@ -69,6 +69,12 @@ args+=(
 for d in "$HOME/.dartServer" "$HOME/.dart-tool" "$HOME/.config/flutter"; do
   args+=(--tmpfs "$d")
 done
+# post_edit.sh's analysis cache (dart analyze --cache): read-write, and asked for by that hook
+# alone, which runs only the analyzer. Gates never set it.
+if [[ -n "${AGENT_ANALYSIS_CACHE:-}" ]]; then
+  mkdir -p "$AGENT_ANALYSIS_CACHE"
+  args+=(--bind "$AGENT_ANALYSIS_CACHE" "$AGENT_ANALYSIS_CACHE")
+fi
 if [[ -n "${AGENT_BIN_DIR:-}" ]]; then args+=(--ro-bind "$AGENT_BIN_DIR" "$AGENT_BIN_DIR"); fi
 # The chain gate's result cache: written by the gate binary, read-write by necessity, and
 # only ever a way to skip a test run whose inputs are unchanged (gate_cache.dart).
