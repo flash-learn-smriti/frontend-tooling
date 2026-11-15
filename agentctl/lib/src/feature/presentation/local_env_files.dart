@@ -52,10 +52,16 @@ void copyDir(FileStore files, String from, String to) {
 }
 
 /// Which env keys the bake has, without printing a single value: the env
-/// file name, then per key whether the env file sets it and its length.
+/// file the bake came from, per key whether that file sets it and its length,
+/// and the keys whose baked value differs from the file (a stale bake).
 GateResult envCheck(Workspace ws) {
   final envDart = ws.read('packages/core/lib/src/config/env/env.dart');
+  final generated = ws.files.read(ws.abs(envGenerated)).getOrElse((_) => '');
   final file =
+      RegExp(
+        r'^// generated_from: (\S+)',
+        multiLine: true,
+      ).firstMatch(generated)?[1] ??
       RegExp(r"@Envied\(\s*path:\s*'([^']+)'").firstMatch(envDart)?[1] ??
       'env/.env.dev';
   final envName = RegExp(r'\.env\.(\w+)$').firstMatch(file)?[1] ?? '?';
@@ -71,7 +77,15 @@ GateResult envCheck(Workspace ws) {
       if (m != null) values[m[1]!] = m[2]!.trim();
     }
   }
-  final generated = ws.files.read(ws.abs(envGenerated)).getOrElse((_) => '');
+  final baked = _bakedValues(envDart, generated);
+  final stale = [
+    for (final k in keys)
+      if (values.containsKey(k) &&
+          baked.containsKey(k) &&
+          baked[k] != _unquote(values[k]!))
+        k,
+  ];
+  final isGenerated = generated.contains('class _Env');
   final rows = [
     for (final k in keys)
       '$k: ${values.containsKey(k) ? (values[k]!.isEmpty ? 'empty' : 'set, ${values[k]!.length} chars') : 'not in $file (default)'}',
@@ -82,10 +96,43 @@ GateResult envCheck(Workspace ws) {
   ];
   return GateResult(
     'env-check',
-    ok: envText != null && generated.contains('class _Env'),
+    ok: envText != null && isGenerated && stale.isEmpty,
     summary:
         'ENV=$envName · $path ${envText != null ? 'exists' : 'MISSING'} · '
-        'env.g.dart ${generated.contains('class _Env') ? 'generated' : 'MISSING — run just codegen'}',
-    data: {'env': envName, 'keys': rows, 'defaulted': missing},
+        'env.g.dart ${!isGenerated
+            ? 'MISSING — run just codegen'
+            : stale.isEmpty
+            ? 'generated'
+            : 'STALE (${stale.join(', ')}) — run just codegen'}',
+    data: {'env': envName, 'keys': rows, 'defaulted': missing, 'stale': stale},
   );
 }
+
+/// varName → the value env.g.dart bakes for it, as the env file would spell
+/// it. Fields envied obfuscates have no literal and are left out.
+Map<String, String> _bakedValues(String envDart, String generated) {
+  final literals = {
+    for (final m in RegExp(
+      r'static const \w+ (\w+) = (.+);',
+    ).allMatches(generated))
+      m[1]!: m[2]!.trim(),
+  };
+  return {
+    for (final m in RegExp(
+      r"@EnviedField\([^)]*varName:\s*'(\w+)'[^)]*\)\s*static\s+const\s+\w+\s+(\w+)",
+    ).allMatches(envDart))
+      if (literals[m[2]!] case final literal?) m[1]!: _dartLiteral(literal),
+  };
+}
+
+String _unquote(String v) =>
+    v.length >= 2 && (v[0] == '"' || v[0] == "'") && v[v.length - 1] == v[0]
+    ? v.substring(1, v.length - 1)
+    : v;
+
+String _dartLiteral(String literal) => literal.startsWith("'")
+    ? _unquote(literal)
+          .replaceAll(r"\'", "'")
+          .replaceAll(r'\$', r'$')
+          .replaceAll(r'\\', r'\')
+    : literal;
