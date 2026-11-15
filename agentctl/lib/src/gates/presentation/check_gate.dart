@@ -162,9 +162,12 @@ Future<GateResult> check(
   }
 
   var drift = <String>[];
-  final red = step.tdd == 'none' || step.tdd == 'refactor'
+  final red =
+      step.tdd == 'none' ||
+          step.tdd == 'refactor' ||
+          await ctx.redCommit() == null
       ? null
-      : await ctx.redCommit();
+      : await ctx.testsFrozenAt();
   if (red != null) {
     drift = snapshotRegressions(
       await snapshotAt(ctx.gitRepository, red, ctx.packageDirs),

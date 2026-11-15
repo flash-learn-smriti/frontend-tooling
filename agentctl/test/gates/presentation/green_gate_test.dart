@@ -62,6 +62,25 @@ void main() {
     ]);
   });
 
+  test('the green gate of a strict step accepts test edits from a human '
+      'commit after red', () async {
+    seed({});
+    when(() => git.findTrailerCommit(any())).thenAnswer((inv) async {
+      final trailers = inv.positionalArguments.single as Map<String, String>;
+      return right(
+        RegExp('^(${trailers['Phase']})\$').hasMatch('human')
+            ? 'humansha'
+            : 'redsha',
+      );
+    });
+    when(() => git.changesSince('redsha')).thenAnswer(
+      (_) async => right([Change('M', 'packages/demo/test/old_test.dart')]),
+    );
+    when(() => git.changesSince('humansha'))
+        .thenAnswer((_) async => right(<Change>[]));
+    expect((await runGreen()).data['test_edits'], isEmpty);
+  });
+
   test('the green gate of a refactor step accepts test edits (A24)', () async {
     seed({'tdd': 'refactor'});
     changes('packages/demo/test/moved_test.dart');

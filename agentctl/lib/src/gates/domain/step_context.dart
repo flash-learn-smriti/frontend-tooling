@@ -44,12 +44,19 @@ class StepContext {
   String get topic => plan.topic;
   String get reportName => step.id;
 
-  /// The newest red or red-fix commit, found by its `Agent-*` trailers: tests
-  /// are frozen from here on.
+  /// The newest red or red-fix commit, found by its `Agent-*` trailers.
   Future<String?> redCommit() => gitRepository.findTrailerCommit({
     'Topic': RegExp.escape(topic),
     'Step': RegExp.escape(step.id),
     'Phase': 'red|red-fix',
+  }).orThrow();
+
+  /// Tests are frozen from the newest red, red-fix or human commit: an
+  /// operator's fix after a halt may correct tests too.
+  Future<String?> testsFrozenAt() => gitRepository.findTrailerCommit({
+    'Topic': RegExp.escape(topic),
+    'Step': RegExp.escape(step.id),
+    'Phase': 'red|red-fix|human',
   }).orThrow();
 
   /// The step's first commit's parent when the orchestrator already committed

@@ -36,8 +36,9 @@ Future<GateResult> green(StepContext ctx) async {
     }
     // Red froze its packages' tests only: one a dev merge changed elsewhere
     // since is no edit of this step's.
+    final frozen = await ctx.testsFrozenAt() ?? redSha;
     testEdits = [
-      for (final c in await ctx.gitRepository.changesSince(redSha).orThrow())
+      for (final c in await ctx.gitRepository.changesSince(frozen).orThrow())
         if (c.isTest && ctx.packageDirs.any((d) => c.path.startsWith('$d/')))
           c.toString(),
     ];

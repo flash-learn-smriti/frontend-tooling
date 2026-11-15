@@ -33,7 +33,7 @@ Verdict keys:
 
 ## green
 
-`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass.
+`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` or `human` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass.
 
 ## snap
 
@@ -53,7 +53,7 @@ Verdict keys:
 - no pubspec was edited (`pubspec_edits`);
 - the step's `forbid:` and `forbid_global:` patterns are absent from the added `lib/` lines (`forbidden`; `forbid_tests:` covers `test/` too);
 - only the declared goldens' images changed (`undeclared_images`);
-- the tests are unchanged since red (`test_drift`).
+- the tests are unchanged since red, or since a later `red-fix` or `human` commit (`test_drift`).
 
 A `tdd: refactor` step is instead judged on `lost_cases`, `weakened_tests` and `failing_cases`.
 

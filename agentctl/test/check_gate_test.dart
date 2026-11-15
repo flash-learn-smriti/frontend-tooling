@@ -82,6 +82,30 @@ void main() {
       },
     );
 
+    test('a test a human commit changed after red is no drift', () async {
+      await commitRed();
+      f.write(
+        'packages/demo/test/answer_01_01_test.dart',
+        _test.replaceFirst(
+          '}\n',
+          "  test('is an int', () => expect(answer(), isA<int>()));\n}\n",
+        ),
+      );
+      await f.git(['add', '.']);
+      await f.git([
+        'commit',
+        '-q',
+        '-m',
+        'fix the test by hand\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: human',
+      ]);
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+      final r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      expect(r.data['test_drift'], isEmpty);
+    });
+
     test("an agent commit outside the step's packages still counts", () async {
       await commitRed();
       f.write('apps/smriti/lib/x.dart', 'void x() {}\n');
