@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:yaml/yaml.dart';
 
@@ -296,9 +297,13 @@ bool usesFlutter(Workspace ws, String dir) {
   return false;
 }
 
-/// ponytail: test_core 0.6.20 with coverage on can leave one suite's isolate
-/// open after the run, so the process never exits; it waits on
-/// flutter_test's `test_api` pin to take a fixed test_core.
+/// ponytail: a `dart test` coverage run on test_core 0.6.20 (flutter_test's
+/// `test_api` pin holds a fixed one back) can fail to load a suite when the
+/// VM service resets its connection, which happens at the default concurrency.
+/// That suite's isolate then stays open and the process never exits. So these
+/// runs go at most [_dartCoverageConcurrency] wide, and settle on the
+/// reporter's done event.
+const _dartCoverageConcurrency = 2;
 const _reporterDone = Settle('"type":"done"');
 
 Future<TestRun> _packageTest(
@@ -310,6 +315,10 @@ Future<TestRun> _packageTest(
   int? concurrency,
 }) async {
   final flutter = usesFlutter(ws, packageDir);
+  final dartCoverage = coverage && !flutter;
+  final width = dartCoverage
+      ? min(concurrency ?? _dartCoverageConcurrency, _dartCoverageConcurrency)
+      : concurrency;
   final r = await ws.runWithEnv(
     flutter ? 'flutter' : 'dart',
     [
@@ -318,14 +327,14 @@ Future<TestRun> _packageTest(
       '--reporter',
       'json',
       if (timeout != null) ...['--timeout', timeout],
-      if (concurrency != null) '--concurrency=$concurrency',
+      if (width != null) '--concurrency=$width',
       if (coverage)
         flutter ? '--coverage' : '--coverage-path=coverage/lcov.info',
       ...files,
     ],
     cwd: packageDir,
     env: gateTestEnv,
-    settle: coverage && !flutter ? _reporterDone : null,
+    settle: dartCoverage ? _reporterDone : null,
   );
   return TestRun.parse(r);
 }

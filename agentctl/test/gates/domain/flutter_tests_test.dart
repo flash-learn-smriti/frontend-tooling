@@ -91,8 +91,33 @@ void main() {
         'test',
         '--reporter',
         'json',
+        '--concurrency=2',
         '--coverage-path=coverage/lcov.info',
       ]);
+    });
+
+    test('a dart test coverage run is capped at --concurrency=2: test_core '
+        'drops suites at the default', () async {
+      for (final (asked, sent) in [(6, 2), (1, 1)]) {
+        final (ws, shell) = _packageWorkspace(_dartPubspec);
+        await runPackageTests(
+          ws,
+          'packages/x',
+          coverage: true,
+          concurrency: asked,
+        );
+        final concurrency = shell.calls.single.$2.where(
+          (a) => a.startsWith('--concurrency='),
+        );
+        expect(concurrency, ['--concurrency=$sent'], reason: 'asked $asked');
+      }
+    });
+
+    test('(guard) a flutter coverage run keeps the concurrency it was '
+        'given', () async {
+      final (ws, shell) = _packageWorkspace(_flutterPubspec);
+      await runPackageTests(ws, 'packages/x', coverage: true, concurrency: 6);
+      expect(shell.calls.single.$2, contains('--concurrency=6'));
     });
 
     test('runPackageTests passes --concurrency=N to flutter test and dart test '

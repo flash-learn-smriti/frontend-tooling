@@ -293,6 +293,7 @@ void main() {
         'test',
         '--reporter',
         'json',
+        '--concurrency=2',
         '--coverage-path=coverage/lcov.info',
       ]);
       expect(call.env, {'CI': 'false'});

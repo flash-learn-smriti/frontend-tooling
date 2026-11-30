@@ -65,7 +65,7 @@ A `tdd: refactor` step is instead judged on `lost_cases`, `weakened_tests` and `
 
 Each package is tested once, and the packages the chain touched are covered in the same run. The first run of a chain tests every package (`--no-cache`). A re-run (after a fixer, a review fix or a halt) skips a package whose inputs are what they were when it last passed: its files, those of the workspace packages it depends on, the lockfile, the lint config, the app fonts and agentctl's config ([[workflow_decisions#W71: The chain gate tests each package once and skips a package whose inputs did not change|W71]]). Only passes are cached, per chain, in the state dir. Lint, format and docs always run.
 
-A `dart test` coverage run that is still running 30 s after its reporter's `done` event is killed, and that event's `success` is its verdict: test_core can leave one suite's isolate open after a coverage run, so the process never exits (`_reporterDone` in `flutter_tests.dart`).
+A `dart test` coverage run goes at most two suites wide, and if it is still running 30 s after its reporter's `done` event it is killed and that event's `success` is its verdict. At the default concurrency the VM service can reset a suite's connection, so the suite fails to load and its isolate never closes (`_dartCoverageConcurrency` in `flutter_tests.dart`).
 
 Verdict keys:
 
