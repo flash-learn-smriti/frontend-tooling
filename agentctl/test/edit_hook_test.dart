@@ -198,6 +198,53 @@ void main() {
       }
     });
 
+    const helper = 'apps/smriti/integration_test/harness/harness.dart';
+
+    test(
+      'the test-writer in red may write an integration_test helper (A11)',
+      () async {
+        final r = await edit(
+          helper,
+          env: env(role: 'test-writer', phase: 'red', packages: 'apps/smriti'),
+        );
+        expect(r.code, 0, reason: r.err);
+      },
+    );
+
+    test(
+      'the implementer may not edit an integration_test helper (A11)',
+      () async {
+        final r = await edit(
+          helper,
+          env: env(tdd: 'strict', packages: 'apps/smriti'),
+        );
+        expect(r.code, 2);
+        expect(r.err, contains('TEST_DISPUTE'));
+      },
+    );
+
+    test('the test-writer in red-fix may edit an integration_test helper, '
+        'as a test/ helper (A11)', () async {
+      final r = await edit(
+        helper,
+        env: env(
+          role: 'test-writer',
+          phase: 'red-fix',
+          packages: 'apps/smriti',
+        ),
+      );
+      expect(r.code, 0, reason: r.err);
+    });
+
+    test('the implementer of a refactor step may edit an integration_test '
+        'helper (A11)', () async {
+      final r = await edit(
+        helper,
+        env: env(tdd: 'refactor', packages: 'apps/smriti'),
+      );
+      expect(r.code, 0, reason: r.err);
+    });
+
     test('refactor opens no other path to the implementer', () async {
       final r = await edit(
         'tool/setup/x.sh',

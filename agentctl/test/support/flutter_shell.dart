@@ -13,11 +13,13 @@ class FlutterShell extends Fake implements Shell {
     this.failing = false,
     this.passing = const {},
     this.errors = const {},
+    this.suitePath = 'test/answer_01_01_test.dart',
   });
 
   final List<String> names;
   final bool failing;
   final Set<String> passing;
+  final String suitePath;
   final Map<String, String> errors;
   final flutterCalls = <List<String>>[];
 
@@ -41,7 +43,7 @@ class FlutterShell extends Fake implements Shell {
     final events = [
       {
         'type': 'suite',
-        'suite': {'id': 0, 'path': 'test/answer_01_01_test.dart'},
+        'suite': {'id': 0, 'path': suitePath},
       },
       for (final (i, n) in names.indexed) ...[
         {

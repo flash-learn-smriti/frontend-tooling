@@ -35,12 +35,12 @@ Frame-timing `integration_test`s (profile mode, `traceAction` → `TimelineSumma
 
 - a **profile (AOT)** build, and one discarded warm-up pass per scenario for shader compilation
 - an **exclusive** run after the chain gate: nothing else running, `performance` CPU governor, turbo off, pinned cores (`taskset`); the governor needs root, so a helper only the orchestrator calls
-- **headless Xvfb (or weston) inside the gate sandbox** at a fixed resolution. It renders in software, which is less realistic but far more consistent, and it keeps the host X11 socket denied ([[workflow_sandbox_findings]] finding 2)
+- **headless Xvfb inside the gate sandbox** at a fixed resolution. It now exists for device runs ([[workflow_enforcement#Device tests]]; [[workflow_sandbox_findings]] finding 31), so a timing run no longer needs it built. It renders in software, which is less realistic but far more consistent, and it keeps the host X11 socket denied ([[workflow_sandbox_findings]] finding 2)
 - seeded in-memory data, a fake clock, no network or analytics, a fixed window, and scripted gestures (fixed fling velocity and distance)
 - measures that tolerate noise: missed-frame count and p90/p99 build and raster times, median of 5–10 runs, a noise band from their MAD plus an absolute floor; never the mean frame time
 - **per-machine baselines** keyed by a hardware and OS fingerprint, report-only until the ledger shows the spread, and a single rerun before any gate would ever halt
 - **never in CI**: shared runners with no GPU give timings comparable to nothing. CI could later run the same flows as functional smoke tests with no timing assertions.
-- open probe: `flutter drive` reaches the app's VM service over loopback, and Xvfb must start under `bwrap --unshare-net`
+- answered probe: the app's VM service is reachable over loopback and Xvfb starts under `bwrap --unshare-net` ([[workflow_sandbox_findings]] finding 31)
 
 ## Adopted from community setups
 

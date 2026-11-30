@@ -93,8 +93,16 @@ List<String> stepIssues(
     if (!t.file.endsWith('_test.dart')) {
       add('test file ${t.file} is not *_test.dart');
     }
-    if (!packageDirs.any((d) => t.file.startsWith('$d/test/'))) {
+    final dir = packageDirs.where(
+      (d) =>
+          t.file.startsWith('$d/test/') ||
+          t.file.startsWith('$d/integration_test/'),
+    );
+    if (dir.isEmpty) {
       add("test file ${t.file} is not under a listed package's test/");
+    } else if (dir.any((d) => t.file.startsWith('$d/integration_test/')) &&
+        !dir.any((d) => ws.exists('$d/linux/CMakeLists.txt'))) {
+      add('test file ${t.file} needs a package with a linux/ runner');
     }
     if (t.cases.isEmpty) add('test file ${t.file} lists no cases');
     for (final c in t.cases) {

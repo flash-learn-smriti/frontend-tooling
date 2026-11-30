@@ -4,10 +4,20 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'shell.dart';
+import 'virtual_display.dart';
 
 /// The frontend repository: its root, git, and package directories.
 class Workspace {
-  Workspace(this.root, this.shell, {this.gitDir, required this.files});
+  Workspace(
+    this.root,
+    this.shell, {
+    this.gitDir,
+    required this.files,
+    this.devices = DeviceRuns.none,
+  });
+
+  /// How device tests get their display and time budget.
+  final DeviceRuns devices;
 
   final String root;
   final Shell shell;

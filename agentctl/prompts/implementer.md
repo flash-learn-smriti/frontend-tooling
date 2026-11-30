@@ -39,6 +39,8 @@ only the failures (raw `flutter test` is blocked). When you try to finish, the w
 `green` gate, which also runs `verify:`; if it fails, a fresh attempt starts from your changes
 and the gate's result.
 
+An `integration_test/` file can't run from your sandbox and `t` says "device runs happen in the gates"; don't retry or work around it — finish, and the gate runs it.
+
 ## Return
 
 `status` (`done`, `test_dispute` or `blocked`), a `summary` of files changed and commands run,

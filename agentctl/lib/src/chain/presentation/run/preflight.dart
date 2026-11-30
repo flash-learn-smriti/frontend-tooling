@@ -20,9 +20,12 @@ import 'package:agentctl/src/github/domain/entities/board_config.dart'
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/plan_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/device_tools.dart';
+import 'package:agentctl/src/workspace/domain/native_assets.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
@@ -119,6 +122,10 @@ class Preflight with RunAccess {
     chain = plan.chain(chainNumber);
     if (chain.isHuman) {
       throw GateError('chain $tag is run by hand — follow its step files');
+    }
+    if (chain.steps.any((s) => s.tests.any((t) => isIntegrationTest(t.file)))) {
+      await seedNativeAssets(ws, git);
+      await requireDeviceTools(ws, sdk);
     }
     await _checkHaltMemory();
     await board?.ensureReady().orThrow();

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
@@ -13,12 +15,16 @@ const _shared = '.dart_tool/hooks_runner/shared';
 /// so a worktree gets it by copying the main checkout's cache: a plain file
 /// copy, no network, no code run.
 Future<void> seedNativeAssets(Workspace ws, GitRepositoryInterface git) async {
-  if (_hasDownloads(ws.files, ws.abs(_shared))) return;
-  final source = (await mainCheckouts(ws, git))
-      .map((root) => p.join(root, _shared))
-      .where((dir) => _hasDownloads(ws.files, dir))
-      .firstOrNull;
-  if (source == null || !_hasDownloads(ws.files, source)) {
+  final path = sqlite3mcDownload(ws.files, ws.root);
+  bool holds(String root) => path == null
+      ? _hasDownloads(ws.files, p.join(root, _shared))
+      : ws.files.exists(p.join(root, path));
+  if (holds(ws.root)) return;
+  final source = (await mainCheckouts(
+    ws,
+    git,
+  )).where(holds).map((root) => p.join(root, _shared)).firstOrNull;
+  if (source == null) {
     throw GateError(
       'no native-asset cache to seed the sandbox from. Run '
       '`cd packages/storage && flutter test test/src/database/sqlite3mc_test.dart` once in the main checkout '
@@ -61,6 +67,36 @@ bool _hasDownloads(FileStore files, String dir) {
             e.type == EntryType.directory &&
             p.basename(e.path).startsWith('download-'),
       );
+}
+
+/// The root-relative path of the locked sqlite3mc download, or null when it
+/// can't be determined.
+String? sqlite3mcDownload(FileStore files, String root) {
+  try {
+    final Object? config = jsonDecode(
+      files.read(p.join(root, '.dart_tool/package_config.json')).orThrow(),
+    );
+    if (config is! Map || config['packages'] is! List) return null;
+    String? rootUri;
+    for (final Object? pkg in config['packages'] as List<Object?>) {
+      if (pkg is Map && pkg['name'] == 'sqlite3' && pkg['rootUri'] is String) {
+        rootUri = pkg['rootUri'] as String;
+        break;
+      }
+    }
+    if (rootUri == null) return null;
+    final String dir = Uri.parse(rootUri).toFilePath();
+    final String hashes = files
+        .read(p.join(dir, 'lib/src/hook/asset_hashes.dart'))
+        .orThrow();
+    final String? hash = RegExp(
+      r"'libsqlite3mc\.x64\.linux\.so':\s*'([0-9a-f]{64})'",
+    ).firstMatch(hashes)?.group(1);
+    if (hash == null) return null;
+    return '$_shared/sqlite3/build/download-${hash.substring(0, 8)}/libsqlite3mc.so';
+  } on Object {
+    return null;
+  }
 }
 
 void _copy(FileStore files, String from, String to) {

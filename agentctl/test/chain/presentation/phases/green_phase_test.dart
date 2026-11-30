@@ -120,6 +120,7 @@ void main() {
         packages: any(named: 'packages'),
         arbitrated: any(named: 'arbitrated'),
         inlined: any(named: 'inlined'),
+        haltIf: any(named: 'haltIf'),
       ),
     ).thenAnswer((i) async {
       final n = i.namedArguments;

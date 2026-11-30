@@ -2,12 +2,15 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
+import '../../support/fake_display.dart';
 import '../../support/flutter_shell.dart';
 
+const _integrationTest = 'packages/demo/integration_test/a_test.dart';
 const _goldenTest = 'packages/demo/test/goldens/tile_golden_test.dart';
 
 void main() {
@@ -268,6 +271,73 @@ void main() {
         await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
       );
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.data['wrong_reason'], isEmpty);
+    });
+  });
+  group('a step with an integration file', () {
+    const caseName = 'desktop: a fresh install lands on Welcome (A1)';
+
+    Future<void> plan(String tdd) async {
+      f.write(_integrationTest, 'void main() {}\n');
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(
+          fields: {
+            'tdd': tdd,
+            'stubs': '',
+            'tests':
+                '\n  - file: $_integrationTest'
+                '\n    cases: ["$caseName"]',
+          },
+        ),
+      );
+      await f.git(['add', '.']);
+      await f.git(['commit', '-qm', 'plan']);
+    }
+
+    Future<GateResult> runDevice(DisplayUnavailable? failure) async {
+      final ws = Workspace(
+        f.dir.path,
+        FlutterShell(
+          [caseName],
+          failing: true,
+          errors: {caseName: 'Expected: <1>\n  Actual: <0>'},
+          suitePath: 'integration_test/a_test.dart',
+        ),
+        files: const IoFileStore(),
+        devices: DeviceRuns(display: () => FakeDisplay(failure: failure)),
+      );
+      return red(await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)));
+    }
+
+    final unavailable = DisplayUnavailable(
+      'Xvfb did not start (x); run mise run doctor',
+    );
+
+    test('red fails with display_unavailable when the display cannot '
+        'start (D14)', () async {
+      await plan('strict');
+      final r = await runDevice(unavailable);
+      expect(r.ok, isFalse);
+      expect(r.data['display_unavailable'], [unavailable.reason]);
+      expect(r.summary, 'display unavailable: ${unavailable.reason}');
+    });
+
+    test('a characterize step whose display cannot start reports '
+        'display_unavailable, not characterize_failing (D14)', () async {
+      await plan('characterize');
+      final r = await runDevice(unavailable);
+      expect(r.ok, isFalse);
+      expect(r.data['display_unavailable'], [unavailable.reason]);
+      expect(r.data, isNot(contains('characterize_failing')));
+    });
+
+    test("a strict step's integration case that fails on an expect counts "
+        'as failing for the right reason (A7)', () async {
+      await plan('strict');
+      final r = await runDevice(null);
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.data['failing'], 1);
       expect(r.data['wrong_reason'], isEmpty);
     });
   });

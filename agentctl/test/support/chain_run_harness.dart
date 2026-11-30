@@ -46,6 +46,9 @@ class FakeGates implements Gates {
   final extra = <String, Map<String, Object?>>{};
   final calls = <String>[];
 
+  /// The `device` flag of each call, in [calls] order.
+  final devices = <bool>[];
+
   /// Gate names whose failures are all alike, as a gate that cannot pass is.
   final identical = <String>{};
   final _failed = <String, int>{};
@@ -57,8 +60,9 @@ class FakeGates implements Gates {
   void Function(List<String> args)? onRun;
 
   @override
-  Future<GateOutcome> run(List<String> args) async {
+  Future<GateOutcome> run(List<String> args, {bool device = false}) async {
     calls.add(args.join(' '));
+    devices.add(device);
     onRun?.call(args);
     final left = timeouts[args.first] ?? 0;
     if (left > 0) {
@@ -90,9 +94,10 @@ class CheckGates extends FakeGates {
   final checks = <GateResult>[];
 
   @override
-  Future<GateOutcome> run(List<String> args) async {
-    if (args.first != 'check') return super.run(args);
+  Future<GateOutcome> run(List<String> args, {bool device = false}) async {
+    if (args.first != 'check') return super.run(args, device: device);
     calls.add(args.join(' '));
+    devices.add(device);
     final r = await check(
       await StepContext.load(ws, args[1], args[2], git: gitFor(ws)),
       configFiles: IoConfigFiles(ws.files),

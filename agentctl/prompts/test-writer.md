@@ -64,11 +64,15 @@ a stubbed body.
 Run the listed files: `dart run tool/agentctl/bin/agentctl.dart t <files>` (workspace-relative paths; it prints only
 the failures — raw `flutter test` is blocked). They must
 compile, and **every** case must fail **because of a stub or a wrong value** — not a missing mock, a
-setup error or a timeout. The `red` gate checks this when you finish. A case that passes is listed
+setup error or a timeout. An `integration_test/` file can't run from your sandbox and `t` says "device runs happen in the gates"; don't retry or work around it — finish, and the gate runs it.
+
+The `red` gate checks this when you finish. A case that passes is listed
 under `already_passing` (unless the step names it in `passes_at_red`); one that fails on its setup
 (a mocktail fallback or stub, GetIt, localization delegates, theme extensions, a provider, a pending
 timer) under `wrong_reason`, with the fix for it. An error it can't classify is accepted and shown
 under `unclassified`.
+
+Helpers under `integration_test/` and `test/harness/` are test code you write; later steps may extend them. Every `testWidgets` in an `integration_test/` file passes `timeout: const Timeout(Duration(minutes: 5))` — a device run ignores `--timeout`.
 
 A case under `already_passing` that passes because an earlier step built the behaviour is
 disputed (`test_dispute`, naming the cases and that step), never rewritten to fail.

@@ -24,7 +24,7 @@ where removing a test is the fix: the gate allows exactly those. A correctness f
 
 Run what proves each fix: the affected test files with `dart run tool/agentctl/bin/agentctl.dart t <files>` (it prints
 only the failures; raw `flutter test` is blocked), `dart analyze` and `dart format` in the
-package. When you try to
+package. An `integration_test/` file can't run from your sandbox and `t` says "device runs happen in the gates"; don't retry or work around it — finish, and the gate runs it. When you try to
 finish, the workflow runs a quick gate over the packages you changed. Return `status`, a
 `summary` per item (fixed how, or not fixed why) and `notes`. When the gate can't pass without
 changing a frozen test or `tool/` (the gate misreads correct code, or two of its checks

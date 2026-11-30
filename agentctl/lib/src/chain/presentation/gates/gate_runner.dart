@@ -14,6 +14,7 @@ import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart' show tail;
+import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
@@ -115,6 +116,16 @@ class GateRunner with RunAccess {
     r'Got socket error trying to find package',
   );
 
+  /// Whether the step [key] names has an integration file.
+  bool _isDevice(String key) {
+    final id = key.split('/').first;
+    return [
+      for (final c in plan.chains)
+        for (final s in c.steps)
+          if (s.id == id) ...s.tests,
+    ].any((t) => isIntegrationTest(t.file));
+  }
+
   Future<GateOutcome> _gateOnce(List<String> args, String key) async {
     final started = clock.now();
     final where = key.isEmpty ? 'gate ${args.first}' : key;
@@ -131,7 +142,7 @@ class GateRunner with RunAccess {
           'gate ${args.first}',
           'the gate timed out twice',
           details:
-              'Past ${budgets.gateTimeout(args.first).inMinutes} minutes both '
+              'Past ${budgets.gateTimeout(args.first, device: _isDevice(key)).inMinutes} minutes both '
               'times (`budgets:` in `tool/agentctl/config.yaml`). A hang is a '
               'defect of the code under test or of the machine, not something '
               'another agent attempt fixes.\n\n'
@@ -186,7 +197,10 @@ class GateRunner with RunAccess {
       state: 'gate',
     );
     final started = clock.now();
-    final g = await gates.run([...args, ..._cacheFlag(args)]);
+    final g = await gates.run([
+      ...args,
+      ..._cacheFlag(args),
+    ], device: _isDevice(key));
     if (g.timedOut) {
       ledger.record(
         LedgerRow.gateWatchdog(

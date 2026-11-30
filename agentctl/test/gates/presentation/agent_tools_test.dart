@@ -6,10 +6,12 @@ import 'package:agentctl/src/gates/presentation/agent_tools.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io_host_environment.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
+import '../../support/fake_display.dart';
 import '../../support/recording_shell.dart';
 
 String _events(List<(String, bool, String)> tests) => [
@@ -25,6 +27,22 @@ String _events(List<(String, bool, String)> tests) => [
     if (!ok) {'type': 'error', 'testID': i + 1, 'error': error},
     {'type': 'testDone', 'testID': i + 1, 'result': ok ? 'success' : 'failure'},
   ],
+].map(jsonEncode).join('\n');
+
+String _deviceEvents(String dir, {required bool failing}) => [
+  {
+    'type': 'suite',
+    'suite': {
+      'id': 0,
+      'path': '$dir/packages/demo/integration_test/flows/x_test.dart',
+    },
+  },
+  {
+    'type': 'testStart',
+    'test': {'id': 1, 'name': 'lands on Welcome', 'suiteID': 0},
+  },
+  if (failing) {'type': 'error', 'testID': 1, 'error': 'Expected: 3'},
+  {'type': 'testDone', 'testID': 1, 'result': failing ? 'error' : 'success'},
 ].map(jsonEncode).join('\n');
 
 void main() {
@@ -113,6 +131,61 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('t on integration files', () {
+    const file = 'packages/demo/integration_test/flows/x_test.dart';
+    Workspace deviceWs(DisplayUnavailable? failure) => Workspace(
+      dir.path,
+      shell,
+      files: const IoFileStore(),
+      devices: DeviceRuns(display: () => FakeDisplay(failure: failure)),
+    );
+
+    test('t on an integration file with no display fails with device runs '
+        'happen in the gates and runs no flutter (A14)', () async {
+      await expectLater(
+        testFiles(deviceWs(DisplayUnavailable('no socket')), [file]),
+        throwsA(
+          isA<GateError>().having(
+            (e) => e.message,
+            'message',
+            'device runs happen in the gates: no socket',
+          ),
+        ),
+      );
+      expect(shell.calls, isEmpty);
+    });
+
+    test(
+      't on an integration file with a display runs it as a device run (A14)',
+      () async {
+        shell.on(
+          (exe, args) => exe == 'flutter',
+          ProcResult(0, _deviceEvents(dir.path, failing: false), ''),
+        );
+        final r = await testFiles(deviceWs(null), [file]);
+        expect(r.ok, isTrue);
+        expect(shell.calls.single.$2, contains('linux'));
+        expect(
+          shell.calls.single.$2.last,
+          'integration_test/flows/x_test.dart',
+        );
+        expect(shell.envs.single['DISPLAY'], ':99');
+      },
+    );
+
+    test('a failing integration case is listed under its integration_test '
+        'path (A14, A20)', () async {
+      shell.on(
+        (exe, args) => exe == 'flutter',
+        ProcResult(1, _deviceEvents(dir.path, failing: true), ''),
+      );
+      final r = await testFiles(deviceWs(null), [file]);
+      expect(r.ok, isFalse);
+      final failing = r.data['failing']! as List;
+      expect(failing.single as String, startsWith('$file: lands on Welcome'));
     });
   });
 

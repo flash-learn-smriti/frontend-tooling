@@ -6,6 +6,7 @@ import '../../core/failure_bridge.dart';
 import '../../workspace/domain/entities/git_entities.dart';
 import '../../workspace/domain/file_store.dart';
 import '../../workspace/domain/repositories/git_repository_interface.dart';
+import '../../workspace/domain/test_paths.dart';
 import '../../workspace/domain/workspace.dart';
 import '../domain/flutter_tests.dart';
 import '../domain/refactor_cases.dart';
@@ -92,8 +93,12 @@ Future<RefactorVerdict> refactorVerdict(
   final weakened = <String>[];
   final failing = <String>[];
   for (final dir in ctx.packageDirs) {
-    final before = await _sourcesAt(ctx.gitRepository, base, dir, 'test');
-    final tests = _sourcesNow(ctx.ws, dir, 'test');
+    final before = <String, String>{};
+    final tests = <String, String>{};
+    for (final sub in testDirs) {
+      before.addAll(await _sourcesAt(ctx.gitRepository, base, dir, sub));
+      tests.addAll(_sourcesNow(ctx.ws, dir, sub));
+    }
     lost.addAll(lostCases(caseNames(before), caseNames(tests)));
     final was = assertionTotal(before);
     final now = assertionTotal(tests);
@@ -115,7 +120,7 @@ Future<RefactorVerdict> refactorVerdict(
       changedLib: changedLib,
       changedTests: changedTests,
       packageName: _packageName(ctx.ws, dir),
-    );
+    ).where((f) => !isIntegrationTest(f)).toList();
     if (files.isEmpty) continue;
     final run = await runFlutterTests(ctx.ws, dir, files);
     failing.addAll(run.loadErrors);

@@ -133,7 +133,7 @@ metadata table or Progress block. Diagrams are mermaid; wireframes stay in
 Designing a step:
 
 - **One agent run's worth for Sonnet at low effort, with nothing but the brief.** Each run has a
-  hard token budget, so `plan-check` enforces the size: one package, one test file of ≤ 6 cases,
+  hard token budget, so `plan-check` enforces the size: one package, one test file of ≤ 6 cases (an `integration_test/` file ≤ 4),
   ≤ 3 `files:`, ≤ 6 **Do** bullets, and an implementer brief within `budgets.brief_tokens`
   ([[planning#Step size]]). Split anything larger. Prefer vertical slices a test can pin (use
   case + its repository method) over horizontal ones (all entities, then all DAOs).
@@ -176,7 +176,7 @@ Designing a step:
 - **Do** is exhaustive: exports, DI registration, route entries, both `.arb` files. **Don't** names the specific wrong
   turns an implementer would otherwise take.
 - **`verify:`** runnable commands scoped to the step: `flutter test` of the step's test files
-  (never a whole package or folder), `dart analyze`. No codegen.
+  (never a whole package or folder), `dart analyze`. For an `integration_test/` file the form is `cd <pkg> && flutter test --no-pub -d linux integration_test/<file>_test.dart`, in a package with `linux/`, and its cases pass `timeout: const Timeout(Duration(minutes: 5))`. No codegen.
 - **`forbid:`** turns the checkable part of **Don't** into regexes no line added to the step's
   packages' `lib/` may match (`'\bprint\('`, `'Colors\.\w+'`, a deleted symbol's name). Keep
   them narrow: a pattern that also matches legitimate code halts the run. Test files are not

@@ -30,6 +30,8 @@ abstract class Budgets with _$Budgets {
     @Default(15) int agentIdleMinutes,
     @Default(45) int agentMaxMinutes,
     @Default(15) int stepGateMinutes,
+    @Default(30) int deviceFileMinutes,
+    @Default(75) int deviceGateMinutes,
     @Default(45) int workspaceGateMinutes,
     @Default(30) int infraRetryMinutes,
     @Default(5) int resumeWithinMinutes,
@@ -47,9 +49,11 @@ abstract class Budgets with _$Budgets {
   Duration get resumeWithin => Duration(minutes: resumeWithinMinutes);
 
   /// How long gate [name] (`agentctl <name> …`) may run.
-  Duration gateTimeout(String name) => Duration(
+  Duration gateTimeout(String name, {bool device = false}) => Duration(
     minutes: workspaceGates.contains(name)
         ? workspaceGateMinutes
+        : device
+        ? deviceGateMinutes
         : stepGateMinutes,
   );
 }
@@ -84,6 +88,8 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
     agentIdleMinutes: at('agent_idle_minutes', d.agentIdleMinutes),
     agentMaxMinutes: at('agent_max_minutes', d.agentMaxMinutes),
     stepGateMinutes: at('step_gate_minutes', d.stepGateMinutes),
+    deviceFileMinutes: at('device_file_minutes', d.deviceFileMinutes),
+    deviceGateMinutes: at('device_gate_minutes', d.deviceGateMinutes),
     workspaceGateMinutes: at('workspace_gate_minutes', d.workspaceGateMinutes),
     infraRetryMinutes: at('infra_retry_minutes', d.infraRetryMinutes),
     resumeWithinMinutes: at('resume_within_minutes', d.resumeWithinMinutes),

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../../core/result.dart';
 import '../../workspace/domain/host_environment.dart';
+import '../../workspace/domain/virtual_display.dart';
 import '../../workspace/domain/workspace.dart';
 import '../domain/flutter_tests.dart';
 import '../domain/gen.dart';
@@ -33,13 +34,18 @@ Future<GateResult> testFiles(Workspace ws, List<String> files) async {
   final failing = <String>[];
   final loadErrors = <String>[];
   for (final MapEntry(key: dir, value: rel) in byPackage.entries) {
-    final run = await runFlutterTests(ws, dir, rel);
+    final TestRun run;
+    try {
+      run = await runFlutterTests(ws, dir, rel);
+    } on DisplayUnavailable catch (e) {
+      throw GateError('device runs happen in the gates: ${e.reason}');
+    }
     passed += run.tests.where((t) => t.passed).length;
     for (final e in run.loadErrors) {
       loadErrors.add('$dir: ${_head(e)}');
     }
     for (final t in run.failing) {
-      final file = '$dir/${t.file.substring(t.file.indexOf('test/'))}';
+      final file = '$dir/${packageRelative(t.file, dir)}';
       final error = t.errors.isEmpty ? '' : '\n${_head(t.errors.first)}';
       failing.add('$file: ${t.name}$error');
     }
@@ -59,6 +65,14 @@ Future<GateResult> testFiles(Workspace ws, List<String> files) async {
       if (loadErrors.isNotEmpty) 'load_errors': loadErrors,
     },
   );
+}
+
+/// [file] relative to the package [dir], whatever the test folder is called.
+String packageRelative(String file, String dir) {
+  final i = file.lastIndexOf('$dir/');
+  return i < 0
+      ? file.substring(file.indexOf('test/'))
+      : file.substring(i + dir.length + 1);
 }
 
 String _head(String error) {

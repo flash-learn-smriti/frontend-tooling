@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 
 import 'src/agents/data/claude_cli.dart' show ClaudeCli;
 import 'src/agents/domain/agent_runner.dart' show AgentRunnerFor;
+import 'src/chain/domain/entities/budgets.dart' show Budgets;
 import 'src/chain/presentation/chain_run.dart' show ChainRun;
 import 'src/chain/presentation/run/run_config.dart';
 import 'src/core/cli/agentctl_command.dart';
@@ -26,6 +27,7 @@ import 'src/workspace/data/io_shell.dart';
 import 'src/workspace/data/repositories/config_repository.dart';
 import 'src/workspace/data/repositories/git_repository.dart';
 import 'src/workspace/data/system_clock.dart';
+import 'src/workspace/data/xvfb_display.dart';
 import 'src/workspace/domain/clock.dart';
 import 'src/workspace/domain/file_store.dart';
 import 'src/workspace/domain/host_environment.dart';
@@ -33,6 +35,7 @@ import 'src/workspace/domain/repo.dart' show Repo;
 import 'src/workspace/domain/repositories/config_repository_interface.dart';
 import 'src/workspace/domain/retry.dart';
 import 'src/workspace/domain/trusted_root.dart';
+import 'src/workspace/domain/virtual_display.dart';
 import 'src/workspace/domain/workspace.dart';
 
 Future<int> run(List<String> argv) async {
@@ -63,7 +66,7 @@ Future<int> run(List<String> argv) async {
     const shell = IoShell();
     final files = GetIt.instance<FileStore>();
     final clock = GetIt.instance<Clock>();
-    final ws = Workspace(
+    var ws = Workspace(
       await GitRepository(
         Workspace('.', shell, files: files),
         InfraRetry(clock: clock),
@@ -86,6 +89,17 @@ Future<int> run(List<String> argv) async {
     final config = ConfigRepository(
       p.join(root?.dir ?? ws.root, 'tool/agentctl/config.yaml'),
       files: ws.files,
+    );
+    final budgets = config.budgets().fold((_) => const Budgets(), (b) => b);
+    ws = Workspace(
+      ws.root,
+      shell,
+      files: files,
+      gitDir: ws.gitDir,
+      devices: DeviceRuns(
+        display: XvfbDisplay.io,
+        fileTimeout: Duration(minutes: budgets.deviceFileMinutes),
+      ),
     );
     // Lazy: a bad `budgets:` only matters to a command that talks to GitHub.
     late final retry = InfraRetry(

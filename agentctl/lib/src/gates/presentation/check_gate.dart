@@ -90,7 +90,10 @@ Future<GateResult> check(
   final inLib = await _addedIn(ctx, base, 'lib');
   final inTests = step.forbidTests.isEmpty
       ? const <String>[]
-      : await _addedIn(ctx, base, 'test');
+      : [
+          ...await _addedIn(ctx, base, 'test'),
+          ...await _addedIn(ctx, base, 'integration_test'),
+        ];
   for (final (patterns, lines) in [
     (step.forbid, inLib),
     (step.forbidTests, [...inLib, ...inTests]),

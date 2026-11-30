@@ -9,6 +9,7 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
+import 'package:agentctl/src/chain/presentation/phases/red_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
@@ -107,6 +108,7 @@ class GreenPhase with RunAccess implements Phase {
         step: s.id,
         gateFirst: first,
         startRung: startRung,
+        haltIf: (g) => displayHalt('${s.id}/green', s.id, g),
         packages: dirsOf(ws, s).join(' '),
         brief: (rung, failures, notes) => sections([
           (
@@ -210,6 +212,7 @@ class GreenPhase with RunAccess implements Phase {
       gate: GateCall.red(topic, s.id, fix: true).toArgs(),
       phase: 'red-fix',
       step: s.id,
+      haltIf: (g) => displayHalt('${s.id}/green/red-fix', s.id, g),
       packages: dirsOf(ws, s).join(' '),
       brief: (rung, failures, notes) => sections([
         (

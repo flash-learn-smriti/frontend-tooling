@@ -8,6 +8,7 @@ import '../../core/dart_source.dart';
 import '../../core/failure_bridge.dart';
 import '../../core/result.dart';
 import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/test_paths.dart';
 import '../../workspace/domain/workspace.dart';
 import '../domain/flutter_tests.dart';
 import '../domain/step_context.dart';
@@ -48,16 +49,18 @@ class Diagnostic {
 Map<String, Map<String, Object>> testSnapshot(Workspace ws, List<String> dirs) {
   final out = <String, Map<String, Object>>{};
   for (final dir in dirs) {
-    final test = ws.abs('$dir/test');
-    if (ws.files.type(test) != EntryType.directory) continue;
-    for (final f in ws.files.list(test, recursive: true).orThrow()) {
-      if (f.type != EntryType.file) continue;
-      if (!f.path.endsWith('.dart') || isGenerated(f.path)) continue;
-      final src = ws.files.read(f.path).orThrow();
-      out[p.relative(f.path, from: ws.root).replaceAll(r'\', '/')] = {
-        'tests': testDeclarations(src),
-        'assertions': assertionCount(src),
-      };
+    for (final sub in testDirs) {
+      final test = ws.abs('$dir/$sub');
+      if (ws.files.type(test) != EntryType.directory) continue;
+      for (final f in ws.files.list(test, recursive: true).orThrow()) {
+        if (f.type != EntryType.file) continue;
+        if (!f.path.endsWith('.dart') || isGenerated(f.path)) continue;
+        final src = ws.files.read(f.path).orThrow();
+        out[p.relative(f.path, from: ws.root).replaceAll(r'\', '/')] = {
+          'tests': testDeclarations(src),
+          'assertions': assertionCount(src),
+        };
+      }
     }
   }
   return out;

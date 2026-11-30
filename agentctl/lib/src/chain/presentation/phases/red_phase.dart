@@ -17,6 +17,21 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+/// No agent can fix a display that won't start: halt with no fixer.
+Halt? displayHalt(String where, String step, GateOutcome g) {
+  final missing = g.json['display_unavailable'];
+  if (missing is! List || missing.isEmpty) return null;
+  return Halt(
+    where,
+    g.summary,
+    details: [
+      fenced(g.feedback, 'json'),
+      'Run `mise run doctor`.',
+    ].join('\n\n'),
+    step: step,
+  );
+}
+
 /// The red phase: a test-writer pins the step's tests before any code.
 @LazySingleton(as: Phase, scope: 'run')
 class RedPhase with RunAccess implements Phase {
@@ -75,7 +90,9 @@ class RedPhase with RunAccess implements Phase {
         gateFirst: first,
         startRung: startRung,
         packages: dirsOf(ws, s).join(' '),
-        haltIf: characterize ? (g) => _characterizeHalt(step, g) : null,
+        haltIf: (g) =>
+            displayHalt('${step.id}/red', step.id, g) ??
+            (characterize ? _characterizeHalt(step, g) : null),
         brief: (rung, failures, notes) => sections([
           (
             '',

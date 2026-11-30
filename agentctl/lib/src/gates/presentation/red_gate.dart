@@ -2,6 +2,7 @@ import 'package:yaml/yaml.dart';
 
 import '../../core/dart_source.dart';
 import '../../core/result.dart';
+import '../../workspace/domain/virtual_display.dart';
 import '../domain/flutter_tests.dart';
 import '../domain/step_context.dart';
 
@@ -29,7 +30,19 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final unexpected = <String>[];
 
   for (final MapEntry(key: dir, value: files) in ctx.testsByPackage().entries) {
-    final run = await runFlutterTests(ctx.ws, dir, files);
+    final TestRun run;
+    try {
+      run = await runFlutterTests(ctx.ws, dir, files);
+    } on DisplayUnavailable catch (e) {
+      return GateResult(
+        'red',
+        ok: false,
+        summary: 'display unavailable: ${e.reason}',
+        data: {
+          'display_unavailable': [e.reason],
+        },
+      );
+    }
     if (!run.compiled) {
       problems.add('$dir: tests do not compile');
       details['$dir.load_errors'] = run.loadErrors;

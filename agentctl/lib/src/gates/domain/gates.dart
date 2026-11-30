@@ -96,7 +96,7 @@ String reportEvidence(
 }
 
 abstract interface class Gates {
-  Future<GateOutcome> run(List<String> args);
+  Future<GateOutcome> run(List<String> args, {bool device = false});
 }
 
 /// Runs `agentctl <gate> …` from the compiled binary inside the gate sandbox
@@ -122,12 +122,12 @@ class SandboxedGates implements Gates {
   final Budgets budgets;
 
   @override
-  Future<GateOutcome> run(List<String> args) async {
+  Future<GateOutcome> run(List<String> args, {bool device = false}) async {
     final r = await launcher.run(
       [bin, ...args],
       cwd: ws.root,
       env: env,
-      timeout: budgets.gateTimeout(args.first),
+      timeout: budgets.gateTimeout(args.first, device: device),
     );
     Map<String, Object?> json = const {};
     for (final line in r.stdout.split('\n').reversed) {

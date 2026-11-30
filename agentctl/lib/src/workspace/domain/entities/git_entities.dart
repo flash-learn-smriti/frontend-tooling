@@ -16,7 +16,11 @@ abstract class Change with _$Change {
   /// [status] is `A`, `M` or `D`.
   const factory Change(String status, String path) = _Change;
 
-  bool get isTest => path.contains('/test/');
+  bool get isTest =>
+      path.contains('/test/') ||
+      path.contains('/integration_test/') ||
+      path.startsWith('test/') ||
+      path.startsWith('integration_test/');
   bool get isDart => path.endsWith('.dart');
 
   @override

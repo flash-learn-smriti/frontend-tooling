@@ -15,6 +15,7 @@ set -euo pipefail
 
 SDK="${AGENT_SDK:?AGENT_SDK must be the resolved Flutter SDK root}"
 WT="$(git rev-parse --show-toplevel)"
+uid=$(id -u)
 COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
 
 args=(
@@ -25,6 +26,8 @@ args=(
   # podman, libvirt, screen). The binds below re-add anything the gates need, even
   # a worktree under /run/media.
   --tmpfs /run
+  # GTK wants a private runtime dir.
+  --perms 0700 --dir "/run/user/$uid"
 )
 # Other trees the gates never need. Every --tmpfs comes before the binds below that
 # re-add what lives under it: the worktree, the git dir, the SDK and the caches. Only
@@ -85,6 +88,7 @@ fi
 args+=(
   --clearenv
   --setenv HOME "$HOME"
+  --setenv XDG_RUNTIME_DIR "/run/user/$uid"
   # Keep in step with sandboxPath in orchestrator/entry.dart.
   --setenv PATH "$SDK/bin:/usr/local/bin:/usr/bin:/bin"
   --setenv LANG "${LANG:-C.UTF-8}"

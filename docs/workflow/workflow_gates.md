@@ -29,11 +29,13 @@ Verdict keys:
 - `unclassified` lists a failure no pattern knows. It is accepted and reported.
 - `golden_setup` lists a golden whose package does not declare the `golden` tag.
 
+An integration file runs alone on a virtual display ([[workflow_enforcement#Device tests]]); a failed `expect` there counts as a failing case like any other. When the display can't start, the verdict carries `display_unavailable` (the reason) and the run halts with no fixer: a human fixes the machine (`mise run doctor`) and re-runs.
+
 `red --fix` (a test corrected after a ruling) and `tdd: characterize` judge neither reason nor passing cases. A `characterize` step needs every case to pass and no `lib/` file to change; a failing case there is a found bug and halts. A `tdd: none` step has no red phase.
 
 ## green
 
-`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` or `human` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass.
+`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` or `human` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass. A `-d linux` verify command and an integration file run on the same virtual display, and green may run a device file twice (once as a planned test, once as `verify`). Both fail with `display_unavailable` and halt without a fixer when the display can't start.
 
 ## snap
 

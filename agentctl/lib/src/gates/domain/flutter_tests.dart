@@ -5,7 +5,9 @@ import 'package:yaml/yaml.dart';
 
 import '../../core/dart_source.dart' show stubMarker;
 import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/test_paths.dart';
 import '../../workspace/domain/workspace.dart';
+import 'device_tests.dart';
 
 class TestOutcome {
   TestOutcome(this.name, this.file);
@@ -257,7 +259,19 @@ Future<TestRun> runFlutterTests(
   Workspace ws,
   String packageDir, [
   List<String> files = const [],
-]) => _packageTest(ws, packageDir, files, timeout: '60s');
+]) async {
+  final device = files.where(isIntegrationTest).toList();
+  if (device.isEmpty) {
+    return _packageTest(ws, packageDir, files, timeout: '60s');
+  }
+  final others = files.where((f) => !isIntegrationTest(f)).toList();
+  final runs = <TestRun>[
+    if (others.isNotEmpty)
+      await _packageTest(ws, packageDir, others, timeout: '60s'),
+    for (final f in device) await runDeviceTest(ws, packageDir, f),
+  ];
+  return combineRuns(runs);
+}
 
 /// Runs every test of the package at [packageDir] as a developer's `flutter
 /// test` does, with the runner's own per-test timeout. With [coverage] the

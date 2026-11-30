@@ -2,12 +2,15 @@ import '../../agents/domain/step_brief.dart'
     show briefTokens, testWriterBriefTokens;
 import '../../chain/domain/entities/budgets.dart';
 import '../../core/dart_source.dart' show isGenerated;
+import '../../workspace/domain/test_paths.dart'
+    show flutterTestRun, isIntegrationTest, testValueOptions;
 import '../../workspace/domain/workspace.dart';
 import 'spec.dart';
 import 'spec_text.dart' show markdownSection;
 
 /// A step's limits: what keeps it inside one agent run's budget.
 const maxCases = 6;
+const maxIntegrationCases = 4;
 const maxFiles = 3;
 const maxDoBullets = 6;
 
@@ -39,6 +42,15 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
   } else {
     if (tests.length > 1) add('${tests.length} test files: at most one');
     if (cases > maxCases) add('$cases cases: at most $maxCases');
+  }
+
+  for (final t in tests) {
+    if (isIntegrationTest(t.file) && t.cases.length > maxIntegrationCases) {
+      add(
+        '${t.cases.length} cases in ${t.file}: an integration_test file '
+        'takes at most $maxIntegrationCases',
+      );
+    }
   }
 
   final dir = step.packages.length == 1
@@ -80,6 +92,7 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
         'files',
       );
     }
+    _deviceIssues(command).forEach(add);
   }
 
   final doSection = markdownSection(step.body, 'Do') ?? '';
@@ -165,15 +178,34 @@ final _cdInto = RegExp(r'\bcd\s+(\S+)');
 final _flutterTest = RegExp(r'\bflutter\s+test\b(.*)');
 final _dartTest = RegExp(r'\bdart\s+test\b(.*)');
 final _agentctlSuite = RegExp(r'\bjust\s+agentctl-test\b');
-const _valueOptions = {
-  '-t',
-  '--tags',
-  '-n',
-  '--name',
-  '--plain-name',
-  '-r',
-  '--reporter',
-};
+
+/// The device-run problems of a `flutter test` verify [command].
+List<String> _deviceIssues(String command) {
+  final run = flutterTestRun(command);
+  if (run == null) return const [];
+  final device = run.device;
+  final named = run.files;
+  if (device != null && device != 'linux') {
+    return [
+      'verify "$command" runs on device $device: only -d linux is supported',
+    ];
+  }
+  if (device == null) {
+    return [
+      for (final f in named)
+        if (isIntegrationTest(f))
+          'verify "$command" runs an integration_test file without -d linux',
+    ];
+  }
+  return [
+    for (final f in named)
+      if (!isIntegrationTest(f))
+        'verify "$command" runs $f on a device: -d linux takes '
+            'integration_test files only',
+  ];
+}
+
+const _valueOptions = testValueOptions;
 
 /// Whether [command] runs `flutter test` over a package's golden tests from
 /// [goldens]. Green runs before snap re-renders them, so it would compare

@@ -106,4 +106,63 @@ void main() {
     ws.write(_p, 'budgets:\n  run_tokens: 300000\n  max_turns: 20\n');
     expect(load(), const Budgets(runTokens: 300000, maxTurns: 20));
   });
+
+  test('parseBudgets reads device_file_minutes and device_gate_minutes '
+      '(A15)', () {
+    final r = parseBudgets(
+      _budgets(
+        'budgets:\n  device_file_minutes: 11\n  device_gate_minutes: 22\n',
+      ),
+    );
+    expect(
+      r,
+      const Right<Failure, Budgets>(
+        Budgets(deviceFileMinutes: 11, deviceGateMinutes: 22),
+      ),
+    );
+  });
+
+  test('a budgets map without the device keys reads 30 and 75 (A15)', () {
+    final b = parseBudgets(_budgets('budgets:\n  step_gate_minutes: 40\n'))
+        .orThrow();
+    expect(b.deviceFileMinutes, 30);
+    expect(b.deviceGateMinutes, 75);
+  });
+
+  test('config.yaml sets device_file_minutes 30 and device_gate_minutes 75 '
+      '(A15)', () {
+    final b = parseBudgets(
+      (loadYaml(File('config.yaml').readAsStringSync()) as YamlMap)['budgets'],
+    ).orThrow();
+    expect(b.deviceFileMinutes, 30);
+    expect(b.deviceGateMinutes, 75);
+  });
+
+  test('gateTimeout of a step gate with device is device_gate_minutes '
+      '(A15)', () {
+    const b = Budgets(
+      stepGateMinutes: 40,
+      deviceGateMinutes: 75,
+      workspaceGateMinutes: 45,
+    );
+    expect(b.gateTimeout('green', device: true), const Duration(minutes: 75));
+    expect(b.gateTimeout('red', device: true), const Duration(minutes: 75));
+  });
+
+  test('gateTimeout of a step gate without device is still step_gate_minutes '
+      '(A15)', () {
+    const b = Budgets(stepGateMinutes: 40, deviceGateMinutes: 75);
+    expect(b.gateTimeout('green'), const Duration(minutes: 40));
+    expect(b.gateTimeout('green', device: false), const Duration(minutes: 40));
+  });
+
+  test('gateTimeout of chain-gate with device is still '
+      'workspace_gate_minutes (A15)', () {
+    const b = Budgets(workspaceGateMinutes: 45, deviceGateMinutes: 75);
+    expect(
+      b.gateTimeout('chain-gate', device: true),
+      const Duration(minutes: 45),
+    );
+    expect(b.gateTimeout('bench', device: true), const Duration(minutes: 45));
+  });
 }

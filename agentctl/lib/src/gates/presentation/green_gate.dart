@@ -5,8 +5,11 @@ import '../../core/failure_bridge.dart';
 import '../../core/result.dart';
 import '../../workspace/domain/file_store.dart';
 import '../../workspace/domain/shell.dart';
+import '../../workspace/domain/virtual_display.dart';
+import '../domain/device_tests.dart';
 import '../domain/flutter_tests.dart';
 import '../domain/step_context.dart';
+import 'agent_tools.dart';
 
 /// Green: the pinned tests pass untouched, no stub is left, and the step's own
 /// verify commands succeed.
@@ -61,28 +64,40 @@ Future<GateResult> green(StepContext ctx) async {
   if (stubs.isNotEmpty) problems.add('stubs left in ${stubs.join(', ')}');
 
   final failing = <String>[];
-  for (final MapEntry(key: dir, value: files) in ctx.testsByPackage().entries) {
-    final run = await runFlutterTests(ctx.ws, dir, files);
-    if (!run.compiled) {
-      problems.add('$dir: tests do not compile');
-      details['$dir.load_errors'] = run.loadErrors;
-    }
-    for (final t in run.failing) {
-      failing.add('${t.file.split('/test/').last}: ${t.name}');
-    }
-    if (!run.allPassed) details['$dir.output'] = run.rawTail;
-  }
-  if (failing.isNotEmpty) {
-    problems.add('${failing.length} planned test(s) fail');
-  }
-
   final verifyFailed = <String>[];
-  for (final command in step.verify) {
-    final r = await ctx.ws.bash(command);
-    if (!r.ok) {
-      verifyFailed.add(command);
-      details['verify: $command'] = tail(r.output);
+  try {
+    for (final MapEntry(key: dir, value: files)
+        in ctx.testsByPackage().entries) {
+      final run = await runFlutterTests(ctx.ws, dir, files);
+      if (!run.compiled) {
+        problems.add('$dir: tests do not compile');
+        details['$dir.load_errors'] = run.loadErrors;
+      }
+      for (final t in run.failing) {
+        failing.add('${packageRelative(t.file, dir)}: ${t.name}');
+      }
+      if (!run.allPassed) details['$dir.output'] = run.rawTail;
     }
+    if (failing.isNotEmpty) {
+      problems.add('${failing.length} planned test(s) fail');
+    }
+
+    for (final command in step.verify) {
+      final r = await runVerifyCommand(ctx.ws, command);
+      if (!r.ok) {
+        verifyFailed.add(command);
+        details['verify: $command'] = tail(r.output);
+      }
+    }
+  } on DisplayUnavailable catch (e) {
+    return GateResult(
+      'green',
+      ok: false,
+      summary: 'display unavailable: ${e.reason}',
+      data: {
+        'display_unavailable': [e.reason],
+      },
+    );
   }
   if (verifyFailed.isNotEmpty) {
     problems.add('verify failed: ${verifyFailed.join(' ; ')}');

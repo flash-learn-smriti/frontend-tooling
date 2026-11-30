@@ -2,6 +2,7 @@ import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/presentation/polish_gate.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 /// Test snapshot (declarations + assertion counts) of [dirs] at [rev].
@@ -18,7 +19,7 @@ Future<Map<String, Object?>> snapshotAt(
       '--name-only',
       rev,
       '--',
-      '$dir/test',
+      for (final sub in testDirs) '$dir/$sub',
     ]).orThrow();
     for (final path in names.split('\n')) {
       if (!path.endsWith('.dart') || isGenerated(path)) continue;
