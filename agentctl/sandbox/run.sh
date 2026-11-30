@@ -52,9 +52,10 @@ if [[ "${AGENT_SELF_HOSTING:-}" == 1 && -d "$WT/tool/agentctl" ]]; then
     args+=(--ro-bind "$WT/tool/agentctl/analysis_options.yaml" "$WT/tool/agentctl/analysis_options.yaml")
   fi
 fi
-# tool/agentctl is a workspace member: a workspace test run writes its build output.
+# tool/agentctl is a workspace member: a workspace test run writes its build output,
+# and a chain that touches it writes its coverage.
 if [[ -d "$WT/tool/agentctl" ]]; then
-  for d in "$WT/tool/agentctl/.dart_tool" "$WT/tool/agentctl/build"; do
+  for d in "$WT/tool/agentctl/.dart_tool" "$WT/tool/agentctl/build" "$WT/tool/agentctl/coverage"; do
     mkdir -p "$d"
     args+=(--bind "$d" "$d")
   done

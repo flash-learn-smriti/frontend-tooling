@@ -468,7 +468,7 @@ later change had to be made and tested twice.
 
 Agent-written code is treated as hostile, so nothing it could write runs outside a sandbox.
 The gate sandbox mounts `protectedPaths` and the worktree's `.git` read-only (only
-`tool/agentctl/.dart_tool` and `build` are bound read-write again) and hides `/home`, `/mnt`,
+`tool/agentctl/.dart_tool`, `build` and `coverage` are bound read-write again) and hides `/home`, `/mnt`,
 `/media` and `/srv`. `run-chain` refuses a `.git` pointer into the worktree and pins every
 orchestrator git call to the git dir it resolved, with `core.fsmonitor` and `core.hooksPath`
 off. It refuses to start while a protected path differs from `HEAD`, then runs `run.sh` and the
