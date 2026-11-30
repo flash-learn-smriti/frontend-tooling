@@ -23,6 +23,9 @@ class RecordingShell extends Fake implements Shell {
   /// The timeout each call in [calls] asked for, in the same order.
   final timeouts = <Duration?>[];
 
+  /// The settle each call in [calls] asked for, in the same order.
+  final settles = <Settle?>[];
+
   /// What each call in [calls] was sent as a file (`gh … @INPUT`), read before
   /// the caller deletes it; null for a call without one.
   final inputs = <String?>[];
@@ -61,6 +64,7 @@ class RecordingShell extends Fake implements Shell {
     String? cwd,
     Map<String, String> env = const {},
     Duration? timeout,
+    Settle? settle,
   }) async {
     if (passThrough?.call(executable, args) ?? false) {
       return const IoShell().runWithEnv(executable, args, cwd: cwd, env: env);
@@ -69,6 +73,7 @@ class RecordingShell extends Fake implements Shell {
     envs.add(env);
     cwds.add(cwd);
     timeouts.add(timeout);
+    settles.add(settle);
     inputs.add(_inputOf(args));
     for (final (matches, reply) in _replies) {
       if (matches(executable, args)) return reply(args);

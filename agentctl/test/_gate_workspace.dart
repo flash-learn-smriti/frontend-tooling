@@ -61,6 +61,7 @@ class GateShell implements Shell {
     String? cwd,
     Map<String, String> env = const {},
     Duration? timeout,
+    Settle? settle,
   }) async {
     if (executable == 'git') {
       return const IoShell().runWithEnv(executable, args, cwd: cwd, env: env);

@@ -84,12 +84,14 @@ class Workspace {
     required Map<String, String> env,
     String? cwd,
     Duration? timeout,
+    Settle? settle,
   }) => shell.runWithEnv(
     exe,
     args,
     cwd: cwd == null ? root : abs(cwd),
     env: env,
     timeout: timeout,
+    settle: settle,
   );
 
   /// Runs [command] through bash from [cwd] (default: the root).

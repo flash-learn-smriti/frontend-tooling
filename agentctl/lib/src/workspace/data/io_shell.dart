@@ -30,9 +30,17 @@ class IoShell implements Shell {
     String? cwd,
     Map<String, String> env = const {},
     Duration? timeout,
+    Settle? settle,
   }) async {
-    if (timeout != null) {
-      return _runWatched(executable, args, cwd: cwd, env: env, limit: timeout);
+    if (timeout != null || settle != null) {
+      return _runWatched(
+        executable,
+        args,
+        cwd: cwd,
+        env: env,
+        limit: timeout,
+        settle: settle,
+      );
     }
     final ProcessResult result;
     try {
@@ -62,7 +70,8 @@ class IoShell implements Shell {
     List<String> args, {
     required String? cwd,
     required Map<String, String> env,
-    required Duration limit,
+    required Duration? limit,
+    required Settle? settle,
   }) async {
     supervisor?.guard();
     final grouped = Platform.isLinux;
@@ -82,34 +91,68 @@ class IoShell implements Shell {
       return ProcResult(127, '', e.message);
     }
     supervisor?.register(process.pid);
-    final out = process.stdout
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .join();
-    final err = process.stderr
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .join();
+    Timer? settleTimer;
+    var settled = false;
+    final out = _collect(
+      process.stdout,
+      onLine: settle == null
+          ? null
+          : (line) {
+              if (settleTimer != null || !line.contains(settle.line)) return;
+              settleTimer = Timer(settle.grace, () {
+                settled = true;
+                unawaited(control.killGroup(process.pid));
+              });
+            },
+    );
+    final err = _collect(process.stderr);
     var timedOut = false;
-    final timer = Timer(limit, () {
-      timedOut = true;
-      unawaited(control.killGroup(process.pid));
-    });
+    final timer = limit == null
+        ? null
+        : Timer(limit, () {
+            timedOut = true;
+            unawaited(control.killGroup(process.pid));
+          });
     try {
       final code = await process.exitCode;
       // A killed group closes its pipes; a straggler that kept them must not
       // hold the run up.
       const patience = Duration(seconds: 5);
-      final stdout = await out.timeout(patience, onTimeout: () => '');
-      final stderr = await err.timeout(patience, onTimeout: () => '');
+      await out.done.timeout(patience, onTimeout: () {});
+      await err.done.timeout(patience, onTimeout: () {});
+      final stdout = '${out.text}';
+      final stderr = '${err.text}';
       return timedOut
           ? ProcResult(
               ProcResult.timedOutCode,
               stdout,
-              '\n$executable timed out after ${limit.inSeconds}s and was killed',
+              '\n$executable timed out after ${limit!.inSeconds}s and was killed',
             )
-          : ProcResult(code, stdout, stderr);
+          : ProcResult(settled ? ProcResult.settledCode : code, stdout, stderr);
     } finally {
-      timer.cancel();
+      timer?.cancel();
+      settleTimer?.cancel();
       supervisor?.unregister(process.pid);
     }
+  }
+
+  /// [bytes] decoded, with each complete line also handed to [onLine] as it
+  /// arrives. The text read so far survives a stream that never closes.
+  static ({Future<void> done, StringBuffer text}) _collect(
+    Stream<List<int>> bytes, {
+    void Function(String line)? onLine,
+  }) {
+    final text = StringBuffer();
+    var partial = '';
+    final done = bytes
+        .transform(const Utf8Decoder(allowMalformed: true))
+        .forEach((chunk) {
+          text.write(chunk);
+          if (onLine == null) return;
+          final lines = '$partial$chunk'.split('\n');
+          partial = lines.removeLast();
+          lines.forEach(onLine);
+        });
+    return (done: done, text: text);
   }
 }

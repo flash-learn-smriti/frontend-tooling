@@ -44,6 +44,7 @@ class TestRun {
     final suites = <int, String>{};
     final byId = <int, TestOutcome>{};
     final loading = <int, TestOutcome>{};
+    bool? doneSuccess;
     for (final line in const LineSplitter().convert(r.stdout)) {
       if (!line.startsWith('{')) continue;
       final Object? decoded;
@@ -54,6 +55,8 @@ class TestRun {
       }
       if (decoded is! Map<String, Object?>) continue;
       switch (decoded['type']) {
+        case 'done':
+          doneSuccess = decoded['success'] == true;
         case 'suite':
           final suite = decoded['suite']! as Map<String, Object?>;
           suites[suite['id']! as int] = '${suite['path']}';
@@ -97,7 +100,8 @@ class TestRun {
         'pub could not resolve the package: ${tail(r.output, 5)}',
     ];
     return TestRun(
-      r.exitCode,
+      // Killed after its done event: the verdict is the reporter's.
+      r.settled && doneSuccess != null ? (doneSuccess ? 0 : 1) : r.exitCode,
       byId.values.toList(),
       loadErrors,
       tail(r.output, 80),
@@ -292,6 +296,11 @@ bool usesFlutter(Workspace ws, String dir) {
   return false;
 }
 
+/// ponytail: test_core 0.6.20 with coverage on can leave one suite's isolate
+/// open after the run, so the process never exits; it waits on
+/// flutter_test's `test_api` pin to take a fixed test_core.
+const _reporterDone = Settle('"type":"done"');
+
 Future<TestRun> _packageTest(
   Workspace ws,
   String packageDir,
@@ -316,6 +325,7 @@ Future<TestRun> _packageTest(
     ],
     cwd: packageDir,
     env: gateTestEnv,
+    settle: coverage && !flutter ? _reporterDone : null,
   );
   return TestRun.parse(r);
 }

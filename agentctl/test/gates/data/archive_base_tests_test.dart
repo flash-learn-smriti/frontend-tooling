@@ -24,6 +24,7 @@ class _ObservedShell extends FlutterShell {
     String? cwd,
     Map<String, String> env = const {},
     Duration? timeout,
+    Settle? settle,
   }) {
     if (executable == 'flutter') onTest(cwd!);
     return super.runWithEnv(
@@ -32,6 +33,7 @@ class _ObservedShell extends FlutterShell {
       cwd: cwd,
       env: env,
       timeout: timeout,
+      settle: settle,
     );
   }
 }

@@ -129,6 +129,71 @@ void main() {
         '--coverage',
       ]);
     });
+
+    test('a dart test coverage run settles on the reporter done event: '
+        'test_core can leave a suite isolate open after it', () async {
+      final (ws, shell) = _packageWorkspace(_dartPubspec);
+      await runPackageTests(ws, 'packages/x', coverage: true);
+      final settle = shell.settles.single!;
+      expect(
+        jsonEncode({'success': true, 'type': 'done', 'time': 1}),
+        contains(settle.line),
+      );
+      expect(
+        jsonEncode({'type': 'testDone', 'testID': 3, 'result': 'success'}),
+        isNot(contains(settle.line)),
+      );
+    });
+
+    test('(guard) runs without dart test coverage do not settle', () async {
+      final (dartWs, dartShell) = _packageWorkspace(_dartPubspec);
+      await runPackageTests(dartWs, 'packages/x');
+      final (flutterWs, flutterShell) = _packageWorkspace(_flutterPubspec);
+      await runPackageTests(flutterWs, 'packages/x', coverage: true);
+      expect(
+        [dartShell.settles.single, flutterShell.settles.single],
+        [isNull, isNull],
+      );
+    });
+  });
+
+  group('a settled run', () {
+    final passing = {
+      'type': 'testStart',
+      'test': {'id': 1, 'name': 'a', 'suiteID': 0},
+    };
+    final passed = {'type': 'testDone', 'testID': 1, 'result': 'success'};
+
+    test('passes when its done event reports success', () {
+      final run = TestRun.parse(
+        ProcResult(
+          ProcResult.settledCode,
+          _events([
+            passing,
+            passed,
+            {'type': 'done', 'success': true},
+          ]),
+          '',
+        ),
+      );
+      expect((run.exitCode, run.allPassed), (0, true));
+    });
+
+    test('fails when its done event reports failure', () {
+      final run = TestRun.parse(
+        ProcResult(
+          ProcResult.settledCode,
+          _events([
+            passing,
+            passed,
+            {'type': 'done', 'success': false},
+          ]),
+          '',
+        ),
+      );
+      expect(run.allPassed, isFalse);
+      expect(run.exitCode, isNot(0));
+    });
   });
 
   test('parses outcomes, hides passing load tests, keeps errors', () {

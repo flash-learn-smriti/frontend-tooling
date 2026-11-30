@@ -70,6 +70,40 @@ void main() {
     });
   });
 
+  group('IoShell settle', () {
+    test('kills a process lingering past its settle line and answers 125 with '
+        'its output', () async {
+      final watch = Stopwatch()..start();
+      final r = await const IoShell().runWithEnv('bash', [
+        '-c',
+        'echo before; echo "the end"; sleep 31339 & wait',
+      ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
+      expect(r.exitCode, ProcResult.settledCode);
+      expect(r.settled, isTrue);
+      expect(r.stdout, allOf(contains('before'), contains('the end')));
+      expect(watch.elapsed, lessThan(const Duration(seconds: 10)));
+      expect(await _gone('sleep 31339'), isTrue);
+    });
+
+    test('returns the real result when the process exits after its settle '
+        'line', () async {
+      final r = await const IoShell().runWithEnv('bash', [
+        '-c',
+        'echo "the end"; exit 3',
+      ], settle: const Settle('the end'));
+      expect((r.exitCode, r.stdout.trim()), (3, 'the end'));
+    });
+
+    test('finds a settle line split across output chunks', () async {
+      final r = await const IoShell().runWithEnv('bash', [
+        '-c',
+        'printf "the e"; sleep 0.3; echo "nd"; sleep 31340 & wait',
+      ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
+      expect(r.exitCode, ProcResult.settledCode);
+      expect(await _gone('sleep 31340'), isTrue);
+    });
+  });
+
   group('Supervisor', () {
     test('stop kills every registered group and refuses new work', () async {
       final supervisor = Supervisor(

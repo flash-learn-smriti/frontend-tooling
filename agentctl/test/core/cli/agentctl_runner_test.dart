@@ -20,6 +20,7 @@ class _NoShell implements Shell {
     String? cwd,
     Map<String, String> env = const {},
     Duration? timeout,
+    Settle? settle,
   }) => throw UnimplementedError();
 }
 

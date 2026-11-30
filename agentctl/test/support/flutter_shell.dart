@@ -32,6 +32,7 @@ class FlutterShell extends Fake implements Shell {
     String? cwd,
     Map<String, String> env = const {},
     Duration? timeout,
+    Settle? settle,
   }) async {
     if (executable != 'flutter') {
       return const IoShell().runWithEnv(executable, args, cwd: cwd, env: env);
