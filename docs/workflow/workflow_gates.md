@@ -29,7 +29,7 @@ Verdict keys:
 - `unclassified` lists a failure no pattern knows. It is accepted and reported.
 - `golden_setup` lists a golden whose package does not declare the `golden` tag.
 
-An integration file runs alone on a virtual display ([[workflow_enforcement#Device tests]]); a failed `expect` there counts as a failing case like any other. When the display can't start, the verdict carries `display_unavailable` (the reason) and the run halts with no fixer: a human fixes the machine (`mise run doctor`) and re-runs.
+An integration file runs alone on a virtual display, each top-level case in a process of its own ([[workflow_enforcement#Device tests]]); a failed `expect` there counts as a failing case like any other. When the display can't start, the verdict carries `display_unavailable` (the reason) and the run halts with no fixer: a human fixes the machine (`mise run doctor`) and re-runs.
 
 `red --fix` (a test corrected after a ruling) and `tdd: characterize` judge neither reason nor passing cases. A `characterize` step needs every case to pass and no `lib/` file to change; a failing case there is a found bug and halts. A `tdd: none` step has no red phase.
 

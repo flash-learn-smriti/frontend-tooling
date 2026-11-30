@@ -1,14 +1,53 @@
+import '../../core/dart_source.dart';
 import '../../workspace/domain/shell.dart';
 import '../../workspace/domain/test_paths.dart';
 import '../../workspace/domain/virtual_display.dart';
 import '../../workspace/domain/workspace.dart';
 import 'flutter_tests.dart';
 
-/// Runs the integration file [file] of [packageDir] alone on a virtual display.
+/// Runs the integration file [file] of [packageDir] on a virtual display,
+/// each top-level case in a process of its own: cases in one process share
+/// the app's statics, timers and plugin state, so one case's leftovers
+/// would decide the next one's outcome.
 Future<TestRun> runDeviceTest(
   Workspace ws,
   String packageDir,
   String file,
+) async {
+  final List<String>? names = _caseNames(ws, '$packageDir/$file');
+  if (names == null) return _deviceRun(ws, packageDir, [file]);
+  return combineRuns([
+    for (final String name in names)
+      await _deviceRun(ws, packageDir, [
+        '--name',
+        '^${RegExp.escape(name)}\$',
+        file,
+      ]),
+  ]);
+}
+
+/// The names of the top-level cases in the file at [path], or null when it
+/// runs whole: fewer than two cases, or names a `--name` can't pin exactly
+/// (a `group`, an interpolated name, an unreadable file).
+List<String>? _caseNames(Workspace ws, String path) {
+  if (!ws.exists(path)) return null;
+  final List<String> declarations = testDeclarations(ws.read(path));
+  final names = <String>{
+    for (final String d in declarations)
+      if (d.startsWith('testWidgets: ')) d.substring('testWidgets: '.length),
+  };
+  if (names.length < 2 ||
+      names.length != declarations.length ||
+      names.any((String n) => n.contains(r'$'))) {
+    return null;
+  }
+  return names.toList();
+}
+
+Future<TestRun> _deviceRun(
+  Workspace ws,
+  String packageDir,
+  List<String> selection,
 ) async {
   final ProcResult r = await _onDisplay(ws, 'flutter', [
     'test',
@@ -17,7 +56,7 @@ Future<TestRun> runDeviceTest(
     'linux',
     '--reporter',
     'json',
-    file,
+    ...selection,
   ], cwd: packageDir);
   return TestRun.parse(r);
 }

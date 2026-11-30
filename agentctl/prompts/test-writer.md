@@ -72,7 +72,7 @@ under `already_passing` (unless the step names it in `passes_at_red`); one that 
 timer) under `wrong_reason`, with the fix for it. An error it can't classify is accepted and shown
 under `unclassified`.
 
-Helpers under `integration_test/` and `test/harness/` are test code you write; later steps may extend them. Every `testWidgets` in an `integration_test/` file passes `timeout: const Timeout(Duration(minutes: 5))` — a device run ignores `--timeout`.
+Helpers under `integration_test/` and `test/harness/` are test code you write; later steps may extend them. Every `testWidgets` in an `integration_test/` file passes `timeout: const Timeout(Duration(minutes: 5))` — a device run ignores `--timeout`. The gates run each top-level case in its own process, but a hand run shares one, so the harness's teardown resets every process-wide singleton the app keeps outside GetIt (`SharedElementRegistry.instance.reset()` among them); an integration file has no `group` and no interpolated case names, or the gate runs it whole.
 
 A case under `already_passing` that passes because an earlier step built the behaviour is
 disputed (`test_dispute`, naming the cases and that step), never rewritten to fail.

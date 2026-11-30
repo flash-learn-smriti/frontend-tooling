@@ -190,6 +190,83 @@ void main() {
     expect(run.failing.single.matches(_failedName), isTrue);
   });
 
+  group('one process per case', () {
+    const twoCases = '''
+void main() {
+  testWidgets(
+    'desktop: a case (A1)',
+    (WidgetTester tester) async {},
+  );
+  testWidgets('mobile: a case (A1)', (WidgetTester tester) async {});
+}
+''';
+
+    List<String> deviceArgs(RecordingShell shell) => [
+      for (final c in shell.calls)
+        if (_isDevice(c.$1, c.$2)) c.$2.join(' '),
+    ];
+
+    test('each top-level case runs alone, by its exact name, on its own '
+        'display, and the runs combine', () async {
+      final s = _setup();
+      s.ws.write('packages/demo/$_deviceFile', twoCases);
+      var call = 0;
+      s.shell.onCall(_isDevice, (_) {
+        call++;
+        return call == 1
+            ? ProcResult(0, _events([(1, 'desktop: a case (A1)', null)]), '')
+            : ProcResult(1, _events([(1, 'mobile: a case (A1)', 'x')]), '');
+      });
+
+      final run = await runDeviceTest(s.ws, 'packages/demo', _deviceFile);
+
+      expect(deviceArgs(s.shell), [
+        r'test --no-pub -d linux --reporter json '
+            r'--name ^desktop: a case \(A1\)$ '
+            '$_deviceFile',
+        r'test --no-pub -d linux --reporter json '
+            r'--name ^mobile: a case \(A1\)$ '
+            '$_deviceFile',
+      ]);
+      expect(s.log, ['start', 'stop', 'start', 'stop']);
+      expect(run.exitCode, 1);
+      expect(run.tests.map((t) => t.name), [
+        'desktop: a case (A1)',
+        'mobile: a case (A1)',
+      ]);
+      expect(run.failing.map((t) => t.name), ['mobile: a case (A1)']);
+    });
+
+    for (final (label, source) in [
+      ('a single case', "void main() { testWidgets('one', (t) async {}); }"),
+      (
+        'a group',
+        "void main() { group('g', () { testWidgets('a', (t) async {}); "
+            "testWidgets('b', (t) async {}); }); }",
+      ),
+      (
+        'an interpolated name',
+        r"void main() { testWidgets('a $x', (t) async {}); "
+            "testWidgets('b', (t) async {}); }",
+      ),
+    ]) {
+      test('a file with $label runs whole, in one process', () async {
+        final s = _setup();
+        s.ws.write('packages/demo/$_deviceFile', source);
+        s.shell.onCall(
+          _isDevice,
+          (_) => ProcResult(0, _events([(1, 'a', null)]), ''),
+        );
+
+        await runDeviceTest(s.ws, 'packages/demo', _deviceFile);
+
+        expect(deviceArgs(s.shell), [
+          'test --no-pub -d linux --reporter json $_deviceFile',
+        ]);
+      });
+    }
+  });
+
   test('a DisplayUnavailable propagates and no flutter command runs '
       '(A6)', () async {
     final s = _setup(failure: DisplayUnavailable('Xvfb missing'));
