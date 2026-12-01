@@ -7,6 +7,7 @@ export 'src/commands/lint_command.dart';
 export 'src/commands/test_command.dart';
 export 'src/coverage/merge_lcov.dart';
 export 'src/lint/bloc_names_rule.dart';
+export 'src/lint/clock_rule.dart';
 export 'src/process/process_runner.dart';
 export 'src/scheduler/budget.dart';
 export 'src/scheduler/job.dart';

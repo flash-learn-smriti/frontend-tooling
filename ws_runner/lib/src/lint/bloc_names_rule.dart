@@ -1,6 +1,4 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
+import 'lib_sources.dart';
 
 final _classHeader = RegExp(
   r'^[ \t]*(abstract\s+)?(?:(?:base|final|sealed|interface)\s+)*class\s+(\w+)([^{;]*)\{',
@@ -8,6 +6,7 @@ final _classHeader = RegExp(
 );
 final _extends = RegExp(r'\bextends\s+(\w+)');
 final _implements = RegExp(r'\bimplements\s+([^{]*)');
+final _generated = RegExp(r'\.(g|freezed|gr|config|mocks)\.dart$');
 const _roots = {'Bloc', 'Cubit', 'BlocBase'};
 
 class _Decl {
@@ -26,7 +25,7 @@ class _Decl {
   final int line;
   final String body;
 
-  String? get parent => _extends.firstMatch(header)?.group(1);
+  late final String? parent = _extends.firstMatch(header)?.group(1);
   bool get ownsInterface =>
       RegExp(r'\bAnalyticsNamed\b')
           .hasMatch(_implements.firstMatch(header)?.group(1) ?? '');
@@ -38,17 +37,24 @@ List<String> blocNameViolations(Map<String, String> sourcesByPath) {
   final decls = <_Decl>[];
   for (final e in sourcesByPath.entries) {
     final src = e.value;
+    // Only an `extends` chain reaches a bloc root, so files without one add nothing.
+    if (!src.contains('extends')) continue;
     final matches = _classHeader.allMatches(src).toList();
+    var line = 1;
+    var counted = 0;
     for (var i = 0; i < matches.length; i++) {
       final m = matches[i];
       final end = i + 1 < matches.length ? matches[i + 1].start : src.length;
+      for (; counted < m.start; counted++) {
+        if (src.codeUnitAt(counted) == 0x0A) line++;
+      }
       decls.add(
         _Decl(
           e.key,
           m.group(2)!,
           m.group(1) != null,
           m.group(3)!,
-          '\n'.allMatches(src.substring(0, m.start)).length + 1,
+          line,
           src.substring(m.end, end),
         ),
       );
@@ -92,22 +98,5 @@ List<String> blocNameViolations(Map<String, String> sourcesByPath) {
 }
 
 /// Reads `packages/*/lib` and `apps/*/lib` under [root], skipping generated files.
-Map<String, String> readBlocSources(String root) {
-  final out = <String, String>{};
-  for (final top in ['packages', 'apps']) {
-    final dir = Directory(p.join(root, top));
-    if (!dir.existsSync()) continue;
-    for (final f in dir.listSync(recursive: true).whereType<File>()) {
-      final rel = p.relative(f.path, from: root);
-      final parts = p.split(rel);
-      if (parts.length < 3 || parts[2] != 'lib' || !rel.endsWith('.dart')) {
-        continue;
-      }
-      if (RegExp(r'\.(g|freezed|gr|config|mocks)\.dart$').hasMatch(rel)) {
-        continue;
-      }
-      out[rel] = f.readAsStringSync();
-    }
-  }
-  return out;
-}
+Map<String, String> readBlocSources(String root) =>
+    readLibSources(root, skip: _generated.hasMatch);

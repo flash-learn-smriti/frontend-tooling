@@ -1,7 +1,35 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 void main() {
+  test('readBlocSources reads packages/*/lib and apps/*/lib, skipping generated files, test/ and tool/', () {
+    final root = Directory.systemTemp.createTempSync('bloc_sources_test');
+    addTearDown(() => root.deleteSync(recursive: true));
+    void write(String rel, String content) => File('${root.path}/$rel')
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+    write('packages/foo/lib/a.dart', 'a');
+    write('packages/foo/lib/src/deep.dart', 'd');
+    write('packages/foo/lib/l10n/app_en.dart', 'l');
+    write('apps/smriti/lib/main.dart', 'm');
+    for (final ext in ['g', 'freezed', 'gr', 'config', 'mocks']) {
+      write('packages/foo/lib/a.$ext.dart', 'x');
+    }
+    write('packages/foo/lib/notes.txt', 'x');
+    write('packages/foo/test/a_test.dart', 'x');
+    write('packages/foo/build/lib/b.dart', 'x');
+    write('tool/ws_runner/lib/x.dart', 'x');
+
+    expect(readBlocSources(root.path), {
+      'packages/foo/lib/a.dart': 'a',
+      'packages/foo/lib/src/deep.dart': 'd',
+      'packages/foo/lib/l10n/app_en.dart': 'l',
+      'apps/smriti/lib/main.dart': 'm',
+    });
+  });
+
   List<String> run(String src) => blocNameViolations({'a.dart': src});
 
   test('reports a concrete Cubit with no analyticsName as path:line and class name (A22)', () {

@@ -1,4 +1,5 @@
 import '../lint/bloc_names_rule.dart';
+import '../lint/clock_rule.dart';
 import '../process/process_runner.dart';
 import '../scheduler/job.dart';
 import '../scheduler/scheduler.dart';
@@ -55,6 +56,19 @@ Future<int> runLint(
               ? ''
               : 'Concrete blocs/cubits need `implements AnalyticsNamed` and '
                     '`analyticsName => \'<ClassName>\'`:\n${v.join('\n')}',
+        );
+      },
+    ),
+    Job(
+      id: 'clock',
+      run: () async {
+        final v = clockViolations(readClockSources(root));
+        return JobResult(
+          ok: v.isEmpty,
+          output: v.isEmpty
+              ? ''
+              : 'Read time from an injected Clock, not '
+                    'DateTime.now()/DateTime.timestamp():\n${v.join('\n')}',
         );
       },
     ),
