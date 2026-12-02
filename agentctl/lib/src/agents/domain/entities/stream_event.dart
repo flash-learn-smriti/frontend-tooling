@@ -19,6 +19,10 @@ sealed class StreamEvent with _$StreamEvent {
     required String messageId,
     required Usage usage,
     required List<({String name, Map<String, Object?> input})> toolUses,
+    @Default('') String model,
+
+    /// The part of `usage.cacheWrite` written to the 1-hour cache.
+    @Default(0) int cacheWrite1h,
   }) = AssistantEvent;
   const factory StreamEvent.rateLimit({
     required String status,
@@ -74,8 +78,15 @@ sealed class StreamEvent with _$StreamEvent {
         if (message is! Map<String, Object?>) return StreamEvent.other(type);
         final usage = message['usage'];
         final content = message['content'];
+        final split = usage is Map<String, Object?>
+            ? usage['cache_creation']
+            : null;
         return StreamEvent.assistant(
           messageId: '${message['id'] ?? ''}',
+          model: '${message['model'] ?? ''}',
+          cacheWrite1h: split is Map<String, Object?>
+              ? (split['ephemeral_1h_input_tokens'] as num?)?.toInt() ?? 0
+              : 0,
           usage: Usage.fromResult(usage is Map<String, Object?> ? usage : null),
           toolUses: [
             if (content is List)

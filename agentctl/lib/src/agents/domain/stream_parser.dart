@@ -3,6 +3,7 @@ import 'dart:convert';
 import '../../chain/domain/ledger.dart';
 import 'entities/agent_entities.dart';
 import 'entities/stream_event.dart';
+import 'pricing.dart';
 
 /// Parses a `--output-format stream-json` transcript. Pure, for tests.
 class StreamParser {
@@ -20,6 +21,8 @@ class StreamParser {
   /// Usage per API call. Every content block of a call arrives as its own
   /// `assistant` event carrying the call's usage, so it is keyed by message id.
   final _calls = <String, Usage>{};
+  final _models = <String, String>{};
+  final _write1h = <String, int>{};
   final tools = <String, int>{};
   List<String> initTools = const [];
   List<String> initAgents = const [];
@@ -60,8 +63,17 @@ class StreamParser {
         onEvent?.call(
           'context compacted (${trigger ?? '?'}, ${preTokens ?? '?'} tokens)',
         );
-      case AssistantEvent(:final messageId, :final usage, :final toolUses):
-        _calls[messageId.isEmpty ? '${_calls.length}' : messageId] = usage;
+      case AssistantEvent(
+        :final messageId,
+        :final usage,
+        :final toolUses,
+        :final model,
+        :final cacheWrite1h,
+      ):
+        final id = messageId.isEmpty ? '${_calls.length}' : messageId;
+        _calls[id] = usage;
+        _models[id] = model;
+        _write1h[id] = cacheWrite1h;
         for (final t in toolUses) {
           tools[t.name] = (tools[t.name] ?? 0) + 1;
         }
@@ -82,6 +94,7 @@ class StreamParser {
         isError: true,
         subtype: killedFor ?? 'crash',
         usage: streamed,
+        costUsd: costUsd(),
         turns: calls,
         rateLimitedUntil: rejectedUntil,
         exitCode: exitCode,
@@ -100,7 +113,7 @@ class StreamParser {
       structured: structured is Map<String, Object?> ? structured : null,
       text: '${r['result'] ?? ''}',
       usage: Usage.fromResult(r['usage'] as Map<String, Object?>?),
-      costUsd: (r['total_cost_usd'] as num?)?.toDouble() ?? 0,
+      costUsd: costUsd(),
       turns: (r['num_turns'] as num?)?.toInt() ?? 0,
       durationMs: (r['duration_ms'] as num?)?.toInt() ?? 0,
       apiErrorStatus: (r['api_error_status'] as num?)?.toInt(),
@@ -115,6 +128,82 @@ class StreamParser {
       peakContext: peakContext,
       tools: {...tools},
     );
+  }
+
+  /// The run's cost at the published list prices (W78): each call's prompt
+  /// side at its model's rates (Haiku's by that call's prompt length), and
+  /// the output the result counts per model. A model with no listed price is
+  /// charged what the CLI reports for it.
+  ///
+  /// ponytail: a stream's per-call `output_tokens` is the count when the call
+  /// began, so a run killed before its result is charged too little output.
+  double costUsd() {
+    final perModel = <String, ({double prompt, int calls, int long})>{};
+    final streamedOut = <String, int>{};
+    for (final MapEntry(key: id, value: u) in _calls.entries) {
+      final model = _models[id] ?? '';
+      final price = priceOf(model);
+      final w1h = _write1h[id] ?? 0;
+      final rates = price?.forPrompt(u.context);
+      final prev = perModel[model] ?? (prompt: 0.0, calls: 0, long: 0);
+      perModel[model] = (
+        prompt:
+            prev.prompt +
+            (rates?.promptCost(
+                  input: u.input,
+                  cacheRead: u.cacheRead,
+                  cacheWrite5m: u.cacheWrite - w1h,
+                  cacheWrite1h: w1h,
+                ) ??
+                0),
+        calls: prev.calls + 1,
+        long: prev.long + (rates != null && !identical(rates, price) ? 1 : 0),
+      );
+      streamedOut[model] = (streamedOut[model] ?? 0) + u.output;
+    }
+    final reported = <String, Map<String, Object?>>{
+      for (final e
+          in ((result?['modelUsage'] as Map<String, Object?>?) ?? const {})
+              .entries)
+        if (e.value case final Map<String, Object?> m) e.key: m,
+    };
+    final r = result;
+    if (perModel.isEmpty && reported.isEmpty) {
+      return (r?['total_cost_usd'] as num?)?.toDouble() ?? 0;
+    }
+    // A result without the per-model split counts output for the main model.
+    final main = perModel.entries
+        .fold<MapEntry<String, ({double prompt, int calls, int long})>?>(
+          null,
+          (a, e) => a == null || e.value.calls > a.value.calls ? e : a,
+        )
+        ?.key;
+    final resultOut =
+        ((r?['usage'] as Map<String, Object?>?)?['output_tokens'] as num?)
+            ?.toInt();
+    var total = 0.0;
+    for (final model in {...perModel.keys, ...reported.keys}) {
+      final price = priceOf(model);
+      final cli = reported[model];
+      if (price == null) {
+        total += (cli?['costUSD'] as num?)?.toDouble() ?? 0;
+        continue;
+      }
+      final p = perModel[model];
+      total += p?.prompt ?? 0;
+      final out = switch (cli) {
+        final c? => (c['outputTokens'] as num?)?.toInt() ?? 0,
+        null when reported.isEmpty && model == main && resultOut != null =>
+          resultOut,
+        null => streamedOut[model] ?? 0,
+      };
+      final longShare = p == null || p.calls == 0 ? 0.0 : p.long / p.calls;
+      final long = price.long ?? price;
+      total +=
+          price.outputCost(out) * (1 - longShare) +
+          long.outputCost(out) * longShare;
+    }
+    return total;
   }
 
   static String? _format(

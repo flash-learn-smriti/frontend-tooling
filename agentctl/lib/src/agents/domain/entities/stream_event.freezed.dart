@@ -132,11 +132,11 @@ return other(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<String> tools,  List<String> agents,  List<String> skills,  List<String> slashCommands)?  init,TResult Function( String messageId,  Usage usage,  List<({Map<String, Object?> input, String name,})> toolUses)?  assistant,TResult Function( String status,  DateTime? resetsAt)?  rateLimit,TResult Function( String? trigger,  int? preTokens)?  compactBoundary,TResult Function( Map<String, Object?> raw)?  result,TResult Function( String type)?  other,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( List<String> tools,  List<String> agents,  List<String> skills,  List<String> slashCommands)?  init,TResult Function( String messageId,  Usage usage,  List<({Map<String, Object?> input, String name,})> toolUses,  String model,  int cacheWrite1h)?  assistant,TResult Function( String status,  DateTime? resetsAt)?  rateLimit,TResult Function( String? trigger,  int? preTokens)?  compactBoundary,TResult Function( Map<String, Object?> raw)?  result,TResult Function( String type)?  other,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case InitEvent() when init != null:
 return init(_that.tools,_that.agents,_that.skills,_that.slashCommands);case AssistantEvent() when assistant != null:
-return assistant(_that.messageId,_that.usage,_that.toolUses);case RateLimitEvent() when rateLimit != null:
+return assistant(_that.messageId,_that.usage,_that.toolUses,_that.model,_that.cacheWrite1h);case RateLimitEvent() when rateLimit != null:
 return rateLimit(_that.status,_that.resetsAt);case CompactBoundaryEvent() when compactBoundary != null:
 return compactBoundary(_that.trigger,_that.preTokens);case ResultEvent() when result != null:
 return result(_that.raw);case OtherEvent() when other != null:
@@ -158,11 +158,11 @@ return other(_that.type);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<String> tools,  List<String> agents,  List<String> skills,  List<String> slashCommands)  init,required TResult Function( String messageId,  Usage usage,  List<({Map<String, Object?> input, String name,})> toolUses)  assistant,required TResult Function( String status,  DateTime? resetsAt)  rateLimit,required TResult Function( String? trigger,  int? preTokens)  compactBoundary,required TResult Function( Map<String, Object?> raw)  result,required TResult Function( String type)  other,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( List<String> tools,  List<String> agents,  List<String> skills,  List<String> slashCommands)  init,required TResult Function( String messageId,  Usage usage,  List<({Map<String, Object?> input, String name,})> toolUses,  String model,  int cacheWrite1h)  assistant,required TResult Function( String status,  DateTime? resetsAt)  rateLimit,required TResult Function( String? trigger,  int? preTokens)  compactBoundary,required TResult Function( Map<String, Object?> raw)  result,required TResult Function( String type)  other,}) {final _that = this;
 switch (_that) {
 case InitEvent():
 return init(_that.tools,_that.agents,_that.skills,_that.slashCommands);case AssistantEvent():
-return assistant(_that.messageId,_that.usage,_that.toolUses);case RateLimitEvent():
+return assistant(_that.messageId,_that.usage,_that.toolUses,_that.model,_that.cacheWrite1h);case RateLimitEvent():
 return rateLimit(_that.status,_that.resetsAt);case CompactBoundaryEvent():
 return compactBoundary(_that.trigger,_that.preTokens);case ResultEvent():
 return result(_that.raw);case OtherEvent():
@@ -180,11 +180,11 @@ return other(_that.type);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<String> tools,  List<String> agents,  List<String> skills,  List<String> slashCommands)?  init,TResult? Function( String messageId,  Usage usage,  List<({Map<String, Object?> input, String name,})> toolUses)?  assistant,TResult? Function( String status,  DateTime? resetsAt)?  rateLimit,TResult? Function( String? trigger,  int? preTokens)?  compactBoundary,TResult? Function( Map<String, Object?> raw)?  result,TResult? Function( String type)?  other,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( List<String> tools,  List<String> agents,  List<String> skills,  List<String> slashCommands)?  init,TResult? Function( String messageId,  Usage usage,  List<({Map<String, Object?> input, String name,})> toolUses,  String model,  int cacheWrite1h)?  assistant,TResult? Function( String status,  DateTime? resetsAt)?  rateLimit,TResult? Function( String? trigger,  int? preTokens)?  compactBoundary,TResult? Function( Map<String, Object?> raw)?  result,TResult? Function( String type)?  other,}) {final _that = this;
 switch (_that) {
 case InitEvent() when init != null:
 return init(_that.tools,_that.agents,_that.skills,_that.slashCommands);case AssistantEvent() when assistant != null:
-return assistant(_that.messageId,_that.usage,_that.toolUses);case RateLimitEvent() when rateLimit != null:
+return assistant(_that.messageId,_that.usage,_that.toolUses,_that.model,_that.cacheWrite1h);case RateLimitEvent() when rateLimit != null:
 return rateLimit(_that.status,_that.resetsAt);case CompactBoundaryEvent() when compactBoundary != null:
 return compactBoundary(_that.trigger,_that.preTokens);case ResultEvent() when result != null:
 return result(_that.raw);case OtherEvent() when other != null:
@@ -298,7 +298,7 @@ as List<String>,
 
 
 class AssistantEvent implements StreamEvent {
-  const AssistantEvent({required this.messageId, required this.usage, required  List<({Map<String, Object?> input, String name,})> toolUses}): _toolUses = toolUses;
+  const AssistantEvent({required this.messageId, required this.usage, required  List<({Map<String, Object?> input, String name,})> toolUses, this.model = '', this.cacheWrite1h = 0}): _toolUses = toolUses;
   
 
  final  String messageId;
@@ -310,6 +310,9 @@ class AssistantEvent implements StreamEvent {
   return EqualUnmodifiableListView(_toolUses);
 }
 
+@JsonKey() final  String model;
+/// The part of `usage.cacheWrite` written to the 1-hour cache.
+@JsonKey() final  int cacheWrite1h;
 
 /// Create a copy of StreamEvent
 /// with the given fields replaced by the non-null parameter values.
@@ -321,18 +324,18 @@ $AssistantEventCopyWith<AssistantEvent> get copyWith => _$AssistantEventCopyWith
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is AssistantEvent&&(identical(other.messageId, messageId) || other.messageId == messageId)&&(identical(other.usage, usage) || other.usage == usage)&&const DeepCollectionEquality().equals(other.toolUses, _toolUses));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AssistantEvent&&(identical(other.messageId, messageId) || other.messageId == messageId)&&(identical(other.usage, usage) || other.usage == usage)&&const DeepCollectionEquality().equals(other.toolUses, _toolUses)&&(identical(other.model, model) || other.model == model)&&(identical(other.cacheWrite1h, cacheWrite1h) || other.cacheWrite1h == cacheWrite1h));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,messageId,usage,const DeepCollectionEquality().hash(_toolUses));
+    return Object.hash(runtimeType,messageId,usage,const DeepCollectionEquality().hash(_toolUses),model,cacheWrite1h);
 }
 
 @override
 String toString() {
-    return 'StreamEvent.assistant(messageId: $messageId, usage: $usage, toolUses: $toolUses)';
+    return 'StreamEvent.assistant(messageId: $messageId, usage: $usage, toolUses: $toolUses, model: $model, cacheWrite1h: $cacheWrite1h)';
 }
 
 
@@ -343,7 +346,7 @@ abstract mixin class $AssistantEventCopyWith<$Res> implements $StreamEventCopyWi
   factory $AssistantEventCopyWith(AssistantEvent value, $Res Function(AssistantEvent) _then) = _$AssistantEventCopyWithImpl;
 @useResult
 $Res call({
- String messageId, Usage usage, List<({Map<String, Object?> input, String name,})> toolUses
+ String messageId, Usage usage, List<({Map<String, Object?> input, String name,})> toolUses, String model, int cacheWrite1h
 });
 
 
@@ -360,12 +363,14 @@ class _$AssistantEventCopyWithImpl<$Res>
 
 /// Create a copy of StreamEvent
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? messageId = null,Object? usage = null,Object? toolUses = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? messageId = null,Object? usage = null,Object? toolUses = null,Object? model = null,Object? cacheWrite1h = null,}) {
   return _then(AssistantEvent(
 messageId: null == messageId ? _self.messageId : messageId // ignore: cast_nullable_to_non_nullable
 as String,usage: null == usage ? _self.usage : usage // ignore: cast_nullable_to_non_nullable
 as Usage,toolUses: null == toolUses ? _self._toolUses : toolUses // ignore: cast_nullable_to_non_nullable
-as List<({Map<String, Object?> input, String name,})>,
+as List<({Map<String, Object?> input, String name,})>,model: null == model ? _self.model : model // ignore: cast_nullable_to_non_nullable
+as String,cacheWrite1h: null == cacheWrite1h ? _self.cacheWrite1h : cacheWrite1h // ignore: cast_nullable_to_non_nullable
+as int,
   ));
 }
 

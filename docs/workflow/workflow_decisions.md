@@ -990,3 +990,23 @@ Every launch above a role's start rung cost about 3.5% of spend, and rung 5 neve
 medium passed 0 of 21 test-writer, 2 of 33 fixer and 0 of 5 lint-fixer launches, most ending in
 disputes no model could settle. The money is in the first rungs, where Haiku costs about a
 twentieth of Sonnet per token.
+
+## W78: Run cost is priced from Anthropic's list prices
+
+*U · accepted · 2026-12-02*
+
+agentctl prices each run itself from the published pay-per-token prices, held in
+`modelPrices` (`tool/agentctl/lib/src/agents/domain/pricing.dart`), not from the CLI's
+`total_cost_usd`. Each API call's prompt is charged at its model's rates: base input, cache
+reads at the model's own rate, 5-minute cache writes at 1.25x input and 1-hour writes at 2x.
+Haiku 5.5's long-prompt prices apply to each call whose prompt passes 100,000 tokens. Output
+comes from the result's per-model count. A model missing from the table is charged what the
+CLI reports for it. A run killed before its result, and an `interrupted` run the ledger
+reconciles, are charged their streamed calls instead of $0.
+
+**Why:** 110 killed or interrupted runs were recorded at $0 although they spent at least $27
+(roughly 3% of spend). Earlier Haiku rows carried ten times the Haiku 5.5 price, because the
+CLI of the day priced them as Haiku 4.5. Replaying the 137 transcripts on disk gives the same
+dollars as the current CLI, so completed runs keep their cost. A stream's per-call output is
+counted when the call starts, so a killed run's output is still undercounted.
+

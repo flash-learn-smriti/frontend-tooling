@@ -77,7 +77,7 @@ extension LedgerRowJson on LedgerRow {
       'launch': r.launch,
       'subtype': r.subtype,
       'usage': r.usage.toJson(),
-      'cost_usd': 0,
+      'cost_usd': r.costUsd,
       'calls': r.calls,
     },
     final AgentRow r => {

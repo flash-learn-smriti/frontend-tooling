@@ -112,6 +112,31 @@ void main() {
     expect(u.ledger.agentRows, hasLength(1));
   });
 
+  test('reconcileLedger charges an interrupted run its transcript at Sonnet '
+      "5.5's list prices, less what the session's earlier rows paid (W78)", () {
+    const stream =
+        '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5",'
+        '"usage":{"input_tokens":100,"output_tokens":40,'
+        '"cache_read_input_tokens":60},"content":[]}}\n'
+        '{"type":"assistant","message":{"id":"m2","model":"claude-sonnet-5-5",'
+        '"usage":{"input_tokens":10,"output_tokens":20},"content":[]}}\n';
+    u.ledger
+      ..record(LedgerRow.fromJson(_launch('s1', id: 'first')))
+      ..record(
+        LedgerRow.fromJson({
+          ..._agent('s1', 'first', const Usage(input: 100)),
+          'cost_usd': 0.0002,
+        }),
+      )
+      ..record(LedgerRow.fromJson(_launch('s1', id: 'second')));
+    transcript('s1', stream);
+
+    guard.reconcileLedger();
+
+    // m1: 100 x \$2 + 60 x \$0.10 + 40 x \$10; m2: 10 x \$2 + 20 x \$10.
+    expect(u.ledger.agentRows.last.costUsd, closeTo(0.000826 - 0.0002, 1e-12));
+  });
+
   test('reconcileLedger leaves a launch with an agent row, or with no '
       'transcript, alone (A12)', () {
     u.ledger

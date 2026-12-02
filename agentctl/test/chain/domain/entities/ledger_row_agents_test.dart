@@ -70,8 +70,8 @@ void main() {
     );
   });
 
-  test('a reconciled agent row uses the reconcile key order and writes '
-      'cost_usd as the int 0 (A6)', () {
+  test('a reconciled agent row uses the reconcile key order and writes its '
+      'cost_usd (A6, W78)', () {
     expect(
       _json(
         const LedgerRow.agent(
@@ -85,6 +85,7 @@ void main() {
           session: 's-3',
           subtype: 'reconciled',
           usage: _usage,
+          costUsd: 0.25,
           calls: 7,
           reconciled: true,
         ),
@@ -92,7 +93,7 @@ void main() {
       '{"kind":"agent","key":"01-02/green","role":"implementer","rung":2,'
       '"attempt":1,"model":"sonnet","effort":"high","session":"s-3",'
       '"launch":"l-3","subtype":"reconciled","usage":$_usageJson,'
-      '"cost_usd":0,"calls":7}',
+      '"cost_usd":0.25,"calls":7}',
     );
   });
 

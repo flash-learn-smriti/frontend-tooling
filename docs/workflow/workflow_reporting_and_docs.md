@@ -23,12 +23,12 @@ Every `claude -p --output-format json` call reports its own token usage and cost
 
 - **per step:** tokens and cost broken down by role and phase, the rung that passed, attempts
 - **per role:** totals across the chain
-- **per chain:** total tokens, list-price cost (notional on the Max plan), and over every run of the chain the active time, the time halted between runs and the time slept on usage limits ([[workflow_decisions#W73: The run record is complete enough to tune from|W73]])
+- **per chain:** total tokens, list-price cost (notional on the Max plan, priced per call from Anthropic's published rates, [[workflow_decisions#W78: Run cost is priced from Anthropic's list prices|W78]]), and over every run of the chain the active time, the time halted between runs and the time slept on usage limits ([[workflow_decisions#W73: The run record is complete enough to tune from|W73]])
 - **per row:** tokens as in / out / cache
 
 ```mermaid
 flowchart LR
-    call["claude -p call<br/>usage + total_cost_usd"] --> ledger[("ledger JSONL")]
+    call["claude -p call<br/>usage, priced at list prices (W78)"] --> ledger[("ledger JSONL")]
     gate["gate run"] --> ledger
     ledger --> tpl["cost-report.md template"]
     tpl --> pr["chain PR body<br/>per step · per role · per chain"]

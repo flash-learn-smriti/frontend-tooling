@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:agentctl/src/agents/domain/stream_parser.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
@@ -36,14 +37,16 @@ class BudgetGuard with RunAccess {
 
   /// Counts what a killed run spent. A launch with no agent record and a
   /// transcript is given one, `interrupted`, with the usage the transcript
-  /// shows. Several launches of one session share a transcript, so each is
+  /// shows and its cost at list prices. Several launches of one session share a transcript, so each is
   /// charged what the session's earlier records did not cover.
   void reconcileLedger() {
     final rows = ledger.rows();
     final launched = {for (final r in rows.whereType<AgentRow>()) r.launch};
     final recorded = <String, Usage>{};
+    final paid = <String, double>{};
     for (final r in rows.whereType<AgentRow>()) {
       recorded[r.session] = (recorded[r.session] ?? const Usage()) + r.usage;
+      paid[r.session] = (paid[r.session] ?? 0) + r.costUsd;
     }
     for (final r in rows.whereType<LaunchRow>()) {
       if (launched.contains(r.launch)) continue;
@@ -75,12 +78,13 @@ class BudgetGuard with RunAccess {
           launch: r.launch,
           subtype: 'interrupted',
           usage: usage,
-          costUsd: 0,
+          costUsd: max(0, parser.costUsd() - (paid[session] ?? 0)),
           calls: parser.calls,
         ),
       );
       launched.add(r.launch);
       recorded[session] = seen + usage;
+      paid[session] = max(paid[session] ?? 0, parser.costUsd());
     }
   }
 
