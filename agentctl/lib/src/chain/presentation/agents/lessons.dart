@@ -52,10 +52,18 @@ class Lessons with RunAccess {
   /// would halt the run as a protected-path change.
   Future<String> appendLessons() async {
     final disputes = records.disputes();
+    final rows = ledger.rows();
+    // A phase is hard when it passed above the first rung it launched on.
+    final started = <String, int>{};
+    for (final r in rows.whereType<LaunchRow>()) {
+      final s = started[r.key];
+      if (s == null || r.rung < s) started[r.key] = r.rung;
+    }
     final hard = [
-      for (final r in ledger.rows().whereType<PassRow>())
-        if (r.rung >= 3)
-          '${r.key} needed rung ${r.rung}: ${r.lastFailure ?? ''}',
+      for (final r in rows.whereType<PassRow>())
+        if (started[r.key] case final s? when r.rung > s)
+          '${r.key} needed rung ${r.rung} (started at $s): '
+              '${r.lastFailure ?? ''}',
     ];
     final findings = [
       for (final stage in ['spec', 'quality'])
@@ -81,7 +89,7 @@ class Lessons with RunAccess {
           'Test disputes and arbiter rulings',
           fenced(jsonEncode(disputes), 'json'),
         ),
-        ('Phases that needed rung 3 or higher', hard.join('\n')),
+        ('Phases that climbed the ladder', hard.join('\n')),
         ('Confirmed review findings', findings.join('\n')),
       ]),
     );

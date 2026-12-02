@@ -170,4 +170,28 @@ void main() {
     expect(loaded.startRung('test-writer'), 2);
     expect(loaded.maxRung('test-writer'), 2);
   });
+
+  test('the committed config.yaml climbs Haiku, Sonnet low to high, then Opus '
+      'medium and high; lint-fixer and implementer start on Haiku, fixer and '
+      'test-writer stop below Opus, and review fixes stop at Sonnet '
+      'medium', () {
+    final repo = ConfigRepository(File('config.yaml').absolute.path);
+    final ladder = repo.ladder().orThrow();
+    expect(_show(ladder.rungs), [
+      '1 haiku medium',
+      '2 sonnet low',
+      '3 sonnet medium',
+      '4 sonnet high',
+      '5 opus medium',
+      '6 opus high',
+    ]);
+    String bounds(String role) =>
+        '${ladder.startRung(role)}-${ladder.maxRung(role)}';
+    expect(bounds('lint-fixer'), '1-4');
+    expect(bounds('implementer'), '1-6');
+    expect(bounds('fixer'), '2-4');
+    expect(bounds('test-writer'), '3-4');
+    final review = ladder.rungs[repo.budgets().orThrow().reviewMaxRung - 1];
+    expect('${review.model} ${review.effort}', 'sonnet medium');
+  });
 }

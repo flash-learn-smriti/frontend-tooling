@@ -92,7 +92,7 @@ Split by audience. The files are `docs/lessons/<role>.md` (planner, test-writer,
 
 ```mermaid
 flowchart LR
-    src["chain outcomes<br/>disputes · arbiter rulings ·<br/>phases at rung ≥ 3 · confirmed findings"] --> haiku["Haiku lesson-scribe<br/>tag · what went wrong · the rule · PR link"]
+    src["chain outcomes<br/>disputes · arbiter rulings ·<br/>phases that climbed · confirmed findings"] --> haiku["Haiku lesson-scribe<br/>tag · what went wrong · the rule · PR link"]
     haiku --> cap{"file at ~24 entries?"}
     cap -- yes --> merge["Haiku merges duplicates first"] --> file
     cap -- no --> file["docs/lessons/role.md"]
@@ -100,7 +100,7 @@ flowchart LR
     file --> brief["brief: newest lessons_max<br/>whose tag the role needs"]
 ```
 
-- **Source:** at wrap-up, the Haiku [[workflow_roles_and_models#lesson-scribe|lesson-scribe]] turns the chain's disputes, arbiter rulings, phases that needed rung ≥ 3, and confirmed review findings into entries: a tag, what went wrong, the rule that prevents it, and a link to the chain PR.
+- **Source:** at wrap-up, the Haiku [[workflow_roles_and_models#lesson-scribe|lesson-scribe]] turns the chain's disputes, arbiter rulings, phases that passed above the rung they started on, and confirmed review findings into entries: a tag, what went wrong, the rule that prevents it, and a link to the chain PR.
 - **Format:** `- **2026-10-04** · [harness] <what> **Rule:** <rule> (<link>)`. Tags: `harness`, `assertions`, `layout`, `scope`, `docs`, `async`, `general`; a line with no tag reads as `general`. Plain text: `agentctl` parses it.
 - **In a brief** ([[workflow_decisions#W67: A harness kit in the test-writer brief; scoped, capped lessons|W67]]): `lessonsFor` takes the newest `budgets.lessons_max` entries whose tag the brief needs, plus `general`. The tags are decided in code (`lessonTags`): a test-writer brief for a `strict` step gets `assertions` and `async`, for a `behaviour` step also `harness`; the implementer, lint-fixer and fixer get `layout`, `scope`, `docs`; the reviewers, skeptic and arbiter get `assertions`, `scope`, `docs`.
 - **Facts are not lessons:** what the Flutter test harness does is written once, in `docs/guides/testing.md` under "Harness pitfalls", which every test-writer brief inlines (`strict` and `behaviour` steps). A lesson recorded a third time becomes a `forbid_global` pattern or a lint.

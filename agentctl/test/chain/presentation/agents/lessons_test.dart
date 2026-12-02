@@ -38,6 +38,17 @@ Map<String, Object?> _entry(
 AgentOutcome _outcome(Map<String, Object?> structured) =>
     AgentOutcome(sessionId: 's', subtype: 'success', structured: structured);
 
+LedgerRow _launch(String key, int rung) => LedgerRow.launch(
+  key: key,
+  role: 'implementer',
+  rung: rung,
+  attempt: 1,
+  model: 'sonnet',
+  effort: 'low',
+  session: 's',
+  launch: 'l',
+);
+
 String _entryLine(int i) => '- **2026-01-01** · [general] w$i. **Rule:** r$i.';
 
 void main() {
@@ -93,9 +104,11 @@ void main() {
     );
   });
 
-  test('appendLessons with no dispute, no pass at rung 3 or higher and no '
+  test('appendLessons with no dispute, no pass above its first rung and no '
       "confirmed finding returns '' and launches no scribe (A12)", () async {
-    u.ledger.record(const LedgerRow.pass(key: '01-01/green', rung: 2));
+    u.ledger
+      ..record(_launch('01-01/green', 3))
+      ..record(const LedgerRow.pass(key: '01-01/green', rung: 3));
 
     expect(await lessons.appendLessons(), '');
     expect(keys, isEmpty);
@@ -158,16 +171,30 @@ void main() {
     );
   });
 
-  test("a pass at rung 3 puts '<key> needed rung 3: <last failure>' in the "
-      "scribe's brief (A12)", () async {
-    u.ledger.record(
-      const LedgerRow.pass(key: '01-01/green', rung: 3, lastFailure: 'boom'),
-    );
+  test("a pass above the phase's first launched rung puts '<key> needed "
+      "rung <n> (started at <m>): <last failure>' in the scribe's brief "
+      '(A12)', () async {
+    u.ledger
+      ..record(_launch('01-01/green', 2))
+      ..record(_launch('01-01/green', 4))
+      ..record(
+        const LedgerRow.pass(key: '01-01/green', rung: 4, lastFailure: 'boom'),
+      );
 
     await lessons.appendLessons();
 
     expect(keys, ['wrapup/lessons']);
-    expect(briefs.single, contains('01-01/green needed rung 3: boom'));
+    expect(
+      briefs.single,
+      contains('01-01/green needed rung 4 (started at 2): boom'),
+    );
+  });
+
+  test('a pass with no launch of its key is not a hard phase (A12)', () async {
+    u.ledger.record(const LedgerRow.pass(key: '01-01/green', rung: 5));
+
+    expect(await lessons.appendLessons(), '');
+    expect(keys, isEmpty);
   });
 
   test('an entry with an unknown tag is written as [general] (A12)', () async {

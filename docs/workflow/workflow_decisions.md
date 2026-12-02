@@ -971,3 +971,22 @@ inconsistently; a plan that names both is reviewable before any agent runs.
 A step's `deps:` takes an `upgrade:` list of bare `name:constraint` entries for an existing pub.dev dependency; its section is kept and it never shares a name with `add:` or `remove:` (D4). `plan-check` compares the constraint semantically, in plan order. The deps phase runs `pub remove`, then one `pub add` with upgrades and adds; a version-solving failure halts as a plan defect naming the pinning pubspecs (D18). A workspace-wide `pub upgrade` stays out of scope. See [[specs/agentctl_constraints/plan|the plan]].
 
 **Why:** a plan that owns dependencies must be able to move a constraint it set; otherwise a newer API needs a hand edit outside the workflow.
+
+## W77: A Haiku rung under the ladder; Opus only where it ever passed
+
+*U · accepted · 2026-12-02*
+
+The ladder gains a Haiku medium rung at the bottom and keeps Sonnet low → high → Opus medium →
+high above it (six rungs). The lint-fixer starts on Haiku. The implementer starts on Haiku as a
+trial for one feature, and goes back to start rung 2 (Sonnet low) unless its pass rate and
+review findings hold up. The fixer starts on Sonnet low and the test-writer on Sonnet medium, as
+before. The fixer, lint-fixer and test-writer stop at Sonnet high (rung 4), so the diagnosis
+runs before their last rung. `review_max_rung` moves to 3 so review fixes still stop at Sonnet
+medium. A hard phase for the lesson-scribe is one that passed above the rung it started on, not
+rung 3 or higher.
+
+**Why:** across 199 ledgers (5,828 runs), each role's first rung passed 80–94% of launches.
+Every launch above a role's start rung cost about 3.5% of spend, and rung 5 never ran. Opus
+medium passed 0 of 21 test-writer, 2 of 33 fixer and 0 of 5 lint-fixer launches, most ending in
+disputes no model could settle. The money is in the first rungs, where Haiku costs about a
+twentieth of Sonnet per token.

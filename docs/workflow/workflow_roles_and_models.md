@@ -84,7 +84,7 @@ Haiku with no tools; returns text only. Writes the PR narrative at wrap-up, and 
 
 ## lesson-scribe
 
-Haiku with no tools; returns text only. Turns the chain's disputes, rulings, high-rung phases and confirmed findings into lessons entries at wrap-up ([[workflow_reporting_and_docs#Lessons log]]). Result: `entries`, each with an `audience` (`planner`, `test-writer`, `implementer` or `reviewer`), a `tag`, `what_went_wrong` and a `rule`.
+Haiku with no tools; returns text only. Turns the chain's disputes, rulings, phases that climbed the ladder and confirmed findings into lessons entries at wrap-up ([[workflow_reporting_and_docs#Lessons log]]). Result: `entries`, each with an `audience` (`planner`, `test-writer`, `implementer` or `reviewer`), a `tag`, `what_went_wrong` and a `rule`.
 
 ## planner
 

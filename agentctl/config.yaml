@@ -33,10 +33,11 @@ budgets:
   # Findings of one reviewer run that one skeptic session rules on; a larger run is split (W69).
   skeptic_batch: 8
   # The last rung a review fix may climb to; a finding still unfixed is deferred to the reviewer (W70).
-  review_max_rung: 2
+  review_max_rung: 3
 
-# The escalation ladder, rung 1 first (W13). model: haiku|sonnet|opus; effort: low|medium|high.
+# The escalation ladder, rung 1 first (W13, W77). model: haiku|sonnet|opus; effort: low|medium|high.
 ladder:
+  - {model: haiku, effort: medium}
   - {model: sonnet, effort: low}
   - {model: sonnet, effort: medium}
   - {model: sonnet, effort: high}
@@ -45,7 +46,10 @@ ladder:
 
 # Where a ladder role (test-writer, implementer, lint-fixer, fixer) starts and stops: start_rung, max_rung.
 roles:
-  test-writer: {start_rung: 2}
+  lint-fixer: {start_rung: 1, max_rung: 4}
+  implementer: {start_rung: 1}  # Haiku trial (W77); start_rung 2 is the Sonnet-low default
+  fixer: {start_rung: 2, max_rung: 4}
+  test-writer: {start_rung: 3, max_rung: 4}
 
 # Regexes no lib/ line of any step may add (reported by `check`). Turn a lesson recorded a third
 # time into one; lessons are for what code cannot check. Each: {pattern: '<regex>', why: '<reason>'}.

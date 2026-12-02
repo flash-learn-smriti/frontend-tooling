@@ -52,10 +52,11 @@ void main() {
     expect(budgets.systemPrompt, 'append');
 
     final ladder = repo.ladder().getOrElse((_) => throw StateError('left'));
-    expect(ladder.rungs, hasLength(5));
+    expect(ladder.rungs, hasLength(6));
+    expect(ladder.rungs.first.model, 'haiku');
     expect(ladder.rungs.last.model, 'opus');
     expect(ladder.rungs.last.effort, 'high');
-    expect(ladder.startRung('test-writer'), 2);
+    expect(ladder.startRung('test-writer'), 3);
     expect(ladder.startRung('implementer'), 1);
 
     expect(
