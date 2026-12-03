@@ -10,9 +10,9 @@ abstract interface class GitHubRepositoryInterface {
     String? base,
   });
 
-  /// One query for every PR whose head branch starts with [headPrefix], keyed
-  /// by head branch; an open or merged PR wins over a closed one of the same
-  /// branch.
+  /// Every PR whose head branch starts with [headPrefix] (search, plus the
+  /// open list the search index may lag behind), keyed by head branch; an
+  /// open or merged PR wins over a closed one of the same branch.
   Future<Either<Failure, Map<String, PullRequest>>> findPrs({
     required String headPrefix,
   });

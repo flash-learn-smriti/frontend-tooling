@@ -86,7 +86,7 @@ void main() {
       'headRefName': head,
     });
 
-    test('is one gh query for every PR whose head starts with the prefix', () async {
+    test('asks gh search for every PR whose head starts with the prefix', () async {
       shell.on(
         (e, a) => a.contains('list'),
         ProcResult(
@@ -99,8 +99,7 @@ void main() {
 
       final prs = await gh.findPrs(headPrefix: 'feat-t');
 
-      expect(shell.calls, hasLength(1));
-      final args = shell.calls.single.$2;
+      final args = shell.calls.firstWhere((c) => c.$2.contains('--search')).$2;
       expect(args, containsAll(['pr', 'list', '--state', 'all']));
       expect(args, containsAllInOrder(['--search', 'head:feat-t']));
       expect(args[args.indexOf('--json') + 1], contains('headRefName'));
@@ -126,6 +125,30 @@ void main() {
 
       expect(prs.keys, ['feat-t--01']);
       expect(prs['feat-t--01']!.number, 6);
+    });
+
+    test('finds an open PR the search index has not picked up yet', () async {
+      shell
+        ..on(
+          (e, a) => a.contains('--search'),
+          ProcResult(0, '[${named('feat-t--01', 2, 'OPEN')}]', ''),
+        )
+        ..on(
+          (e, a) => a.contains('list'),
+          ProcResult(
+            0,
+            '[${named('feat-t--01', 2, 'OPEN')}, ${named('feat-t--02', 3, 'OPEN')}, '
+                '${named('other', 4, 'OPEN')}]',
+            '',
+          ),
+        );
+
+      final prs = await gh.findPrs(headPrefix: 'feat-t');
+
+      final listing = shell.calls.firstWhere((c) => !c.$2.contains('--search'));
+      expect(listing.$2, containsAllInOrder(['--state', 'open']));
+      expect(prs.keys, unorderedEquals(['feat-t--01', 'feat-t--02']));
+      expect(prs['feat-t--02']!.number, 3);
     });
 
     test('without any PR is an empty map', () async {

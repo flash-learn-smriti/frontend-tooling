@@ -144,7 +144,10 @@ class GitHubRepository with IssueForwards {
   Future<Either<Failure, Map<String, PullRequest>>> findPrs({
     required String headPrefix,
   }) => _guard(() async {
-    final out = await _gh([
+    const fields =
+        'number,url,state,isDraft,baseRefName,headRefName,headRefOid,body,'
+        'closingIssuesReferences';
+    final searched = await _gh([
       'pr',
       'list',
       '--search',
@@ -154,11 +157,24 @@ class GitHubRepository with IssueForwards {
       '--limit',
       '200',
       '--json',
-      'number,url,state,isDraft,baseRefName,headRefName,headRefOid,body,'
-          'closingIssuesReferences',
+      fields,
+    ]);
+    // The search index can lag a new PR by an hour; the open list never does.
+    final open = await _gh([
+      'pr',
+      'list',
+      '--state',
+      'open',
+      '--limit',
+      '200',
+      '--json',
+      fields,
     ]);
     final found = <String, PullRequest>{};
-    for (final j in (jsonDecode(out) as List).cast<Map<String, Object?>>()) {
+    for (final j in [
+      ...(jsonDecode(searched) as List).cast<Map<String, Object?>>(),
+      ...(jsonDecode(open) as List).cast<Map<String, Object?>>(),
+    ]) {
       final pr = _pr(j);
       // The search matches loosely; the prefix is the contract.
       if (!pr.head.startsWith(headPrefix)) continue;
