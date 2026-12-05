@@ -6,10 +6,9 @@ import 'package:test/test.dart';
 
 import '../../support/function_clock.dart';
 
-/// A clock only [sleep] moves, so a test never waits.
 class _Clock {
-  var time = DateTime.utc(2026, 10, 4);
-  final slept = <Duration>[];
+  DateTime time = DateTime.utc(2026, 10, 4);
+  final List<Duration> slept = <Duration>[];
 
   DateTime now() => time;
 
@@ -18,7 +17,8 @@ class _Clock {
     time = time.add(d);
   }
 
-  Duration get total => slept.fold(Duration.zero, (a, b) => a + b);
+  Duration get total =>
+      slept.fold(Duration.zero, (Duration a, Duration b) => a + b);
 }
 
 Future<T> _retry<T>(
@@ -32,7 +32,7 @@ Future<T> _retry<T>(
 }) => retryInfra(
   'gh pr list',
   run,
-  transient: transient ?? (e) => e is GateError,
+  transient: transient ?? (Object e) => e is GateError,
   sleep: clock.sleep,
   now: clock.now,
   budget: budget,
@@ -44,32 +44,43 @@ Future<T> _retry<T>(
 void main() {
   group('retryInfra', () {
     test('succeeds on the third try, after 5 s and 15 s', () async {
-      final clock = _Clock();
-      var calls = 0;
-      final got = await _retry(clock, () async {
-        if (++calls < 3) throw GateError('Connection reset');
+      final _Clock clock = _Clock();
+      int calls = 0;
+      final String got = await _retry(clock, () async {
+        if (++calls < 3) {
+          throw GateError('Connection reset');
+        }
         return 'ok';
       });
       expect(got, 'ok');
       expect(calls, 3);
-      expect(clock.slept, [
+      expect(clock.slept, <Duration>[
         const Duration(seconds: 5),
         const Duration(seconds: 15),
       ]);
     });
 
     test('backs off 5 s, 15 s, 45 s, then 2 min each', () async {
-      final clock = _Clock();
-      var calls = 0;
+      final _Clock clock = _Clock();
+      int calls = 0;
       await _retry(clock, () async {
-        if (++calls < 7) throw GateError('timed out');
+        if (++calls < 7) {
+          throw GateError('timed out');
+        }
       });
-      expect(clock.slept.map((d) => d.inSeconds), [5, 15, 45, 120, 120, 120]);
+      expect(clock.slept.map((Duration d) => d.inSeconds), <int>[
+        5,
+        15,
+        45,
+        120,
+        120,
+        120,
+      ]);
     });
 
     test('gives up after the budget with an InfraFailure', () async {
-      final clock = _Clock();
-      var calls = 0;
+      final _Clock clock = _Clock();
+      int calls = 0;
       await expectLater(
         _retry(clock, () async {
           calls++;
@@ -77,9 +88,17 @@ void main() {
         }),
         throwsA(
           isA<InfraFailure>()
-              .having((e) => e.what, 'what', 'gh pr list')
-              .having((e) => e.lastError, 'lastError', isA<GateError>())
-              .having((e) => e.message, 'message', contains('resolve host')),
+              .having((InfraFailure e) => e.what, 'what', 'gh pr list')
+              .having(
+                (InfraFailure e) => e.lastError,
+                'lastError',
+                isA<GateError>(),
+              )
+              .having(
+                (InfraFailure e) => e.message,
+                'message',
+                contains('resolve host'),
+              ),
         ),
       );
       expect(calls, greaterThan(5));
@@ -87,9 +106,9 @@ void main() {
     });
 
     test('total sleep never exceeds the budget', () async {
-      for (final minutes in [1, 7, 30]) {
-        final clock = _Clock();
-        final budget = Duration(minutes: minutes);
+      for (final int minutes in <int>[1, 7, 30]) {
+        final _Clock clock = _Clock();
+        final Duration budget = Duration(minutes: minutes);
         await expectLater(
           _retry(clock, () async => throw GateError('502'), budget: budget),
           throwsA(isA<InfraFailure>()),
@@ -99,8 +118,8 @@ void main() {
     });
 
     test('a clock that never moves still ends on the sleeps alone', () async {
-      var calls = 0;
-      final slept = <Duration>[];
+      int calls = 0;
+      final List<Duration> slept = <Duration>[];
       await expectLater(
         retryInfra<void>(
           'x',
@@ -109,7 +128,7 @@ void main() {
             throw GateError('timed out');
           },
           transient: (_) => true,
-          sleep: (d) async => slept.add(d),
+          sleep: (Duration d) async => slept.add(d),
           now: () => DateTime.utc(2026),
         ),
         throwsA(isA<InfraFailure>()),
@@ -118,9 +137,9 @@ void main() {
     });
 
     test('a non-transient error is rethrown at once, untouched', () async {
-      final clock = _Clock();
-      var calls = 0;
-      final error = GateError('not logged in');
+      final _Clock clock = _Clock();
+      int calls = 0;
+      final GateError error = GateError('not logged in');
       await expectLater(
         _retry(clock, () async {
           calls++;
@@ -133,8 +152,8 @@ void main() {
     });
 
     test('maxAttempts caps the tries', () async {
-      final clock = _Clock();
-      var calls = 0;
+      final _Clock clock = _Clock();
+      int calls = 0;
       await expectLater(
         _retry(clock, () async {
           calls++;
@@ -143,45 +162,49 @@ void main() {
         throwsA(isA<InfraFailure>()),
       );
       expect(calls, 2);
-      expect(clock.slept, [const Duration(seconds: 5)]);
+      expect(clock.slept, <Duration>[const Duration(seconds: 5)]);
     });
 
     test('logs each retry on one line: what, attempt, next delay', () async {
-      final clock = _Clock();
-      final log = <String>[];
-      var calls = 0;
+      final _Clock clock = _Clock();
+      final List<String> log = <String>[];
+      int calls = 0;
       await _retry(clock, () async {
-        if (++calls < 3) throw GateError('timed out');
+        if (++calls < 3) {
+          throw GateError('timed out');
+        }
       }, log: log);
       expect(log, hasLength(2));
       expect(log.first, allOf(contains('gh pr list'), contains('attempt 1')));
       expect(log.first, contains('5s'));
-      expect(log.every((l) => !l.contains('\n')), isTrue);
+      expect(log.every((String l) => !l.contains('\n')), isTrue);
     });
 
     test(
       'reports what a needed retry cost, and nothing for a clean call',
       () async {
-        final clock = _Clock();
-        final reports = <(int, Duration)>[];
+        final _Clock clock = _Clock();
+        final List<(int, Duration)> reports = <(int, Duration)>[];
         await _retry(
           clock,
           () async => 1,
-          onRetried: (a, d) => reports.add((a, d)),
+          onRetried: (int a, Duration d) => reports.add((a, d)),
         );
         expect(reports, isEmpty);
-        var calls = 0;
+        int calls = 0;
         await _retry(clock, () async {
-          if (++calls < 3) throw GateError('timed out');
-        }, onRetried: (a, d) => reports.add((a, d)));
-        expect(reports, [(3, const Duration(seconds: 20))]);
+          if (++calls < 3) {
+            throw GateError('timed out');
+          }
+        }, onRetried: (int a, Duration d) => reports.add((a, d)));
+        expect(reports, <(int, Duration)>[(3, const Duration(seconds: 20))]);
       },
     );
   });
 
   group('transientText', () {
     test('matches network-shaped failures, whatever the case', () {
-      for (final text in [
+      for (final String text in <String>[
         'Could not resolve host: github.com',
         'read tcp: connection reset by peer',
         'Connection refused',
@@ -206,7 +229,7 @@ void main() {
     });
 
     test('leaves what needs a human alone', () {
-      for (final text in [
+      for (final String text in <String>[
         'You are not logged into any GitHub hosts',
         'Could not resolve to a Repository with the name x',
         'HTTP 404: Not Found',
@@ -224,43 +247,58 @@ void main() {
 
   group('InfraRetry', () {
     test('retries a transient GateError and records what it cost', () async {
-      final clock = _Clock();
-      final records = <Map<String, Object?>>[];
-      final retry = InfraRetry(
+      final _Clock clock = _Clock();
+      final List<Map<String, Object?>> records = <Map<String, Object?>>[];
+      final InfraRetry retry = InfraRetry(
         clock: FunctionClock(clock.now, clock.sleep),
-        record: (row) => records.add(row.toJson()),
+        record: (LedgerRow row) => records.add(row.toJson()),
       );
-      var calls = 0;
-      final got = await retry.run('gh pr view', () async {
-        if (++calls < 3) throw GateError('HTTP 502', transient: true);
+      int calls = 0;
+      final int got = await retry.run('gh pr view', () async {
+        if (++calls < 3) {
+          throw GateError('HTTP 502', transient: true);
+        }
         return 7;
       });
       expect(got, 7);
-      expect(records, [
-        {'kind': 'retry', 'what': 'gh pr view', 'attempts': 3, 'seconds': 20},
+      expect(records, <Map<String, Object>>[
+        <String, Object>{
+          'kind': 'retry',
+          'what': 'gh pr view',
+          'attempts': 3,
+          'seconds': 20,
+        },
       ]);
     });
 
     test('does not retry a GateError that needs a human, even if it reads like one', () async {
-      final clock = _Clock();
-      final retry = InfraRetry(clock: FunctionClock(clock.now, clock.sleep));
-      var calls = 0;
+      final _Clock clock = _Clock();
+      final InfraRetry retry = InfraRetry(
+        clock: FunctionClock(clock.now, clock.sleep),
+      );
+      int calls = 0;
       await expectLater(
         retry.run('gh pr view', () async {
           calls++;
           throw GateError('gh issue view 502 failed: not found');
         }),
         throwsA(
-          isA<GateError>().having((e) => e, 'type', isNot(isA<InfraFailure>())),
+          isA<GateError>().having(
+            (GateError e) => e,
+            'type',
+            isNot(isA<InfraFailure>()),
+          ),
         ),
       );
       expect(calls, 1);
     });
 
     test('never retries an InfraFailure from inside a retry', () async {
-      final clock = _Clock();
-      final retry = InfraRetry(clock: FunctionClock(clock.now, clock.sleep));
-      var calls = 0;
+      final _Clock clock = _Clock();
+      final InfraRetry retry = InfraRetry(
+        clock: FunctionClock(clock.now, clock.sleep),
+      );
+      int calls = 0;
       await expectLater(
         retry.run('outer', () async {
           calls++;
@@ -274,9 +312,11 @@ void main() {
     test(
       'inside InfraRetry.display a failure gets two tries, not 30 min',
       () async {
-        final clock = _Clock();
-        final retry = InfraRetry(clock: FunctionClock(clock.now, clock.sleep));
-        var calls = 0;
+        final _Clock clock = _Clock();
+        final InfraRetry retry = InfraRetry(
+          clock: FunctionClock(clock.now, clock.sleep),
+        );
+        int calls = 0;
         await expectLater(
           InfraRetry.display(
             () => retry.run('gh pr edit', () async {
@@ -292,8 +332,8 @@ void main() {
     );
 
     test('takes its budget from the constructor', () async {
-      final clock = _Clock();
-      final retry = InfraRetry(
+      final _Clock clock = _Clock();
+      final InfraRetry retry = InfraRetry(
         clock: FunctionClock(clock.now, clock.sleep),
         budget: const Duration(minutes: 2),
       );

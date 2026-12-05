@@ -9,8 +9,8 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-const _io = IoFileStore();
-const _clock = SystemClock();
+const IoFileStore _kIo = IoFileStore();
+const SystemClock _kClock = SystemClock();
 
 void main() {
   late Directory dir;
@@ -22,50 +22,51 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  List<String> names() => [
-    for (final e in Directory(p.dirname(path)).listSync()) p.basename(e.path),
+  List<String> names() => <String>[
+    for (final FileSystemEntity e in Directory(p.dirname(path)).listSync())
+      p.basename(e.path),
   ]..sort();
 
   int count(Map<String, Object?> j) => (j['n']! as num).toInt();
 
   group('writeAtomic', () {
     test('writes the text and leaves no temp file', () {
-      writeAtomic(path, '{"n": 1}', files: _io);
+      writeAtomic(path, '{"n": 1}', files: _kIo);
       expect(File(path).readAsStringSync(), '{"n": 1}');
-      expect(names(), ['state.json']);
+      expect(names(), <String>['state.json']);
     });
 
     test('an interrupted write leaves the old content readable', () {
-      writeAtomic(path, '{"n": 1}', files: _io);
+      writeAtomic(path, '{"n": 1}', files: _kIo);
       File('$path.tmp').writeAsStringSync('{"n": ');
-      expect(readJson(path, count, files: _io, clock: _clock), 1);
-      expect(names(), ['state.json', 'state.json.tmp']);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), 1);
+      expect(names(), <String>['state.json', 'state.json.tmp']);
     });
 
     test('replaces what was there', () {
-      writeAtomic(path, '{"n": 1}', files: _io);
-      writeAtomic(path, '{"n": 2}', files: _io);
-      expect(readJson(path, count, files: _io, clock: _clock), 2);
-      expect(names(), ['state.json']);
+      writeAtomic(path, '{"n": 1}', files: _kIo);
+      writeAtomic(path, '{"n": 2}', files: _kIo);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), 2);
+      expect(names(), <String>['state.json']);
     });
   });
 
   group('readJson', () {
     test('a missing file is null and creates nothing', () {
-      expect(readJson(path, count, files: _io, clock: _clock), isNull);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), isNull);
       expect(Directory(p.dirname(path)).existsSync(), isFalse);
     });
 
     test('a truncated file is quarantined and read as absent', () {
-      writeAtomic(path, '{"n": 1}', files: _io);
+      writeAtomic(path, '{"n": 1}', files: _kIo);
       File(path).writeAsStringSync('{"n": ');
-      final log = <String>[];
+      final List<String> log = <String>[];
       expect(
-        readJson(path, count, log: log.add, files: _io, clock: _clock),
+        readJson(path, count, log: log.add, files: _kIo, clock: _kClock),
         isNull,
       );
       expect(File(path).existsSync(), isFalse);
-      final moved = names().single;
+      final String moved = names().single;
       expect(moved, startsWith('state.json.corrupt-'));
       expect(File(p.join(p.dirname(path), moved)).readAsStringSync(), '{"n": ');
       expect(log, hasLength(1));
@@ -73,19 +74,19 @@ void main() {
     });
 
     test('a file of the wrong shape is quarantined too', () {
-      writeAtomic(path, '{"n": "one"}', files: _io);
-      expect(readJson(path, count, files: _io, clock: _clock), isNull);
+      writeAtomic(path, '{"n": "one"}', files: _kIo);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), isNull);
       expect(names().single, startsWith('state.json.corrupt-'));
-      writeAtomic(path, '[1, 2]', files: _io);
-      expect(readJson(path, count, files: _io, clock: _clock), isNull);
+      writeAtomic(path, '[1, 2]', files: _kIo);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), isNull);
       expect(names(), hasLength(2));
     });
 
     test('a file that is not valid UTF-8 is quarantined', () {
       File(path)
         ..parent.createSync(recursive: true)
-        ..writeAsBytesSync([0xff, 0xfe, 0xc3, 0x28]);
-      expect(readJson(path, count, files: _io, clock: _clock), isNull);
+        ..writeAsBytesSync(<int>[0xff, 0xfe, 0xc3, 0x28]);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), isNull);
       expect(File(path).existsSync(), isFalse);
       expect(names().single, startsWith('state.json.corrupt-'));
     });
@@ -94,9 +95,9 @@ void main() {
       File(path)
         ..parent.createSync(recursive: true)
         ..writeAsStringSync('nope');
-      expect(readJson(path, count, files: _io, clock: _clock), isNull);
-      writeAtomic(path, '{"n": 3}', files: _io);
-      expect(readJson(path, count, files: _io, clock: _clock), 3);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), isNull);
+      writeAtomic(path, '{"n": 3}', files: _kIo);
+      expect(readJson(path, count, files: _kIo, clock: _kClock), 3);
     });
   });
 
@@ -116,28 +117,32 @@ void main() {
     test('load quarantines a record of the wrong shape', () {
       File(path)
         ..parent.createSync(recursive: true)
-        ..writeAsStringSync(jsonEncode({'chain': '01'}));
-      expect(InProgress.load(path, files: _io, clock: _clock), isNull);
+        ..writeAsStringSync(jsonEncode(<String, String>{'chain': '01'}));
+      expect(InProgress.load(path, files: _kIo, clock: _kClock), isNull);
       expect(names().single, startsWith('state.json.corrupt-'));
     });
 
     test('keeps when it was saved, and reads an old record without it', () {
-      final at = DateTime.utc(2026, 10, 4, 12);
-      record(savedAt: at).save(path, files: _io);
-      expect(InProgress.load(path, files: _io, clock: _clock)!.savedAt, at);
-      final old = (jsonDecode(File(path).readAsStringSync()) as Map)
-        ..remove('savedAt');
+      final DateTime at = DateTime.utc(2026, 10, 4, 12);
+      record(savedAt: at).save(path, files: _kIo);
+      expect(InProgress.load(path, files: _kIo, clock: _kClock)!.savedAt, at);
+      final Map<dynamic, dynamic> old =
+          (jsonDecode(File(path).readAsStringSync()) as Map<dynamic, dynamic>)
+            ..remove('savedAt');
       File(path).writeAsStringSync(jsonEncode(old));
-      expect(InProgress.load(path, files: _io, clock: _clock)!.savedAt, isNull);
+      expect(
+        InProgress.load(path, files: _kIo, clock: _kClock)!.savedAt,
+        isNull,
+      );
     });
 
     test('refresh and clear go through the injected store', () {
-      final files = MemoryFileStore();
+      final MemoryFileStore files = MemoryFileStore();
       record(savedAt: DateTime.utc(2026)).save('/s/p.json', files: files);
-      final at = DateTime.utc(2026, 10, 5);
-      InProgress.refresh('/s/p.json', at, files: files, clock: _clock);
+      final DateTime at = DateTime.utc(2026, 10, 5);
+      InProgress.refresh('/s/p.json', at, files: files, clock: _kClock);
       expect(
-        InProgress.load('/s/p.json', files: files, clock: _clock)!.savedAt,
+        InProgress.load('/s/p.json', files: files, clock: _kClock)!.savedAt,
         at,
       );
       InProgress.clear('/s/p.json', files: files);
@@ -146,17 +151,17 @@ void main() {
     });
 
     test('refresh moves savedAt and nothing else', () {
-      record(savedAt: DateTime.utc(2026, 10, 4, 12)).save(path, files: _io);
-      final later = DateTime.utc(2026, 10, 4, 12, 7);
-      InProgress.refresh(path, later, files: _io, clock: _clock);
-      final r = InProgress.load(path, files: _io, clock: _clock)!;
+      record(savedAt: DateTime.utc(2026, 10, 4, 12)).save(path, files: _kIo);
+      final DateTime later = DateTime.utc(2026, 10, 4, 12, 7);
+      InProgress.refresh(path, later, files: _kIo, clock: _kClock);
+      final InProgress r = InProgress.load(path, files: _kIo, clock: _kClock)!;
       expect(r.savedAt, later);
       expect(r.session, 's');
       expect(r.attempt, 3);
     });
 
     test('refresh of a missing record writes nothing', () {
-      InProgress.refresh(path, DateTime.utc(2026), files: _io, clock: _clock);
+      InProgress.refresh(path, DateTime.utc(2026), files: _kIo, clock: _kClock);
       expect(File(path).existsSync(), isFalse);
     });
   });

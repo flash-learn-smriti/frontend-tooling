@@ -4,8 +4,6 @@ import 'dart:io';
 import 'package:agentctl/src/gates/domain/gen.dart';
 import 'package:path/path.dart' as p;
 
-/// `dart run tool/agentctl/bin/gen.dart <package>`, from the repo root: what
-/// `agentctl gen` does, compiling only the gen command (see `gen.dart`).
 Future<void> main(List<String> args) async {
   if (args.length != 1) {
     stderr.writeln('usage: dart run tool/agentctl/bin/gen.dart <package>');
@@ -13,9 +11,12 @@ Future<void> main(List<String> args) async {
     return;
   }
   try {
-    final r = await generateOnDisk(Directory.current.path, args.single);
+    final GenOutcome r = await generateOnDisk(
+      Directory.current.path,
+      args.single,
+    );
     stdout.writeln(
-      jsonEncode({
+      jsonEncode(<String, Object>{
         'gate': 'gen',
         'ok': r.ok,
         'summary': r.summary,
@@ -25,20 +26,23 @@ Future<void> main(List<String> args) async {
     exitCode = r.ok ? 0 : 1;
   } on GenUsageError catch (e) {
     stdout.writeln(
-      jsonEncode({'gate': 'gen', 'ok': false, 'error': e.message}),
+      jsonEncode(<String, Object>{
+        'gate': 'gen',
+        'ok': false,
+        'error': e.message,
+      }),
     );
     exitCode = 2;
   }
 }
 
-/// [generatePackage] on the real disk under [root].
 Future<GenOutcome> generateOnDisk(String root, String package) =>
     generatePackage(
       package,
-      exists: (path) => File(p.join(root, path)).existsSync(),
-      read: (path) => File(p.join(root, path)).readAsStringSync(),
-      run: (exe, args, cwd) async {
-        final r = await Process.run(
+      exists: (String path) => File(p.join(root, path)).existsSync(),
+      read: (String path) => File(p.join(root, path)).readAsStringSync(),
+      run: (String exe, List<String> args, String cwd) async {
+        final ProcessResult r = await Process.run(
           exe,
           args,
           workingDirectory: p.join(root, cwd),

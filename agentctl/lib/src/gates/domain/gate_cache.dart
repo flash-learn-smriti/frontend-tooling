@@ -2,20 +2,16 @@ import 'dart:convert';
 
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
-import '../../workspace/domain/entities/git_entities.dart';
-import '../../workspace/domain/repositories/git_repository_interface.dart';
-import '../../workspace/domain/state_file.dart';
-import '../../workspace/domain/workspace.dart';
-
-/// Inputs every package's tests may read besides its own and its workspace
-/// dependencies': the lockfile and lint config, the app fonts golden tests
-/// load, and agentctl's own config.
-const _sharedInputs = [
+const List<String> _sharedInputs = <String>[
   'pubspec.yaml',
   'pubspec.lock',
   'analysis_options.yaml',
@@ -23,24 +19,28 @@ const _sharedInputs = [
   'tool/agentctl/config.yaml',
 ];
 
-/// The workspace packages [packageDir] depends on, transitively, through
-/// `dependencies` and `dev_dependencies`; sorted, without [packageDir].
 List<String> dependencyClosure(Workspace ws, String packageDir) {
-  final dirByName = <String, String>{};
-  for (final dir in ws.members()) {
-    final name = _pubspec(ws, dir)?['name'];
-    if (name is String) dirByName[name] = dir;
+  final Map<String, String> dirByName = <String, String>{};
+  for (final String dir in ws.members()) {
+    final Object? name = _pubspec(ws, dir)?['name'];
+    if (name is String) {
+      dirByName[name] = dir;
+    }
   }
-  final seen = <String>{};
-  final pending = [packageDir];
+  final Set<String> seen = <String>{};
+  final List<String> pending = <String>[packageDir];
   while (pending.isNotEmpty) {
-    final spec = _pubspec(ws, pending.removeLast());
-    if (spec == null) continue;
-    for (final section in ['dependencies', 'dev_dependencies']) {
-      final deps = spec[section];
-      if (deps is! YamlMap) continue;
-      for (final name in deps.keys) {
-        final dir = dirByName['$name'];
+    final YamlMap? spec = _pubspec(ws, pending.removeLast());
+    if (spec == null) {
+      continue;
+    }
+    for (final String section in <String>['dependencies', 'dev_dependencies']) {
+      final Object? deps = spec[section];
+      if (deps is! YamlMap) {
+        continue;
+      }
+      for (final Object? name in deps.keys) {
+        final String? dir = dirByName['$name'];
         if (dir != null && dir != packageDir && seen.add(dir)) {
           pending.add(dir);
         }
@@ -51,43 +51,39 @@ List<String> dependencyClosure(Workspace ws, String packageDir) {
 }
 
 YamlMap? _pubspec(Workspace ws, String dir) {
-  if (!ws.exists('$dir/pubspec.yaml')) return null;
+  if (!ws.exists('$dir/pubspec.yaml')) {
+    return null;
+  }
   try {
-    final yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
+    final Object? yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
     return yaml is YamlMap ? yaml : null;
   } on YamlException {
     return null;
   }
 }
 
-/// SHA-256 over the path and content of every file the tests of
-/// [packageDir] can depend on: the package, the workspace packages it
-/// depends on and the shared inputs. Untracked files count and ignored ones
-/// don't; build output (`coverage/`, `.dart_tool/`) never does. Two trees
-/// with the same hash run the same tests the same way, whatever commits they
-/// sit on. [fileHashes] remembers each file's content hash across calls.
 Future<String> inputHash(
   Workspace ws,
   GitRepositoryInterface git,
   String packageDir, {
   Map<String, String>? fileHashes,
 }) async {
-  final memo = fileHashes ?? {};
-  final listed = await git.listFiles([
+  final Map<String, String> memo = fileHashes ?? <String, String>{};
+  final List<String> listed = await git.listFiles(<String>[
     packageDir,
     ...dependencyClosure(ws, packageDir),
     ..._sharedInputs,
   ]).orThrow();
-  final files = {
-    for (final f in listed)
+  final List<String> files = <String>{
+    for (final String f in listed)
       if (!isGateIgnored(f) &&
           !f.contains('.dart_tool/') &&
           ws.files.exists(ws.abs(f)))
         f,
   }.toList()..sort();
-  final lines = StringBuffer();
-  for (final f in files) {
-    final hash = memo[f] ??= sha256
+  final StringBuffer lines = StringBuffer();
+  for (final String f in files) {
+    final String hash = memo[f] ??= sha256
         .convert(ws.files.readBytes(ws.abs(f)).orThrow())
         .toString();
     lines.write('$f\x00$hash\n');
@@ -95,30 +91,22 @@ Future<String> inputHash(
   return sha256OfText(lines.toString());
 }
 
-/// What the cache knows of one package that passed.
 class CacheEntry {
   const CacheEntry(this.hash, {this.coverage = false, this.lcov});
 
-  /// The [inputHash] the tests passed at.
   final String hash;
 
-  /// Whether the run collected coverage, and [lcov] is its saved report.
   final bool coverage;
 
-  /// The saved `lcov.info`, relative to the cache directory.
   final String? lcov;
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson() => <String, Object?>{
     'hash': hash,
     'coverage': coverage,
     if (lcov != null) 'lcov': lcov,
   };
 }
 
-/// Which packages' tests passed on which inputs, for one chain (`<dir>/<chain>.json`).
-/// Only passes are stored, so a hit is always a real pass of the same inputs.
-/// A file that is missing or damaged is an empty cache: the worst it costs is
-/// a full run.
 class GateCache {
   GateCache(this.dir, this.chain, {required this.files}) {
     if (!RegExp(r'^[A-Za-z0-9_-]+$').hasMatch(chain)) {
@@ -134,40 +122,48 @@ class GateCache {
 
   Map<String, CacheEntry> load() {
     try {
-      final json = jsonDecode(files.read(_file).getOrElse((_) => ''));
-      return {
-        for (final MapEntry(:key, :value) in (json as Map).entries)
-          '$key': CacheEntry(
-            (value as Map)['hash'] as String,
-            coverage: value['coverage'] == true,
-            lcov: value['lcov'] as String?,
+      final Object? json = jsonDecode(files.read(_file).getOrElse((_) => ''));
+      final Map<Object?, Object?> map = json! as Map<Object?, Object?>;
+      return <String, CacheEntry>{
+        for (final MapEntry<Object?, Object?> entry in map.entries)
+          '${entry.key}': CacheEntry(
+            (entry.value! as Map<Object?, Object?>)['hash']! as String,
+            coverage:
+                (entry.value! as Map<Object?, Object?>)['coverage'] == true,
+            lcov: (entry.value! as Map<Object?, Object?>)['lcov'] as String?,
           ),
       };
     } on Object {
-      return {};
+      return <String, CacheEntry>{};
     }
   }
 
   void save(Map<String, CacheEntry> entries) => writeAtomic(
     _file,
-    jsonEncode({for (final e in entries.entries) e.key: e.value.toJson()}),
+    jsonEncode(<String, Map<String, Object?>>{
+      for (final MapEntry<String, CacheEntry> e in entries.entries)
+        e.key: e.value.toJson(),
+    }),
     files: files,
   );
 
-  /// The saved report of [entry]; null when it has none, or the file is gone
-  /// or not inside the cache.
   String? readLcov(CacheEntry entry) {
-    final rel = entry.lcov;
-    if (rel == null) return null;
-    final path = p.normalize(p.join(dir, rel));
-    if (!p.isWithin(dir, path)) return null;
-    if (!files.exists(path)) return null;
+    final String? rel = entry.lcov;
+    if (rel == null) {
+      return null;
+    }
+    final String path = p.normalize(p.join(dir, rel));
+    if (!p.isWithin(dir, path)) {
+      return null;
+    }
+    if (!files.exists(path)) {
+      return null;
+    }
     return files.read(path).toNullable();
   }
 
-  /// Saves [lcov] for [packageDir]; returns the path to record in its entry.
   String storeLcov(String packageDir, String lcov) {
-    final rel = p.join(chain, '${packageDir.replaceAll('/', '_')}.lcov');
+    final String rel = p.join(chain, '${packageDir.replaceAll('/', '_')}.lcov');
     files.write(p.join(dir, rel), lcov).orThrow();
     return rel;
   }

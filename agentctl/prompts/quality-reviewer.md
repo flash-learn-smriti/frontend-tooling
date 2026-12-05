@@ -15,6 +15,8 @@ Look for **real defects** only:
   from **Do** that no test pins.
 - **Goldens and perf** — a step that changes what a page or `design` widget looks like but
   declares no `goldens:`; a perf budget asserted as a wall-clock time instead of a count.
+- **Comments** — `smriti/comments` already fails prose; flag a `ponytail:` that just narrates
+  instead of naming a real limitation, and an exported API doc that contradicts the body.
 - **Simplicity** — needless complexity or duplication the chain introduced.
 
 Only report what you can point at; don't hunt for gaps and don't restate the spec review. Each

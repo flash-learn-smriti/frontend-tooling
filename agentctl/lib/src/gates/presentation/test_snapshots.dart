@@ -5,26 +5,30 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-/// Test snapshot (declarations + assertion counts) of [dirs] at [rev].
 Future<Map<String, Object?>> snapshotAt(
   GitRepositoryInterface git,
   String rev,
   List<String> dirs,
 ) async {
-  final out = <String, Object?>{};
-  for (final dir in dirs) {
-    final names = await git.out([
+  final Map<String, Object?> out = <String, Object?>{};
+  for (final String dir in dirs) {
+    final String names = await git.out(<String>[
       'ls-tree',
       '-r',
       '--name-only',
       rev,
       '--',
-      for (final sub in testDirs) '$dir/$sub',
+      for (final String sub in testDirs) '$dir/$sub',
     ]).orThrow();
-    for (final path in names.split('\n')) {
-      if (!path.endsWith('.dart') || isGenerated(path)) continue;
-      final src = await git.out(['show', '$rev:$path']).orThrow();
-      out[path] = {
+    for (final String path in names.split('\n')) {
+      if (!path.endsWith('.dart') || isGenerated(path)) {
+        continue;
+      }
+      final String src = await git.out(<String>[
+        'show',
+        '$rev:$path',
+      ]).orThrow();
+      out[path] = <String, Object>{
         'tests': testDeclarations(src),
         'assertions': assertionCount(src),
       };
@@ -34,4 +38,4 @@ Future<Map<String, Object?>> snapshotAt(
 }
 
 Map<String, Object?> snapshotNow(Workspace ws, List<String> dirs) =>
-    testSnapshot(ws, dirs).map((k, v) => MapEntry(k, v));
+    testSnapshot(ws, dirs).map(MapEntry.new);

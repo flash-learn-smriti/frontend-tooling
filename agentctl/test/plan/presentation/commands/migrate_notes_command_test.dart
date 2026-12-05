@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 import '../../../support/command_harness.dart';
 import '../../../support/fake_github.dart';
 
-const _dir = '/w/docs/specs/topic';
+const String _kDir = '/w/docs/specs/topic';
 
 void main() {
   late CommandHarness harness;
@@ -22,17 +22,17 @@ void main() {
   void writeSpec(String requirements) {
     harness.files
       ..write(
-        '$_dir/plan.md',
+        '$_kDir/plan.md',
         '---\ntopic: topic\n---\n# Plan\n\n## Decisions\n\n'
             '| # | Topic | Decision |\n|---|---|---|\n'
             '| D1 | Scope | Only the command. *(planner)* |\n',
       )
-      ..write('$_dir/requirements.md', requirements);
+      ..write('$_kDir/requirements.md', requirements);
   }
 
   test("migrate-notes without a topic exits 2 with 'migrate-notes: missing "
       "<topic>'", () async {
-    expect(await harness.dispatch(MigrateNotesCommand(), []), 2);
+    expect(await harness.dispatch(MigrateNotesCommand(), <String>[]), 2);
     expect(harness.firstErrorLine, 'migrate-notes: missing <topic>');
   });
 
@@ -40,7 +40,7 @@ void main() {
       'GitHub has no merged PR (A8)', () async {
     writeSpec('# Requirements\n\n- **A1** — Given x\n');
 
-    expect(await harness.dispatch(MigrateNotesCommand(), ['topic']), 2);
+    expect(await harness.dispatch(MigrateNotesCommand(), <String>['topic']), 2);
     expect(
       harness.firstErrorLine,
       'feat-topic is not merged into dev; pass --force to migrate anyway',
@@ -51,13 +51,16 @@ void main() {
       'without asking GitHub (A7, A8)', () async {
     writeSpec('# Requirements\n\n- **A1** — Given x\n');
     harness.files.write(
-      '$_dir/notes/a1_old.md',
+      '$_kDir/notes/a1_old.md',
       '---\ntags:\n  - spec-note\ntopic: topic\nkind: behaviour\nid: A1\n'
           '---\n# A1 · Old\n',
     );
 
     expect(
-      await harness.dispatch(MigrateNotesCommand(), ['topic', '--force']),
+      await harness.dispatch(MigrateNotesCommand(), <String>[
+        'topic',
+        '--force',
+      ]),
       2,
     );
     expect(
@@ -69,9 +72,9 @@ void main() {
 
   test('migrate-notes on a folder without plan.md exits 2 with the '
       'not-a-spec error (A9)', () async {
-    harness.files.write('$_dir/requirements.md', '# Req');
+    harness.files.write('$_kDir/requirements.md', '# Req');
 
-    expect(await harness.dispatch(MigrateNotesCommand(), ['topic']), 2);
+    expect(await harness.dispatch(MigrateNotesCommand(), <String>['topic']), 2);
     expect(
       harness.firstErrorLine,
       'docs/specs/topic is not a spec: no plan.md',

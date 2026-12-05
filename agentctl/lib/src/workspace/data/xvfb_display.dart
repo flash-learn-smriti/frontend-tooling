@@ -1,8 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 
-import '../domain/virtual_display.dart';
+import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 
-/// Starts Xvfb on the first free display number.
 class XvfbDisplay implements VirtualDisplay {
   XvfbDisplay({
     required this.launch,
@@ -25,7 +25,9 @@ class XvfbDisplay implements VirtualDisplay {
         '-p',
         dir,
       ]);
-      if (result.exitCode != 0) throw StateError('${result.stderr}');
+      if (result.exitCode != 0) {
+        throw StateError('${result.stderr}');
+      }
     },
   );
 
@@ -76,8 +78,8 @@ class XvfbDisplay implements VirtualDisplay {
       throw _unavailable('$e');
     }
     _process = process;
-    process.stdout.drain<void>();
-    process.stderr.drain<void>();
+    unawaited(process.stdout.drain<void>());
+    unawaited(process.stderr.drain<void>());
     final Stopwatch watch = Stopwatch()..start();
     while (!exists(socket)) {
       if (watch.elapsed >= wait) {
@@ -96,9 +98,11 @@ class XvfbDisplay implements VirtualDisplay {
   @override
   Future<void> stop() async {
     final Process? process = _process;
-    if (process == null) return;
+    if (process == null) {
+      return;
+    }
     _process = null;
-    process.kill(ProcessSignal.sigterm);
+    process.kill();
     bool exited = true;
     await process.exitCode.timeout(
       stopGrace,
@@ -107,7 +111,9 @@ class XvfbDisplay implements VirtualDisplay {
         return 0;
       },
     );
-    if (!exited) process.kill(ProcessSignal.sigkill);
+    if (!exited) {
+      process.kill(ProcessSignal.sigkill);
+    }
   }
 
   DisplayUnavailable _unavailable(String cause) =>

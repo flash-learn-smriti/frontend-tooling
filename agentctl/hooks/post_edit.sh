@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # PostToolUse hook (Edit|Write|MultiEdit) for orchestrator agents: analyze the edited file
-# (inside the gate sandbox) and hand errors and warnings back. It never rewrites the file —
-# that forced a re-read after every edit (W53); polish formats and fixes. Warns when a lib
-# file passes 500 lines. Nothing else runs here.
+# (inside the gate sandbox) and hand errors and warnings back, with its custom-rule
+# violations (`ws lint --file`). It never rewrites the file —
+# that forced a re-read after every edit (W53); polish formats and fixes. File length is
+# smriti/file-length's. Nothing else runs here.
 set -uo pipefail
 path="$(jq -r '.tool_input.file_path // empty' 2>/dev/null)"
 wt="${AGENT_WT:?}"
@@ -27,16 +28,19 @@ diags="$(AGENT_ANALYSIS_CACHE="$cache" "$tooling/run.sh" bash -c '
   dart analyze --format=machine ${3:+"--cache=$3"} "${1#"$2"/}" 2>&1 | grep -E "^(ERROR|WARNING)\|" || true
 ' _ "$rel" "$pkg" "$cache" 2>/dev/null)"
 
+# The custom rules (smriti/*): the same output .claude/hooks/lint_edited_file.sh gives humans.
+# The sandbox kills a detached build when run.sh exits, so ws.sh compiles its AOT exe in line
+# (seconds, once per ws_runner change in this worktree) and every later edit runs the exe.
+custom="$("$tooling/run.sh" env WS_AOT_BUILD=sync tool/ws_runner/ws.sh lint --file "$rel" 2>/dev/null)"
+
 msg=""
 if [[ -n "$diags" ]]; then
   msg="Errors and warnings in $rel (lints are polish's job):"$'\n'
   msg+="$(awk -F'|' '{printf "- %s %s line %s: %s\n", tolower($1), tolower($3), $5, $8}' <<<"$diags" | head -20)"
 fi
-if [[ "$rel" == */lib/* ]]; then
-  lines="$(wc -l < "$path")"
-  if (( lines > 500 )); then
-    msg+=$'\n'"Warning: $rel is $lines lines. Split it into part files (docs/guides/code_style.md)."
-  fi
+if [[ -n "$custom" ]]; then
+  [[ -n "$msg" ]] && msg+=$'\n'
+  msg+="$(head -21 <<<"$custom")"
 fi
 [[ -z "$msg" ]] && exit 0
 say "$msg"

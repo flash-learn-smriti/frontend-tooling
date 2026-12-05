@@ -1,0 +1,259 @@
+import 'package:test/test.dart';
+import 'package:ws_runner/ws_runner.dart';
+
+const String kTest = 'packages/foo/test/a_test.dart';
+const String kIntegration = 'apps/smriti/integration_test/flow_test.dart';
+const String kLib = 'packages/foo/lib/src/a.dart';
+
+ChangedLine _line(int line, [String text = 'x']) =>
+    ChangedLine(line: line, text: text, hunk: 0);
+
+String _editMessage(String path) =>
+    "edits existing test `$path`, which the step doesn't list in tests:, "
+    'files: or goldens:';
+
+String _dontMessage(String path) =>
+    "the step's Don't list forbids changing `$path`";
+
+List<LintViolation> _run(List<FileChange> files, {StepAllowances? step}) =>
+    StepScopeRule().check(
+      ChangeSet(base: 'origin/dev', files: files, step: step),
+    );
+
+List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
+  for (final LintViolation v in _run(files, step: step))
+    '${v.path}:${v.line} ${v.message}',
+];
+
+void main() {
+  group('StepScopeRule identity', () {
+    test('has the rule id and guide', () {
+      final StepScopeRule rule = StepScopeRule();
+      expect(rule.id, 'smriti/step-scope');
+      expect(rule.guide, 'docs/guides/planning.md#Step files');
+    });
+
+    test("covers the Files and Don't lists phrase", () {
+      expect(
+        StepScopeRule().covers,
+        equals(<String>['smriti/step-scope', "Files and Don't lists"]),
+      );
+    });
+
+    test('appears in the default change rules', () {
+      expect(
+        defaultChangeRules().map((ChangeRule r) => r.id),
+        contains('smriti/step-scope'),
+      );
+    });
+  });
+
+  group('StepScopeRule flags', () {
+    test('an existing test edited but not listed, at its first added line', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: kTest,
+            added: <ChangedLine>[_line(9), _line(12)],
+            removed: <ChangedLine>[_line(4)],
+          ),
+        ], step: const StepAllowances()),
+        <String>['$kTest:9 ${_editMessage(kTest)}'],
+      );
+    });
+
+    test(
+      'an edited test with only removed lines, at the first removed line',
+      () {
+        expect(
+          _check(<FileChange>[
+            FileChange(path: kTest, removed: <ChangedLine>[_line(4), _line(6)]),
+          ], step: const StepAllowances()),
+          <String>['$kTest:4 ${_editMessage(kTest)}'],
+        );
+      },
+    );
+
+    test('an edited test with no changed lines, at line 1', () {
+      expect(
+        _check(<FileChange>[
+          const FileChange(path: kTest),
+        ], step: const StepAllowances()),
+        <String>['$kTest:1 ${_editMessage(kTest)}'],
+      );
+    });
+
+    test('an edited integration test that is not listed', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kIntegration, added: <ChangedLine>[_line(3)]),
+        ], step: const StepAllowances()),
+        <String>['$kIntegration:3 ${_editMessage(kIntegration)}'],
+      );
+    });
+
+    test('an edited test the step lists only for another file', () {
+      expect(
+        _check(
+          <FileChange>[
+            FileChange(path: kTest, added: <ChangedLine>[_line(2)]),
+          ],
+          step: const StepAllowances(
+            testFiles: <String>['packages/foo/test/b_test.dart'],
+          ),
+        ),
+        <String>['$kTest:2 ${_editMessage(kTest)}'],
+      );
+    });
+
+    test("a file under a Don't path", () {
+      expect(
+        _check(<FileChange>[
+          const FileChange(path: kLib),
+        ], step: const StepAllowances(dontPaths: <String>[kLib])),
+        <String>['$kLib:1 ${_dontMessage(kLib)}'],
+      );
+    });
+
+    test("a created file under a Don't directory", () {
+      const String path = 'packages/foo/lib/gen/x.dart';
+      expect(
+        _check(
+          <FileChange>[const FileChange(path: path, created: true)],
+          step: const StepAllowances(
+            dontPaths: <String>['packages/foo/lib/gen/'],
+          ),
+        ),
+        <String>['$path:1 ${_dontMessage(path)}'],
+      );
+    });
+
+    test("a deleted file under a Don't path", () {
+      expect(
+        _check(<FileChange>[
+          const FileChange(path: kLib, deleted: true),
+        ], step: const StepAllowances(dontPaths: <String>[kLib])),
+        <String>['$kLib:1 ${_dontMessage(kLib)}'],
+      );
+    });
+
+    test("both violations for a listed-nowhere test under a Don't path", () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kTest, added: <ChangedLine>[_line(5)]),
+        ], step: const StepAllowances(dontPaths: <String>[kTest])),
+        <String>[
+          '$kTest:5 ${_editMessage(kTest)}',
+          '$kTest:1 ${_dontMessage(kTest)}',
+        ],
+      );
+    });
+  });
+
+  group('StepScopeRule passes', () {
+    test('without a step', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kTest, added: <ChangedLine>[_line(1)]),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('an edited test listed under files', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kTest, added: <ChangedLine>[_line(1)]),
+        ], step: const StepAllowances(files: <String>[kTest])),
+        isEmpty,
+      );
+    });
+
+    test('an edited test listed under tests', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kTest, added: <ChangedLine>[_line(1)]),
+        ], step: const StepAllowances(testFiles: <String>[kTest])),
+        isEmpty,
+      );
+    });
+
+    test('an edited test listed under goldens', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kTest, added: <ChangedLine>[_line(1)]),
+        ], step: const StepAllowances(goldens: <String>[kTest])),
+        isEmpty,
+      );
+    });
+
+    test('a created test file', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: kTest,
+            created: true,
+            added: <ChangedLine>[_line(1)],
+          ),
+        ], step: const StepAllowances()),
+        isEmpty,
+      );
+    });
+
+    test('a deleted test file', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: kTest,
+            deleted: true,
+            removed: <ChangedLine>[_line(1)],
+          ),
+        ], step: const StepAllowances()),
+        isEmpty,
+      );
+    });
+
+    test('an edited non-test file under test/', () {
+      expect(
+        _check(<FileChange>[
+          const FileChange(path: 'packages/foo/test/helper.dart'),
+        ], step: const StepAllowances()),
+        isEmpty,
+      );
+    });
+
+    test("an edited lib file that is not under a Don't path", () {
+      expect(
+        _check(
+          <FileChange>[const FileChange(path: kLib)],
+          step: const StepAllowances(
+            dontPaths: <String>['packages/foo/lib/gen/', 'packages/bar/x.dart'],
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test("a file whose name only shares a prefix with a Don't file", () {
+      expect(
+        _check(<FileChange>[
+          const FileChange(path: 'packages/foo/lib/src/a.dart.bak'),
+        ], step: const StepAllowances(dontPaths: <String>[kLib])),
+        isEmpty,
+      );
+    });
+  });
+
+  group('StepScopeRule violation shape', () {
+    test('carries the rule id, guide, path and line', () {
+      final List<LintViolation> v = _run(<FileChange>[
+        FileChange(path: kTest, added: <ChangedLine>[_line(7)]),
+      ], step: const StepAllowances());
+      expect(v, hasLength(1));
+      expect(v.single.rule, 'smriti/step-scope');
+      expect(v.single.guide, 'docs/guides/planning.md#Step files');
+      expect(v.single.path, kTest);
+      expect(v.single.line, 7);
+    });
+  });
+}

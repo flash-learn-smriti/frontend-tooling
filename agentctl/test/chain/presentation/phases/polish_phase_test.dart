@@ -34,11 +34,11 @@ void main() {
     when(() => support.clock).thenReturn(u.clock);
     committer = MockCommitter();
     gateRunner = MockGateRunner();
-    gates = [];
-    subjects = [];
-    trailers = [];
+    gates = <List<String>>[];
+    subjects = <String>[];
+    trailers = <Map<String, String>>[];
     when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-        .thenAnswer((i) async {
+        .thenAnswer((Invocation i) async {
           gates.add(i.positionalArguments.first as List<String>);
           return outcome;
         });
@@ -61,7 +61,7 @@ void main() {
         trailers: any(named: 'trailers'),
         scope: any(named: 'scope'),
       ),
-    ).thenAnswer((i) async {
+    ).thenAnswer((Invocation i) async {
       subjects.add(i.namedArguments[#subject] as String);
       trailers.add(i.namedArguments[#trailers] as Map<String, String>);
       return 'abcdef123456';
@@ -78,15 +78,15 @@ void main() {
     );
   }
 
-  test("a passing 'polish topic 01-01 --then-verify' commits 'style(demo): 01-01 polish' with no rung and no climb (A13)", () async {
-    build(outcome: GateOutcome(0, {}, ''));
+  test("a passing polish gate commits 'style(demo): 01-01 polish' with no rung and no climb (A13)", () async {
+    build(outcome: GateOutcome(0, <String, Object?>{}, ''));
     await phase.run(u.step('01-01'));
 
     verify(() => support.markGatePhase('01-01/polish')).called(1);
-    expect(gates, [
-      ['polish', 'topic', '01-01', '--then-verify'],
+    expect(gates, <List<String>>[
+      <String>['polish', 'topic', '01-01', '--then-verify'],
     ]);
-    expect(subjects, ['style(demo): 01-01 polish']);
+    expect(subjects, <String>['style(demo): 01-01 polish']);
     expect(trailers.single, containsPair('Phase', 'polish'));
     expect(trailers.single.containsKey('Rung'), isFalse);
     verifyNever(
@@ -104,12 +104,14 @@ void main() {
     );
   });
 
-  test('a failing first polish gate climbs the lint-fixer with the --verify gate and the failure as prior, and commits with that rung (A13)', () async {
-    final failed = GateOutcome(1, {'summary': 'lints remain'}, '');
+  test('a failing polish gate climbs the lint-fixer with the failure as prior and commits its rung (A13)', () async {
+    final GateOutcome failed = GateOutcome(1, <String, Object?>{
+      'summary': 'lints remain',
+    }, '');
     build(outcome: failed, rung: 2);
     await phase.run(u.step('01-01'));
 
-    final call = verify(
+    final VerificationResult call = verify(
       () => ladder.climb(
         key: captureAny(named: 'key'),
         role: captureAny(named: 'role'),
@@ -122,17 +124,17 @@ void main() {
         inlined: any(named: 'inlined'),
       ),
     )..called(1);
-    final args = call.captured;
+    final List<dynamic> args = call.captured;
     expect(args[0], '01-01/polish');
     expect((args[1] as Role).name, 'lint-fixer');
-    expect(args[2], ['polish', 'topic', '01-01', '--verify']);
+    expect(args[2], <String>['polish', 'topic', '01-01', '--verify']);
     expect(args[3], 'polish');
     expect(args[4], '01-01');
-    expect(args[5], [failed]);
-    expect(gates, [
-      ['polish', 'topic', '01-01', '--then-verify'],
+    expect(args[5], <GateOutcome>[failed]);
+    expect(gates, <List<String>>[
+      <String>['polish', 'topic', '01-01', '--then-verify'],
     ]);
-    expect(subjects, ['style(demo): 01-01 polish']);
+    expect(subjects, <String>['style(demo): 01-01 polish']);
     expect(trailers.single, containsPair('Rung', '2'));
   });
 }

@@ -16,10 +16,15 @@ import '../../support/fake_board.dart';
 import '../../support/fake_github.dart';
 import '../../support/function_clock.dart';
 
-const _notePath = 'docs/milestones/app_settings.md';
+const String _kNotePath = 'docs/milestones/app_settings.md';
 
-const _config = AgentctlConfig(
-  board: BoardConfig(owner: 'o', number: 1, fields: {}, statuses: {}),
+const AgentctlConfig _kConfig = AgentctlConfig(
+  board: BoardConfig(
+    owner: 'o',
+    number: 1,
+    fields: <String, String>{},
+    statuses: <BoardStatus, String>{},
+  ),
   stepsPerDay: 10,
 );
 
@@ -45,8 +50,7 @@ String _note(String features) =>
     '# App settings\n\n## Goal\n\nA settings page for students.\nSecond line.\n\n'
     '## Features\n';
 
-/// The standard note: A (issue 163), B (new, after A) and C (new).
-final _threeFeatures =
+final String _kThreeFeatures =
     _feature('a', issue: '163', steps: '[10, 30]') +
     _feature('b', steps: '[5, 20]', dependsOn: '[a]') +
     _feature('c', priority: 'P2', steps: '[2, 4]');
@@ -62,18 +66,25 @@ void main() {
   setUp(() async {
     f = await Fixture.create();
     origin = Directory.systemTemp.createTempSync('agentctl_dev_origin_');
-    await f.git(['init', '-q', '--bare', origin.path]);
-    // receive-pack's detached `git maintenance --auto` would race the teardown's delete.
-    await f.git(['-C', origin.path, 'config', 'receive.autogc', 'false']);
-    await f.git(['remote', 'add', 'origin', origin.path]);
+    await f.git(<String>['init', '-q', '--bare', origin.path]);
+    // ponytail: receive-pack's detached `git maintenance --auto` would race the
+    // teardown's delete, so `receive.autogc` is turned off.
+    await f.git(<String>[
+      '-C',
+      origin.path,
+      'config',
+      'receive.autogc',
+      'false',
+    ]);
+    await f.git(<String>['remote', 'add', 'origin', origin.path]);
     f.write(
       'tool/agentctl/templates/commit.md',
       File('templates/commit.md').readAsStringSync(),
     );
-    await f.git(['add', '.']);
-    await f.git(['commit', '-q', '-m', 'tooling']);
-    await f.git(['switch', '-q', '-c', 'dev']);
-    await f.git(['push', '-q', '-u', 'origin', 'dev']);
+    await f.git(<String>['add', '.']);
+    await f.git(<String>['commit', '-q', '-m', 'tooling']);
+    await f.git(<String>['switch', '-q', '-c', 'dev']);
+    await f.git(<String>['push', '-q', '-u', 'origin', 'dev']);
     gh = FakeGitHub();
     board = FakeBoard();
     gh.issues[163] = const Issue(
@@ -95,10 +106,10 @@ void main() {
     'app_settings',
     gh: gh,
     board: noBoard ? null : board,
-    config: _config,
+    config: _kConfig,
     repo: Repo(
       f.ws,
-      environment: const {},
+      environment: const <String, String>{},
       git: GitRepository(
         f.ws,
         InfraRetry(clock: FunctionClock(DateTime.now, (_) async {})),
@@ -106,43 +117,53 @@ void main() {
     ),
   );
 
-  /// The number of the issue titled [title].
   int issueNo(String title) =>
-      gh.issues.values.firstWhere((i) => i.title == title).number;
+      gh.issues.values.firstWhere((Issue i) => i.title == title).number;
 
-  Future<String> head() => f.git(['rev-parse', 'HEAD']);
+  Future<String> head() => f.git(<String>['rev-parse', 'HEAD']);
 
-  test('creates the milestone and two issues, reuses #163, and puts all three in the milestone and on the board (A18)', () async {
-    f.write(_notePath, _note(_threeFeatures));
+  test('creates the milestone and two issues, reuses #163, and puts all three in milestone and board (A18)', () async {
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
 
-    expect(gh.milestones.values.map((m) => m.title), ['App settings']);
-    final created = gh.events.where((e) => e.startsWith('issue ')).toList();
-    expect(created, ['issue Title of b', 'issue Title of c']);
+    expect(gh.milestones.values.map((Milestone m) => m.title), <String>[
+      'App settings',
+    ]);
+    final List<String> created = gh.events
+        .where((String e) => e.startsWith('issue '))
+        .toList();
+    expect(created, <String>['issue Title of b', 'issue Title of c']);
     expect(gh.issues[issueNo('Title of b')]!.body, contains('Brief of b.'));
     expect(gh.issues[issueNo('Title of c')]!.body, contains('Brief of c.'));
-    for (final n in [163, issueNo('Title of b'), issueNo('Title of c')]) {
+    for (final int n in <int>[
+      163,
+      issueNo('Title of b'),
+      issueNo('Title of c'),
+    ]) {
       expect(gh.issues[n]!.milestone, 'App settings', reason: '#$n');
       expect(board.fields.containsKey(n), isTrue, reason: '#$n');
     }
   });
 
   test('new board items are Backlog and #163 keeps its status (A18)', () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
 
     expect(board.statuses[issueNo('Title of b')], BoardStatus.backlog);
     expect(board.statuses[issueNo('Title of c')], BoardStatus.backlog);
     expect(board.statuses[163], BoardStatus.ready);
-    expect(board.events.where((e) => e.startsWith('setStatus 163')), isEmpty);
+    expect(
+      board.events.where((String e) => e.startsWith('setStatus 163')),
+      isEmpty,
+    );
   });
 
   test('a second run with no changes makes no create calls (A19)', () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
     gh.events.clear();
     board.events.clear();
-    final before = await head();
+    final String before = await head();
 
     await publish();
 
@@ -158,7 +179,7 @@ void main() {
   test(
     'reports a milestone issue missing from the note and closes nothing (A20)',
     () async {
-      f.write(_notePath, _note(_threeFeatures));
+      f.write(_kNotePath, _note(_kThreeFeatures));
       await publish();
       gh.issues[300] = const Issue(
         300,
@@ -169,54 +190,57 @@ void main() {
         milestoneNumber: 1,
       );
 
-      final result = await publish();
+      final GateResult result = await publish();
 
       expect(
         result.summary,
         contains('#300 is in the milestone but not in the note'),
       );
-      expect(gh.events.where((e) => e.startsWith('close')), isEmpty);
+      expect(gh.events.where((String e) => e.startsWith('close')), isEmpty);
       expect(gh.issues[300]!.state, 'OPEN');
     },
   );
 
   test("marks B's issue blocked by A's (A21)", () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
 
-    expect(gh.blockedByLinks[issueNo('Title of b')], {163});
+    expect(gh.blockedByLinks[issueNo('Title of b')], <int>{163});
     expect(gh.blockedByLinks[issueNo('Title of c')], isNull);
   });
 
   test('a blocker already recorded is not added again', () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
     gh.events.clear();
 
     await publish();
 
-    expect(gh.events.where((e) => e.startsWith('addBlockedBy')), isEmpty);
+    expect(
+      gh.events.where((String e) => e.startsWith('addBlockedBy')),
+      isEmpty,
+    );
   });
 
   test('a #<n> dependency blocks by that issue', () async {
-    f.write(_notePath, _note(_feature('a', dependsOn: "['#12']")));
+    f.write(_kNotePath, _note(_feature('a', dependsOn: "['#12']")));
     await publish();
 
-    expect(gh.blockedByLinks[issueNo('Title of a')], {12});
+    expect(gh.blockedByLinks[issueNo('Title of a')], <int>{12});
   });
 
   test('fails on a cycle before any commit or GitHub call (A22)', () async {
     f.write(
-      _notePath,
+      _kNotePath,
       _note(_feature('a', dependsOn: '[b]') + _feature('b', dependsOn: '[a]')),
     );
-    final before = await head();
+    final String before = await head();
 
     await expectLater(
       publish(),
       throwsA(
         isA<GateError>().having(
-          (e) => e.message,
+          (GateError e) => e.message,
           'message',
           contains('dependency cycle'),
         ),
@@ -231,30 +255,30 @@ void main() {
   test(
     'fails on a board missing Draft before the first GitHub write (A23)',
     () async {
-      f.write(_notePath, _note(_threeFeatures));
+      f.write(_kNotePath, _note(_kThreeFeatures));
       board.options.remove(BoardStatus.draft);
-      final before = await head();
+      final String before = await head();
 
       await expectLater(publish(), throwsA(isA<GateError>()));
 
       expect(gh.events, isEmpty);
-      expect(board.events, ['ensureReady']);
+      expect(board.events, <String>['ensureReady']);
       expect(await head(), before);
     },
   );
 
   test('sets Priority, Size, Estimate, Start and Target date, and the milestone due date (A42, A43)', () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
 
-    expect(board.fields[163], {
+    expect(board.fields[163], <String, Object>{
       'priority': 'P1',
       'size': 'L',
       'estimate': 3,
       'start': _d(10, 1),
       'target': _d(10, 3),
     });
-    expect(board.fields[issueNo('Title of b')], {
+    expect(board.fields[issueNo('Title of b')], <String, Object>{
       'priority': 'P1',
       'size': 'M',
       'estimate': 2,
@@ -265,36 +289,42 @@ void main() {
     expect(gh.milestones[1]!.dueOn, _d(10, 6));
     expect(
       gh.milestones[1]!.description,
-      'A settings page for students. Second line.\n\n$_notePath',
+      'A settings page for students. Second line.\n\n$_kNotePath',
     );
   });
 
   test('updates a milestone whose due date changed and leaves a matching one alone', () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
     gh.events.clear();
     await publish();
-    expect(gh.events.where((e) => e.startsWith('updateMilestone')), isEmpty);
+    expect(
+      gh.events.where((String e) => e.startsWith('updateMilestone')),
+      isEmpty,
+    );
 
-    f.write(_notePath, _note(_threeFeatures.replaceAll('[2, 4]', '[30, 40]')));
+    f.write(
+      _kNotePath,
+      _note(_kThreeFeatures.replaceAll('[2, 4]', '[30, 40]')),
+    );
     await publish();
 
     expect(
-      gh.events.where((e) => e.startsWith('updateMilestone')),
+      gh.events.where((String e) => e.startsWith('updateMilestone')),
       hasLength(1),
     );
     expect(gh.milestones[1]!.dueOn, _d(10, 9));
   });
 
   test('refuses off dev or with other uncommitted changes before any commit or GitHub call (A50)', () async {
-    f.write(_notePath, _note(_threeFeatures));
-    final before = await head();
+    f.write(_kNotePath, _note(_kThreeFeatures));
+    final String before = await head();
 
     f.write('stray.txt', 'x');
     await expectLater(publish(), throwsA(isA<GateError>()));
     f.delete('stray.txt');
 
-    await f.git(['switch', '-q', '-c', 'feat-x']);
+    await f.git(<String>['switch', '-q', '-c', 'feat-x']);
     await expectLater(publish(), throwsA(isA<GateError>()));
 
     expect(gh.events, isEmpty);
@@ -303,20 +333,23 @@ void main() {
   });
 
   test('commits the note to dev and pushes it', () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish();
 
     expect(await f.lastSubject(), 'docs(milestone): app_settings');
     expect(
-      await f.git(['log', '-1', '--format=%B']),
+      await f.git(<String>['log', '-1', '--format=%B']),
       allOf(contains('Agent-Topic:'), isNot(contains('Agent-Chain'))),
     );
-    expect(await f.git(['diff', '--name-only', 'HEAD~1', 'HEAD']), _notePath);
-    expect(await f.git(['rev-parse', 'origin/dev']), await head());
+    expect(
+      await f.git(<String>['diff', '--name-only', 'HEAD~1', 'HEAD']),
+      _kNotePath,
+    );
+    expect(await f.git(<String>['rev-parse', 'origin/dev']), await head());
   });
 
   test('works without a board', () async {
-    f.write(_notePath, _note(_threeFeatures));
+    f.write(_kNotePath, _note(_kThreeFeatures));
     await publish(noBoard: true);
 
     expect(gh.milestones, hasLength(1));
@@ -324,8 +357,13 @@ void main() {
   });
 
   test('featureIssueBody is the brief and the estimate line', () {
-    final note = MilestoneNote.parse(_notePath, _note(_feature('a')));
-    final body = featureIssueBody(schedule(note, stepsPerDay: 10).single);
+    final MilestoneNote note = MilestoneNote.parse(
+      _kNotePath,
+      _note(_feature('a')),
+    );
+    final String body = featureIssueBody(
+      schedule(note, stepsPerDay: 10).single,
+    );
 
     expect(body, startsWith('Brief of a.'));
     expect(body, contains('<!-- agentctl:estimate steps=25 days=3 -->'));

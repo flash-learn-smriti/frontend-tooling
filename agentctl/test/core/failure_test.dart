@@ -26,7 +26,7 @@ void main() {
 
   test("a timeout failure's message names the command and seconds waited, "
       'and it is transient (A5)', () {
-    const failure = Failure.timeout('git push', Duration(seconds: 90));
+    const Failure failure = Failure.timeout('git push', Duration(seconds: 90));
     expect(failure.message, "'git push' timed out after 90s");
     expect(failure.transient, isTrue);
   });
@@ -39,6 +39,7 @@ void main() {
 
   test('failures with equal fields are equal and differ when one field '
       'differs (A5)', () {
+    // lint-allow: smriti/vacuous-asserts — checks == on two separately built equal values
     expect(
       const Failure.process('git push', 128, 'denied'),
       const Failure.process('git push', 128, 'denied'),

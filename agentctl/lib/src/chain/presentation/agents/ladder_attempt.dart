@@ -14,7 +14,6 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:injectable/injectable.dart';
 
-/// One fresh agent run on a rung and the gate that judges it.
 @LazySingleton(scope: 'run')
 class LadderAttempt with RunAccess {
   LadderAttempt({
@@ -35,8 +34,6 @@ class LadderAttempt with RunAccess {
   final GateRunner gateRunner;
   final BudgetGuard budgetGuard;
 
-  /// One fresh run and its gate. Null when the gate still fails (its result
-  /// is added to [failures]).
   Future<LadderResult?> attempt(
     AgentSpec spec, {
     required String key,
@@ -48,22 +45,27 @@ class LadderAttempt with RunAccess {
     bool arbitrated = false,
     Halt? Function(GateOutcome g)? haltIf,
   }) async {
-    final o = await agents.runAgent(
+    final AgentOutcome o = await agents.runAgent(
       spec,
       key: key,
       rung: rung.number,
       attempt: attempt,
     );
     lastAgent = o;
-    final disputes = o.status == 'test_dispute';
+    final bool disputes = o.status == 'test_dispute';
     if (disputes && arbitrated) {
       return LadderResult(rung: rung.number, dispute: o);
     }
-    // A run stopped at its token limit may still have finished the work.
-    final g = await gateRunner.runGate(gate, key: key);
-    if (g.ok) return passed(key, rung.number, failures);
-    final halt = haltIf?.call(g);
-    if (halt != null) throw halt;
+    // ponytail: A run stopped at its token limit may still have finished the
+    // work, so the gate runs anyway.
+    final GateOutcome g = await gateRunner.runGate(gate, key: key);
+    if (g.ok) {
+      return passed(key, rung.number, failures);
+    }
+    final Halt? halt = haltIf?.call(g);
+    if (halt != null) {
+      throw halt;
+    }
     if (g.broken) {
       throw Halt(
         key,
@@ -73,9 +75,9 @@ class LadderAttempt with RunAccess {
       );
     }
     if (o.subtype == 'budget_exceeded') {
-      final overruns = budgetGuard
+      final Iterable<AgentRow> overruns = budgetGuard
           .runs(key)
-          .where((r) => r.subtype == 'budget_exceeded');
+          .where((AgentRow r) => r.subtype == 'budget_exceeded');
       if (overruns.length >= budgets.overruns) {
         throw budgetGuard.tooBig(
           key,
@@ -93,7 +95,7 @@ class LadderAttempt with RunAccess {
       g.json['agent_blocked'] = o.structured?['notes'] ?? o.text;
     }
     if (disputes) {
-      g.json[Ladder.disputeKey] = [
+      g.json[Ladder.disputeKey] = <Object?>[
         o.structured?['summary'],
         o.structured?['notes'],
       ].whereType<String>().join('\n\n');

@@ -11,9 +11,9 @@ class Call {
 }
 
 class FakeRunner implements ProcessRunner {
-  FakeRunner({this.fail = const {}});
+  FakeRunner({this.fail = const <String>{}});
   final Set<String> fail;
-  final calls = <Call>[];
+  final List<Call> calls = <Call>[];
 
   @override
   Future<ProcessOutput> run(
@@ -23,6 +23,7 @@ class FakeRunner implements ProcessRunner {
     Map<String, String>? environment,
   }) async {
     calls.add(Call(arguments, workingDirectory));
+    // lint-allow: smriti/wall-clock-wait — keeps the fake process busy so overlapping jobs are observable
     await Future<void>.delayed(const Duration(milliseconds: 5));
     return ProcessOutput(
       fail.contains(p.basename(workingDirectory)) ? 1 : 0,
@@ -35,19 +36,23 @@ void main() {
   late Directory tmp;
   late String root;
 
-  void pkg(String name, {List<String> deps = const [], bool br = true}) {
-    final dir = Directory(p.join(root, 'packages', name, 'lib'))
+  void pkg(
+    String name, {
+    List<String> deps = const <String>[],
+    bool br = true,
+  }) {
+    final Directory dir = Directory(p.join(root, 'packages', name, 'lib'))
       ..createSync(recursive: true);
     File(p.join(dir.path, 'a.dart')).writeAsStringSync('// $name');
     File(p.join(dir.parent.path, 'pubspec.yaml')).writeAsStringSync(
-      'name: $name\ndependencies:\n${deps.map((d) => '  $d: any\n').join()}'
+      'name: $name\ndependencies:\n${deps.map((String d) => '  $d: any\n').join()}'
       '${br ? 'dev_dependencies:\n  build_runner: any\n' : ''}',
     );
   }
 
   void workspace(List<String> names) {
     File(p.join(root, 'pubspec.yaml')).writeAsStringSync(
-      'name: root\nworkspace:\n${names.map((n) => '  - packages/$n\n').join()}',
+      'name: root\nworkspace:\n${names.map((String n) => '  - packages/$n\n').join()}',
     );
   }
 
@@ -61,11 +66,11 @@ void main() {
   Future<(int, FakeRunner, String)> go({
     String e = 'dev',
     bool force = false,
-    Set<String> fail = const {},
+    Set<String> fail = const <String>{},
   }) async {
-    final r = FakeRunner(fail: fail);
-    final out = StringBuffer();
-    final code = await runCodegen(
+    final FakeRunner r = FakeRunner(fail: fail);
+    final StringBuffer out = StringBuffer();
+    final int code = await runCodegen(
       CodegenOptions(root: root, env: e, cores: 8, force: force),
       runner: r,
       out: out,
@@ -77,8 +82,8 @@ void main() {
     tmp = Directory.systemTemp.createTempSync('ws_cg_');
     root = tmp.path;
     pkg('core');
-    pkg('feat', deps: ['core']);
-    workspace(['core', 'feat']);
+    pkg('feat', deps: <String>['core']);
+    workspace(<String>['core', 'feat']);
     File(p.join(root, 'pubspec.lock')).writeAsStringSync('lock');
     env('dev');
     env('prod');
@@ -88,7 +93,7 @@ void main() {
   test('skips build_runner and prints codegen up to date (dev) when the '
       'stamp matches (A11)', () async {
     await go();
-    final (code, r, out) = await go();
+    final (int code, FakeRunner r, String out) = await go();
     expect(code, 0);
     expect(r.calls, isEmpty);
     expect(out, contains('codegen up to date (dev)'));
@@ -97,11 +102,10 @@ void main() {
   test('runs again after an input, a generated file or the env file '
       'changed, or with force (A11)', () async {
     await go();
-    final input = File(p.join(root, 'packages/feat/lib/a.dart'));
-    input.writeAsStringSync('// x');
+    File(p.join(root, 'packages/feat/lib/a.dart')).writeAsStringSync('// x');
     expect((await go()).$2.calls, hasLength(2));
-    final generated = File(p.join(root, 'packages/feat/lib/a.${'g'}.dart'));
-    generated.writeAsStringSync('g');
+    final File generated = File(p.join(root, 'packages/feat/lib/a.${'g'}.dart'))
+      ..writeAsStringSync('g');
     expect((await go()).$2.calls, hasLength(2));
     generated.deleteSync();
     expect((await go()).$2.calls, hasLength(2));
@@ -120,17 +124,20 @@ void main() {
 
   test("starts a dependent's build_runner only after its dependency's, "
       'and skips it when that failed (A10)', () async {
-    final (_, r, _) = await go();
+    final (_, FakeRunner r, _) = await go();
     expect(p.basename(r.calls.first.dir), 'core');
-    final (code, r2, _) = await go(force: true, fail: {'core'});
+    final (int code, FakeRunner r2, _) = await go(
+      force: true,
+      fail: <String>{'core'},
+    );
     expect(code, 1);
-    expect(r2.calls.map((c) => p.basename(c.dir)), ['core']);
+    expect(r2.calls.map((Call c) => p.basename(c.dir)), <String>['core']);
   });
 
   test('passes --define=envied_generator:envied=path=env/.env.<ENV> to '
       'build_runner (A11)', () async {
-    final (_, r, _) = await go(e: 'prod');
-    expect(r.calls.first.arguments, [
+    final (_, FakeRunner r, _) = await go(e: 'prod');
+    expect(r.calls.first.arguments, <String>[
       'run',
       'build_runner',
       'build',
@@ -141,24 +148,35 @@ void main() {
 
   test('dart-formats injectable output after build_runner, in packages '
       'that have it', () async {
-    final di = Directory(p.join(root, 'packages/feat/lib/di'))
+    final Directory di = Directory(p.join(root, 'packages/feat/lib/di'))
       ..createSync(recursive: true);
-    final module = p.join(di.path, 'configure_dependencies.module.dart');
-    final config = p.join(di.path, 'configure_dependencies.config.dart');
+    final String module = p.join(di.path, 'configure_dependencies.module.dart');
+    final String config = p.join(di.path, 'configure_dependencies.config.dart');
     File(module).writeAsStringSync('m');
     File(config).writeAsStringSync('c');
-    final (code, r, _) = await go();
+    final (int code, FakeRunner r, _) = await go();
     expect(code, 0);
-    final feat = r.calls.where((c) => p.basename(c.dir) == 'feat').toList();
+    final List<Call> feat = r.calls
+        .where((Call c) => p.basename(c.dir) == 'feat')
+        .toList();
     expect(feat, hasLength(2));
-    expect(feat.last.arguments.take(1), ['format']);
-    expect(feat.last.arguments.skip(1), unorderedEquals([module, config]));
-    expect(r.calls.where((c) => p.basename(c.dir) == 'core'), hasLength(1));
+    expect(feat.last.arguments.take(1), <String>['format']);
+    expect(
+      feat.last.arguments.skip(1),
+      // lint-allow: smriti/unordered-matchers — the paths come from a set; format takes them in any order
+      unorderedEquals(<dynamic>[module, config]),
+    );
+    expect(
+      r.calls.where((Call c) => p.basename(c.dir) == 'core'),
+      hasLength(1),
+    );
   });
 
   test('writes the stamp only after a successful run', () async {
-    await go(fail: {'core'});
-    final stamp = File(p.join(root, '.dart_tool/ws_runner/codegen.dev.sha256'));
+    await go(fail: <String>{'core'});
+    final File stamp = File(
+      p.join(root, '.dart_tool/ws_runner/codegen.dev.sha256'),
+    );
     expect(stamp.existsSync(), isFalse);
     await go();
     expect(stamp.existsSync(), isTrue);
@@ -167,7 +185,7 @@ void main() {
   test(
     'a missing env file exits 1 naming it before any build_runner',
     () async {
-      final (code, r, out) = await go(e: 'nope');
+      final (int code, FakeRunner r, String out) = await go(e: 'nope');
       expect(code, 1);
       expect(r.calls, isEmpty);
       expect(out, contains('packages/core/env/.env.nope'));

@@ -1,0 +1,66 @@
+import 'package:ws_runner/src/lint/change_rule.dart';
+import 'package:ws_runner/src/lint/change_set.dart';
+import 'package:ws_runner/src/lint/lint_rule.dart';
+
+/// `smriti/step-scope`: a step edits no existing test it doesn't list, and
+/// nothing its `Don't` list forbids.
+class StepScopeRule extends ChangeRule {
+  @override
+  String get id => 'smriti/step-scope';
+
+  @override
+  String get guide => 'docs/guides/planning.md#Step files';
+
+  @override
+  List<String> get covers => const <String>[
+    'smriti/step-scope',
+    "Files and Don't lists",
+  ];
+
+  @override
+  List<LintViolation> check(ChangeSet change) {
+    final StepAllowances? step = change.step;
+    if (step == null) {
+      return const <LintViolation>[];
+    }
+    final Set<String> listed = <String>{
+      ...step.files,
+      ...step.testFiles,
+      ...step.goldens,
+    };
+    return <LintViolation>[
+      for (final FileChange file in change.files) ...<LintViolation>[
+        if (!file.created &&
+            !file.deleted &&
+            _isTest(file.path) &&
+            !listed.contains(file.path))
+          violation(
+            file.path,
+            _firstLine(file),
+            "edits existing test `${file.path}`, which the step doesn't list "
+            'in tests:, files: or goldens:',
+          ),
+        if (step.dontPaths.any((String d) => _forbids(d, file.path)))
+          violation(
+            file.path,
+            1,
+            "the step's Don't list forbids changing `${file.path}`",
+          ),
+      ],
+    ];
+  }
+
+  static bool _forbids(String entry, String path) =>
+      path == entry || (entry.endsWith('/') && path.startsWith(entry));
+
+  static bool _isTest(String path) =>
+      path.endsWith('_test.dart') &&
+      (path.contains('/test/') || path.contains('/integration_test/'));
+
+  static int _firstLine(FileChange file) {
+    if (file.added.isNotEmpty) {
+      return file.added.first.line;
+    }
+    return file.removed.isNotEmpty ? file.removed.first.line : 1;
+  }
+}

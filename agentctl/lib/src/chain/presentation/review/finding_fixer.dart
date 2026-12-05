@@ -19,6 +19,8 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
@@ -27,7 +29,6 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// Fixes a stage's confirmed findings one by one, or defers them.
 @LazySingleton(scope: 'run')
 class FindingFixer with RunAccess {
   FindingFixer({
@@ -58,11 +59,6 @@ class FindingFixer with RunAccess {
   final GitHubReporter reporter;
   final Lessons lessons;
 
-  /// One `fixer` run per confirmed finding, on the ladder up to
-  /// `Budgets.reviewMaxRung`. A fix that is not there by then is deferred
-  /// ([_defer]); only the ladder's own halts are, never a guard of the run.
-  /// A correctness fix in `lib/` must come with a new test, and a finding
-  /// that asks to delete or rename tests gets the gate to allow exactly those.
   Future<void> fixFinding(
     String stage,
     Finding f,
@@ -70,28 +66,29 @@ class FindingFixer with RunAccess {
     void Function(ReviewState) save,
   ) async {
     log('  finding ${f.id}: ${f.title}');
-    final findingText = fenced(
+    final String findingText = fenced(
       const JsonEncoder.withIndent('  ').convert(f.data),
       'json',
     );
-    final pkg = f.package.isNotEmpty
+    final String pkg = f.package.isNotEmpty
         ? f.package
         : (Workspace.owningPackage(f.file) ?? '');
-    final dir = pkg.isEmpty ? null : ws.packageDir(pkg);
-    final needsTest = f.isCorrectness && f.inLib && dir != null;
-    final removable = f.removeTests;
-    final head = await git.head().orThrow();
-    // Not a gate argument, so a fixer can't name its own exceptions.
-    final allowFile = removable.isEmpty ? null : paths.allowRemoved(tag, f.id);
+    final String? dir = pkg.isEmpty ? null : ws.packageDir(pkg);
+    final bool needsTest = f.isCorrectness && f.inLib && dir != null;
+    final List<String> removable = f.removeTests;
+    final String head = await git.head().orThrow();
+    final String? allowFile = removable.isEmpty
+        ? null
+        : paths.allowRemoved(tag, f.id);
     if (allowFile != null) {
       writeAtomic(allowFile, jsonEncode(removable), files: ws.files);
     }
-    final check = QuickCall(
+    final QuickCall check = QuickCall(
       topic,
       since: head,
       requireNewTest: needsTest ? dir : null,
     );
-    final selfCheck = check.toArgs().join(' ');
+    final String selfCheck = check.toArgs().join(' ');
     final LadderResult r;
     try {
       r = await ladder.climb(
@@ -102,7 +99,9 @@ class FindingFixer with RunAccess {
         step: 'review/$stage/${f.id}',
         maxRung: budgets.reviewMaxRung,
         diagnoseLast: false,
-        brief: (rung, failures, notes) => sections([
+        brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
+          (String, String)
+        >[
           (
             '',
             'You are the **fixer** for review finding ${f.id} of chain $tag '
@@ -110,21 +109,17 @@ class FindingFixer with RunAccess {
           ),
           (
             'Your task',
-            [
-              "Fix exactly this finding, in the repository's conventions. "
-                  'You may add tests or strengthen assertions; never delete or '
-                  'weaken one',
+            <String>[
+              "Fix exactly this finding, in the repository's conventions. You may add tests or strengthen assertions; never delete or weaken one",
               if (removable.isEmpty) '.' else ', except the ones named below.',
-              if (needsTest)
-                '\n\nAdd or strengthen a test that fails without your fix and '
-                    'passes with it: the gate fails a fix that adds no test.',
+              if (needsTest) '\n\nAdd or strengthen a test that fails without your fix and passes with it: the gate fails a fix that adds no test.',
             ].join(),
           ),
           if (removable.isNotEmpty)
             (
               'Tests to remove or rename',
               'The gate allows removing exactly these tests: '
-                  '${removable.map((t) => '`$t`').join(', ')}. Your own `quick` '
+                  '${removable.map((String t) => '`$t`').join(', ')}. Your own `quick` '
                   'run cannot see that list and reports them as removed; that '
                   'is expected, nothing else may go.',
             ),
@@ -139,7 +134,9 @@ class FindingFixer with RunAccess {
         ]),
       );
     } on Halt catch (h) {
-      if (!h.deferrable) rethrow;
+      if (!h.deferrable) {
+        rethrow;
+      }
       await _defer(stage, f, h, book, save);
       return;
     }
@@ -156,10 +153,6 @@ class FindingFixer with RunAccess {
     );
   }
 
-  /// Leaves [f] to the human reviewer: the attempt's work is discarded (only
-  /// under `packages`, `apps` and `pubspec.lock`; ignored build output and the
-  /// env files stay), an empty commit records it so a re-run on any machine
-  /// does not try again, and the finding's PR comment says so.
   Future<void> _defer(
     String stage,
     Finding f,
@@ -182,10 +175,8 @@ class FindingFixer with RunAccess {
     await replyDeferred(f, book, save);
   }
 
-  /// Puts the tree back at the last commit, where an agent could have
-  /// written: tracked files restored, untracked ones removed.
   Future<void> _discardAttempt() async {
-    final tracked = (await git.out([
+    final List<String> tracked = (await git.out(<String>[
       'ls-tree',
       '--name-only',
       'HEAD',
@@ -193,9 +184,9 @@ class FindingFixer with RunAccess {
       'packages',
       'apps',
       'pubspec.lock',
-    ]).orThrow()).split('\n').where((l) => l.trim().isNotEmpty).toList();
+    ]).orThrow()).split('\n').where((String l) => l.trim().isNotEmpty).toList();
     if (tracked.isNotEmpty) {
-      await git.out([
+      await git.out(<String>[
         'restore',
         '--staged',
         '--worktree',
@@ -204,20 +195,18 @@ class FindingFixer with RunAccess {
         ...tracked,
       ]).orThrow();
     }
-    await git.out(['clean', '-fd', '--', 'packages', 'apps']).orThrow();
+    await git.out(<String>['clean', '-fd', '--', 'packages', 'apps']).orThrow();
   }
 
-  /// The finding's inline comment gets a reply; a PR comment when it shows
-  /// none. A GitHub that cannot be reached is the run's infrastructure halt,
-  /// and the next run sends the reply; anything else is only logged, and the
-  /// PR body's table still lists the finding.
   Future<void> replyDeferred(
     Finding f,
     ReviewBook book,
     void Function(ReviewState) save,
   ) async {
-    final pr = this.pr;
-    if (pr == null) return;
+    final PullRequest? pr = this.pr;
+    if (pr == null) {
+      return;
+    }
     try {
       await github
           .replyToFinding(

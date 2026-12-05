@@ -15,12 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$PullRequest {
 
- int get number; String get url;/// `OPEN`, `CLOSED` or `MERGED`.
- String get state; bool get isDraft;/// `baseRefName`: the branch the PR targets.
- String get base;/// `headRefName`: the PR's branch; empty when the query did not ask.
- String get head;/// `headRefOid`: the commit the PR's branch points at.
- String get headOid; String get body;/// The issues in the PR's Development panel (`closingIssuesReferences`).
- List<int> get linkedIssues;
+ int get number; String get url; String get state; bool get isDraft; String get base; String get head; String get headOid; String get body; List<int> get linkedIssues;
 /// Create a copy of PullRequest
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -230,19 +225,13 @@ class _PullRequest extends PullRequest {
 
 @override final  int number;
 @override final  String url;
-/// `OPEN`, `CLOSED` or `MERGED`.
 @override final  String state;
 @override@JsonKey() final  bool isDraft;
-/// `baseRefName`: the branch the PR targets.
 @override@JsonKey() final  String base;
-/// `headRefName`: the PR's branch; empty when the query did not ask.
 @override@JsonKey() final  String head;
-/// `headRefOid`: the commit the PR's branch points at.
 @override@JsonKey() final  String headOid;
 @override@JsonKey() final  String body;
-/// The issues in the PR's Development panel (`closingIssuesReferences`).
  final  List<int> _linkedIssues;
-/// The issues in the PR's Development panel (`closingIssuesReferences`).
 @override@JsonKey() List<int> get linkedIssues {
   if (_linkedIssues is EqualUnmodifiableListView) return _linkedIssues;
   // ignore: implicit_dynamic_type
@@ -320,9 +309,7 @@ as List<int>,
 /// @nodoc
 mixin _$Issue {
 
- int get number; String get url;/// `OPEN` or `CLOSED`.
- String get state; String get title; String get body;/// The milestone's title, null when the issue has none.
- String? get milestone; int? get milestoneNumber;
+ int get number; String get url; String get state; String get title; String get body; String? get milestone; int? get milestoneNumber;
 /// Create a copy of Issue
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -530,11 +517,9 @@ class _Issue extends Issue {
 
 @override final  int number;
 @override final  String url;
-/// `OPEN` or `CLOSED`.
 @override final  String state;
 @override@JsonKey() final  String title;
 @override@JsonKey() final  String body;
-/// The milestone's title, null when the issue has none.
 @override final  String? milestone;
 @override final  int? milestoneNumber;
 
@@ -606,8 +591,7 @@ as int?,
 /// @nodoc
 mixin _$Milestone {
 
- int get number; String get title; String get description;/// Midnight UTC of the due date; compare by date only.
- DateTime? get dueOn; bool get open;
+ int get number; String get title; String get description; DateTime? get dueOn; bool get open;
 /// Create a copy of Milestone
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -814,7 +798,6 @@ class _Milestone implements Milestone {
 @override final  int number;
 @override final  String title;
 @override@JsonKey() final  String description;
-/// Midnight UTC of the due date; compare by date only.
 @override final  DateTime? dueOn;
 @override@JsonKey() final  bool open;
 

@@ -5,13 +5,13 @@ import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/report/spec_issues.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
+import 'package:agentctl/src/plan/domain/entities/amendment.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
-/// Acts on a `spec_wrong` ruling: amends the step, or opens the spec-defect
-/// issue and halts as today.
 @LazySingleton(scope: 'run')
 class SpecDisputes with RunAccess {
   SpecDisputes({
@@ -30,19 +30,18 @@ class SpecDisputes with RunAccess {
   final SpecIssues issues;
   final RunRecords records;
 
-  /// Acts on the `spec_wrong` [verdict] of [dispute], the step's last
-  /// `disputes.json` entry, in [phase]: the entry with its `amendment`,
-  /// or the spec-defect issue and today's halt.
   Future<Map<String, Object?>> amend(
     Step s,
     Map<String, Object?> dispute,
     Map<String, Object?> verdict, {
     required String phase,
   }) async {
-    final list = (records.disputes()[s.id]! as List).cast<Object?>();
-    final entry = (list.last! as Map).cast<String, Object?>();
-    final amended = commits
-        .where((c) => c.phase == 'amend' && c.step == s.id)
+    final List<Object?> list = (records.disputes()[s.id]! as List<Object?>)
+        .cast<Object?>();
+    final Map<String, Object?> entry = (list.last! as Map<Object?, Object?>)
+        .cast<String, Object?>();
+    final TrailerCommit? amended = commits
+        .where((TrailerCommit c) => c.phase == 'amend' && c.step == s.id)
         .lastOrNull;
     final Either<String, ({String sha, String summary})> result =
         amended != null
@@ -52,9 +51,9 @@ class SpecDisputes with RunAccess {
           )
         : await _amendment(s, dispute, verdict, phase);
     return result.fold<Future<Map<String, Object?>>>(
-      (reason) async {
+      (String reason) async {
         await issues.openSpecDefect(s, dispute, verdict, notAmended: reason);
-        final flags = phase != 'green';
+        final bool flags = phase != 'green';
         throw Halt(
           '${s.id} $phase',
           'the arbiter ruled the spec wrong; a spec-defect issue is open',
@@ -64,10 +63,16 @@ class SpecDisputes with RunAccess {
           deferrable: flags,
         );
       },
-      (done) async {
-        entry['amendment'] = {'sha': done.sha, 'summary': done.summary};
+      (({String sha, String summary}) done) async {
+        entry['amendment'] = <String, String>{
+          'sha': done.sha,
+          'summary': done.summary,
+        };
         list[list.length - 1] = entry;
-        records.saveDisputes({...records.disputes(), s.id: list});
+        records.saveDisputes(<String, Object?>{
+          ...records.disputes(),
+          s.id: list,
+        });
         await issues.openAmended(
           s,
           dispute,
@@ -86,10 +91,17 @@ class SpecDisputes with RunAccess {
     Map<String, Object?> verdict,
     String phase,
   ) async {
-    final proposed = await amender.propose(s, dispute, verdict, phase: phase);
-    if (proposed.isLeft()) return left(proposed.getLeft().toNullable()!);
-    final a = proposed.getRight().toNullable()!;
-    final applied = await amender.apply(s, a);
-    return applied.map((sha) => (sha: sha, summary: a.summary));
+    final Either<String, Amendment> proposed = await amender.propose(
+      s,
+      dispute,
+      verdict,
+      phase: phase,
+    );
+    if (proposed.isLeft()) {
+      return left(proposed.getLeft().toNullable()!);
+    }
+    final Amendment a = proposed.getRight().toNullable()!;
+    final Either<String, String> applied = await amender.apply(s, a);
+    return applied.map((String sha) => (sha: sha, summary: a.summary));
   }
 }

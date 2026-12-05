@@ -1,5 +1,3 @@
-/// Anthropic's published pay-per-token list prices, USD per million tokens
-/// (W78). A 5-minute cache write costs 1.25x input, a 1-hour one 2x.
 class ModelPrice {
   const ModelPrice({
     required this.input,
@@ -13,19 +11,15 @@ class ModelPrice {
   final double output;
   final double cacheRead;
 
-  /// A call whose prompt (input, cache reads and writes) passes this many
-  /// tokens is billed at [long] instead.
   final int? longPromptAbove;
   final ModelPrice? long;
 
-  /// The rates one call with a [prompt]-token prompt pays.
   ModelPrice forPrompt(int prompt) {
-    final above = longPromptAbove;
-    final l = long;
+    final int? above = longPromptAbove;
+    final ModelPrice? l = long;
     return above != null && l != null && prompt > above ? l : this;
   }
 
-  /// What one call's prompt side costs.
   double promptCost({
     required int input,
     required int cacheRead,
@@ -41,9 +35,8 @@ class ModelPrice {
   double outputCost(int tokens) => tokens * output / 1e6;
 }
 
-/// Keyed by model id, matched as a prefix so a suffix like `[1m]` still
-/// prices. ponytail: a model not listed falls back to the CLI's own figure.
-const modelPrices = <String, ModelPrice>{
+/// ponytail: A model not listed falls back to the CLI's own figure.
+const Map<String, ModelPrice> modelPrices = <String, ModelPrice>{
   'claude-opus-5-5': ModelPrice(input: 4, output: 20, cacheRead: 0.2),
   'claude-sonnet-5-5': ModelPrice(input: 2, output: 10, cacheRead: 0.1),
   'claude-haiku-5-5': ModelPrice(
@@ -56,8 +49,10 @@ const modelPrices = <String, ModelPrice>{
 };
 
 ModelPrice? priceOf(String model) {
-  for (final e in modelPrices.entries) {
-    if (model.startsWith(e.key)) return e.value;
+  for (final MapEntry<String, ModelPrice> e in modelPrices.entries) {
+    if (model.startsWith(e.key)) {
+      return e.value;
+    }
   }
   return null;
 }

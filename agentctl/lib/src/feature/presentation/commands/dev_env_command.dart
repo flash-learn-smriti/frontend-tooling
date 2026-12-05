@@ -2,9 +2,9 @@ import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart' show envDir;
 import 'package:agentctl/src/feature/presentation/local_env_files.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// `dev-env`.
 @Injectable(as: AgentctlCommand)
 class DevEnvCommand extends GateCommand {
   @override
@@ -16,8 +16,8 @@ class DevEnvCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() async {
-    final ws = workspace;
-    final wrote = writeDummyEnv(ws);
+    final Workspace ws = workspace;
+    final bool wrote = writeDummyEnv(ws);
     return GateResult(
       'dev-env',
       ok: ws.exists('$envDir/.env.dev'),

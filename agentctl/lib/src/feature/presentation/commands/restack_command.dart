@@ -1,3 +1,4 @@
+import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -13,10 +14,10 @@ import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/lock_store.dart';
 import 'package:agentctl/src/workspace/domain/locks.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `restack`.
 @Injectable(as: AgentctlCommand)
 class RestackCommand extends GateCommand {
   @override
@@ -28,12 +29,14 @@ class RestackCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() async {
-    final ws = workspace;
+    final Workspace ws = workspace;
     await requireTools(ws);
-    final topic = arg(0, 'topic');
-    final c = GetIt.instance<ConfigRepositoryInterface>().board().orThrow();
+    final String topic = arg(0, 'topic');
+    final AgentctlConfig? c = GetIt.instance<ConfigRepositoryInterface>()
+        .board()
+        .orThrow();
     final List<String> lines;
-    final lock = RunLock.acquire(
+    final RunLock lock = RunLock.acquire(
       StatePaths.forTopic(
         topic,
         host: GetIt.instance<HostEnvironment>(),

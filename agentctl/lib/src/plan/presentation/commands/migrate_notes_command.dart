@@ -8,7 +8,6 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `migrate-notes`.
 @Injectable(as: AgentctlCommand)
 class MigrateNotesCommand extends GateCommand {
   MigrateNotesCommand() {
@@ -25,20 +24,20 @@ class MigrateNotesCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() {
-    final topic = arg(0, 'topic');
+    final String topic = arg(0, 'topic');
     return migrateNotes(
       workspace,
       topic,
       gh: GetIt.instance<GitHubRepositoryInterface>(),
       force: argResults!.flag('force'),
       planIssues: () async {
-        final result = await planCheck(
+        final GateResult result = await planCheck(
           workspace,
           GetIt.instance<GitRepositoryInterface>(),
           topic,
           configFiles: GetIt.instance<ConfigFiles>(),
         );
-        return (result.data['issues'] as List).cast<String>();
+        return (result.data['issues']! as List<dynamic>).cast<String>();
       },
     );
   }

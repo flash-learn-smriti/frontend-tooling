@@ -1,5 +1,7 @@
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
@@ -16,9 +18,9 @@ void main() {
   late MockRepo repo;
   late Committer committer;
 
-  const png = Change('M', 'packages/demo/test/goldens/linux/tile.png');
-  const lib = Change('M', 'packages/demo/lib/a.dart');
-  final scope = CommitScope(allowed: (_) => true);
+  const Change png = Change('M', 'packages/demo/test/goldens/linux/tile.png');
+  const Change lib = Change('M', 'packages/demo/lib/a.dart');
+  final CommitScope scope = CommitScope(allowed: (_) => true);
 
   setUpAll(() {
     registerFallbackValue(CommitScope(allowed: (_) => true));
@@ -37,9 +39,10 @@ void main() {
       repo: repo,
       launcher: MockSandboxLauncher(),
     );
-    when(() => git.out(['merge-base', 'HEAD', 'origin/feat-topic']))
-        .thenAnswer((_) async => const Right('base123'));
-    when(() => repo.commitsSince(any())).thenAnswer((_) async => []);
+    when(() => git.out(<String>['merge-base', 'HEAD', 'origin/feat-topic']))
+        .thenAnswer((_) async => const Right<Failure, String>('base123'));
+    when(() => repo.commitsSince(any()))
+        .thenAnswer((_) async => <TrailerCommit>[]);
     when(() => repo.push(any())).thenAnswer((_) async {});
     when(
       () => repo.commit(
@@ -51,7 +54,7 @@ void main() {
     ).thenAnswer((_) async => 'abc12345');
   });
 
-  void saveInProgress() => InProgress(
+  void saveInProgress() => const InProgress(
     chain: '01',
     key: '01-01/red',
     role: 'test-writer',
@@ -63,27 +66,27 @@ void main() {
   ).save(u.paths.inProgress, files: u.files);
 
   test('refreshCommits stores the trailer commits since the merge-base of HEAD and the base ref (A17)', () async {
-    final found = [
-      const TrailerCommit('deadbeef1', 'x', {'Step': '01-01'}),
+    final List<TrailerCommit> found = <TrailerCommit>[
+      const TrailerCommit('deadbeef1', 'x', <String, String>{'Step': '01-01'}),
     ];
     when(() => repo.commitsSince('base123')).thenAnswer((_) async => found);
     await committer.refreshCommits();
     expect(u.store.value.commits, found);
   });
 
-  test('a red phase commit with a pending golden image throws a Halt at the step naming the image and never commits (A17)', () async {
-    when(() => repo.pending()).thenAnswer((_) async => [png]);
+  test('a red commit with a pending golden image throws a Halt naming the step, never commits (A17)', () async {
+    when(() => repo.pending()).thenAnswer((_) async => <Change>[png]);
     await expectLater(
       committer.commitPhase(
         subject: 's',
-        trailers: {'Step': '01-01', 'Phase': 'red'},
+        trailers: <String, String>{'Step': '01-01', 'Phase': 'red'},
         scope: scope,
       ),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01')
-            .having((h) => h.step, 'step', '01-01')
-            .having((h) => h.reason, 'reason', contains(png.toString())),
+            .having((Halt h) => h.where, 'where', '01-01')
+            .having((Halt h) => h.step, 'step', '01-01')
+            .having((Halt h) => h.reason, 'reason', contains(png.toString())),
       ),
     );
     verifyNever(
@@ -97,35 +100,34 @@ void main() {
   });
 
   test('a snap phase commit takes a pending golden image (A17)', () async {
-    when(() => repo.pending()).thenAnswer((_) async => [png]);
-    final sha = await committer.commitPhase(
+    when(() => repo.pending()).thenAnswer((_) async => <Change>[png]);
+    final String sha = await committer.commitPhase(
       subject: 's',
-      trailers: {'Step': '01-01', 'Phase': 'snap'},
+      trailers: <String, String>{'Step': '01-01', 'Phase': 'snap'},
       scope: scope,
     );
     expect(sha, 'abc12345');
     verify(
       () => repo.commit(
         subject: 's',
-        body: '',
-        trailers: {'Step': '01-01', 'Phase': 'snap'},
+        trailers: <String, String>{'Step': '01-01', 'Phase': 'snap'},
         scope: scope,
       ),
     ).called(1);
   });
 
-  test('commitPhase sends the override reason as the Override trailer, then clears it and current.json, refreshes the commits, pushes the branch and returns the sha (A17)', () async {
-    when(() => repo.pending()).thenAnswer((_) async => [lib]);
-    u.store.update((s) => s.copyWith(overrideReason: 'flaky'));
+  test('commitPhase sends the override trailer, clears the reason, refreshes, pushes, returns sha (A17)', () async {
+    when(() => repo.pending()).thenAnswer((_) async => <Change>[lib]);
+    u.store.update((RunState s) => s.copyWith(overrideReason: 'flaky'));
     saveInProgress();
-    final found = [
-      const TrailerCommit('deadbeef1', 'x', {'Step': '01-01'}),
+    final List<TrailerCommit> found = <TrailerCommit>[
+      const TrailerCommit('deadbeef1', 'x', <String, String>{'Step': '01-01'}),
     ];
     when(() => repo.commitsSince('base123')).thenAnswer((_) async => found);
 
-    final sha = await committer.commitPhase(
+    final String sha = await committer.commitPhase(
       subject: 's',
-      trailers: {'Step': '01-01', 'Phase': 'green'},
+      trailers: <String, String>{'Step': '01-01', 'Phase': 'green'},
       scope: scope,
     );
 
@@ -133,8 +135,11 @@ void main() {
     verify(
       () => repo.commit(
         subject: 's',
-        body: '',
-        trailers: {'Step': '01-01', 'Phase': 'green', 'Override': 'flaky'},
+        trailers: <String, String>{
+          'Step': '01-01',
+          'Phase': 'green',
+          'Override': 'flaky',
+        },
         scope: scope,
       ),
     ).called(1);
@@ -145,7 +150,7 @@ void main() {
   });
 
   test('a Halt from the commit propagates with current.json kept and nothing pushed (A17)', () async {
-    when(() => repo.pending()).thenAnswer((_) async => [lib]);
+    when(() => repo.pending()).thenAnswer((_) async => <Change>[lib]);
     saveInProgress();
     when(
       () => repo.commit(
@@ -159,10 +164,10 @@ void main() {
     await expectLater(
       committer.commitPhase(
         subject: 's',
-        trailers: {'Step': '01-01', 'Phase': 'green'},
+        trailers: <String, String>{'Step': '01-01', 'Phase': 'green'},
         scope: scope,
       ),
-      throwsA(isA<Halt>().having((h) => h.where, 'where', 'secret scan')),
+      throwsA(isA<Halt>().having((Halt h) => h.where, 'where', 'secret scan')),
     );
 
     expect(u.files.exists(u.paths.inProgress), isTrue);

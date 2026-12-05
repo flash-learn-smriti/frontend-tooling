@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:test/test.dart';
 
 import '../_fixture.dart';
@@ -27,16 +29,15 @@ void main() {
     Directory(paths.dir).deleteSync(recursive: true);
   });
 
-  test('a confirmed review finding is posted, fixed by one fixer run in a '
-      'review-fix commit, the chain gate runs again, and the PR is ready '
-      '(A21)', () async {
-    var reviewed = false;
-    final runner = FakeRunner((spec) {
+  test('a confirmed review finding is posted, fixed in one review-fix commit, '
+      'gate reruns, PR ready (A21)', () async {
+    bool reviewed = false;
+    final FakeRunner runner = FakeRunner((AgentSpec spec) {
       if (spec.role == 'quality-reviewer' && !reviewed) {
         reviewed = true;
-        return result(spec, {
-          'findings': [
-            {
+        return result(spec, <String, Object?>{
+          'findings': <Map<String, Object>>[
+            <String, Object>{
               'title': 'off by one',
               'file': 'packages/demo/lib/demo.dart',
               'line': 1,
@@ -48,24 +49,32 @@ void main() {
           ],
         });
       }
-      if (spec.role == 'skeptic') return verdicts(spec);
+      if (spec.role == 'skeptic') {
+        return verdicts(spec);
+      }
       return defaultAgent(f, spec);
     });
-    final github = FakeGitHub();
-    final gates = FakeGates();
+    final FakeGitHub github = FakeGitHub();
+    final FakeGates gates = FakeGates();
     expect(
       await chainRun(f, paths, runner: runner, gates: gates, gh: github).run(),
       0,
     );
-    expect(runner.calls.where((s) => s.role == 'fixer'), hasLength(1));
     expect(
-      [
-        for (final c in await chainCommits(f))
+      runner.calls.where((AgentSpec s) => s.role == 'fixer'),
+      hasLength(1),
+    );
+    expect(
+      <String?>[
+        for (final TrailerCommit c in await chainCommits(f))
           if (c.phase == 'review-fix') c.finding,
       ],
-      ['Q1'],
+      <String>['Q1'],
     );
-    expect(gates.calls.where((c) => c.startsWith('chain-gate ')), hasLength(2));
+    expect(
+      gates.calls.where((String c) => c.startsWith('chain-gate ')),
+      hasLength(2),
+    );
     expect(github.events, contains('review 1'));
     expect(github.events, contains('ready 1'));
   });

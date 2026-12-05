@@ -2,15 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import '../domain/process_control.dart';
-import '../domain/shell.dart';
-import '../domain/supervisor.dart';
-import 'io_process_control.dart';
-import 'system_clock.dart';
+import 'package:agentctl/src/workspace/data/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/process_control.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart';
 
 class IoShell implements Shell {
-  /// A [supervisor] tracks every process that has a timeout, so an interrupt
-  /// can take it down.
   const IoShell({
     this.supervisor,
     this.control = const IoProcessControl(SystemClock()),
@@ -28,7 +26,7 @@ class IoShell implements Shell {
     String executable,
     List<String> args, {
     String? cwd,
-    Map<String, String> env = const {},
+    Map<String, String> env = const <String, String>{},
     Duration? timeout,
     Settle? settle,
   }) async {
@@ -63,8 +61,6 @@ class IoShell implements Shell {
     );
   }
 
-  /// Runs in its own session (`setsid`) so the child and everything it spawns
-  /// are one process group, which [control] takes down whole.
   Future<ProcResult> _runWatched(
     String executable,
     List<String> args, {
@@ -74,13 +70,13 @@ class IoShell implements Shell {
     required Settle? settle,
   }) async {
     supervisor?.guard();
-    final grouped = Platform.isLinux;
+    final bool grouped = Platform.isLinux;
     final Process process;
     try {
       process = await Process.start(
         grouped ? 'setsid' : executable,
-        [
-          if (grouped) ...['--wait', executable],
+        <String>[
+          if (grouped) ...<String>['--wait', executable],
           ...args,
         ],
         workingDirectory: cwd,
@@ -92,36 +88,38 @@ class IoShell implements Shell {
     }
     supervisor?.register(process.pid);
     Timer? settleTimer;
-    var settled = false;
-    final out = _collect(
+    bool settled = false;
+    final ({Future<void> done, StringBuffer text}) out = _collect(
       process.stdout,
       onLine: settle == null
           ? null
-          : (line) {
-              if (settleTimer != null || !line.contains(settle.line)) return;
+          : (String line) {
+              if (settleTimer != null || !line.contains(settle.line)) {
+                return;
+              }
               settleTimer = Timer(settle.grace, () {
                 settled = true;
                 unawaited(control.killGroup(process.pid));
               });
             },
     );
-    final err = _collect(process.stderr);
-    var timedOut = false;
-    final timer = limit == null
+    final ({Future<void> done, StringBuffer text}) err = _collect(
+      process.stderr,
+    );
+    bool timedOut = false;
+    final Timer? timer = limit == null
         ? null
         : Timer(limit, () {
             timedOut = true;
             unawaited(control.killGroup(process.pid));
           });
     try {
-      final code = await process.exitCode;
-      // A killed group closes its pipes; a straggler that kept them must not
-      // hold the run up.
-      const patience = Duration(seconds: 5);
+      final int code = await process.exitCode;
+      const Duration patience = Duration(seconds: 5);
       await out.done.timeout(patience, onTimeout: () {});
       await err.done.timeout(patience, onTimeout: () {});
-      final stdout = '${out.text}';
-      final stderr = '${err.text}';
+      final String stdout = '${out.text}';
+      final String stderr = '${err.text}';
       return timedOut
           ? ProcResult(
               ProcResult.timedOutCode,
@@ -136,20 +134,20 @@ class IoShell implements Shell {
     }
   }
 
-  /// [bytes] decoded, with each complete line also handed to [onLine] as it
-  /// arrives. The text read so far survives a stream that never closes.
   static ({Future<void> done, StringBuffer text}) _collect(
     Stream<List<int>> bytes, {
     void Function(String line)? onLine,
   }) {
-    final text = StringBuffer();
-    var partial = '';
-    final done = bytes
+    final StringBuffer text = StringBuffer();
+    String partial = '';
+    final Future<void> done = bytes
         .transform(const Utf8Decoder(allowMalformed: true))
-        .forEach((chunk) {
+        .forEach((String chunk) {
           text.write(chunk);
-          if (onLine == null) return;
-          final lines = '$partial$chunk'.split('\n');
+          if (onLine == null) {
+            return;
+          }
+          final List<String> lines = '$partial$chunk'.split('\n');
           partial = lines.removeLast();
           lines.forEach(onLine);
         });

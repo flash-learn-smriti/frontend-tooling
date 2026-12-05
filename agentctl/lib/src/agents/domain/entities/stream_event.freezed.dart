@@ -311,7 +311,6 @@ class AssistantEvent implements StreamEvent {
 }
 
 @JsonKey() final  String model;
-/// The part of `usage.cacheWrite` written to the 1-hour cache.
 @JsonKey() final  int cacheWrite1h;
 
 /// Create a copy of StreamEvent

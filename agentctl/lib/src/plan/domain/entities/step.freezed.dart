@@ -288,7 +288,6 @@ as List<String>,
 /// @nodoc
 mixin _$Step {
 
-/// Repository-relative path of the step file.
  String get path; Map<String, Object?> get fields; String get body; List<String> get issues;
 /// Create a copy of Step
 /// with the given fields replaced by the non-null parameter values.
@@ -492,7 +491,6 @@ class _Step extends Step {
   const _Step({required this.path, required  Map<String, Object?> fields, required this.body, required  List<String> issues}): _fields = fields,_issues = issues,super._();
   
 
-/// Repository-relative path of the step file.
 @override final  String path;
  final  Map<String, Object?> _fields;
 @override Map<String, Object?> get fields {

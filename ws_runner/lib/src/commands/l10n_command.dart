@@ -1,10 +1,10 @@
 import 'package:path/path.dart' as p;
-
-import '../process/process_runner.dart';
-import '../scheduler/budget.dart';
-import '../scheduler/job.dart';
-import '../scheduler/scheduler.dart';
-import '../workspace/load_workspace.dart';
+import 'package:ws_runner/src/process/process_runner.dart';
+import 'package:ws_runner/src/scheduler/budget.dart';
+import 'package:ws_runner/src/scheduler/job.dart';
+import 'package:ws_runner/src/scheduler/scheduler.dart';
+import 'package:ws_runner/src/workspace/load_workspace.dart';
+import 'package:ws_runner/src/workspace/workspace_member.dart';
 
 class TaskOptions {
   const TaskOptions({required this.root, required this.cores, this.jobs});
@@ -19,13 +19,15 @@ Future<int> runL10n(
   required ProcessRunner runner,
   required StringSink out,
 }) async {
-  final members = loadWorkspace(options.root).where((m) => m.hasL10n).toList();
-  final list = [
-    for (final m in members)
+  final List<WorkspaceMember> members = loadWorkspace(options.root)
+      .where((WorkspaceMember m) => m.hasL10n)
+      .toList();
+  final List<Job> list = <Job>[
+    for (final WorkspaceMember m in members)
       Job(
         id: m.name,
         run: () async {
-          final r = await runner.run('flutter', [
+          final ProcessOutput r = await runner.run('flutter', <String>[
             'gen-l10n',
           ], workingDirectory: p.join(options.root, m.dir));
           return JobResult(ok: r.exitCode == 0, output: r.output);
@@ -33,18 +35,20 @@ Future<int> runL10n(
       ),
   ];
 
-  final failed = <String>[];
-  final logs = <String, String>{};
-  final jobs = options.jobs ?? defaultJobs(options.cores);
-  await for (final o in Scheduler(jobs: jobs).run(list)) {
+  final List<String> failed = <String>[];
+  final Map<String, String> logs = <String, String>{};
+  final int jobs = options.jobs ?? defaultJobs(options.cores);
+  await for (final JobOutcome o in Scheduler(jobs: jobs).run(list)) {
     logs[o.id] = o.output;
-    final ok = o.status == JobStatus.passed;
-    if (!ok) failed.add(o.id);
+    final bool ok = o.status == JobStatus.passed;
+    if (!ok) {
+      failed.add(o.id);
+    }
     out.writeln('  ${o.id.padRight(18)} ${ok ? 'ok' : 'FAIL'}');
   }
   if (failed.isNotEmpty) {
     failed.sort();
-    for (final n in failed) {
+    for (final String n in failed) {
       out
         ..writeln()
         ..writeln('---------------- output: $n ----------------')

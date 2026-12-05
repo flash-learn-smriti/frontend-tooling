@@ -6,8 +6,6 @@ part 'pull_request_dto.g.dart';
 
 @freezed
 abstract class PullRequestDto with _$PullRequestDto {
-  const PullRequestDto._();
-
   const factory PullRequestDto({
     required int number,
     required String url,
@@ -20,6 +18,7 @@ abstract class PullRequestDto with _$PullRequestDto {
     @Default(<Map<String, Object?>>[])
     List<Map<String, Object?>> closingIssuesReferences,
   }) = _PullRequestDto;
+  const PullRequestDto._();
 
   factory PullRequestDto.fromJson(Map<String, Object?> json) =>
       _$PullRequestDtoFromJson(json);
@@ -33,8 +32,9 @@ abstract class PullRequestDto with _$PullRequestDto {
     head: headRefName,
     headOid: headRefOid,
     body: body,
-    linkedIssues: [
-      for (final i in closingIssuesReferences) (i['number']! as num).toInt(),
+    linkedIssues: <int>[
+      for (final Map<String, Object?> i in closingIssuesReferences)
+        (i['number']! as num).toInt(),
     ],
   );
 }

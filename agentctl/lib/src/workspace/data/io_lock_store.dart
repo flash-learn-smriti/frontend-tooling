@@ -1,12 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/workspace/domain/entities/lock_record.dart';
+import 'package:agentctl/src/workspace/domain/lock_store.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
-
-import '../../core/failure.dart';
-import '../domain/entities/lock_record.dart';
-import '../domain/lock_store.dart';
 
 @LazySingleton(as: LockStore)
 class IoLockStore implements LockStore {
@@ -15,9 +14,9 @@ class IoLockStore implements LockStore {
   @override
   Either<Failure, HeldLock> acquire(String path, LockRecord record) {
     File(path).parent.createSync(recursive: true);
-    final raf = File(path).openSync(mode: FileMode.append);
+    final RandomAccessFile raf = File(path).openSync(mode: FileMode.append);
     try {
-      raf.lockSync(FileLock.exclusive);
+      raf.lockSync();
     } on FileSystemException {
       raf.closeSync();
       return left(
@@ -26,7 +25,8 @@ class IoLockStore implements LockStore {
     }
     raf
       ..truncateSync(0)
-      // An append handle opened at the old end: write from the start.
+      // ponytail: An append-mode handle starts at the old end of the file, so
+      // the write seeks to position `0` first.
       ..setPositionSync(0)
       ..writeStringSync(jsonEncode(record.toJson()))
       ..flushSync();
@@ -35,8 +35,8 @@ class IoLockStore implements LockStore {
 
   Object _holder(String path) {
     try {
-      final info = jsonDecode(File(path).readAsStringSync());
-      return ((info as Map)['pid'] as Object?) ?? 'unknown';
+      final dynamic info = jsonDecode(File(path).readAsStringSync());
+      return ((info as Map<String, Object?>)['pid']) ?? 'unknown';
     } on Object {
       return 'unknown';
     }

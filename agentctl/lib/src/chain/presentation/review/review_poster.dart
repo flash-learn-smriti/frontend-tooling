@@ -10,7 +10,6 @@ import 'package:agentctl/src/github/domain/repositories/git_hub_repository_inter
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:injectable/injectable.dart';
 
-/// Posts a stage's review on the PR and checks the comments showed up.
 @LazySingleton(scope: 'run')
 class ReviewPoster with RunAccess {
   ReviewPoster({
@@ -30,13 +29,15 @@ class ReviewPoster with RunAccess {
   final RunSupport support;
 
   Future<void> postReview(String stage, ReviewBook book) async {
-    if (pr == null) return;
-    final rows = [
-      for (final f in book.state.findings)
-        '| ${f.id} ${f.title} | ${f.category} | `${f.file}:${f.line}` | '
-            '${f.refuted ? 'refuted' : 'to fix'} |',
+    if (pr == null) {
+      return;
+    }
+    final String rows = <String>[
+      for (final Finding f in book.state.findings)
+        '| ${f.id} ${f.title} | ${f.category} | `${f.file}:${f.line}` | ${f.refuted ? 'refuted' : 'to fix'} |',
     ].join('\n');
-    final body = repo.templates.render('review-summary', {
+    final String
+    body = repo.templates.render('review-summary', <String, String>{
       'stage': stage == 'spec' ? 'Spec-compliance' : 'Code-quality',
       'chain': tag,
       'summary': book.state.findings.isEmpty
@@ -44,17 +45,21 @@ class ReviewPoster with RunAccess {
           : '${book.state.confirmed.length} finding(s) survived the skeptic and '
                 'will be fixed in this run.',
       'rows': rows.isEmpty ? '| — | | | |' : rows,
-      'refuted': [
-        for (final f in book.state.findings.where((f) => f.refuted))
+      'refuted': <String>[
+        for (final Finding f in book.state.findings.where(
+          (Finding f) => f.refuted,
+        ))
           '${f.id} (${f.skeptic.split('\n').first})',
       ].join('; '),
     });
-    final confirmed = book.state.confirmed.toList();
-    await github.review(pr!.number, body, [
-      for (final f in confirmed) _findingComment(f),
+    final List<Finding> confirmed = book.state.confirmed.toList();
+    await github.review(pr!.number, body, <ReviewComment>[
+      for (final Finding f in confirmed) _findingComment(f),
     ]).orThrow();
-    var missing = await _missingInline(confirmed);
-    if (missing.isEmpty) return;
+    List<Finding> missing = await _missingInline(confirmed);
+    if (missing.isEmpty) {
+      return;
+    }
     log(
       '  ${missing.length} of ${confirmed.length} finding comments did not '
       'show on the PR; posting them again',
@@ -62,19 +67,21 @@ class ReviewPoster with RunAccess {
     await github.review(
       pr!.number,
       'Finding comments that did not show up in the review above.',
-      [for (final f in missing) _findingComment(f)],
+      <ReviewComment>[for (final Finding f in missing) _findingComment(f)],
     ).orThrow();
     missing = await _missingInline(missing);
-    if (missing.isEmpty) return;
+    if (missing.isEmpty) {
+      return;
+    }
     await github
         .review(
           pr!.number,
-          [
+          <String>[
             'GitHub did not show these findings inline; they are listed here.',
-            for (final f in missing)
+            for (final Finding f in missing)
               '---\n**`${f.file}:${f.line}`**\n\n${_findingComment(f).body}',
           ].join('\n\n'),
-          const [],
+          const <ReviewComment>[],
         )
         .orThrow();
   }
@@ -82,7 +89,7 @@ class ReviewPoster with RunAccess {
   ReviewComment _findingComment(Finding f) => ReviewComment(
     f.file,
     f.line,
-    repo.templates.render('review-finding', {
+    repo.templates.render('review-finding', <String, String>{
       'id': f.id,
       'category': f.category,
       'title': f.title,
@@ -92,20 +99,21 @@ class ReviewPoster with RunAccess {
     }),
   );
 
-  /// The [findings] whose comment is not among the PR's inline comments (each
-  /// starts with `**<id> ·`). Empty when they can't be read: nothing is
-  /// posted twice on a guess.
   Future<List<Finding>> _missingInline(List<Finding> findings) async {
-    if (findings.isEmpty) return const [];
+    if (findings.isEmpty) {
+      return const <Finding>[];
+    }
     List<String>? shown;
     await support.display('the review comments', () async {
       shown = await github.reviewComments(pr!.number).orThrow();
     });
-    final seen = shown;
-    if (seen == null) return const [];
-    return [
-      for (final f in findings)
-        if (!seen.any((c) => c.startsWith('**${f.id} ·'))) f,
+    final List<String>? seen = shown;
+    if (seen == null) {
+      return const <Finding>[];
+    }
+    return <Finding>[
+      for (final Finding f in findings)
+        if (!seen.any((String c) => c.startsWith('**${f.id} ·'))) f,
     ];
   }
 }

@@ -9,7 +9,7 @@ import 'package:test/test.dart';
 void main() {
   test('IoHostEnvironment answers a variable the process has, and null for one '
       'it lacks (A6)', () {
-    const host = IoHostEnvironment();
+    const IoHostEnvironment host = IoHostEnvironment();
     expect(host['PATH'], Platform.environment['PATH']);
     expect(host['AGENTCTL_LEGACY_UNSET_KEY'], isNull);
   });
@@ -19,15 +19,24 @@ void main() {
   });
 
   test('MapHostEnvironment answers from its map, and all is the map (A6)', () {
-    const host = MapHostEnvironment({'A': '1'});
+    const MapHostEnvironment host = MapHostEnvironment(<String, String>{
+      'A': '1',
+    });
     expect(host['A'], '1');
     expect(host['B'], isNull);
-    expect(host.all, {'A': '1'});
+    expect(host.all, <String, String>{'A': '1'});
   });
 
   test('configureDependencies resolves HostEnvironment to an '
       'IoHostEnvironment (A6)', () {
-    final getIt = configureDependencies(GetIt.asNewInstance());
-    expect(getIt<HostEnvironment>(), isA<IoHostEnvironment>());
+    final GetIt getIt = configureDependencies(GetIt.asNewInstance());
+    expect(
+      getIt<HostEnvironment>(),
+      isA<IoHostEnvironment>().having(
+        (IoHostEnvironment host) => host.all,
+        'all',
+        Platform.environment,
+      ),
+    );
   });
 }

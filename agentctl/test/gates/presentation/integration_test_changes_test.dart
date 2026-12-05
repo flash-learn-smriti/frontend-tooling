@@ -12,60 +12,64 @@ import '../../_fixture.dart';
 import '../../support/fake_display.dart';
 import '../../support/flutter_shell.dart';
 
-const _suite = 'packages/demo/integration_test/a_test.dart';
-const _integrationHelper =
+const String _kSuite = 'packages/demo/integration_test/a_test.dart';
+const String _kIntegrationHelper =
     'packages/demo/integration_test/harness/harness.dart';
-const _testHelper = 'packages/demo/test/harness/fake_backend.dart';
-const _caseName = 'desktop: a fresh install lands on Welcome (A8)';
+const String _kTestHelper = 'packages/demo/test/harness/fake_backend.dart';
+const String _kCaseName = 'desktop: a fresh install lands on Welcome (A8)';
 
+// lint-allow: smriti/test-mirror — integration_test changes across red and green gates
 void main() {
   late Fixture f;
   setUp(() async {
-    f = await Fixture.create();
-    f.write(_suite, 'void main() {}\n');
-    f.write(
-      'docs/specs/topic/chains/01-first/01-01-a.md',
-      stepFile2(
-        fields: {
-          'tdd': 'characterize',
-          'stubs': '',
-          'tests': '\n  - file: $_suite\n    cases: ["$_caseName"]',
-        },
-      ),
-    );
-    await f.git(['add', '.']);
-    await f.git(['commit', '-qm', 'plan']);
+    f = (await Fixture.create())
+      ..write(_kSuite, 'void main() {}\n')
+      ..write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(
+          fields: <String, String>{
+            'tdd': 'characterize',
+            'stubs': '',
+            'tests': '\n  - file: $_kSuite\n    cases: ["$_kCaseName"]',
+          },
+        ),
+      );
+    await f.git(<String>['add', '.']);
+    await f.git(<String>['commit', '-qm', 'plan']);
   });
   tearDown(() => f.dispose());
 
   Workspace workspace() => Workspace(
     f.dir.path,
-    FlutterShell([_caseName], suitePath: 'integration_test/a_test.dart'),
+    FlutterShell(<String>[
+      _kCaseName,
+    ], suitePath: 'integration_test/a_test.dart'),
     files: const IoFileStore(),
-    devices: DeviceRuns(display: () => FakeDisplay()),
+    devices: const DeviceRuns(display: FakeDisplay.new),
   );
 
   Future<GateResult> runRed() async {
-    final ws = workspace();
+    final Workspace ws = workspace();
     return red(await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)));
   }
 
   void addHelpers() {
-    f.write(_integrationHelper, 'void harness() {}\n');
-    f.write(_testHelper, 'void fake() {}\n');
+    f
+      ..write(_kIntegrationHelper, 'void harness() {}\n')
+      ..write(_kTestHelper, 'void fake() {}\n');
   }
 
   test('Change.isTest holds for files under integration_test (A8)', () {
-    expect(Change('A', _integrationHelper).isTest, isTrue);
-    expect(Change('A', 'integration_test/a_test.dart').isTest, isTrue);
-    expect(Change('A', _testHelper).isTest, isTrue);
-    expect(Change('M', 'packages/demo/lib/demo.dart').isTest, isFalse);
+    expect(const Change('A', _kIntegrationHelper).isTest, isTrue);
+    expect(const Change('A', 'integration_test/a_test.dart').isTest, isTrue);
+    expect(const Change('A', _kTestHelper).isTest, isTrue);
+    expect(const Change('M', 'packages/demo/lib/demo.dart').isTest, isFalse);
   });
 
   test('a characterize step that added integration_test and test/harness '
       'helpers passes red (A8)', () async {
     addHelpers();
-    final r = await runRed();
+    final GateResult r = await runRed();
     expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
     expect(r.data['lib_changes'], isEmpty);
   });
@@ -74,7 +78,7 @@ void main() {
       'lib file(s) changed (A8)', () async {
     addHelpers();
     f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
-    final r = await runRed();
+    final GateResult r = await runRed();
     expect(r.ok, isFalse);
     expect(
       r.summary,
@@ -86,29 +90,29 @@ void main() {
 
   test('green reports an implementer edit to an integration_test helper as '
       'a test change (A10)', () async {
-    f.write(
-      'docs/specs/topic/chains/01-first/01-01-a.md',
-      stepFile2(
-        fields: {
-          'stubs': '',
-          'tests': '\n  - file: $_suite\n    cases: ["$_caseName"]',
-          'verify': '["true"]',
-        },
-      ),
-    );
-    f.write(_integrationHelper, 'void harness() {}\n');
-    await f.git(['add', '.']);
-    await f.git([
+    f
+      ..write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile2(
+          fields: <String, String>{
+            'stubs': '',
+            'tests': '\n  - file: $_kSuite\n    cases: ["$_kCaseName"]',
+            'verify': '["true"]',
+          },
+        ),
+      )
+      ..write(_kIntegrationHelper, 'void harness() {}\n');
+    await f.git(<String>['add', '.']);
+    await f.git(<String>[
       'commit',
       '-qm',
-      'red\n\nAgent-Topic: topic\nAgent-Chain: 01\n'
-          'Agent-Step: 01-01\nAgent-Phase: red',
+      'red\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: red',
     ]);
-    f.write(_integrationHelper, 'void harness() { /* edited */ }\n');
-    final ws = workspace();
-    final r = await green(
+    f.write(_kIntegrationHelper, 'void harness() { /* edited */ }\n');
+    final Workspace ws = workspace();
+    final GateResult r = await green(
       await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
     );
-    expect(r.data['test_edits'], ['M $_integrationHelper']);
+    expect(r.data['test_edits'], <String>['M $_kIntegrationHelper']);
   });
 }

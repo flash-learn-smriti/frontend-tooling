@@ -5,8 +5,10 @@ import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/usage.dart';
 import 'package:agentctl/src/chain/presentation/run/wrap_up.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/reporting/domain/run_stats.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
@@ -18,7 +20,7 @@ import '../../../support/fake_github.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _requirements = '''
+const String _kRequirements = '''
 ---
 tags:
   - spec
@@ -39,7 +41,7 @@ old
 <!-- progress:end -->
 ''';
 
-const _requirementsPath = '/w/docs/specs/topic/requirements.md';
+const String _kRequirementsPath = '/w/docs/specs/topic/requirements.md';
 
 PullRequest _pr(
   int number, {
@@ -65,13 +67,13 @@ void main() {
     u = RunUnit(plan: twoChainPlan(), chainNumber: 2, board: board);
     github = FakeGitHub();
     git = MockGitRepositoryInterface();
-    final agents = MockAgentLauncher();
-    final committer = MockCommitter();
-    final records = MockRunRecords();
-    final reporter = MockGitHubReporter();
-    final lessons = MockLessons();
+    final MockAgentLauncher agents = MockAgentLauncher();
+    final MockCommitter committer = MockCommitter();
+    final MockRunRecords records = MockRunRecords();
+    final MockGitHubReporter reporter = MockGitHubReporter();
+    final MockLessons lessons = MockLessons();
     u.files
-      ..write(_requirementsPath, _requirements)
+      ..write(_kRequirementsPath, _kRequirements)
       ..write(
         '/w/tool/agentctl/templates/cost-report.md',
         File('templates/cost-report.md').readAsStringSync(),
@@ -93,8 +95,8 @@ void main() {
     );
     github.prs['feat-topic'] = _pr(20, draft: true, base: 'dev');
     github.prs['feat-topic--01'] = _pr(7, draft: chainOneDraft);
-    when(() => lessons.appendLessons()).thenAnswer((_) async => '');
-    when(() => records.reviewTallies()).thenReturn({});
+    when(lessons.appendLessons).thenAnswer((_) async => '');
+    when(records.reviewTallies).thenReturn(<String, ReviewTally>{});
     when(
       () => committer.commitPhase(
         subject: any(named: 'subject'),
@@ -105,7 +107,7 @@ void main() {
     ).thenAnswer((_) async => 'abcdef01');
     when(() => reporter.syncGitHub(any(), narrative: any(named: 'narrative')))
         .thenAnswer((_) async {});
-    when(() => reporter.refreshFeaturePr()).thenAnswer((_) async {});
+    when(reporter.refreshFeaturePr).thenAnswer((_) async {});
     when(
       () => agents.runFixed(
         key: any(named: 'key'),
@@ -114,8 +116,10 @@ void main() {
         inlined: any(named: 'inlined'),
       ),
     ).thenAnswer(
-      (_) async =>
-          const AgentOutcome(sessionId: 's', structured: {'text': 'x'}),
+      (_) async => const AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{'text': 'x'},
+      ),
     );
     wrap = buildWrapUp(
       u,
@@ -130,16 +134,15 @@ void main() {
   }
 
   void startLog(String log) =>
-      when(() => git.out(['log', '--all', '--format=%cI%x1f%B%x1e']))
-          .thenAnswer((_) async => Right(log));
+      when(() => git.out(<String>['log', '--all', '--format=%cI%x1f%B%x1e']))
+          .thenAnswer((Invocation _) async => Right<Failure, String>(log));
 
   setUpAll(() {
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue(role('scribe'));
   });
 
-  test("while another chain's PR is a draft, wrap-up leaves the feature PR a "
-      'draft and the feature card where it is (A16)', () async {
+  test("while another chain's PR is a draft, wrap-up keeps the feature PR and card as they are (A16)", () async {
     build(chainOneDraft: true);
     startLog('');
 
@@ -150,8 +153,7 @@ void main() {
     expect(board.statuses, isNot(contains(7)));
   });
 
-  test('when every other chain is ready, wrap-up marks the feature PR ready '
-      'and moves the feature card to In review (A16)', () async {
+  test('when every other chain is ready, wrap-up readies the feature PR, moves its card to In review (A16)', () async {
     build(chainOneDraft: false);
     startLog('');
 
@@ -162,11 +164,9 @@ void main() {
     expect(board.statuses[7], BoardStatus.inReview);
   });
 
-  test('on the last chain with a start commit 60 hours earlier and 25 planned '
-      'steps, requirements.md gets actual_days 2.5 and steps_per_day_actual '
-      '10.0 and the feature issue one drift comment (A16)', () async {
+  test('last chain, start 60h ago, 25 steps: actual_days 2.5, steps_per_day_actual 10.0, drift comment (A16)', () async {
     build(chainOneDraft: false);
-    final started = u.clock.now().subtract(const Duration(hours: 60));
+    final DateTime started = u.clock.now().subtract(const Duration(hours: 60));
     startLog(
       '${started.toIso8601String()}\x1fstart\n\n'
       'Agent-Topic: topic\nAgent-Phase: start\x1e',
@@ -174,7 +174,7 @@ void main() {
 
     await wrap.wrapUp();
 
-    final doc = u.files.read(_requirementsPath).toNullable()!;
+    final String doc = u.files.read(_kRequirementsPath).toNullable()!;
     expect(doc, contains('actual_days: 2.5'));
     expect(doc, contains('steps_per_day_actual: 10.0'));
     expect(github.issueComments[7], hasLength(1));
@@ -187,7 +187,7 @@ void main() {
 
     await wrap.wrapUp();
 
-    final doc = u.files.read(_requirementsPath).toNullable()!;
+    final String doc = u.files.read(_kRequirementsPath).toNullable()!;
     expect(doc, isNot(contains('actual_days')));
     expect(doc, isNot(contains('steps_per_day_actual')));
     expect(github.issueComments, isNot(contains(7)));

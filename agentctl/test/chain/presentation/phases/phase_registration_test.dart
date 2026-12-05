@@ -1,3 +1,4 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart';
@@ -21,12 +22,13 @@ import '../../../support/fake_runner.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
+// lint-allow: smriti/test-mirror — DI wiring of the six step phases across run scope and pipeline
 void main() {
   late GetIt scope;
 
   setUp(() {
-    final u = RunUnit();
-    final git = MockGitRepositoryInterface();
+    final RunUnit u = RunUnit();
+    final MockGitRepositoryInterface git = MockGitRepositoryInterface();
     scope = GetIt.asNewInstance();
     configureDependencies(scope);
     pushRunScope(
@@ -42,8 +44,8 @@ void main() {
       initial: u.store.value,
       git: git,
       github: FakeGitHub(),
-      repo: Repo(u.ws, environment: const {}, git: git),
-      runner: FakeRunner((spec) => throw StateError('no agent runs')),
+      repo: Repo(u.ws, environment: const <String, String>{}, git: git),
+      runner: FakeRunner((AgentSpec spec) => throw StateError('no agent runs')),
       gates: FakeGates(),
       launcher: RunShLauncher(u.shell, u.paths),
       status: u.status,
@@ -52,9 +54,9 @@ void main() {
   });
 
   test('the run scope holds six phases, one of each kind (A5)', () {
-    final phases = scope.getAll<Phase>();
+    final Iterable<Phase> phases = scope.getAll<Phase>();
     expect(phases, hasLength(6));
-    expect(phases.map((p) => p.runtimeType).toSet(), {
+    expect(phases.map((Phase p) => p.runtimeType).toSet(), <Type>{
       DepsPhase,
       RedPhase,
       GreenPhase,
@@ -67,8 +69,8 @@ void main() {
   test(
     'the step pipeline of the run scope holds the phases in that order (A5)',
     () {
-      final phases = scope<StepPipeline>().phases;
-      expect(phases.map((p) => p.runtimeType).toList(), [
+      final List<Phase> phases = scope<StepPipeline>().phases;
+      expect(phases.map((Phase p) => p.runtimeType).toList(), <Type>[
         DepsPhase,
         RedPhase,
         GreenPhase,
@@ -76,7 +78,14 @@ void main() {
         PolishPhase,
         CheckPhase,
       ]);
-      expect(phases.map((p) => p.order).toList(), [5, 10, 20, 30, 40, 50]);
+      expect(phases.map((Phase p) => p.order).toList(), <int>[
+        5,
+        10,
+        20,
+        30,
+        40,
+        50,
+      ]);
     },
   );
 }

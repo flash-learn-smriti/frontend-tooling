@@ -1,6 +1,7 @@
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show role;
 import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
@@ -17,14 +18,15 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// No agent can fix a display that won't start: halt with no fixer.
 Halt? displayHalt(String where, String step, GateOutcome g) {
-  final missing = g.json['display_unavailable'];
-  if (missing is! List || missing.isEmpty) return null;
+  final Object? missing = g.json['display_unavailable'];
+  if (missing is! List || missing.isEmpty) {
+    return null;
+  }
   return Halt(
     where,
     g.summary,
-    details: [
+    details: <String>[
       fenced(g.feedback, 'json'),
       'Run `mise run doctor`.',
     ].join('\n\n'),
@@ -32,7 +34,6 @@ Halt? displayHalt(String where, String step, GateOutcome g) {
   );
 }
 
-/// The red phase: a test-writer pins the step's tests before any code.
 @LazySingleton(as: Phase, scope: 'run')
 class RedPhase with RunAccess implements Phase {
   RedPhase({
@@ -64,22 +65,22 @@ class RedPhase with RunAccess implements Phase {
 
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
-    final gate = GateCall.red(topic, s.id).toArgs();
+    final List<String> gate = GateCall.red(topic, s.id).toArgs();
     String? ruling;
     int? startRung;
-    var first = gateFirst;
+    bool first = gateFirst;
     while (true) {
-      final characterize = s.tdd == 'characterize';
-      final ctx = stepContext(
+      final bool characterize = s.tdd == 'characterize';
+      final StepBrief ctx = stepContext(
         ws,
         plan,
         s,
         role('test-writer'),
         budgets: budgets,
       );
-      final step = s;
-      final given = ruling;
-      final r = await ladder.climb(
+      final Step step = s;
+      final String? given = ruling;
+      final LadderResult r = await ladder.climb(
         key: '${s.id}/red',
         role: role('test-writer'),
         inlined: ctx.inlined,
@@ -90,10 +91,12 @@ class RedPhase with RunAccess implements Phase {
         gateFirst: first,
         startRung: startRung,
         packages: dirsOf(ws, s).join(' '),
-        haltIf: (g) =>
+        haltIf: (GateOutcome g) =>
             displayHalt('${step.id}/red', step.id, g) ??
             (characterize ? _characterizeHalt(step, g) : null),
-        brief: (rung, failures, notes) => sections([
+        brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
+          (String, String)
+        >[
           (
             '',
             'You are the **test-writer** for step ${step.id} (${step.title}, red phase) of '
@@ -105,7 +108,7 @@ class RedPhase with RunAccess implements Phase {
                 ? 'Write exactly the test cases the step lists, in the files it '
                       'names. They pin behaviour the code already has: write no '
                       'stubs and change no `lib/` file. A failing case is a **finding**: '
-                      'don\'t change its generator, assertion or name to make it '
+                      "don't change its generator, assertion or name to make it "
                       'pass — finish `done` and list it in `notes`.'
                 : 'Write exactly the test cases the step lists, in the '
                       'files it names, plus the stubs in `stubs:` throwing '
@@ -137,18 +140,19 @@ class RedPhase with RunAccess implements Phase {
       ruling = await disputes.settle(s, r, phase: 'red', gate: gate);
       first = ruling == null;
       startRung = r.rung < 1 ? null : r.rung;
-      s = chain.steps.firstWhere((x) => x.id == s.id, orElse: () => s);
+      s = chain.steps.firstWhere((Step x) => x.id == s.id, orElse: () => s);
     }
   }
 
-  /// A characterize case that fails is a found bug, not something to retry.
   Halt? _characterizeHalt(Step s, GateOutcome g) {
-    final failing = g.json['characterize_failing'];
-    if (failing is! List || failing.isEmpty) return null;
+    final Object? failing = g.json['characterize_failing'];
+    if (failing is! List || failing.isEmpty) {
+      return null;
+    }
     return Halt(
       '${s.id}/red',
       g.summary,
-      details: [
+      details: <String>[
         fenced(g.feedback, 'json'),
         if (g.report != null) 'Full report: `${g.report}`',
       ].join('\n\n'),

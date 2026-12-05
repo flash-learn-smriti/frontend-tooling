@@ -23,13 +23,18 @@ import '../../support/fake_board.dart';
 import '../../support/fake_github.dart';
 import '../../support/recording_shell.dart';
 
-String _events(bool pass) => [
-  {
+String _events(bool pass) => <Map<String, Object>>[
+  <String, Object>{
     'type': 'testStart',
-    'test': {'id': 1, 'name': 'a case', 'suiteID': 0},
+    'test': <String, Object>{'id': 1, 'name': 'a case', 'suiteID': 0},
   },
-  if (!pass) {'type': 'error', 'testID': 1, 'error': 'Expected: 1 Actual: 2'},
-  {
+  if (!pass)
+    <String, Object>{
+      'type': 'error',
+      'testID': 1,
+      'error': 'Expected: 1 Actual: 2',
+    },
+  <String, Object>{
     'type': 'testDone',
     'testID': 1,
     'result': pass ? 'success' : 'failure',
@@ -51,15 +56,17 @@ void main() {
   tearDown(() => f.dispose());
 
   group('feature-start blockers', () {
-    Future<String> worktrees() => f.git(['worktree', 'list']);
+    Future<String> worktrees() => f.git(<String>['worktree', 'list']);
 
     test('refuses while the issue is blocked by an open issue and creates no '
         'worktree (A24)', () async {
-      gh.blockedByLinks[5] = {7};
-      final before = await worktrees();
+      gh.blockedByLinks[5] = <int>{7};
+      final String before = await worktrees();
 
-      final r = await featureStart(
-        host: const MapHostEnvironment({'PATH': '/usr/bin:/bin'}),
+      final GateResult r = await featureStart(
+        host: const MapHostEnvironment(<String, String>{
+          'PATH': '/usr/bin:/bin',
+        }),
         clock: const SystemClock(),
         f.ws,
         'topic',
@@ -77,10 +84,12 @@ void main() {
     });
 
     test('the refusal lists every open blocker (A24)', () async {
-      gh.blockedByLinks[5] = {7, 8, 9};
+      gh.blockedByLinks[5] = <int>{7, 8, 9};
 
-      final r = await featureStart(
-        host: const MapHostEnvironment({'PATH': '/usr/bin:/bin'}),
+      final GateResult r = await featureStart(
+        host: const MapHostEnvironment(<String, String>{
+          'PATH': '/usr/bin:/bin',
+        }),
         clock: const SystemClock(),
         f.ws,
         'topic',
@@ -97,78 +106,91 @@ void main() {
     });
 
     test('closed blockers do not block', () async {
-      gh.blockedByLinks[5] = {9};
+      gh.blockedByLinks[5] = <int>{9};
 
       expect(await openBlockers(gh, 5), isEmpty);
       expect(await checkBlockers(gh, 5, force: false), isNull);
     });
 
     test('FORCE proceeds past open blockers and reports them (A24)', () async {
-      gh.blockedByLinks[5] = {7, 8};
+      gh.blockedByLinks[5] = <int>{7, 8};
 
       expect(await checkBlockers(gh, 5, force: true), isNull);
-      expect([for (final i in await openBlockers(gh, 5)) i.number], [7, 8]);
+      expect(
+        <int>[for (final Issue i in await openBlockers(gh, 5)) i.number],
+        <int>[7, 8],
+      );
     });
   });
 
   group('feature-start --self-hosting', () {
-    const path = 'docs/specs/selfhost/requirements.md';
+    const String path = 'docs/specs/selfhost/requirements.md';
     late Directory origin;
     late Workspace ws;
     late RecordingShell shell;
-    var testsPass = true;
+    bool testsPass = true;
 
     setUp(() async {
       testsPass = true;
       origin = Directory.systemTemp.createTempSync('agentctl_origin_');
-      await f.git(['init', '-q', '--bare', origin.path]);
-      // receive-pack's detached `git maintenance --auto` would race the teardown's delete.
-      await f.git(['-C', origin.path, 'config', 'receive.autogc', 'false']);
-      await f.git(['remote', 'add', 'origin', origin.path]);
-      f.write('.gitignore', '.dart_tool/\ncoverage/\n');
-      f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\n');
-      f.write(
-        'tool/agentctl/templates/commit.md',
-        File('templates/commit.md').readAsStringSync(),
-      );
-      await f.git(['add', '.']);
-      await f.git(['commit', '-q', '-m', 'ignore']);
-      await f.git(['push', '-q', 'origin', 'main:dev']);
-      // An untracked spec in the main checkout is moved into the worktree.
-      f.write(path, '---\nstatus: Draft\n---\n# Selfhost\n');
-      // The sqlite download the worktree is seeded with.
-      f.write('.dart_tool/hooks_runner/shared/x/download-1/lib.so', 'lib');
-      shell = RecordingShell(passThrough: (e, _) => e == 'git')
-        ..onCall((e, a) => e == 'dart' && a.contains('test'), (_) {
-          if (testsPass) {
-            // 881 of 1000 lines hit.
-            File(
-                p.join(
-                  worktreePathFor(f.dir.path, 'selfhost'),
-                  'tool/agentctl/coverage/lcov.info',
-                ),
-              )
-              ..createSync(recursive: true)
-              ..writeAsStringSync(
-                'SF:lib/a.dart\n'
-                '${[for (var i = 1; i <= 1000; i++) 'DA:$i,${i <= 881 ? 1 : 0}'].join('\n')}\n'
-                'end_of_record\n',
-              );
-          }
-          return ProcResult(testsPass ? 0 : 1, _events(testsPass), '');
-        });
+      await f.git(<String>['init', '-q', '--bare', origin.path]);
+      // ponytail: receive-pack's detached `git maintenance --auto` would race
+      // the teardown's delete, so `receive.autogc` is turned off.
+      await f.git(<String>[
+        '-C',
+        origin.path,
+        'config',
+        'receive.autogc',
+        'false',
+      ]);
+      await f.git(<String>['remote', 'add', 'origin', origin.path]);
+      f
+        ..write('.gitignore', '.dart_tool/\ncoverage/\n')
+        ..write('tool/agentctl/pubspec.yaml', 'name: agentctl\n')
+        ..write(
+          'tool/agentctl/templates/commit.md',
+          File('templates/commit.md').readAsStringSync(),
+        );
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-q', '-m', 'ignore']);
+      await f.git(<String>['push', '-q', 'origin', 'main:dev']);
+      f
+        ..write(path, '---\nstatus: Draft\n---\n# Selfhost\n')
+        ..write('.dart_tool/hooks_runner/shared/x/download-1/lib.so', 'lib');
+      shell = RecordingShell(passThrough: (String e, _) => e == 'git')
+        ..onCall(
+          (String e, List<String> a) => e == 'dart' && a.contains('test'),
+          (_) {
+            if (testsPass) {
+              File(
+                  p.join(
+                    worktreePathFor(f.dir.path, 'selfhost'),
+                    'tool/agentctl/coverage/lcov.info',
+                  ),
+                )
+                ..createSync(recursive: true)
+                ..writeAsStringSync(
+                  'SF:lib/a.dart\n'
+                  '${<String>[for (int i = 1; i <= 1000; i++) 'DA:$i,${i <= 881 ? 1 : 0}'].join('\n')}\n'
+                  'end_of_record\n',
+                );
+            }
+            return ProcResult(testsPass ? 0 : 1, _events(testsPass), '');
+          },
+        );
       ws = Workspace(f.dir.path, shell, files: const IoFileStore());
     });
 
     tearDown(() {
       origin.deleteSync(recursive: true);
-      final wt = Directory(worktreePathFor(f.dir.path, 'selfhost'));
-      if (wt.existsSync()) wt.deleteSync(recursive: true);
+      final Directory wt = Directory(worktreePathFor(f.dir.path, 'selfhost'));
+      if (wt.existsSync()) {
+        wt.deleteSync(recursive: true);
+      }
     });
 
-    /// The requirements.md as the worktree branch's commit for it holds it.
     Future<(String, String)> committed() async {
-      final sha = await f.git([
+      final String sha = await f.git(<String>[
         'log',
         'feat-selfhost',
         '--format=%H',
@@ -177,16 +199,18 @@ void main() {
         path,
       ]);
       return (
-        await f.git(['show', '$sha:$path']),
-        await f.git(['log', '-1', '--format=%s', sha]),
+        await f.git(<String>['show', '$sha:$path']),
+        await f.git(<String>['log', '-1', '--format=%s', sha]),
       );
     }
 
     test(
       'writes self_hosting: true into the new requirements frontmatter (A3)',
       () async {
-        final r = await featureStart(
-          host: const MapHostEnvironment({'PATH': '/usr/bin:/bin'}),
+        final GateResult r = await featureStart(
+          host: const MapHostEnvironment(<String, String>{
+            'PATH': '/usr/bin:/bin',
+          }),
           clock: const SystemClock(),
           ws,
           'selfhost',
@@ -198,14 +222,16 @@ void main() {
         );
 
         expect(r.ok, isTrue, reason: r.summary);
-        final (doc, _) = await committed();
+        final (String doc, _) = await committed();
         expect(frontmatterFlag(doc, 'self_hosting'), isTrue);
       },
     );
 
     test('runs pub get with the injected host PATH, SDK first', () async {
-      final r = await featureStart(
-        host: const MapHostEnvironment({'PATH': '/host/bin:/host/sbin'}),
+      final GateResult r = await featureStart(
+        host: const MapHostEnvironment(<String, String>{
+          'PATH': '/host/bin:/host/sbin',
+        }),
         clock: const SystemClock(),
         ws,
         'selfhost',
@@ -216,15 +242,17 @@ void main() {
       );
 
       expect(r.ok, isTrue, reason: r.summary);
-      final i = shell.calls.indexWhere(
-        (c) => c.$1 == 'flutter' && c.$2.first == 'pub',
+      final int i = shell.calls.indexWhere(
+        ((String, List<dynamic>) c) => c.$1 == 'flutter' && c.$2.first == 'pub',
       );
       expect(shell.envs[i]['PATH'], '/sdk/bin:/host/bin:/host/sbin');
     });
 
     test('without --self-hosting writes no self_hosting key (A3)', () async {
-      final r = await featureStart(
-        host: const MapHostEnvironment({'PATH': '/usr/bin:/bin'}),
+      final GateResult r = await featureStart(
+        host: const MapHostEnvironment(<String, String>{
+          'PATH': '/usr/bin:/bin',
+        }),
         clock: const SystemClock(),
         ws,
         'selfhost',
@@ -235,12 +263,12 @@ void main() {
       );
 
       expect(r.ok, isTrue, reason: r.summary);
-      final (doc, _) = await committed();
+      final (String doc, _) = await committed();
       expect(doc, isNot(contains('self_hosting')));
     });
 
     Future<void> start({bool selfHosting = true}) => featureStart(
-      host: const MapHostEnvironment({'PATH': '/usr/bin:/bin'}),
+      host: const MapHostEnvironment(<String, String>{'PATH': '/usr/bin:/bin'}),
       clock: const SystemClock(),
       ws,
       'selfhost',
@@ -251,22 +279,23 @@ void main() {
       selfHosting: selfHosting,
     );
 
-    test("--self-hosting measures tool/agentctl's line coverage in the "
-        'worktree after pub get and writes coverage_floor into the '
-        'requirements frontmatter (A10)', () async {
+    test('--self-hosting writes the measured coverage_floor into the requirements frontmatter (A10)', () async {
       await start();
 
-      final wt = worktreePathFor(f.dir.path, 'selfhost');
-      final i = shell.calls.indexWhere(
-        (c) => c.$1 == 'dart' && c.$2.contains('test'),
+      final String wt = worktreePathFor(f.dir.path, 'selfhost');
+      final int i = shell.calls.indexWhere(
+        ((String, List<dynamic>) c) => c.$1 == 'dart' && c.$2.contains('test'),
       );
       expect(i, isNonNegative, reason: 'no dart test run');
       expect(shell.cwds[i], p.join(wt, 'tool/agentctl'));
       expect(
-        shell.calls.indexWhere((c) => c.$1 == 'flutter' && c.$2.first == 'pub'),
+        shell.calls.indexWhere(
+          ((String, List<dynamic>) c) =>
+              c.$1 == 'flutter' && c.$2.first == 'pub',
+        ),
         lessThan(i),
       );
-      final (doc, _) = await committed();
+      final (String doc, _) = await committed();
       expect(frontmatterNumber(doc, 'coverage_floor'), 88.1);
       expect(frontmatterFlag(doc, 'self_hosting'), isTrue);
     });
@@ -275,11 +304,11 @@ void main() {
         'and pushed to feat-selfhost (A10)', () async {
       await start();
 
-      final (_, subject) = await committed();
+      final (_, String subject) = await committed();
       expect(subject, 'docs(selfhost): agentctl coverage floor');
       expect(
-        await f.git(['rev-parse', 'origin/feat-selfhost']),
-        await f.git(['rev-parse', 'feat-selfhost']),
+        await f.git(<String>['rev-parse', 'origin/feat-selfhost']),
+        await f.git(<String>['rev-parse', 'feat-selfhost']),
       );
     });
 
@@ -291,13 +320,13 @@ void main() {
         start(),
         throwsA(
           isA<GateError>().having(
-            (e) => e.toString(),
+            (GateError e) => e.toString(),
             'message',
             contains('agentctl coverage failed'),
           ),
         ),
       );
-      final (doc, _) = await committed();
+      final (String doc, _) = await committed();
       expect(doc, isNot(contains('coverage_floor')));
     });
 
@@ -306,17 +335,22 @@ void main() {
       await start(selfHosting: false);
 
       expect(
-        shell.calls.where((c) => c.$1 == 'dart' && c.$2.contains('test')),
+        shell.calls.where(
+          ((String, List<dynamic>) c) =>
+              c.$1 == 'dart' && c.$2.contains('test'),
+        ),
         isEmpty,
       );
-      final (doc, _) = await committed();
+      final (String doc, _) = await committed();
       expect(doc, isNot(contains('coverage_floor')));
     });
 
     test('the self_hosting key is in the requirements commit feature-start '
         'makes (A3)', () async {
       await featureStart(
-        host: const MapHostEnvironment({'PATH': '/usr/bin:/bin'}),
+        host: const MapHostEnvironment(<String, String>{
+          'PATH': '/usr/bin:/bin',
+        }),
         clock: const SystemClock(),
         ws,
         'selfhost',
@@ -327,9 +361,13 @@ void main() {
         selfHosting: true,
       );
 
-      final subjects = await f.git(['log', 'feat-selfhost', '--format=%s']);
+      final String subjects = await f.git(<String>[
+        'log',
+        'feat-selfhost',
+        '--format=%s',
+      ]);
       expect(subjects, contains('docs(selfhost): requirements'));
-      final wt = Workspace(
+      final Workspace wt = Workspace(
         worktreePathFor(f.dir.path, 'selfhost'),
         ws.shell,
         files: const IoFileStore(),
@@ -345,7 +383,7 @@ void main() {
   });
 
   group('feature-start from the issue', () {
-    const requirements = '''
+    const String requirements = '''
 ---
 topic: t
 status: Draft
@@ -364,8 +402,8 @@ status: Draft
 
 ## Functional requirements
 ''';
-    const brief = 'Students can browse decks.';
-    const marker = '<!-- agentctl:estimate steps=12 days=2 -->';
+    const String brief = 'Students can browse decks.';
+    const String marker = '<!-- agentctl:estimate steps=12 days=2 -->';
 
     void issue5({String? milestone}) {
       gh.issues[5] = Issue(
@@ -376,12 +414,14 @@ status: Draft
         milestone: milestone,
         milestoneNumber: milestone == null ? null : 3,
       );
-      if (milestone != null) gh.milestones[3] = Milestone(3, milestone);
+      if (milestone != null) {
+        gh.milestones[3] = Milestone(3, milestone);
+      }
     }
 
     Future<String> applied({
       String? milestone = 'M1',
-      List<int> forced = const [],
+      List<int> forced = const <int>[],
       String doc = requirements,
     }) async {
       issue5(milestone: milestone);
@@ -394,7 +434,7 @@ status: Draft
     test(
       'Overview holds the issue brief without the estimate marker (A25)',
       () async {
-        final out = await applied();
+        final String out = await applied();
 
         expect(
           out,
@@ -408,12 +448,12 @@ status: Draft
     );
 
     test('an Overview the user already filled in is left alone', () async {
-      final doc = requirements.replaceFirst(
+      final String doc = requirements.replaceFirst(
         '<!-- The problem, who has it, and why now. -->',
         'My own text.',
       );
 
-      final out = await applied(doc: doc);
+      final String out = await applied(doc: doc);
 
       expect(out, contains('My own text.'));
       expect(out, isNot(contains(brief)));
@@ -431,7 +471,7 @@ status: Draft
     test(
       'the Milestone row reads a dash when the issue has no milestone (A26)',
       () async {
-        final out = await applied(milestone: null);
+        final String out = await applied(milestone: null);
 
         expect(out, contains('| **Milestone** | — |'));
         expect(out, isNot(contains('/milestone/')));
@@ -440,7 +480,7 @@ status: Draft
 
     test("estimate_steps and estimate_days come from the issue's estimate "
         'marker', () async {
-      final out = await applied();
+      final String out = await applied();
 
       expect(out, contains('---\ntopic: t\nstatus: Draft\n'));
       expect(out, contains('estimate_steps: 12\n'));
@@ -450,7 +490,7 @@ status: Draft
     test(
       'a forced start writes a Forced start row naming each blocker (A24)',
       () async {
-        final out = await applied(forced: [7, 8]);
+        final String out = await applied(forced: <int>[7, 8]);
 
         expect(
           out,
@@ -463,12 +503,12 @@ status: Draft
     );
 
     test('startOnBoard moves the card to Draft (A25)', () async {
-      final board = FakeBoard();
+      final FakeBoard board = FakeBoard();
 
       await startOnBoard(board, 5);
 
       expect(board.statuses[5], BoardStatus.draft);
-      expect(board.events, ['ensureReady', 'setStatus 5 draft']);
+      expect(board.events, <String>['ensureReady', 'setStatus 5 draft']);
       await startOnBoard(null, 5);
     });
   });

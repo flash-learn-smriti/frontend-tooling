@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show role;
 import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
@@ -17,14 +18,15 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The green phase: the implementer makes the pinned tests pass, and a test
-/// dispute is arbitrated, then fixed, amended, or overruled.
 @LazySingleton(as: Phase, scope: 'run')
 class GreenPhase with RunAccess implements Phase {
   GreenPhase({
@@ -62,15 +64,18 @@ class GreenPhase with RunAccess implements Phase {
 
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
-    final entries = (records.disputes()[s.id] as List?) ?? const [];
-    final entry = entries
+    final List<dynamic> entries =
+        (records.disputes()[s.id] as List<Object?>?) ?? const <dynamic>[];
+    final Map<String, Object?>? entry = entries
         .cast<Map<String, Object?>>()
         .where(
-          (e) => !(e['dispute'] as Map<String, Object?>).containsKey('gate'),
+          (Map<String, Object?> e) =>
+              !(e['dispute']! as Map<String, Object?>).containsKey('gate'),
         )
         .lastOrNull;
-    final verdict = (entry?['ruling'] as Map<String, Object?>?)?['verdict'];
-    final corrected =
+    final Object? verdict =
+        (entry?['ruling'] as Map<String, Object?>?)?['verdict'];
+    final bool corrected =
         verdict == 'test_wrong' ||
         verdict == 'spec_wrong' && entry?['amendment'] != null;
     String? ruling = entry == null
@@ -78,7 +83,7 @@ class GreenPhase with RunAccess implements Phase {
         : corrected
         ? '${rulingText(entry)}\n\n$correctedNote'
         : rulingText(entry);
-    final last = lastFor(s.id);
+    final TrailerCommit? last = lastFor(s.id);
     if (last?.phase == 'amend' && has('red', step: s.id) && !isDone(s)) {
       await redFix(
         s,
@@ -89,16 +94,16 @@ class GreenPhase with RunAccess implements Phase {
       );
     }
     int? startRung;
-    var first = gateFirst;
+    bool first = gateFirst;
     while (true) {
-      final ctx = stepContext(
+      final StepBrief ctx = stepContext(
         ws,
         plan,
         s,
         role('implementer'),
         budgets: budgets,
       );
-      final r = await ladder.climb(
+      final LadderResult r = await ladder.climb(
         key: '${s.id}/green',
         role: role('implementer'),
         inlined: ctx.inlined,
@@ -108,43 +113,44 @@ class GreenPhase with RunAccess implements Phase {
         step: s.id,
         gateFirst: first,
         startRung: startRung,
-        haltIf: (g) => displayHalt('${s.id}/green', s.id, g),
+        haltIf: (GateOutcome g) => displayHalt('${s.id}/green', s.id, g),
         packages: dirsOf(ws, s).join(' '),
-        brief: (rung, failures, notes) => sections([
-          (
-            '',
-            'You are the **implementer** for step ${s.id} (green phase) of '
-                '**$topic**, chain $tag.',
-          ),
-          (
-            'Your task',
-            s.tdd == 'none'
-                ? 'Carry out every bullet of **Do**. This step has no red phase; '
-                      'you may delete test files that only covered deleted code, '
-                      'never edit one.'
-                : s.tdd == 'refactor'
-                ? 'Carry out every bullet of **Do**. This step has no red phase: '
-                      'you may move and split code and test files as the step '
-                      'says. Every test case keeps its exact name, and you '
-                      'never change, weaken or delete an assertion. The '
-                      '`verify:` commands must pass.'
-                : 'The step\'s tests are committed and frozen. Make them pass '
-                      'and finish every bullet of **Do**, without touching any test '
-                      'file. Replace every `tdd-stub`.',
-          ),
-          (
-            'Ground rules',
-            groundRules(
-              worktree: ws.root,
-              writes: true,
-              selfCheck: 'green $topic ${s.id}',
-            ),
-          ),
-          ('Arbiter ruling on your test dispute', ruling ?? ''),
-          ('', ctx.text),
-          ('Previous attempts', failuresSection(failures)),
-          ('Diagnosis of earlier failures', notes ?? ''),
-        ]),
+        brief: (int rung, List<GateOutcome> failures, String? notes) =>
+            sections(<(String, String)>[
+              (
+                '',
+                'You are the **implementer** for step ${s.id} (green phase) of '
+                    '**$topic**, chain $tag.',
+              ),
+              (
+                'Your task',
+                s.tdd == 'none'
+                    ? 'Carry out every bullet of **Do**. This step has no red phase; '
+                          'you may delete test files that only covered deleted code, '
+                          'never edit one.'
+                    : s.tdd == 'refactor'
+                    ? 'Carry out every bullet of **Do**. This step has no red phase: '
+                          'you may move and split code and test files as the step '
+                          'says. Every test case keeps its exact name, and you '
+                          'never change, weaken or delete an assertion. The '
+                          '`verify:` commands must pass.'
+                    : "The step's tests are committed and frozen. Make them pass "
+                          'and finish every bullet of **Do**, without touching any test '
+                          'file. Replace every `tdd-stub`.',
+              ),
+              (
+                'Ground rules',
+                groundRules(
+                  worktree: ws.root,
+                  writes: true,
+                  selfCheck: 'green $topic ${s.id}',
+                ),
+              ),
+              ('Arbiter ruling on your test dispute', ruling ?? ''),
+              ('', ctx.text),
+              ('Previous attempts', failuresSection(failures)),
+              ('Diagnosis of earlier failures', notes ?? ''),
+            ]),
       );
       if (r.passed) {
         await committer.commitPhase(
@@ -154,42 +160,48 @@ class GreenPhase with RunAccess implements Phase {
         );
         return;
       }
-      final disputes = records.disputes();
-      final count = ((disputes[s.id] as List?)?.length ?? 0) + 1;
-      final dispute =
-          (r.dispute!.structured?['dispute'] as Map?)
+      final Map<String, Object?> disputes = records.disputes();
+      final int count = ((disputes[s.id] as List<Object?>?)?.length ?? 0) + 1;
+      final Map<String, Object?> dispute =
+          (r.dispute!.structured?['dispute'] as Map<Object?, Object?>?)
               ?.cast<String, Object?>() ??
-          {'claim': r.dispute!.text};
+          <String, Object?>{'claim': r.dispute!.text};
       if (count > budgets.disputesPerStep) {
         throw Halt(
           '${s.id} green',
           'test dispute $count in one step '
               '(`disputes_per_step: ${budgets.disputesPerStep}`)',
-          details: [
+          details: <String>[
             fenced(const JsonEncoder.withIndent('  ').convert(dispute), 'json'),
             Arbiter.agentReport(r.dispute),
-          ].where((t) => t.isNotEmpty).join('\n\n'),
+          ].where((String t) => t.isNotEmpty).join('\n\n'),
           step: s.id,
         );
       }
-      final verdict = await arbiter.arbitrate(s, dispute);
+      final Map<String, Object?> verdict = await arbiter.arbitrate(s, dispute);
       ledger.record(
         LedgerRow.ruling(step: s.id, verdict: '${verdict['verdict']}'),
       );
-      final saved = <String, Object?>{'dispute': dispute, 'ruling': verdict};
-      disputes[s.id] = [...((disputes[s.id] as List?) ?? const []), saved];
+      final Map<String, Object?> saved = <String, Object?>{
+        'dispute': dispute,
+        'ruling': verdict,
+      };
+      disputes[s.id] = <dynamic>[
+        ...((disputes[s.id] as List<Object?>?) ?? const <dynamic>[]),
+        saved,
+      ];
       records.saveDisputes(disputes);
-      final text = rulingText(saved);
+      final String text = rulingText(saved);
       switch (verdict['verdict']) {
         case 'spec_wrong':
-          final entry = await specDisputes.amend(
+          final Map<String, Object?> entry = await specDisputes.amend(
             s,
             dispute,
             verdict,
             phase: 'green',
           );
-          s = chain.steps.firstWhere((x) => x.id == s.id);
-          final t = rulingText(entry);
+          s = chain.steps.firstWhere((Step x) => x.id == s.id);
+          final String t = rulingText(entry);
           await redFix(s, t);
           ruling = '$t\n\n$correctedNote';
         case 'test_wrong':
@@ -204,44 +216,54 @@ class GreenPhase with RunAccess implements Phase {
   }
 
   Future<void> redFix(Step s, String ruling) async {
-    final ctx = stepContext(ws, plan, s, role('test-writer'), budgets: budgets);
-    final r = await ladder.climb(
+    final StepBrief ctx = stepContext(
+      ws,
+      plan,
+      s,
+      role('test-writer'),
+      budgets: budgets,
+    );
+    final LadderResult r = await ladder.climb(
       key: '${s.id}/green/red-fix',
       role: role('test-writer'),
       inlined: ctx.inlined,
       gate: GateCall.red(topic, s.id, fix: true).toArgs(),
       phase: 'red-fix',
       step: s.id,
-      haltIf: (g) => displayHalt('${s.id}/green/red-fix', s.id, g),
+      haltIf: (GateOutcome g) => displayHalt('${s.id}/green/red-fix', s.id, g),
       packages: dirsOf(ws, s).join(' '),
-      brief: (rung, failures, notes) => sections([
-        (
-          '',
-          'You are the **test-writer** for step ${s.id} of **$topic**. The '
-              'arbiter ruled one of your pinned tests wrong.',
-        ),
-        (
-          'Your task',
-          'Change only what the ruling says, only in test files. '
-              'The implementer\'s work in `lib/` stays as it is.',
-        ),
-        ('Ruling', ruling),
-        (
-          'Ground rules',
-          groundRules(
-            worktree: ws.root,
-            writes: true,
-            selfCheck: 'red $topic ${s.id} --fix',
-          ),
-        ),
-        ('', ctx.text),
-        ('Previous attempts', failuresSection(failures)),
-      ]),
+      brief: (int rung, List<GateOutcome> failures, String? notes) =>
+          sections(<(String, String)>[
+            (
+              '',
+              'You are the **test-writer** for step ${s.id} of **$topic**. The '
+                  'arbiter ruled one of your pinned tests wrong.',
+            ),
+            (
+              'Your task',
+              'Change only what the ruling says, only in test files. '
+                  "The implementer's work in `lib/` stays as it is.",
+            ),
+            ('Ruling', ruling),
+            (
+              'Ground rules',
+              groundRules(
+                worktree: ws.root,
+                writes: true,
+                selfCheck: 'red $topic ${s.id} --fix',
+              ),
+            ),
+            ('', ctx.text),
+            ('Previous attempts', failuresSection(failures)),
+          ]),
     );
     await committer.commitPhase(
       subject: 'test${scopeOf(s)}: ${s.id} correct a pinned test',
       trailers: trailersFor('red-fix', step: s.id, rung: r.rung),
-      scope: CommitScope(allowed: inStep(ws, s), include: (c) => c.isTest),
+      scope: CommitScope(
+        allowed: inStep(ws, s),
+        include: (Change c) => c.isTest,
+      ),
     );
   }
 }

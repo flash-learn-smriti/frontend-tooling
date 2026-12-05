@@ -16,14 +16,17 @@ void main() {
   late RunRecords records;
   late SpecDisputes disputes;
 
-  const dispute = <String, Object?>{'claim': 'c'};
-  const verdict = <String, Object?>{
+  const Map<String, Object?> dispute = <String, Object?>{'claim': 'c'};
+  const Map<String, Object?> verdict = <String, Object?>{
     'verdict': 'spec_wrong',
     'authority': 'a',
     'reasoning': 'r',
     'instructions': 'i',
   };
-  const amendment = Amendment(summary: 's', edits: {'p': 'x'});
+  const Amendment amendment = Amendment(
+    summary: 's',
+    edits: <String, String>{'p': 'x'},
+  );
 
   setUpAll(() {
     registerFallbackValue(RunUnit().step('01-01'));
@@ -34,18 +37,21 @@ void main() {
     u = RunUnit();
     amender = MockPlanAmender();
     issues = MockSpecIssues();
-    records = RunRecords(
-      ctx: u.ctx,
-      store: u.store,
-      ws: u.ws,
-      paths: u.paths,
-      clock: u.clock,
-    );
-    records.saveDisputes({
-      '01-01': [
-        {'dispute': dispute, 'ruling': verdict},
-      ],
-    });
+    records =
+        RunRecords(
+          ctx: u.ctx,
+          store: u.store,
+          ws: u.ws,
+          paths: u.paths,
+          clock: u.clock,
+        )..saveDisputes(<String, Object?>{
+          '01-01': <Map<String, Map<String, Object?>>>[
+            <String, Map<String, Object?>>{
+              'dispute': dispute,
+              'ruling': verdict,
+            },
+          ],
+        });
     when(() => amender.propose(any(), any(), any(), phase: any(named: 'phase')))
         .thenAnswer((_) async => right(amendment));
     when(() => amender.apply(any(), any()))
@@ -80,17 +86,18 @@ void main() {
       disputes.amend(u.step('01-01'), dispute, verdict, phase: phase);
 
   test('a step with an amend commit launches no amender and halts with one '
-      'amendment per step and its sha8 (A5)', () async {
-    u.commit('1111111122222222', '01-01', 'amend');
-    u.commit('aaaaaaaabbbbbbbb', '01-01', 'amend');
+      'amendment per step (A5)', () async {
+    u
+      ..commit('1111111122222222', '01-01', 'amend')
+      ..commit('aaaaaaaabbbbbbbb', '01-01', 'amend');
 
     await expectLater(
       amend(),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01 green')
+            .having((Halt h) => h.where, 'where', '01-01 green')
             .having(
-              (h) => h.details,
+              (Halt h) => h.details,
               'details',
               endsWith(
                 'Not amended: one amendment per step: 01-01 was amended '
@@ -128,24 +135,29 @@ void main() {
   );
 
   test("an applied amendment's sha and summary are stored in the step's last "
-      'dispute entry, which it returns (A2)', () async {
-    records.saveDisputes({
-      '01-01': [
-        {'dispute': 'old', 'ruling': 'old'},
-        {'dispute': dispute, 'ruling': verdict},
+      'dispute entry (A2)', () async {
+    records.saveDisputes(<String, Object?>{
+      '01-01': <Map<String, Object>>[
+        <String, String>{'dispute': 'old', 'ruling': 'old'},
+        <String, Map<String, Object?>>{'dispute': dispute, 'ruling': verdict},
       ],
     });
 
-    final entry = await amend();
+    final Map<String, Object?> entry = await amend();
 
-    const stored = {'sha': 'abc12345deadbeef', 'summary': 's'};
+    const Map<String, String> stored = <String, String>{
+      'sha': 'abc12345deadbeef',
+      'summary': 's',
+    };
     expect(entry['amendment'], stored);
     expect(entry['dispute'], dispute);
-    final list = records.disputes()['01-01']! as List;
+    final List<Map<String, Object?>> list =
+        (records.disputes()['01-01']! as List<Object?>)
+            .cast<Map<String, Object?>>();
     expect(list, hasLength(2));
-    expect((list.first as Map).containsKey('amendment'), isFalse);
-    expect((list.last as Map)['amendment'], stored);
-    expect((list.last as Map)['ruling'], verdict);
+    expect(list.first.containsKey('amendment'), isFalse);
+    expect(list.last['amendment'], stored);
+    expect(list.last['ruling'], verdict);
   });
 
   test('an applied amendment opens the amended issue with its sha and '
@@ -171,25 +183,25 @@ void main() {
     );
   });
 
-  test('a refused proposal or apply opens the spec-defect issue with Not '
-      'amended and halts as today at the phase (A13)', () async {
+  test('a refused proposal or apply opens a spec-defect issue marked Not '
+      'amended (A13)', () async {
     Matcher halts(String where, String reason, {required bool flags}) =>
         throwsA(
           isA<Halt>()
-              .having((h) => h.where, 'where', where)
+              .having((Halt h) => h.where, 'where', where)
               .having(
-                (h) => h.reason,
+                (Halt h) => h.reason,
                 'reason',
                 'the arbiter ruled the spec wrong; a spec-defect issue is '
                     'open',
               )
               .having(
-                (h) => h.details,
+                (Halt h) => h.details,
                 'details',
                 '**spec_wrong** (a): r\n\ni\n\nNot amended: $reason',
               )
-              .having((h) => h.overridable, 'overridable', flags)
-              .having((h) => h.deferrable, 'deferrable', flags),
+              .having((Halt h) => h.overridable, 'overridable', flags)
+              .having((Halt h) => h.deferrable, 'deferrable', flags),
         );
 
     when(() => amender.propose(any(), any(), any(), phase: any(named: 'phase')))
@@ -226,7 +238,9 @@ void main() {
       ),
     );
     expect(
-      ((records.disputes()['01-01']! as List).last as Map)['amendment'],
+      (records.disputes()['01-01']! as List<Object?>)
+          .cast<Map<String, Object?>>()
+          .last['amendment'],
       isNull,
     );
   });

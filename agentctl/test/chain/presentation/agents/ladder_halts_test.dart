@@ -37,10 +37,10 @@ void main() {
   }) => h.build().climb(
     key: '01-01/green',
     role: roles['implementer']!,
-    gate: ['green'],
+    gate: <String>['green'],
     phase: 'green',
     step: '01-01',
-    brief: brief ?? (r, f, n) => 'BRIEF',
+    brief: brief ?? (int r, List<GateOutcome> f, String? n) => 'BRIEF',
   );
 
   Matcher exhausted(int rung) => ladderExhausted(rung, overridable: true);
@@ -74,99 +74,100 @@ void main() {
     ),
   ).captured;
 
-  test(
-    'differing failures run two attempts on each of five rungs, diagnose once '
-    "before rung 5 and pass its notes to rung 5's brief, then throw an "
-    "exhausted, deferrable 'still fails after the last rung (rung 5)' (A12)",
-    () async {
-      script();
-      final notes = <(int, String?)>[];
-      await expectLater(
-        climb(
-          brief: (r, f, n) {
-            notes.add((r, n));
-            return 'BRIEF';
-          },
-        ),
-        exhausted(5),
-      );
-      expect(rungs, [1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
-      verify(() => arbiter.diagnose('01-01/green', any())).called(1);
-      expect(notes, [
-        for (final r in [1, 2, 3, 4]) ...[(r, null), (r, null)],
-        (5, 'DIAG'),
-        (5, 'DIAG'),
-      ]);
-    },
-  );
-
-  test('a role with max_rung 2 diagnoses before rung 2, runs rungs 1, 1, 2, 2 '
-      'and throws exhausted naming rung 2 (A12)', () async {
-    h.u = u = RunUnit(
-      ladder: const LadderConfig(roles: {'implementer': RoleRungs(max: 2)}),
-    );
+  test('differing failures: two attempts per rung up to 5, diagnose once, notes to rung 5 (A12)', () async {
     script();
-    final notes = <(int, String?)>[];
+    final List<(int, String?)> notes = <(int, String?)>[];
     await expectLater(
       climb(
-        brief: (r, f, n) {
+        brief: (int r, List<GateOutcome> f, String? n) {
+          notes.add((r, n));
+          return 'BRIEF';
+        },
+      ),
+      exhausted(5),
+    );
+    expect(rungs, <int>[1, 1, 2, 2, 3, 3, 4, 4, 5, 5]);
+    verify(() => arbiter.diagnose('01-01/green', any())).called(1);
+    expect(notes, <(int, String?)>[
+      for (final int r in <int>[1, 2, 3, 4]) ...<(int, String?)>[
+        (r, null),
+        (r, null),
+      ],
+      (5, 'DIAG'),
+      (5, 'DIAG'),
+    ]);
+  });
+
+  test('a role with max 2 diagnoses before rung 2, runs rungs 1, 1, 2, 2 and exhausts at rung 2 (A12)', () async {
+    h.u = u = RunUnit(
+      ladder: const LadderConfig(
+        roles: <String, RoleRungs>{'implementer': RoleRungs(max: 2)},
+      ),
+    );
+    script();
+    final List<(int, String?)> notes = <(int, String?)>[];
+    await expectLater(
+      climb(
+        brief: (int r, List<GateOutcome> f, String? n) {
           notes.add((r, n));
           return 'BRIEF';
         },
       ),
       exhausted(2),
     );
-    expect(rungs, [1, 1, 2, 2]);
+    expect(rungs, <int>[1, 1, 2, 2]);
     verify(() => arbiter.diagnose('01-01/green', any())).called(1);
-    expect(notes, [(1, null), (1, null), (2, 'DIAG'), (2, 'DIAG')]);
+    expect(notes, <(int, String?)>[
+      (1, null),
+      (1, null),
+      (2, 'DIAG'),
+      (2, 'DIAG'),
+    ]);
   });
 
   test('a role with start 3 and max 3 runs two attempts on rung 3 and never '
       'diagnoses (A12)', () async {
     h.u = u = RunUnit(
       ladder: const LadderConfig(
-        roles: {'implementer': RoleRungs(start: 3, max: 3)},
+        roles: <String, RoleRungs>{'implementer': RoleRungs(start: 3, max: 3)},
       ),
     );
     script();
     await expectLater(climb(), exhausted(3));
-    expect(rungs, [3, 3]);
+    expect(rungs, <int>[3, 3]);
     verifyNever(() => arbiter.diagnose(any(), any()));
   });
 
-  test('a warm in-progress record of the key and role resumes its session '
-      "with the interrupted prompt at the record's rung and attempt before "
-      'any fresh attempt (A12)', () async {
+  test('a warm record resumes its session with the interrupted prompt before any fresh attempt (A12)', () async {
     saveRecord(const Duration(minutes: 2));
     script(passes: true);
-    final result = await climb();
+    final LadderResult result = await climb();
     expect(result, const LadderResult(rung: 2));
-    final captured = capturedAttempt();
-    final resumed = captured[0] as AgentSpec;
+    final List<Object?> captured = capturedAttempt();
+    final AgentSpec resumed = captured[0]! as AgentSpec;
     expect(resumed.resume, isTrue);
     expect(resumed.sessionId, 'old-session');
     expect(
       resumed.prompt,
       'You were interrupted. Continue your task exactly where you left off.',
     );
-    expect((captured[1] as Rung).number, 2);
-    expect(rungs, [2]);
+    expect((captured[1]! as Rung).number, 2);
+    expect(rungs, <int>[2]);
     verifyNever(() => agents.freshSession(any(), any()));
   });
 
-  test("a cold record starts a fresh session at the record's rung and "
-      'attempt, its brief carrying the work so far (A12)', () async {
+  test('a cold record starts a fresh session at its rung, its brief carrying the work so far (A12)', () async {
     saveRecord(const Duration(minutes: 20));
     when(() => agents.freshSession(any(), any()))
-        .thenAnswer((i) => ladderSpec('new-session', 'FRESH'));
+        .thenAnswer((Invocation i) => ladderSpec('new-session', 'FRESH'));
     script(passes: true);
-    final result = await climb();
+    final LadderResult result = await climb();
     expect(result, const LadderResult(rung: 2));
     verify(
       () => agents.freshSession(
         any(
           that: isA<AgentSpec>().having(
-            (s) => s.prompt,
+            (AgentSpec s) => s.prompt,
             'prompt',
             startsWith('BRIEF\n\nWORK'),
           ),
@@ -174,11 +175,11 @@ void main() {
         'when the previous run ended',
       ),
     ).called(1);
-    final captured = capturedAttempt();
-    final fresh = captured[0] as AgentSpec;
+    final List<Object?> captured = capturedAttempt();
+    final AgentSpec fresh = captured[0]! as AgentSpec;
     expect(fresh.sessionId, 'new-session');
     expect(fresh.resume, isFalse);
-    expect((captured[1] as Rung).number, 2);
-    expect(rungs, [2]);
+    expect((captured[1]! as Rung).number, 2);
+    expect(rungs, <int>[2]);
   });
 }

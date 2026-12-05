@@ -15,12 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$HaltRecord {
 
-/// The unit of work last started.
- String get key;/// What the halt named: the ladder's unit for a spent ladder.
- String get where; String get reason; String get head; String get tree; String get plan; String get report;/// The halted unit climbed its whole ladder on this tree.
- bool get exhausted;/// A gate's verdict caused the halt, so a human may replace it
-/// ([GateOverride]).
- bool get overridable;
+ String get key; String get where; String get reason; String get head; String get tree; String get plan; String get report; bool get exhausted; bool get overridable;
 /// Create a copy of HaltRecord
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -228,19 +223,14 @@ class _HaltRecord extends HaltRecord {
   const _HaltRecord({required this.key, required this.where, required this.reason, required this.head, required this.tree, required this.plan, required this.report, required this.exhausted, this.overridable = false}): super._();
   
 
-/// The unit of work last started.
 @override final  String key;
-/// What the halt named: the ladder's unit for a spent ladder.
 @override final  String where;
 @override final  String reason;
 @override final  String head;
 @override final  String tree;
 @override final  String plan;
 @override final  String report;
-/// The halted unit climbed its whole ladder on this tree.
 @override final  bool exhausted;
-/// A gate's verdict caused the halt, so a human may replace it
-/// ([GateOverride]).
 @override@JsonKey() final  bool overridable;
 
 /// Create a copy of HaltRecord

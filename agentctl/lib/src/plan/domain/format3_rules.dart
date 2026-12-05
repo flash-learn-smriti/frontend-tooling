@@ -1,20 +1,19 @@
-import 'dep_state_rules.dart';
-import 'deps_rules.dart';
-import 'entities/package_baseline.dart';
-import 'spec.dart';
-import 'version_rules.dart';
-import 'versions_table.dart';
+import 'package:agentctl/src/plan/domain/dep_state_rules.dart';
+import 'package:agentctl/src/plan/domain/deps_rules.dart';
+import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/plan/domain/version_rules.dart';
+import 'package:agentctl/src/plan/domain/versions_table.dart';
 
-/// Every format-3 rule over [plan].
 List<String> format3Issues(
   Plan plan, {
   required String planMd,
   required Map<String, PackageBaseline> baselines,
   required Set<String> workspacePackages,
-}) => [
-  for (final chain in plan.chains)
-    for (final step in chain.steps)
-      for (final issue in depsShapeIssues(
+}) => <String>[
+  for (final Chain chain in plan.chains)
+    for (final Step step in chain.steps)
+      for (final String issue in depsShapeIssues(
         step,
         workspacePackages: workspacePackages,
       ))

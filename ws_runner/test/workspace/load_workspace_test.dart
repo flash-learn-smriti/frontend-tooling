@@ -8,8 +8,9 @@ void main() {
   late Directory root;
 
   void write(String path, String content) {
-    final file = File(p.join(root.path, path))..createSync(recursive: true);
-    file.writeAsStringSync(content);
+    File(p.join(root.path, path))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
   }
 
   setUp(() {
@@ -47,41 +48,57 @@ dev_dependencies:
 
   test('loads every member listed under workspace: with its name and '
       'repo-relative dir', () {
-    final members = loadWorkspace(root.path);
-    expect(members.map((m) => m.name), ['zeta', 'alpha', 'runner']);
-    expect(members.map((m) => m.dir), [
+    final List<WorkspaceMember> members = loadWorkspace(root.path);
+    expect(members.map((WorkspaceMember m) => m.name), <String>[
+      'zeta',
+      'alpha',
+      'runner',
+    ]);
+    expect(members.map((WorkspaceMember m) => m.dir), <String>[
       'packages/zeta',
       'packages/alpha',
       'tool/runner',
     ]);
   });
 
-  test("sets isFlutter, hasTests, hasBuildRunner and hasL10n from each "
+  test('sets isFlutter, hasTests, hasBuildRunner and hasL10n from each '
       "member's files", () {
-    final byName = {for (final m in loadWorkspace(root.path)) m.name: m};
-    final zeta = byName['zeta']!;
+    final Map<String, WorkspaceMember> byName = <String, WorkspaceMember>{
+      for (final WorkspaceMember m in loadWorkspace(root.path)) m.name: m,
+    };
+    final WorkspaceMember zeta = byName['zeta']!;
     expect(
-      [zeta.isFlutter, zeta.hasTests, zeta.hasBuildRunner, zeta.hasL10n],
-      [true, true, true, true],
+      <bool>[zeta.isFlutter, zeta.hasTests, zeta.hasBuildRunner, zeta.hasL10n],
+      <bool>[true, true, true, true],
     );
-    final alpha = byName['alpha']!;
+    final WorkspaceMember alpha = byName['alpha']!;
     expect(
-      [alpha.isFlutter, alpha.hasTests, alpha.hasBuildRunner, alpha.hasL10n],
-      [false, false, false, false],
+      <bool>[
+        alpha.isFlutter,
+        alpha.hasTests,
+        alpha.hasBuildRunner,
+        alpha.hasL10n,
+      ],
+      <bool>[false, false, false, false],
     );
   });
 
   test('workspaceDeps holds only other members named in dependencies or '
       'dev_dependencies', () {
-    final byName = {for (final m in loadWorkspace(root.path)) m.name: m};
-    expect(byName['zeta']!.workspaceDeps, {'alpha'});
-    expect(byName['alpha']!.workspaceDeps, {'runner'});
+    final Map<String, WorkspaceMember> byName = <String, WorkspaceMember>{
+      for (final WorkspaceMember m in loadWorkspace(root.path)) m.name: m,
+    };
+    expect(byName['zeta']!.workspaceDeps, <String>{'alpha'});
+    expect(byName['alpha']!.workspaceDeps, <String>{'runner'});
     expect(byName['runner']!.workspaceDeps, isEmpty);
   });
 
   test('testMembers keeps every member with a test/ dir, tool/ ones '
       'included, sorted by name (D11)', () {
-    final result = testMembers(loadWorkspace(root.path));
-    expect(result.map((m) => m.name), ['runner', 'zeta']);
+    final List<WorkspaceMember> result = testMembers(loadWorkspace(root.path));
+    expect(result.map((WorkspaceMember m) => m.name), <String>[
+      'runner',
+      'zeta',
+    ]);
   });
 }

@@ -4,7 +4,7 @@ import 'package:test/test.dart';
 void main() {
   group('review batches', () {
     test('keep a package whole when it fits and split one that does not', () {
-      final batches = reviewBatches({
+      final List<List<String>> batches = reviewBatches(<String, int>{
         'packages/a/lib/x.dart': 10,
         'packages/a/test/x_test.dart': 15,
         'packages/b/lib/y.dart': 20,
@@ -12,23 +12,26 @@ void main() {
         'packages/c/lib/2.dart': 30,
         'docs/x.md': 5,
       }, limit: 50);
-      expect(batches, [
-        [
+      expect(batches, <List<String>>[
+        <String>[
           'docs/x.md',
           'packages/a/lib/x.dart',
           'packages/a/test/x_test.dart',
           'packages/b/lib/y.dart',
         ],
-        ['packages/c/lib/1.dart'],
-        ['packages/c/lib/2.dart'],
+        <String>['packages/c/lib/1.dart'],
+        <String>['packages/c/lib/2.dart'],
       ]);
     });
 
     test('a single file over the limit is a batch of its own', () {
-      expect(reviewBatches({'packages/a/lib/big.dart': 99}, limit: 50), [
-        ['packages/a/lib/big.dart'],
-      ]);
-      expect(reviewBatches({}, limit: 50), isEmpty);
+      expect(
+        reviewBatches(<String, int>{'packages/a/lib/big.dart': 99}, limit: 50),
+        <List<String>>[
+          <String>['packages/a/lib/big.dart'],
+        ],
+      );
+      expect(reviewBatches(<String, int>{}, limit: 50), isEmpty);
     });
   });
 }

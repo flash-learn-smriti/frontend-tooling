@@ -4,10 +4,10 @@ import 'package:agentctl/src/core/di/chain_run_root.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:args/args.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `run-chain <topic> <NN> [--retry] [--override=] [--reason=]`.
 @Injectable(as: AgentctlCommand)
 class RunChainCommand extends AgentctlCommand {
   RunChainCommand() {
@@ -28,12 +28,12 @@ class RunChainCommand extends AgentctlCommand {
 
   @override
   Future<int> run() async {
-    final topic = arg(0, 'topic');
-    final chain = arg(1, 'chain');
-    final number =
+    final String topic = arg(0, 'topic');
+    final String chain = arg(1, 'chain');
+    final int number =
         int.tryParse(chain) ??
         (throw GateError('"$chain" is not a chain number'));
-    final results = argResults!;
+    final ArgResults results = argResults!;
     return await runChainCommand(
       GetIt.instance<Workspace>(),
       topic,

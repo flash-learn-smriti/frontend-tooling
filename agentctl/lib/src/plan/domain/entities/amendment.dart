@@ -10,28 +10,35 @@ abstract class Amendment with _$Amendment {
     required Map<String, String> edits,
   }) = _Amendment;
 
-  /// The plan-amender's structured result, or the refusal reason.
   static Either<String, Amendment> fromResult(Map<String, Object?> result) {
-    final summary = _text(result['summary']);
+    final String summary = _text(result['summary']);
     if (result['status'] != 'amended') {
-      return Left('the plan-amender could not amend the step: $summary');
+      return Left<String, Amendment>(
+        'the plan-amender could not amend the step: $summary',
+      );
     }
-    final raw = result['edits'];
-    final list = raw is List ? raw : const <Object?>[];
-    if (list.isEmpty) return const Left('the plan-amender returned no edit');
-    final edits = <String, String>{};
-    for (final item in list) {
-      final map = item is Map ? item : const <Object?, Object?>{};
-      final path = _text(map['path']);
+    final Object? raw = result['edits'];
+    final List<Object?> list = raw is List ? raw : const <Object?>[];
+    if (list.isEmpty) {
+      return const Left<String, Amendment>('the plan-amender returned no edit');
+    }
+    final Map<String, String> edits = <String, String>{};
+    for (final Object? item in list) {
+      final Map<Object?, Object?> map = item is Map
+          ? item
+          : const <Object?, Object?>{};
+      final String path = _text(map['path']);
       if (path.isEmpty) {
-        return const Left('the plan-amender returned an edit with no path');
+        return const Left<String, Amendment>(
+          'the plan-amender returned an edit with no path',
+        );
       }
       if (edits.containsKey(path)) {
-        return Left('the plan-amender edited $path twice');
+        return Left<String, Amendment>('the plan-amender edited $path twice');
       }
       edits[path] = _text(map['content']);
     }
-    return Right(Amendment(summary: summary, edits: edits));
+    return Right<String, Amendment>(Amendment(summary: summary, edits: edits));
   }
 
   static String _text(Object? value) => value is String ? value : '';

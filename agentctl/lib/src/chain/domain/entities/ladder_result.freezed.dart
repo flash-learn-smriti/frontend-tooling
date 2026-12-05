@@ -15,9 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$LadderResult {
 
-/// The rung that passed (0: the gate passed before any agent ran).
- int get rung;/// Set when an arbitrated role disputed a test instead of finishing.
- AgentOutcome? get dispute;
+ int get rung; AgentOutcome? get dispute;
 /// Create a copy of LadderResult
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -230,9 +228,7 @@ class _LadderResult extends LadderResult {
   const _LadderResult({required this.rung, this.dispute}): super._();
   
 
-/// The rung that passed (0: the gate passed before any agent ran).
 @override final  int rung;
-/// Set when an arbitrated role disputed a test instead of finishing.
 @override final  AgentOutcome? dispute;
 
 /// Create a copy of LadderResult

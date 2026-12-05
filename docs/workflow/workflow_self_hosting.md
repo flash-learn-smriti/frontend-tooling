@@ -69,4 +69,4 @@ A step's `verify:` in `tool/agentctl` names test files (`dart test test/foo_test
 ## Why
 
 - A flag that lets the workflow rewrite its own tooling must not let a run trust what it just wrote: [[workflow_decisions#W58: The orchestrator runs only tooling from HEAD|W58]] is the rule, and the trusted root is how it holds when `HEAD` is not trusted.
-- Design notes: [[specs/edit_agentctl/notes/self_hosting|self hosting]], [[specs/edit_agentctl/notes/trusted_root|trusted root]].
+- Design notes: self hosting, trusted root.

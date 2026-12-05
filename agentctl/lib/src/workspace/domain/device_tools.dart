@@ -1,11 +1,9 @@
-import '../../core/result.dart';
-import 'host_tools.dart';
-import 'workspace.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/host_tools.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-/// Stops with the fix when the gate sandbox lacks what a device test needs:
-/// Xvfb on its PATH, and the SDK's linux-x64 engine artifacts.
 Future<void> requireDeviceTools(Workspace ws, String sdk) async {
-  if (!sandboxPath.any((d) => ws.files.exists('$d/Xvfb'))) {
+  if (!sandboxPath.any((String d) => ws.files.exists('$d/Xvfb'))) {
     throw GateError(
       'device toolchain: Xvfb is not installed: mise run setup:system',
     );

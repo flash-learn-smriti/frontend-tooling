@@ -6,40 +6,40 @@ import 'package:yaml/yaml.dart';
 
 part 'agentctl_config.freezed.dart';
 
-/// The board config plus `steps_per_day`: what the GitHub-facing commands need.
 @freezed
 abstract class AgentctlConfig with _$AgentctlConfig {
-  const AgentctlConfig._();
-
   const factory AgentctlConfig({
     required BoardConfig board,
     required int stepsPerDay,
   }) = _AgentctlConfig;
+  const AgentctlConfig._();
 }
 
-/// The whole config.yaml root → the board config and steps_per_day; every key
-/// required.
 Either<Failure, AgentctlConfig> parseAgentctlConfig(Object? root) {
   Object at(String dotted) {
     Object? node = root;
-    for (final key in dotted.split('.')) {
+    for (final String key in dotted.split('.')) {
       node = node is YamlMap ? node[key] : null;
     }
-    if (node == null) throw _Missing(dotted);
+    if (node == null) {
+      throw _Missing(dotted);
+    }
     return node;
   }
 
   try {
-    return Right(
+    return Right<Failure, AgentctlConfig>(
       AgentctlConfig(
         board: BoardConfig(
           owner: '${at('board.owner')}',
           number: at('board.number') as int,
-          fields: {
-            for (final k in boardFieldKeys) k: '${at('board.fields.$k')}',
+          fields: <String, String>{
+            for (final String k in boardFieldKeys)
+              k: '${at('board.fields.$k')}',
           },
-          statuses: {
-            for (final e in boardStatusKeys.entries)
+          statuses: <BoardStatus, String>{
+            for (final MapEntry<String, BoardStatus> e
+                in boardStatusKeys.entries)
               e.value: '${at('board.statuses.${e.key}')}',
           },
         ),
@@ -47,7 +47,9 @@ Either<Failure, AgentctlConfig> parseAgentctlConfig(Object? root) {
       ),
     );
   } on _Missing catch (e) {
-    return Left(Failure.parse('tool/agentctl/config.yaml', 'missing ${e.key}'));
+    return Left<Failure, AgentctlConfig>(
+      Failure.parse('tool/agentctl/config.yaml', 'missing ${e.key}'),
+    );
   }
 }
 

@@ -1,6 +1,5 @@
 import 'package:agentctl/src/workspace/domain/clock.dart';
 
-/// A [Clock] over a test's own `now` and `sleep` functions.
 class FunctionClock implements Clock {
   FunctionClock(this._now, this._sleep);
 

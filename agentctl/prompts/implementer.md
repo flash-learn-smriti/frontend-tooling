@@ -19,6 +19,8 @@ type needs. The package `AGENTS.md` loads by itself.
 - **Do** is the scope, in full: exports, DI registration, routes, both `.arb` files (real
   Bengali) — then `dart run tool/agentctl/bin/gen.dart <package>` for codegen and l10n. **Don't** is binding; a **Decision** beats anything that seems to contradict it.
 - Minimal changes. No drive-by refactors, nothing from the next step.
+- No prose comments (`smriti/comments`): only `// ponytail:` limitations, directives
+  (`ignore`, `lint-allow`) and `///` on barrel-exported API. Rename or extract instead of explaining.
 - `tdd: none` steps: you may delete test files that only covered deleted code; never edit one.
 
 If the step lists `goldens:`, the workflow renders their images after green; you never write a

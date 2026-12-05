@@ -1,27 +1,21 @@
 import 'dart:convert';
-import 'dart:math';
 
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/data/datasources/gh_command.dart';
+import 'package:agentctl/src/github/data/models/pull_request_dto.dart';
+import 'package:agentctl/src/github/data/repositories/gh_posting.dart';
+import 'package:agentctl/src/github/data/repositories/github_issues.dart';
+import 'package:agentctl/src/github/data/repositories/issue_forwards.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
-import '../../../core/failure.dart';
-import '../../../core/failure_bridge.dart';
-import '../../../core/infra_failure.dart';
-import '../../../core/result.dart';
-import '../../../workspace/domain/retry.dart';
-import '../../../workspace/domain/workspace.dart';
-import '../../domain/entities/github_entities.dart';
-import '../../domain/repositories/git_hub_repository_interface.dart';
-import '../datasources/gh_command.dart';
-import '../models/pull_request_dto.dart';
-import 'github_issues.dart';
-import 'issue_forwards.dart';
-
-typedef _Gh = Future<String> Function(List<String> args, {String? input});
-
-/// The PR, comment and review half of the `gh` calls; the rest is forwarded to
-/// [GitHubIssues]. Inside, a failure throws and the public methods fold it
-/// into a `Left`.
 @Injectable(as: GitHubRepositoryInterface)
 class GitHubRepository with IssueForwards {
   GitHubRepository(this.ws, this.retry) : issues = GitHubIssues(ws, retry);
@@ -40,7 +34,6 @@ class GitHubRepository with IssueForwards {
     files: ws.files,
   ).orThrow();
 
-  /// One try, for a call inside a [retry] of its own.
   Future<String> _once(List<String> args, {String? input}) => ghCommand(
     ws.shell,
     ws.root,
@@ -49,7 +42,6 @@ class GitHubRepository with IssueForwards {
     files: ws.files,
   ).orThrow();
 
-  /// [body] with a thrown gate error or exhausted retry as a `Left`.
   Future<Either<Failure, T>> _guard<T>(Future<T> Function() body) async {
     try {
       return right(await body());
@@ -64,38 +56,19 @@ class GitHubRepository with IssueForwards {
         return unit;
       });
 
-  static final _random = Random.secure();
-
-  /// Ends a body that a retry must not post twice: unique per call, so a
-  /// marker found on GitHub is always this call's own earlier try.
-  static String _newMarker() {
-    final nonce = [
-      for (var i = 0; i < 6; i++)
-        _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ].join();
-    return '<!-- agentctl:$nonce -->';
-  }
-
-  /// The `body` of every item `gh api <path>` lists, oldest first.
-  Future<List<String>> _bodies(String path, _Gh run) async => [
-    for (final line in const LineSplitter().convert(
-      await run(['api', path, '--paginate', '--jq', '.[].body | @json']),
-    ))
-      if (line.trim().isNotEmpty) jsonDecode(line) as String,
-  ];
-
-  /// [post] once, then again after a transient failure, unless GitHub already
-  /// holds [marker] in the bodies at [listPath]: the first try got through.
   Future<void> _postOnce(
     String what,
     String marker,
     String listPath,
     Future<void> Function() post,
   ) {
-    var tried = false;
+    bool tried = false;
     return retry.run(what, () async {
       if (tried &&
-          (await _bodies(listPath, _once)).any((b) => b.contains(marker))) {
+          (await listBodies(
+            listPath,
+            _once,
+          )).any((String b) => b.contains(marker))) {
         return;
       }
       tried = true;
@@ -113,29 +86,31 @@ class GitHubRepository with IssueForwards {
   }) => _guard(() => _findPr(_gh, head: head, base: base));
 
   Future<PullRequest?> _findPr(
-    _Gh run, {
+    GhRun run, {
     required String head,
     String? base,
   }) async {
-    final out = await run([
+    final String out = await run(<String>[
       'pr',
       'list',
       '--head',
       head,
-      if (base != null) ...['--base', base],
+      if (base != null) ...<String>['--base', base],
       '--state',
       'all',
       '--json',
-      'number,url,state,isDraft,baseRefName,headRefOid,body,'
-          'closingIssuesReferences',
+      'number,url,state,isDraft,baseRefName,headRefOid,body,closingIssuesReferences',
     ]);
-    final list = (jsonDecode(out) as List).cast<Map<String, Object?>>();
-    if (list.isEmpty) return null;
-    // Prefer an open or merged PR over a closed one.
+    final List<Map<String, Object?>> list = (jsonDecode(out) as List<Object?>)
+        .cast<Map<String, Object?>>();
+    if (list.isEmpty) {
+      return null;
+    }
     list.sort(
-      (a, b) => ('${a['state']}' == 'CLOSED' ? 1 : 0).compareTo(
-        '${b['state']}' == 'CLOSED' ? 1 : 0,
-      ),
+      (Map<String, Object?> a, Map<String, Object?> b) =>
+          ('${a['state']}' == 'CLOSED' ? 1 : 0).compareTo(
+            '${b['state']}' == 'CLOSED' ? 1 : 0,
+          ),
     );
     return _pr(list.first);
   }
@@ -144,10 +119,10 @@ class GitHubRepository with IssueForwards {
   Future<Either<Failure, Map<String, PullRequest>>> findPrs({
     required String headPrefix,
   }) => _guard(() async {
-    const fields =
+    const String fields =
         'number,url,state,isDraft,baseRefName,headRefName,headRefOid,body,'
         'closingIssuesReferences';
-    final searched = await _gh([
+    final String searched = await _gh(<String>[
       'pr',
       'list',
       '--search',
@@ -159,8 +134,9 @@ class GitHubRepository with IssueForwards {
       '--json',
       fields,
     ]);
-    // The search index can lag a new PR by an hour; the open list never does.
-    final open = await _gh([
+    // ponytail: The search index can lag a new PR by an hour, so the open PR
+    // list is queried as well, since it never lags.
+    final String open = await _gh(<String>[
       'pr',
       'list',
       '--state',
@@ -170,15 +146,18 @@ class GitHubRepository with IssueForwards {
       '--json',
       fields,
     ]);
-    final found = <String, PullRequest>{};
-    for (final j in [
-      ...(jsonDecode(searched) as List).cast<Map<String, Object?>>(),
-      ...(jsonDecode(open) as List).cast<Map<String, Object?>>(),
+    final Map<String, PullRequest> found = <String, PullRequest>{};
+    for (final Map<String, Object?> j in <Map<String, Object?>>[
+      ...(jsonDecode(searched) as List<Object?>).cast<Map<String, Object?>>(),
+      ...(jsonDecode(open) as List<Object?>).cast<Map<String, Object?>>(),
     ]) {
-      final pr = _pr(j);
-      // The search matches loosely; the prefix is the contract.
-      if (!pr.head.startsWith(headPrefix)) continue;
-      final known = found[pr.head];
+      final PullRequest pr = _pr(j);
+      // ponytail: GitHub search matches loosely, so found PRs must still pass
+      // the `headPrefix` check.
+      if (!pr.head.startsWith(headPrefix)) {
+        continue;
+      }
+      final PullRequest? known = found[pr.head];
       if (known == null || (known.state == 'CLOSED' && pr.state != 'CLOSED')) {
         found[pr.head] = pr;
       }
@@ -194,16 +173,23 @@ class GitHubRepository with IssueForwards {
     required String body,
     bool draft = true,
   }) {
-    var tried = false;
+    bool tried = false;
     return _guard(
       () => retry.run('gh pr create', () async {
         if (tried) {
-          // The first try may have got through before the connection dropped.
-          final made = await _findPr(_once, head: head, base: base);
-          if (made != null) return made;
+          // ponytail: The first try may have posted before the connection
+          // dropped, so the marker is checked before a retry posts again.
+          final PullRequest? made = await _findPr(
+            _once,
+            head: head,
+            base: base,
+          );
+          if (made != null) {
+            return made;
+          }
         }
         tried = true;
-        await _once([
+        await _once(<String>[
           'pr',
           'create',
           '--head',
@@ -225,8 +211,8 @@ class GitHubRepository with IssueForwards {
   Future<Either<Failure, Unit>> editPr(
     int number, {
     String? body,
-    List<String> addLabels = const [],
-    List<String> removeLabels = const [],
+    List<String> addLabels = const <String>[],
+    List<String> removeLabels = const <String>[],
     String? base,
   }) => _unit(() async {
     if (body == null &&
@@ -235,26 +221,26 @@ class GitHubRepository with IssueForwards {
         base == null) {
       return;
     }
-    await _gh([
+    await _gh(<String>[
       'pr',
       'edit',
       '$number',
-      if (body != null) ...['--body-file', '@INPUT'],
-      for (final l in addLabels) ...['--add-label', l],
-      for (final l in removeLabels) ...['--remove-label', l],
-      if (base != null) ...['--base', base],
+      if (body != null) ...<String>['--body-file', '@INPUT'],
+      for (final String l in addLabels) ...<String>['--add-label', l],
+      for (final String l in removeLabels) ...<String>['--remove-label', l],
+      if (base != null) ...<String>['--base', base],
     ], input: body);
   });
 
   @override
   Future<Either<Failure, Unit>> markReady(int number) =>
-      _unit(() => _gh(['pr', 'ready', '$number']));
+      _unit(() => _gh(<String>['pr', 'ready', '$number']));
 
   String? _defaultBranch;
 
   @override
   Future<Either<Failure, String>> defaultBranch() => _guard(
-    () async => _defaultBranch ??= await _gh([
+    () async => _defaultBranch ??= await _gh(<String>[
       'repo',
       'view',
       '--json',
@@ -264,14 +250,13 @@ class GitHubRepository with IssueForwards {
     ]),
   );
 
-  /// A PR's conversation comments are its issue's.
   Future<void> _comment(String kind, int number, String body) {
-    final marker = _newMarker();
+    final String marker = newMarker();
     return _postOnce(
       'gh $kind comment',
       marker,
       'repos/{owner}/{repo}/issues/$number/comments',
-      () => _once([
+      () => _once(<String>[
         kind,
         'comment',
         '$number',
@@ -296,13 +281,13 @@ class GitHubRepository with IssueForwards {
     List<ReviewComment> comments,
   ) async {
     Future<void> post(String text, List<ReviewComment> inline) {
-      final marker = _newMarker();
+      final String marker = newMarker();
       return _postOnce(
         'gh api reviews',
         marker,
         'repos/{owner}/{repo}/pulls/$number/reviews',
         () => _once(
-          [
+          <String>[
             'api',
             'repos/{owner}/{repo}/pulls/$number/reviews',
             '--method',
@@ -310,12 +295,12 @@ class GitHubRepository with IssueForwards {
             '--input',
             '@INPUT',
           ],
-          input: jsonEncode({
+          input: jsonEncode(<String, Object>{
             'event': 'COMMENT',
             'body': '${text.trimRight()}\n\n$marker',
-            'comments': [
-              for (final c in inline)
-                {
+            'comments': <Map<String, Object>>[
+              for (final ReviewComment c in inline)
+                <String, Object>{
                   'path': c.path,
                   'line': c.line,
                   'side': 'RIGHT',
@@ -331,23 +316,22 @@ class GitHubRepository with IssueForwards {
       try {
         await post(body, comments);
       } on InfraFailure {
-        // GitHub is unreachable, not unhappy with a line: folding would only
-        // send the same post again.
         rethrow;
       } on GateError {
-        final folded = [
+        final String folded = <String>[
           body,
-          for (final c in comments)
+          for (final ReviewComment c in comments)
             '---\n**`${c.path}:${c.line}`**\n\n${c.body}',
         ].join('\n\n');
-        await post(folded, const []);
+        await post(folded, const <ReviewComment>[]);
       }
     });
   }
 
   @override
-  Future<Either<Failure, List<String>>> reviewComments(int number) =>
-      _guard(() => _bodies('repos/{owner}/{repo}/pulls/$number/comments', _gh));
+  Future<Either<Failure, List<String>>> reviewComments(int number) => _guard(
+    () => listBodies('repos/{owner}/{repo}/pulls/$number/comments', _gh),
+  );
 
   @override
   Future<Either<Failure, Unit>> replyToFinding(
@@ -355,10 +339,9 @@ class GitHubRepository with IssueForwards {
     String id,
     String body,
   ) => _unit(() async {
-    final path = 'repos/{owner}/{repo}/pulls/$number/comments';
-    // Top-level comments only: a reply quoting the finding is not it.
-    final lines = const LineSplitter().convert(
-      await _gh([
+    final String path = 'repos/{owner}/{repo}/pulls/$number/comments';
+    final List<String> lines = const LineSplitter().convert(
+      await _gh(<String>[
         'api',
         path,
         '--paginate',
@@ -367,8 +350,10 @@ class GitHubRepository with IssueForwards {
       ]),
     );
     int? target;
-    for (final line in lines) {
-      if (line.trim().isEmpty) continue;
+    for (final String line in lines) {
+      if (line.trim().isEmpty) {
+        continue;
+      }
       final [Object? commentId, Object? text] =
           jsonDecode(line) as List<Object?>;
       if ('$text'.startsWith('**$id ·')) {
@@ -376,20 +361,27 @@ class GitHubRepository with IssueForwards {
         break;
       }
     }
-    if (target == null) return _comment('pr', number, body);
-    final marker = _newMarker();
+    if (target == null) {
+      return _comment('pr', number, body);
+    }
+    final String marker = newMarker();
     await _postOnce(
       'gh api reply',
       marker,
       path,
-      () => _once([
-        'api',
-        '$path/$target/replies',
-        '--method',
-        'POST',
-        '--input',
-        '@INPUT',
-      ], input: jsonEncode({'body': '${body.trimRight()}\n\n$marker'})),
+      () => _once(
+        <String>[
+          'api',
+          '$path/$target/replies',
+          '--method',
+          'POST',
+          '--input',
+          '@INPUT',
+        ],
+        input: jsonEncode(<String, String>{
+          'body': '${body.trimRight()}\n\n$marker',
+        }),
+      ),
     );
   });
 }

@@ -1,7 +1,5 @@
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 
-/// The environment every launch and gate of a run shares. Hooks and the gate
-/// sandbox learn self hosting from `AGENT_SELF_HOSTING`.
 Map<String, String> commonEnv({
   required String topic,
   required int chain,
@@ -9,7 +7,7 @@ Map<String, String> commonEnv({
   required String sdk,
   required StatePaths paths,
   required bool selfHosting,
-}) => {
+}) => <String, String>{
   'AGENT_TOPIC': topic,
   'AGENT_CHAIN': chain.toString().padLeft(2, '0'),
   'AGENT_WT': worktree,

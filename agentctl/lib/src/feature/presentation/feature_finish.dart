@@ -1,22 +1,22 @@
+import 'package:agentctl/src/chain/domain/chain_titles.dart'
+    show chainIssueTitle, featureIssueNumber;
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/local_env.dart';
+import 'package:agentctl/src/feature/domain/tracking.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/reporting/domain/run_notes.dart' show runsDir;
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
-import '../../chain/domain/chain_titles.dart'
-    show chainIssueTitle, featureIssueNumber;
-import '../../chain/domain/state_paths.dart';
-import '../../core/failure_bridge.dart';
-import '../../github/domain/entities/board_config.dart';
-import '../../github/domain/repositories/board_repository_interface.dart';
-import '../../github/domain/repositories/git_hub_repository_interface.dart';
-import '../../plan/domain/spec.dart';
-import '../../reporting/domain/run_notes.dart' show runsDir;
-import '../../workspace/domain/workspace.dart';
-import '../domain/local_env.dart';
-import '../domain/tracking.dart';
-
-/// After `feat-<topic>` merged into dev: close the issues, delete the chain
-/// and feature branches, and remove the worktree.
 Future<GateResult> featureFinish(
   Workspace ws,
   String topic,
@@ -24,24 +24,28 @@ Future<GateResult> featureFinish(
   Say say, {
   required bool yes,
   required RepoFor repoFor,
-  BoardRepositoryInterface? board,
   required StatePaths state,
+  BoardRepositoryInterface? board,
 }) async {
   if (p.basename(ws.root).contains('-wk-')) {
     throw GateError('run feature-finish from the main checkout');
   }
-  final feat = featureBranch(topic);
-  final pr = await gh.findPr(head: feat, base: 'dev').orThrow();
+  final String feat = featureBranch(topic);
+  final PullRequest? pr = await gh.findPr(head: feat, base: 'dev').orThrow();
   if (pr == null || !pr.merged) {
     throw GateError(
       '$feat is not merged into dev yet${pr == null ? '' : ' (${pr.url})'}',
     );
   }
-  final wt = worktreePathFor(ws.root, topic);
-  final wtWs = Workspace(wt, ws.shell, files: ws.files);
-  final plan = ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
-  final chains = plan?.chains.map((c) => c.tag).toList() ?? <String>[];
-  final branches = [for (final c in chains) chainBranch(topic, c), feat];
+  final String wt = worktreePathFor(ws.root, topic);
+  final Workspace wtWs = Workspace(wt, ws.shell, files: ws.files);
+  final Plan? plan = ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
+  final List<String> chains =
+      plan?.chains.map((Chain c) => c.tag).toList() ?? <String>[];
+  final List<String> branches = <String>[
+    for (final String c in chains) chainBranch(topic, c),
+    feat,
+  ];
   say('Finishing $topic (${pr.url}):');
   say('  close the chain issues and the feature issue');
   say('  delete branches: ${branches.join(', ')} (local and origin)');
@@ -57,26 +61,30 @@ Future<GateResult> featureFinish(
   if (ws.files.exists(wt) &&
       (await repoFor(
         wtWs,
-      ).pending()).any((c) => !c.path.startsWith('$specsRoot/'))) {
+      ).pending()).any((Change c) => !c.path.startsWith('$specsRoot/'))) {
     throw GateError(
       '$wt has uncommitted changes; commit or discard them first',
     );
   }
-  final git = repoFor(ws).gitRepository;
+  final GitRepositoryInterface git = repoFor(ws).gitRepository;
   await board?.ensureReady().orThrow();
-  for (final c in chains) {
-    final issue = await gh.findIssue(chainIssueTitle(topic, c, '')).orThrow();
+  for (final String c in chains) {
+    final Issue? issue = await gh
+        .findIssue(chainIssueTitle(topic, c, ''))
+        .orThrow();
     if (issue != null && issue.open) {
       await gh
           .closeIssue(issue.number, comment: 'Shipped in ${pr.url}.')
           .orThrow();
     }
-    if (issue != null) await setCard(board, issue.number, BoardStatus.done);
+    if (issue != null) {
+      await setCard(board, issue.number, BoardStatus.done);
+    }
   }
   if (plan != null) {
-    final feature = featureIssueNumber(wtWs.read(plan.requirements));
+    final int? feature = featureIssueNumber(wtWs.read(plan.requirements));
     if (feature != null) {
-      final issue = await gh.issue(feature).orThrow();
+      final Issue issue = await gh.issue(feature).orThrow();
       if (issue.open) {
         await gh
             .closeIssue(feature, comment: 'Shipped in ${pr.url}.')
@@ -89,13 +97,13 @@ Future<GateResult> featureFinish(
     }
   }
   if (ws.files.exists(wt)) {
-    await git.run(['worktree', 'remove', '--force', wt]).orThrow();
+    await git.run(<String>['worktree', 'remove', '--force', wt]).orThrow();
   }
-  for (final b in branches) {
-    await git.run(['branch', '-D', b]).orThrow();
-    await git.run(['push', 'origin', '--delete', b]).orThrow();
+  for (final String b in branches) {
+    await git.run(<String>['branch', '-D', b]).orThrow();
+    await git.run(<String>['push', 'origin', '--delete', b]).orThrow();
   }
-  final saved = saveRunRecords(state, files: ws.files, [
+  final List<String> saved = saveRunRecords(state, files: ws.files, <String>[
     ws.abs(Plan.dirOf(topic)),
     wtWs.abs(Plan.dirOf(topic)),
   ], into: ws.abs(runsDir(Plan.dirOf(topic))));
@@ -107,7 +115,7 @@ Future<GateResult> featureFinish(
     );
   }
   if (ws.files.exists(state.trustedDir)) {
-    await git.run([
+    await git.run(<String>[
       'worktree',
       'remove',
       '--force',
@@ -115,15 +123,10 @@ Future<GateResult> featureFinish(
     ]).orThrow();
   }
   ws.files.delete(state.dir, recursive: true).orThrow();
-  await git.run(['worktree', 'prune']).orThrow();
+  await git.run(<String>['worktree', 'prune']).orThrow();
   return GateResult('feature-finish', ok: true, summary: '$topic finished');
 }
 
-/// Copies what [state] holds of chains the committed notes lack into [into]
-/// (a `runs/` folder): the run note a halt wrote and each chain's ledger, which
-/// the state dir takes with it when it goes. A chain whose note or ledger is
-/// already under `runs/` of one of [planDirs] keeps the committed copy.
-/// Returns the files written, relative to [into].
 List<String> saveRunRecords(
   StatePaths state,
   List<String> planDirs, {
@@ -131,23 +134,27 @@ List<String> saveRunRecords(
   required String into,
 }) {
   bool committed(String rel) =>
-      planDirs.any((d) => files.exists(p.join(runsDir(d), rel)));
-  final saved = <String>[];
+      planDirs.any((String d) => files.exists(p.join(runsDir(d), rel)));
+  final List<String> saved = <String>[];
   void copy(String from, String rel) {
-    if (!files.exists(from) || committed(rel)) return;
+    if (!files.exists(from) || committed(rel)) {
+      return;
+    }
     files.write(p.join(into, rel), files.read(from).orThrow()).orThrow();
     saved.add(rel);
   }
 
-  if (!files.exists(state.dir)) return saved;
-  final chains = [
-    for (final e in files.list(state.dir).orThrow())
+  if (!files.exists(state.dir)) {
+    return saved;
+  }
+  final List<String> chains = <String>[
+    for (final FileEntry e in files.list(state.dir).orThrow())
       if (e.type == EntryType.file)
         if (RegExp(r'^chain-(\d+)\.jsonl$').firstMatch(p.basename(e.path))
-            case final m?)
+            case final RegExpMatch m?)
           m[1]!,
   ]..sort();
-  for (final c in chains) {
+  for (final String c in chains) {
     copy(state.runNote(c), 'chain-$c.md');
     copy(state.ledger(c), 'assets/chain-$c.jsonl');
   }

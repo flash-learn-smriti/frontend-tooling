@@ -3,7 +3,6 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/motion_check.dart';
 import 'package:injectable/injectable.dart';
 
-/// `motion-check`.
 @Injectable(as: AgentctlCommand)
 class MotionCheckCommand extends GateCommand {
   @override

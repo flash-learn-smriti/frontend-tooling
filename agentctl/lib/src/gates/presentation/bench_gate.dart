@@ -1,74 +1,81 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../workspace/domain/shell.dart';
-import '../../workspace/domain/workspace.dart';
+const String _prefix = 'BENCH ';
 
-/// Line prefix `benchmark()` in `test_support` prints.
-const _prefix = 'BENCH ';
-
-/// A slowdown past this is called out in the report. It never fails a gate.
-/// Back-to-back runs of unchanged code on the dev machine spread about ±15 %.
-const slowerPercent = 25;
+const int slowerPercent = 25;
 
 String baselineOf(String dir) => '$dir/benchmark/baseline.json';
 
-/// Every package with a `benchmark/` directory, and its benchmark files
-/// (package-relative).
 Map<String, List<String>> benchmarkFiles(Workspace ws) {
-  final out = <String, List<String>>{};
-  for (final parent in ['packages', 'apps']) {
-    final root = ws.abs(parent);
-    if (ws.files.type(root) != EntryType.directory) continue;
-    for (final pkg in ws.files.list(root).orThrow()) {
-      if (pkg.type != EntryType.directory) continue;
-      final dir = p.join(pkg.path, 'benchmark');
-      if (ws.files.type(dir) != EntryType.directory) continue;
-      final files = [
-        for (final f in ws.files.list(dir, recursive: true).orThrow())
+  final Map<String, List<String>> out = <String, List<String>>{};
+  for (final String parent in <String>['packages', 'apps']) {
+    final String root = ws.abs(parent);
+    if (ws.files.type(root) != EntryType.directory) {
+      continue;
+    }
+    for (final FileEntry pkg in ws.files.list(root).orThrow()) {
+      if (pkg.type != EntryType.directory) {
+        continue;
+      }
+      final String dir = p.join(pkg.path, 'benchmark');
+      if (ws.files.type(dir) != EntryType.directory) {
+        continue;
+      }
+      final List<String> files = <String>[
+        for (final FileEntry f in ws.files.list(dir, recursive: true).orThrow())
           if (f.type == EntryType.file && f.path.endsWith('_benchmark.dart'))
             p.relative(f.path, from: pkg.path).replaceAll(r'\', '/'),
       ]..sort();
-      if (files.isNotEmpty) out['$parent/${p.basename(pkg.path)}'] = files;
+      if (files.isNotEmpty) {
+        out['$parent/${p.basename(pkg.path)}'] = files;
+      }
     }
   }
   return out;
 }
 
-/// Median microseconds per run, by benchmark name, from a
-/// `flutter test --reporter json` run.
 Map<String, double> parseBenchmarks(String stdout) {
-  final out = <String, double>{};
-  for (final line in const LineSplitter().convert(stdout)) {
-    if (!line.startsWith('{')) continue;
+  final Map<String, double> out = <String, double>{};
+  for (final String line in const LineSplitter().convert(stdout)) {
+    if (!line.startsWith('{')) {
+      continue;
+    }
     final Object? event;
     try {
       event = jsonDecode(line);
     } on FormatException {
       continue;
     }
-    if (event is! Map || event['type'] != 'print') continue;
-    final message = '${event['message']}';
-    if (!message.startsWith(_prefix)) continue;
-    final result = jsonDecode(message.substring(_prefix.length)) as Map;
-    out['${result['name']}'] = (result['us'] as num).toDouble();
+    if (event is! Map || event['type'] != 'print') {
+      continue;
+    }
+    final String message = '${event['message']}';
+    if (!message.startsWith(_prefix)) {
+      continue;
+    }
+    final Map<String, Object?> result =
+        jsonDecode(message.substring(_prefix.length)) as Map<String, Object?>;
+    out['${result['name']}'] = (result['us']! as num).toDouble();
   }
   return out;
 }
 
-/// Report-only timings: runs every package's benchmarks one package at a
-/// time, and compares each median with the committed baseline. With
-/// [writeBaseline] (a human's `just bench-baseline`) it rewrites the
-/// baselines instead — an agent-written baseline would hide regressions.
 Future<GateResult> bench(Workspace ws, {bool writeBaseline = false}) async {
-  final rows = <Map<String, Object?>>[];
-  final errors = <String, Object?>{};
-  for (final MapEntry(key: dir, value: files) in benchmarkFiles(ws).entries) {
-    final r = await ws.run('flutter', [
+  final List<Map<String, Object?>> rows = <Map<String, Object?>>[];
+  final Map<String, Object?> errors = <String, Object?>{};
+  for (final MapEntry<String, List<String>>(
+        key: String dir,
+        value: List<String> files,
+      )
+      in benchmarkFiles(ws).entries) {
+    final ProcResult r = await ws.run('flutter', <String>[
       'test',
       '--no-pub',
       '--reporter',
@@ -77,8 +84,10 @@ Future<GateResult> bench(Workspace ws, {bool writeBaseline = false}) async {
       '300s',
       ...files,
     ], cwd: dir);
-    final now = parseBenchmarks(r.stdout);
-    if (!r.ok) errors[dir] = tail(r.output, 30);
+    final Map<String, double> now = parseBenchmarks(r.stdout);
+    if (!r.ok) {
+      errors[dir] = tail(r.output, 30);
+    }
     if (writeBaseline) {
       if (r.ok) {
         ws.write(
@@ -88,12 +97,14 @@ Future<GateResult> bench(Workspace ws, {bool writeBaseline = false}) async {
       }
       continue;
     }
-    final baseline = ws.exists(baselineOf(dir))
-        ? (jsonDecode(ws.read(baselineOf(dir))) as Map).cast<String, num>()
+    final Map<String, num> baseline = ws.exists(baselineOf(dir))
+        ? (jsonDecode(ws.read(baselineOf(dir))) as Map<String, Object?>)
+              .cast<String, num>()
         : const <String, num>{};
-    for (final MapEntry(key: name, value: us) in now.entries) {
-      final before = baseline[name]?.toDouble();
-      rows.add({
+    for (final MapEntry<String, double>(key: String name, value: double us)
+        in now.entries) {
+      final double? before = baseline[name]?.toDouble();
+      rows.add(<String, Object?>{
         'package': dir,
         'name': name,
         'baseline_us': before,
@@ -104,8 +115,11 @@ Future<GateResult> bench(Workspace ws, {bool writeBaseline = false}) async {
       });
     }
   }
-  final slower = rows
-      .where((r) => ((r['delta_percent'] as int?) ?? 0) > slowerPercent)
+  final int slower = rows
+      .where(
+        (Map<String, Object?> r) =>
+            ((r['delta_percent'] as int?) ?? 0) > slowerPercent,
+      )
       .length;
   return GateResult(
     'bench',
@@ -114,7 +128,7 @@ Future<GateResult> bench(Workspace ws, {bool writeBaseline = false}) async {
         ? 'baselines written${errors.isEmpty ? '' : ', ${errors.length} package(s) failed'}'
         : '${rows.length} benchmark(s), $slower slower than baseline by '
               '> $slowerPercent %${errors.isEmpty ? '' : ', ${errors.length} package(s) failed'}',
-    data: {'rows': rows, 'failed': errors.keys.toList()},
+    data: <String, Object?>{'rows': rows, 'failed': errors.keys.toList()},
     details: errors,
   );
 }

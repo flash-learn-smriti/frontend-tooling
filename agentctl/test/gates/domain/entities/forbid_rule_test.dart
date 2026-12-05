@@ -4,7 +4,7 @@ import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
-const _p = 'tool/agentctl/config.yaml';
+const String _kP = 'tool/agentctl/config.yaml';
 
 Object? _node(String yaml) => (loadYaml(yaml) as YamlMap?)?['forbid_global'];
 
@@ -12,15 +12,15 @@ Either<Failure, List<ForbidRule>> _parse(String yaml) =>
     parseForbidGlobal(_node(yaml));
 
 Either<Failure, List<ForbidRule>> _fail(String reason) =>
-    Left(Failure.parse(_p, reason));
+    Left<Failure, List<ForbidRule>>(Failure.parse(_kP, reason));
 
 void main() {
   test('parseForbidGlobal of null is empty and of a list of pattern/why maps '
       'is the rules in order (A11)', () {
-    final empty = parseForbidGlobal(null);
+    final Either<Failure, List<ForbidRule>> empty = parseForbidGlobal(null);
     expect(empty.isRight(), isTrue);
     expect(empty.getRight().toNullable(), isEmpty);
-    final rules = _parse(
+    final Either<Failure, List<ForbidRule>> rules = _parse(
       'forbid_global:\n'
       '  - {pattern: "any\\\\(", why: "no mocktail any"}\n'
       '  - {pattern: "print\\\\(", why: "no print"}\n',
@@ -28,7 +28,7 @@ void main() {
     expect(rules.isRight(), isTrue);
     expect(
       rules.getRight().toNullable(),
-      equals(const [
+      equals(const <ForbidRule>[
         ForbidRule(r'any\(', 'no mocktail any'),
         ForbidRule(r'print\(', 'no print'),
       ]),
@@ -36,7 +36,9 @@ void main() {
   });
 
   test('parseForbidGlobal returns an unmodifiable list', () {
-    final rules = _parse('forbid_global:\n  - {pattern: "a", why: "b"}\n');
+    final Either<Failure, List<ForbidRule>> rules = _parse(
+      'forbid_global:\n  - {pattern: "a", why: "b"}\n',
+    );
     expect(
       () => rules.getRight().toNullable()!.add(const ForbidRule('c', 'd')),
       throwsUnsupportedError,
@@ -45,7 +47,7 @@ void main() {
 
   test("a node that is not a list fails with 'tool/agentctl/config.yaml: "
       "forbid_global is not a list' (A11)", () {
-    final result = _parse('forbid_global: x');
+    final Either<Failure, List<ForbidRule>> result = _parse('forbid_global: x');
     expect(result, _fail('forbid_global is not a list'));
     expect(
       result.getLeft().toNullable()!.message,
@@ -79,8 +81,8 @@ void main() {
 
   test('a pattern that does not compile fails with the RegExp message word '
       'for word (A11)', () {
-    final bad = ['(', 'unclosed'].join();
-    final message = () {
+    final String bad = <String>['(', 'unclosed'].join();
+    final String message = () {
       try {
         RegExp(bad);
       } on FormatException catch (e) {

@@ -11,12 +11,10 @@ part 'run_context.freezed.dart';
 
 typedef Log = void Function(String line);
 
-/// The run's immutable inputs. The nullable adapters live here because GetIt
-/// cannot register a null; a null hook means its default.
+/// ponytail: Keeps the nullable adapters here because `GetIt` cannot register a
+/// null, so a null hook falls back to its default.
 @Freezed(fromJson: false, toJson: false)
 abstract class RunContext with _$RunContext {
-  const RunContext._();
-
   const factory RunContext({
     required String topic,
     required int chainNumber,
@@ -35,6 +33,7 @@ abstract class RunContext with _$RunContext {
     Future<void> Function()? resolveDependencies,
     Future<List<String>> Function()? checkSdk,
   }) = _RunContext;
+  const RunContext._();
 
   String get tag => chainNumber.toString().padLeft(2, '0');
   String get featBranch => featureBranch(topic);

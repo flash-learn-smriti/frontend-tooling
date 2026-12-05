@@ -12,9 +12,10 @@ import 'package:test/test.dart';
 
 import '../../support/fake_github.dart';
 
-const _apiKey = 'phc_FAKE0000apikey00000';
-const _dsn = 'https://fakedsnvalue000@sentry.invalid/1';
-const _pem = 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7FAKEFAKE';
+const String _kApiKey = 'phc_FAKE0000apikey00000';
+const String _kDsn = 'https://fakedsnvalue000@sentry.invalid/1';
+const String _kPem =
+    'MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7FAKEFAKE';
 
 void main() {
   late Directory dir;
@@ -28,13 +29,14 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  SecretSet load([Map<String, String> environment = const {}]) =>
-      SecretSet.load(ws, environment: environment);
+  SecretSet load([
+    Map<String, String> environment = const <String, String>{},
+  ]) => SecretSet.load(ws, environment: environment);
 
   group('what is collected', () {
     test('a key named like a secret with a long value', () {
-      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_apiKey\n');
-      expect(load().find('x $_apiKey y'), ['POSTHOG_API_KEY']);
+      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_kApiKey\n');
+      expect(load().find('x $_kApiKey y'), <String>['POSTHOG_API_KEY']);
     });
 
     test('not a key whose name does not look like a secret', () {
@@ -51,42 +53,42 @@ void main() {
     });
 
     test('not the value the same key has in .env.example', () {
-      write('packages/core/env/.env.dev', 'SENTRY_DSN=$_dsn\n');
-      write('packages/core/env/.env.example', 'SENTRY_DSN=$_dsn\n');
-      expect(load().find(_dsn), isEmpty);
+      write('packages/core/env/.env.dev', 'SENTRY_DSN=$_kDsn\n');
+      write('packages/core/env/.env.example', 'SENTRY_DSN=$_kDsn\n');
+      expect(load().find(_kDsn), isEmpty);
     });
 
     test('the key name matches case-insensitively, quotes and export '
         'are stripped', () {
       write(
         'packages/core/env/.env.dev',
-        '# a comment\nexport db_password = "$_apiKey"\n',
+        '# a comment\nexport db_password = "$_kApiKey"\n',
       );
-      expect(load().find(_apiKey), ['db_password']);
+      expect(load().find(_kApiKey), <String>['db_password']);
     });
 
     test('base64 body lines of a TLS private key, by file name', () {
       write(
         'apps/smriti/tls/key.pem',
-        '-----BEGIN PRIVATE KEY-----\n$_pem\n-----END PRIVATE KEY-----\n',
+        '-----BEGIN PRIVATE KEY-----\n$_kPem\n-----END PRIVATE KEY-----\n',
       );
       write(
         'apps/smriti/tls/cert.pem',
-        '-----BEGIN CERTIFICATE-----\n${_pem}CERT\n-----END CERTIFICATE-----\n',
+        '-----BEGIN CERTIFICATE-----\n${_kPem}CERT\n-----END CERTIFICATE-----\n',
       );
-      final set = load();
-      expect(set.find('line: $_pem'), ['key.pem']);
-      expect(set.find('${_pem}CERT'), ['key.pem']);
+      final SecretSet set = load();
+      expect(set.find('line: $_kPem'), <String>['key.pem']);
+      expect(set.find('${_kPem}CERT'), <String>['key.pem']);
     });
 
     test('ANTHROPIC_ and CLAUDE_ variables that look like secrets', () {
-      final set = load({
-        'ANTHROPIC_API_KEY': _apiKey,
-        'CLAUDE_CODE_OAUTH_TOKEN': '$_apiKey-oauth',
+      final SecretSet set = load(<String, String>{
+        'ANTHROPIC_API_KEY': _kApiKey,
+        'CLAUDE_CODE_OAUTH_TOKEN': '$_kApiKey-oauth',
         'ANTHROPIC_BASE_URL': 'https://proxy.example.test/v1',
         'HOME': '/home/someone/longer/than/twelve',
       });
-      expect(set.find('$_apiKey-oauth'), [
+      expect(set.find('$_kApiKey-oauth'), <String>[
         'ANTHROPIC_API_KEY',
         'CLAUDE_CODE_OAUTH_TOKEN',
       ]);
@@ -95,10 +97,10 @@ void main() {
     });
 
     test('nothing without .env.dev, tls/ or secret variables', () {
-      final set = load();
+      final SecretSet set = load();
       expect(set.isEmpty, isTrue);
-      expect(set.find(_apiKey), isEmpty);
-      expect(set.redact(_apiKey), _apiKey);
+      expect(set.find(_kApiKey), isEmpty);
+      expect(set.redact(_kApiKey), _kApiKey);
     });
   });
 
@@ -106,18 +108,20 @@ void main() {
     setUp(() {
       write(
         'packages/core/env/.env.dev',
-        'POSTHOG_API_KEY=$_apiKey\nSENTRY_DSN=$_dsn\n',
+        'POSTHOG_API_KEY=$_kApiKey\nSENTRY_DSN=$_kDsn\n',
       );
     });
 
     test('find returns names, never values', () {
-      final names = load().find('a $_apiKey b $_dsn c $_apiKey');
-      expect(names, ['POSTHOG_API_KEY', 'SENTRY_DSN']);
-      expect(names.join(), isNot(contains(_apiKey)));
+      final List<String> names = load().find(
+        'a $_kApiKey b $_kDsn c $_kApiKey',
+      );
+      expect(names, <String>['POSTHOG_API_KEY', 'SENTRY_DSN']);
+      expect(names.join(), isNot(contains(_kApiKey)));
     });
 
     test('redact leaves no value in the output', () {
-      final out = load().redact('a $_apiKey b $_dsn c $_apiKey');
+      final String out = load().redact('a $_kApiKey b $_kDsn c $_kApiKey');
       expect(
         out,
         'a [redacted:POSTHOG_API_KEY] b [redacted:SENTRY_DSN] c '
@@ -128,35 +132,35 @@ void main() {
     test('redact replaces a longer value before one inside it', () {
       write(
         'packages/core/env/.env.dev',
-        'INNER_TOKEN=$_apiKey\nOUTER_TOKEN=$_apiKey-and-more\n',
+        'INNER_TOKEN=$_kApiKey\nOUTER_TOKEN=$_kApiKey-and-more\n',
       );
-      final out = load().redact('x $_apiKey-and-more y');
+      final String out = load().redact('x $_kApiKey-and-more y');
       expect(out, isNot(contains('and-more')));
-      expect(out, isNot(contains(_apiKey)));
+      expect(out, isNot(contains(_kApiKey)));
     });
   });
 
   group('refreshed', () {
     test('is the same set while .env.dev is unchanged', () {
-      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_apiKey\n');
-      final set = load();
+      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_kApiKey\n');
+      final SecretSet set = load();
       expect(identical(set.refreshed(), set), isTrue);
     });
 
     test('reloads when .env.dev changed', () {
-      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_apiKey\n');
-      final set = load();
-      final file = File('${dir.path}/packages/core/env/.env.dev')
-        ..writeAsStringSync('POSTHOG_API_KEY=$_apiKey-rotated\n');
-      file.setLastModifiedSync(DateTime.now().add(const Duration(minutes: 1)));
-      final next = set.refreshed();
-      expect(next.find('$_apiKey-rotated'), ['POSTHOG_API_KEY']);
+      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_kApiKey\n');
+      final SecretSet set = load();
+      File('${dir.path}/packages/core/env/.env.dev')
+        ..writeAsStringSync('POSTHOG_API_KEY=$_kApiKey-rotated\n')
+        ..setLastModifiedSync(DateTime.now().add(const Duration(minutes: 1)));
+      final SecretSet next = set.refreshed();
+      expect(next.find('$_kApiKey-rotated'), <String>['POSTHOG_API_KEY']);
     });
 
     test('reloads when .env.dev appears', () {
-      final set = load();
-      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_apiKey\n');
-      expect(set.refreshed().find(_apiKey), ['POSTHOG_API_KEY']);
+      final SecretSet set = load();
+      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_kApiKey\n');
+      expect(set.refreshed().find(_kApiKey), <String>['POSTHOG_API_KEY']);
     });
   });
 
@@ -166,7 +170,7 @@ void main() {
     late GitHubRepositoryInterface gh;
 
     setUp(() {
-      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_apiKey\n');
+      write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$_kApiKey\n');
       inner = FakeGitHub();
       ledger = Ledger(
         '${dir.path}/ledger.jsonl',
@@ -177,12 +181,14 @@ void main() {
     });
 
     test('redacts every write that carries text and records each', () async {
-      final text = 'leak $_apiKey';
+      const String text = 'leak $_kApiKey';
       await gh.createPr(head: 'h', base: 'b', title: text, body: text);
       await gh.editPr(1, body: text);
       await gh.commentPr(1, text);
       await gh.commentIssue(1, text);
-      await gh.review(1, text, [ReviewComment('a.dart', 1, text)]);
+      await gh.review(1, text, <ReviewComment>[
+        const ReviewComment('a.dart', 1, text),
+      ]);
       await gh.createIssue(title: text, body: text);
       await gh.editIssue(99, body: text);
       await gh.closeIssue(99, comment: text);
@@ -190,29 +196,31 @@ void main() {
       await gh.updateMilestone(1, description: text);
 
       expect(inner.posted, isNotEmpty);
-      for (final t in inner.posted) {
-        expect(t, isNot(contains(_apiKey)));
+      for (final String t in inner.posted) {
+        expect(t, isNot(contains(_kApiKey)));
       }
       expect(inner.posted, contains('leak [redacted:POSTHOG_API_KEY]'));
-      final records = ledger.read().where((r) => r['kind'] == 'redacted');
+      final Iterable<Map<String, Object?>> records = ledger.read().where(
+        (Map<String, Object?> r) => r['kind'] == 'redacted',
+      );
       expect(records, hasLength(10));
-      expect(records.first['names'], ['POSTHOG_API_KEY']);
+      expect(records.first['names'], <String>['POSTHOG_API_KEY']);
       expect(records.first['where'], 'createPr');
-      expect(ledger.read().toString(), isNot(contains(_apiKey)));
+      expect(ledger.read().toString(), isNot(contains(_kApiKey)));
     });
 
     test('text without a secret is sent as it is, with no record', () async {
       await gh.commentPr(1, 'all fine');
-      expect(inner.posted, ['all fine']);
+      expect(inner.posted, <String>['all fine']);
       expect(ledger.read(), isEmpty);
     });
 
     test('a secret that appeared after the load is still caught', () async {
       File('${dir.path}/packages/core/env/.env.dev')
-        ..writeAsStringSync('POSTHOG_API_KEY=$_apiKey\nNEW_TOKEN=$_dsn\n')
+        ..writeAsStringSync('POSTHOG_API_KEY=$_kApiKey\nNEW_TOKEN=$_kDsn\n')
         ..setLastModifiedSync(DateTime.now().add(const Duration(minutes: 1)));
-      await gh.commentPr(1, 'dsn $_dsn');
-      expect(inner.posted, ['dsn [redacted:NEW_TOKEN]']);
+      await gh.commentPr(1, 'dsn $_kDsn');
+      expect(inner.posted, <String>['dsn [redacted:NEW_TOKEN]']);
     });
   });
 }

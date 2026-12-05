@@ -1,21 +1,18 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/entities/usage.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
-
-import '../../workspace/domain/state_file.dart';
-import 'entities/ledger_row.dart';
-import 'entities/usage.dart';
 
 export 'entities/ledger_row.dart';
 export 'entities/usage.dart';
 
 part 'ledger.freezed.dart';
 
-/// Append-only JSONL log of every agent run and gate of one chain on this
-/// machine. Git trailers, not the ledger, decide what is done.
 class Ledger {
   Ledger(this.path, {required this.files, required this.clock});
 
@@ -23,13 +20,14 @@ class Ledger {
   final FileStore files;
   final Clock clock;
 
-  /// Lines the last [read] could not decode: a kill mid-append leaves a
-  /// half line, and a ledger is worth reading around it.
   int skippedLines = 0;
 
   void record(LedgerRow row) => appendLine(
     path,
-    jsonEncode({'ts': clock.now().toUtc().toIso8601String(), ...row.toJson()}),
+    jsonEncode(<String, Object?>{
+      'ts': clock.now().toUtc().toIso8601String(),
+      ...row.toJson(),
+    }),
     files: files,
   );
 
@@ -37,20 +35,25 @@ class Ledger {
 
   Iterable<AgentRow> get agentRows => rows().whereType<AgentRow>();
 
-  List<Map<String, Object?>> read() => _decode((j) => j);
+  List<Map<String, Object?>> read() => _decode((Map<String, Object?> j) => j);
 
   List<T> _decode<T>(T Function(Map<String, Object?>) parse) {
     skippedLines = 0;
-    if (!files.exists(path)) return const [];
-    final records = <T>[];
-    for (final line in const LineSplitter().convert(
+    if (!files.exists(path)) {
+      return const <Never>[];
+    }
+    final List<T> records = <T>[];
+    for (final String line in const LineSplitter().convert(
       files.read(path).orThrow(),
     )) {
-      if (line.trim().isEmpty) continue;
+      if (line.trim().isEmpty) {
+        continue;
+      }
       try {
         records.add(parse(jsonDecode(line) as Map<String, Object?>));
       } on FormatException {
         skippedLines++;
+        // ignore: avoid_catching_errors
       } on TypeError {
         skippedLines++;
       }
@@ -58,24 +61,23 @@ class Ledger {
     return records;
   }
 
-  Usage get usage => agentRows.fold(const Usage(), (sum, r) => sum + r.usage);
+  Usage get usage =>
+      agentRows.fold(const Usage(), (Usage sum, AgentRow r) => sum + r.usage);
 
-  double get costUsd => agentRows.fold(0, (sum, r) => sum + r.costUsd);
+  double get costUsd =>
+      agentRows.fold(0, (double sum, AgentRow r) => sum + r.costUsd);
 
-  int get sleptSeconds =>
-      rows().whereType<SleepRow>().fold(0, (sum, r) => sum + r.seconds);
+  int get sleptSeconds => rows().whereType<SleepRow>().fold(
+    0,
+    (int sum, SleepRow r) => sum + r.seconds,
+  );
 }
 
-/// What was running when the orchestrator last stopped, so a re-run resumes
-/// the same agent session instead of starting over.
 @Freezed(fromJson: false, toJson: false)
 abstract class InProgress with _$InProgress {
-  const InProgress._();
-
   const factory InProgress({
     required String chain,
 
-    /// The unit of work, e.g. `01-03/green`, `chain-gate`, `review/spec/S2-fix`.
     required String key,
     required String role,
     required int rung,
@@ -84,10 +86,9 @@ abstract class InProgress with _$InProgress {
     required String model,
     required String effort,
 
-    /// When the session last showed a sign of life; the prompt cache outlives
-    /// that by minutes only. Null in a record written before it existed.
     DateTime? savedAt,
   }) = _InProgress;
+  const InProgress._();
 
   factory InProgress.fromJson(Map<String, Object?> j) => InProgress(
     chain: '${j['chain']}',
@@ -101,23 +102,22 @@ abstract class InProgress with _$InProgress {
     savedAt: DateTime.tryParse('${j['savedAt']}'),
   );
 
-  /// Null when [path] is missing or damaged (a damaged one is set aside).
   static InProgress? load(
     String path, {
     required FileStore files,
     required Clock clock,
   }) => readJson(path, InProgress.fromJson, files: files, clock: clock);
 
-  /// Marks the record at [path] as alive at [now]: the session behind it
-  /// just made an API call, so its prompt cache is warm.
   static void refresh(
     String path,
     DateTime now, {
     required FileStore files,
     required Clock clock,
   }) {
-    final record = load(path, files: files, clock: clock);
-    if (record == null) return;
+    final InProgress? record = load(path, files: files, clock: clock);
+    if (record == null) {
+      return;
+    }
     record.copyWith(savedAt: now).save(path, files: files);
   }
 
@@ -127,7 +127,7 @@ abstract class InProgress with _$InProgress {
   static void clear(String path, {required FileStore files}) =>
       files.delete(path).orThrow();
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson() => <String, Object?>{
     'chain': chain,
     'key': key,
     'role': role,

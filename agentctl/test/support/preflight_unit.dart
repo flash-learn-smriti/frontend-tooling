@@ -7,6 +7,7 @@ import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
@@ -20,9 +21,6 @@ import 'fake_github.dart';
 import 'mocks.dart';
 import 'run_unit.dart';
 
-/// The shared setup of the Preflight unit tests: [Preflight] over a [RunUnit],
-/// git-facing collaborators mocked and a plan of [chains] chains seeded in
-/// memory.
 class PreflightUnit {
   PreflightUnit({
     int chainNumber = 1,
@@ -89,12 +87,12 @@ class PreflightUnit {
 
   final RunUnit u;
   final BoardRepositoryInterface board;
-  final git = MockGitRepositoryInterface();
-  final repo = MockRepo();
-  final committer = MockCommitter();
-  final dependencies = MockDependencies();
-  final reporter = MockGitHubReporter();
-  final github = FakeGitHub();
+  final MockGitRepositoryInterface git = MockGitRepositoryInterface();
+  final MockRepo repo = MockRepo();
+  final MockCommitter committer = MockCommitter();
+  final MockDependencies dependencies = MockDependencies();
+  final MockGitHubReporter reporter = MockGitHubReporter();
+  final FakeGitHub github = FakeGitHub();
   late final Preflight preflight;
 
   static String _dir(int n) => 'docs/specs/topic/chains/0$n-first';
@@ -113,18 +111,18 @@ class PreflightUnit {
     plan: Plan(
       'topic',
       'docs/specs/topic',
-      [
-        for (var n = 1; n <= chains; n++)
-          Chain(n, _dir(n), [
-            for (var s = 1; s <= 2; s++)
+      <Chain>[
+        for (int n = 1; n <= chains; n++)
+          Chain(n, _dir(n), <Step>[
+            for (int s = 1; s <= 2; s++)
               Step.parse(
                 '${_dir(n)}/${_id(n, s)}-first.md',
                 stepFile(id: _id(n, s)),
               ),
           ]),
       ],
-      {},
-      [],
+      <String>{},
+      <String>[],
       format: 2,
     ),
     chainNumber: chainNumber,
@@ -135,7 +133,6 @@ class PreflightUnit {
     board: board,
   );
 
-  /// The workspace files [Preflight] loads its plan from.
   void seedFiles(int chains, bool selfHosting) {
     u.files
       ..write(
@@ -143,15 +140,15 @@ class PreflightUnit {
         '---\nself_hosting: $selfHosting\n---\n# Topic\n\n| | |\n| --- | --- |\n'
             '| **GitHub issue** | [#7](https://github.com/o/r/issues/7) |\n',
       )
-      ..write('/w/docs/specs/topic/plan.md', plan2)
+      ..write('/w/docs/specs/topic/plan.md', kPlan2)
       ..write('/w/packages/demo/pubspec.yaml', 'name: demo\nversion: 0.1.0\n')
       ..write('/w/packages/demo/lib/demo.dart', '')
       ..write(
         '/w/tool/agentctl/config.yaml',
         File('config.yaml').readAsStringSync(),
       );
-    for (var n = 1; n <= chains; n++) {
-      for (var s = 1; s <= 2; s++) {
+    for (int n = 1; n <= chains; n++) {
+      for (int s = 1; s <= 2; s++) {
         u.files.write(
           '/w/${_dir(n)}/${_id(n, s)}-first.md',
           stepFile(id: _id(n, s)),
@@ -160,10 +157,9 @@ class PreflightUnit {
     }
   }
 
-  /// Stubs the path every case takes but the one it breaks.
   void happy() {
-    when(() => git.branch()).thenAnswer((_) async => right('feat-topic'));
-    when(() => repo.pending()).thenAnswer((_) async => []);
+    when(git.branch).thenAnswer((_) async => right('feat-topic'));
+    when(repo.pending).thenAnswer((_) async => <Change>[]);
     when(() => git.mergeBase(any(), any()))
         .thenAnswer((_) async => right('base'));
     when(() => git.showFile(any(), any())).thenAnswer((_) async => right(null));
@@ -176,29 +172,27 @@ class PreflightUnit {
     when(() => git.out(any(that: contains('switch'))))
         .thenAnswer((_) async => right(''));
     when(() => git.branchExists(any())).thenAnswer((_) async => right(false));
-    when(() => repo.fetch()).thenAnswer((_) async {});
+    when(repo.fetch).thenAnswer((_) async {});
     when(() => repo.remoteBranchExists(any())).thenAnswer((_) async => false);
     when(() => repo.isAncestor(any(), any())).thenAnswer((_) async => true);
     when(() => repo.push(any())).thenAnswer((_) async {});
-    when(() => committer.refreshCommits()).thenAnswer((_) async {
+    when(committer.refreshCommits).thenAnswer((_) async {
       u.commit('abcdef01', '', 'start');
     });
     when(() => dependencies.resolve(any())).thenAnswer((_) async {});
   }
 
-  /// Answers the git reads a halt record is taken from as at [head].
   void answerGit(String head) {
-    when(() => git.head()).thenAnswer((_) async => right(head));
-    for (final cmd in ['status', 'diff', 'ls-files']) {
+    when(git.head).thenAnswer((_) async => right(head));
+    for (final String cmd in <String>['status', 'diff', 'ls-files']) {
       when(() => git.run(any(that: contains(cmd))))
           .thenAnswer((_) async => right(const ProcResult(0, '', '')));
     }
   }
 
-  /// Saves a halt of unit 01-01/red as the repository stands now.
   Future<void> saveHalt({bool exhausted = false}) async {
     answerGit('h1');
-    final state = await HaltState.read(
+    final HaltState state = await HaltState.read(
       u.ws,
       repo,
       u.store.value.chain!,

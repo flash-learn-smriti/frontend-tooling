@@ -1,18 +1,24 @@
+import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/version_rules.dart';
 import 'package:test/test.dart';
 
 import '../../support/plan_builders.dart';
 
 void main() {
-  final demo = {'demo': baselineAt('0.1.0')};
-  final app = {'smriti': baselineAt('0.5.9+0')};
+  final Map<String, PackageBaseline> demo = <String, PackageBaseline>{
+    'demo': baselineAt('0.1.0'),
+  };
+  final Map<String, PackageBaseline> app = <String, PackageBaseline>{
+    'smriti': baselineAt('0.5.9+0'),
+  };
 
   group('step version rules', () {
     test("requires version: on a chain's first step that names a package "
         '(A13)', () {
-      final issues = stepVersionIssues(
-        planOf([
-          [planStep(1, 1, 'demo')],
+      final List<String> issues = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'demo')],
         ]),
         demo,
       );
@@ -27,9 +33,9 @@ void main() {
     });
 
     test('rejects version: on a later step of the same chain (A13)', () {
-      final issues = stepVersionIssues(
-        planOf([
-          [
+      final List<String> issues = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[
             planStep(1, 1, 'demo', version: '0.2.0'),
             planStep(1, 2, 'demo', version: '0.3.0'),
           ],
@@ -48,9 +54,9 @@ void main() {
 
     test('rejects a malformed version, including one that drops the '
         "baseline's build number (A13, A14)", () {
-      final plain = stepVersionIssues(
-        planOf([
-          [planStep(1, 1, 'demo', version: '0.2')],
+      final List<String> plain = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'demo', version: '0.2')],
         ]),
         demo,
       );
@@ -60,9 +66,9 @@ void main() {
         contains('version: "0.2" for demo is not major.minor.patch'),
       );
 
-      final built = stepVersionIssues(
-        planOf([
-          [planStep(1, 1, 'smriti', version: '0.5.10')],
+      final List<String> built = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'smriti', version: '0.5.10')],
         ]),
         app,
       );
@@ -75,10 +81,13 @@ void main() {
 
     test('measures chain 01 from the baseline and chain 02 from chain 01 '
         '(A13)', () {
-      final issues = stepVersionIssues(
-        planOf([
-          [planStep(1, 1, 'demo', version: '0.2.0')],
-          [planStep(2, 1, 'demo', version: '0.2.0'), planStep(2, 2, 'demo')],
+      final List<String> issues = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'demo', version: '0.2.0')],
+          <Step>[
+            planStep(2, 1, 'demo', version: '0.2.0'),
+            planStep(2, 2, 'demo'),
+          ],
         ]),
         demo,
       );
@@ -91,10 +100,10 @@ void main() {
         ),
       );
 
-      final skip = stepVersionIssues(
-        planOf([
-          [planStep(1, 1, 'demo', version: '0.2.0')],
-          [planStep(2, 1, 'demo', version: '0.4.0')],
+      final List<String> skip = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'demo', version: '0.2.0')],
+          <Step>[planStep(2, 1, 'demo', version: '0.4.0')],
         ]),
         demo,
       );
@@ -109,9 +118,9 @@ void main() {
     });
 
     test("requires the app's build number to grow by one (A14)", () {
-      final issues = stepVersionIssues(
-        planOf([
-          [planStep(1, 1, 'smriti', version: '0.5.10+0')],
+      final List<String> issues = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'smriti', version: '0.5.10+0')],
         ]),
         app,
       );
@@ -126,16 +135,16 @@ void main() {
     });
 
     test('accepts a plan whose versions rise one step per chain (A13)', () {
-      final issues = stepVersionIssues(
-        planOf([
-          [
+      final List<String> issues = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[
             planStep(1, 1, 'demo', version: '0.2.0'),
             planStep(1, 2, 'smriti', version: '0.5.10+1'),
           ],
-          [planStep(2, 1, 'demo', version: '0.3.0')],
-          [planStep(3, 1, 'demo', version: '1.0.0')],
+          <Step>[planStep(2, 1, 'demo', version: '0.3.0')],
+          <Step>[planStep(3, 1, 'demo', version: '1.0.0')],
         ]),
-        {...demo, ...app},
+        <String, PackageBaseline>{...demo, ...app},
       );
       expect(issues, isEmpty);
     });

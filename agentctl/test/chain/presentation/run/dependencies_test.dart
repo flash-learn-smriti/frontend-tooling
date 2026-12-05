@@ -19,14 +19,14 @@ void main() {
     Future<void> Function()? resolveDependencies,
   }) => Dependencies(
     ctx: u.ctx.copyWith(
-      checkSdk: checkSdk ?? () async => [],
+      checkSdk: checkSdk ?? () async => <String>[],
       resolveDependencies: resolveDependencies ?? () async {},
     ),
     store: u.store,
     ws: u.ws,
     infra: InfraRetry(clock: u.clock),
     clock: u.clock,
-    host: MapHostEnvironment(const {
+    host: const MapHostEnvironment(<String, String>{
       'HOME': '/home/t',
       'PATH': '/usr/bin:/bin',
     }),
@@ -36,7 +36,9 @@ void main() {
   bool isPubGet(String exe, List<String> args) =>
       exe == 'flutter' && args.join(' ') == 'pub get';
 
-  int pubGets() => u.shell.calls.where((c) => isPubGet(c.$1, c.$2)).length;
+  int pubGets() => u.shell.calls
+      .where(((String, List<dynamic>) c) => isPubGet(c.$1, c.$2.cast<String>()))
+      .length;
 
   void seedDownloads() {
     u.files.createDir('/w/.dart_tool/hooks_runner/shared/download-x/');
@@ -44,20 +46,20 @@ void main() {
 
   setUp(() => u = RunUnit());
 
-  test('resolve with an SDK change throws a Halt at where whose details list the changed file and say --force, and never resolves (A17)', () async {
-    var resolved = 0;
-    final d = deps(
-      checkSdk: () async => ['bin/flutter'],
+  test('resolve with an SDK change throws a Halt naming the changed file and --force, never resolves (A17)', () async {
+    int resolved = 0;
+    final Dependencies d = deps(
+      checkSdk: () async => <String>['bin/flutter'],
       resolveDependencies: () async => resolved++,
     );
     await expectLater(
       d.resolve('01-01/green'),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01/green')
-            .having((h) => h.reason, 'reason', sdkChangedReason)
+            .having((Halt h) => h.where, 'where', '01-01/green')
+            .having((Halt h) => h.reason, 'reason', sdkChangedReason)
             .having(
-              (h) => h.details,
+              (Halt h) => h.details,
               'details',
               allOf(contains('- bin/flutter'), contains('--force')),
             ),
@@ -67,13 +69,13 @@ void main() {
   });
 
   test('resolve with an unchanged SDK resolves once (A17)', () async {
-    var resolved = 0;
+    int resolved = 0;
     await deps(resolveDependencies: () async => resolved++).resolve('x');
     expect(resolved, 1);
   });
 
-  test('dependencyHalt says a pubspec declares a dependency source agents may not add, one line per problem (A17)', () {
-    final halt = deps().dependencyHalt('dependencies', [
+  test('dependencyHalt names a pubspec that declares a dependency source agents may not add (A17)', () {
+    final Halt halt = deps().dependencyHalt('dependencies', <Object?>[
       'packages/a/pubspec.yaml: dependencies.x (a git source)',
       'packages/b/pubspec.yaml: dependencies.y (a hosted url)',
     ]);
@@ -89,9 +91,9 @@ void main() {
     );
   });
 
-  test("pubGet retries a flutter pub get that printed 'Network is unreachable' and returns after the second, successful run (A17)", () async {
+  test("pubGet retries flutter pub get after 'Network is unreachable' and returns on the second run (A17)", () async {
     seedDownloads();
-    u.shell.onEach(isPubGet, [
+    u.shell.onEach(isPubGet, <ProcResult>[
       const ProcResult(1, '', 'Network is unreachable'),
       const ProcResult(0, '', ''),
     ]);
@@ -99,7 +101,7 @@ void main() {
     expect(pubGets(), 2);
   });
 
-  test('pubGet with a git dependency in packages/demo throws the dependency halt and runs no flutter pub get (A17)', () async {
+  test('pubGet with a git dependency in packages/demo throws the halt and runs no pub get (A17)', () async {
     seedDownloads();
     u.files.write(
       '/w/packages/demo/pubspec.yaml',
@@ -109,14 +111,14 @@ void main() {
       deps().pubGet(),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', 'dependencies')
+            .having((Halt h) => h.where, 'where', 'dependencies')
             .having(
-              (h) => h.reason,
+              (Halt h) => h.reason,
               'reason',
               'a pubspec declares a dependency source agents may not add',
             )
             .having(
-              (h) => h.details,
+              (Halt h) => h.details,
               'details',
               contains('packages/demo/pubspec.yaml'),
             ),
@@ -125,16 +127,16 @@ void main() {
     expect(pubGets(), 0);
   });
 
-  test("pubGet whose flutter pub get fails without a network error throws a non-transient GateError 'flutter pub get failed:' with the output's tail (A17)", () async {
+  test('pubGet fails on a non-network error with a non-transient GateError carrying the output tail (A17)', () async {
     seedDownloads();
     u.shell.on(isPubGet, const ProcResult(1, '', 'version solving failed'));
     await expectLater(
       deps().pubGet(),
       throwsA(
         isA<GateError>()
-            .having((e) => e.transient, 'transient', false)
+            .having((GateError e) => e.transient, 'transient', false)
             .having(
-              (e) => e.message,
+              (GateError e) => e.message,
               'message',
               allOf(
                 startsWith('flutter pub get failed:\n'),

@@ -10,8 +10,6 @@ import 'fake_github.dart';
 import 'mocks.dart';
 import 'run_unit.dart';
 
-/// A [ChainRun] over [u] wired to the given collaborator mocks and a real
-/// [RunSupport].
 ChainRun buildChainRun(
   RunUnit u, {
   required MockPreflight preflight,
@@ -50,8 +48,6 @@ ChainRun buildChainRun(
   ),
 );
 
-/// A [WrapUp] over [u] wired to the given collaborators and a real
-/// [RunSupport].
 WrapUp buildWrapUp(
   RunUnit u, {
   required FakeGitHub github,
@@ -62,9 +58,9 @@ WrapUp buildWrapUp(
   required MockLessons lessons,
   MockGitRepositoryInterface? git,
 }) {
-  final repo = Repo(
+  final Repo repo = Repo(
     u.ws,
-    environment: const {},
+    environment: const <String, String>{},
     git: git ?? MockGitRepositoryInterface(),
   );
   return WrapUp(
@@ -95,22 +91,20 @@ WrapUp buildWrapUp(
   );
 }
 
-/// The two-chain plan (chains 01 with two steps and 02 with one) the wrap-up
-/// tests run over.
 Plan twoChainPlan() {
-  const dir1 = 'docs/specs/topic/chains/01-first';
-  const dir2 = 'docs/specs/topic/chains/02-second';
+  const String dir1 = 'docs/specs/topic/chains/01-first';
+  const String dir2 = 'docs/specs/topic/chains/02-second';
   Step step(String dir, String id) =>
       Step.parse('$dir/$id-first.md', stepFile(id: id));
   return Plan(
     'topic',
     'docs/specs/topic',
-    [
-      Chain(1, dir1, [step(dir1, '01-01'), step(dir1, '01-02')]),
-      Chain(2, dir2, [step(dir2, '02-01')]),
+    <Chain>[
+      Chain(1, dir1, <Step>[step(dir1, '01-01'), step(dir1, '01-02')]),
+      Chain(2, dir2, <Step>[step(dir2, '02-01')]),
     ],
-    {},
-    [],
+    <String>{},
+    <String>[],
     format: 2,
   );
 }

@@ -13,7 +13,7 @@ ReviewState _state(String json) =>
 void main() {
   test('a review state written today reads and re-writes to the same JSON '
       'string (A4)', () {
-    const s =
+    const String s =
         '{"posted":true,"complete":false,"reviewed":["01-01"],"findings":['
         '{"id":"S1","data":{"title":"t","file":"lib/a.dart","line":3},'
         '"refuted":true,"skeptic":"not a bug","challenged":true,'
@@ -25,14 +25,13 @@ void main() {
     expect(jsonEncode(_state(s).toJson()), s);
   });
 
-  test("a finding's JSON keys are id, data, refuted, skeptic, challenged, "
-      'source, deferred, defer_reason, replied in that order (A4)', () {
-    final keys = const Finding(
+  test("a finding's JSON keys are in the declared field order (A4)", () {
+    final Iterable<String> keys = const Finding(
       id: 'S1',
-      data: {'title': 't'},
+      data: <String, Object?>{'title': 't'},
       source: '01-01',
     ).toJson().keys;
-    expect(keys.toList(), [
+    expect(keys.toList(), <String>[
       'id',
       'data',
       'refuted',
@@ -47,7 +46,7 @@ void main() {
 
   test('a finding without challenged reads as challenged; without refuted, '
       'deferred or replied as false (A4)', () {
-    final f = _finding('{"id":"S1","data":{}}');
+    final Finding f = _finding('{"id":"S1","data":{}}');
     expect(f.challenged, true);
     expect(f.refuted, false);
     expect(f.deferred, false);
@@ -56,7 +55,7 @@ void main() {
 
   test('a finding without source, skeptic or defer_reason reads them as empty '
       'strings (A4)', () {
-    final f = _finding('{"id":"S1","data":{}}');
+    final Finding f = _finding('{"id":"S1","data":{}}');
     expect(f.source, '');
     expect(f.skeptic, '');
     expect(f.deferReason, '');
@@ -64,7 +63,7 @@ void main() {
 
   test('a review state without complete reads as complete and without posted '
       'as not posted (A4)', () {
-    final s = _state('{"findings":[]}');
+    final ReviewState s = _state('{"findings":[]}');
     expect(s.complete, true);
     expect(s.posted, false);
   });

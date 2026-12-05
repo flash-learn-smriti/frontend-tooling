@@ -11,9 +11,9 @@ import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
-const _p = 'tool/agentctl/config.yaml';
+const String _kP = 'tool/agentctl/config.yaml';
 
-const _committed = '''
+const String _kCommitted = '''
 budgets:
   run_tokens: 1000000
   phase_tokens: 1500000
@@ -37,14 +37,15 @@ budgets:
 
 Object? _budgets(String yaml) => (loadYaml(yaml) as YamlMap)['budgets'];
 
-Failure? _failure(Either<Failure, Budgets> r) => r.match((f) => f, (_) => null);
+Failure? _failure(Either<Failure, Budgets> r) =>
+    r.match((Failure f) => f, (_) => null);
 
 void main() {
   test("parseBudgets of null is the defaults and of config.yaml's budgets map "
       "is today's values (A11)", () {
     expect(parseBudgets(null), const Right<Failure, Budgets>(Budgets()));
     expect(
-      parseBudgets(_budgets(_committed)),
+      parseBudgets(_budgets(_kCommitted)),
       const Right<Failure, Budgets>(
         Budgets(runTokens: 1000000, stepGateMinutes: 40),
       ),
@@ -53,15 +54,17 @@ void main() {
 
   test('a budgets node that is not a map fails with '
       "'tool/agentctl/config.yaml: budgets is not a map' (A11)", () {
-    final failure = _failure(parseBudgets(_budgets('budgets: [1, 2]')));
-    expect(failure, const Failure.parse(_p, 'budgets is not a map'));
+    final Failure? failure = _failure(
+      parseBudgets(_budgets('budgets: [1, 2]')),
+    );
+    expect(failure, const Failure.parse(_kP, 'budgets is not a map'));
     expect(failure!.message, 'tool/agentctl/config.yaml: budgets is not a map');
   });
 
   test('a key that is not a positive int fails naming the key word for '
       'word (A11)', () {
-    for (final bad in ['0', '-5', 'soon']) {
-      final failure = _failure(
+    for (final String bad in <String>['0', '-5', 'soon']) {
+      final Failure? failure = _failure(
         parseBudgets(_budgets('budgets:\n  agent_idle_minutes: $bad\n')),
       );
       expect(
@@ -89,7 +92,7 @@ void main() {
 
   test('gateTimeout picks workspace minutes for chain-gate and bench, step '
       'minutes otherwise (A11)', () {
-    const b = Budgets(stepGateMinutes: 20, workspaceGateMinutes: 60);
+    const Budgets b = Budgets(stepGateMinutes: 20, workspaceGateMinutes: 60);
     expect(b.gateTimeout('chain-gate'), const Duration(minutes: 60));
     expect(b.gateTimeout('bench'), const Duration(minutes: 60));
     expect(b.gateTimeout('green'), const Duration(minutes: 20));
@@ -98,18 +101,24 @@ void main() {
 
   test('Budgets.load reads the worktree file through the shim and returns '
       'defaults without one (A11)', () {
-    final dir = Directory.systemTemp.createTempSync('agentctl_budgets_');
+    final Directory dir = Directory.systemTemp.createTempSync(
+      'agentctl_budgets_',
+    );
     addTearDown(() => dir.deleteSync(recursive: true));
-    final ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
-    Budgets load() => ConfigRepository(ws.abs(_p)).budgets().orThrow();
+    final Workspace ws = Workspace(
+      dir.path,
+      const IoShell(),
+      files: const IoFileStore(),
+    );
+    Budgets load() => ConfigRepository(ws.abs(_kP)).budgets().orThrow();
     expect(load(), const Budgets());
-    ws.write(_p, 'budgets:\n  run_tokens: 300000\n  max_turns: 20\n');
+    ws.write(_kP, 'budgets:\n  run_tokens: 300000\n  max_turns: 20\n');
     expect(load(), const Budgets(runTokens: 300000, maxTurns: 20));
   });
 
   test('parseBudgets reads device_file_minutes and device_gate_minutes '
       '(A15)', () {
-    final r = parseBudgets(
+    final Either<Failure, Budgets> r = parseBudgets(
       _budgets(
         'budgets:\n  device_file_minutes: 11\n  device_gate_minutes: 22\n',
       ),
@@ -123,15 +132,16 @@ void main() {
   });
 
   test('a budgets map without the device keys reads 30 and 75 (A15)', () {
-    final b = parseBudgets(_budgets('budgets:\n  step_gate_minutes: 40\n'))
-        .orThrow();
+    final Budgets b = parseBudgets(
+      _budgets('budgets:\n  step_gate_minutes: 40\n'),
+    ).orThrow();
     expect(b.deviceFileMinutes, 30);
     expect(b.deviceGateMinutes, 75);
   });
 
   test('config.yaml sets device_file_minutes 30 and device_gate_minutes 75 '
       '(A15)', () {
-    final b = parseBudgets(
+    final Budgets b = parseBudgets(
       (loadYaml(File('config.yaml').readAsStringSync()) as YamlMap)['budgets'],
     ).orThrow();
     expect(b.deviceFileMinutes, 30);
@@ -140,25 +150,21 @@ void main() {
 
   test('gateTimeout of a step gate with device is device_gate_minutes '
       '(A15)', () {
-    const b = Budgets(
-      stepGateMinutes: 40,
-      deviceGateMinutes: 75,
-      workspaceGateMinutes: 45,
-    );
+    const Budgets b = Budgets(stepGateMinutes: 40);
     expect(b.gateTimeout('green', device: true), const Duration(minutes: 75));
     expect(b.gateTimeout('red', device: true), const Duration(minutes: 75));
   });
 
   test('gateTimeout of a step gate without device is still step_gate_minutes '
       '(A15)', () {
-    const b = Budgets(stepGateMinutes: 40, deviceGateMinutes: 75);
+    const Budgets b = Budgets(stepGateMinutes: 40);
     expect(b.gateTimeout('green'), const Duration(minutes: 40));
-    expect(b.gateTimeout('green', device: false), const Duration(minutes: 40));
+    expect(b.gateTimeout('green'), const Duration(minutes: 40));
   });
 
   test('gateTimeout of chain-gate with device is still '
       'workspace_gate_minutes (A15)', () {
-    const b = Budgets(workspaceGateMinutes: 45, deviceGateMinutes: 75);
+    const Budgets b = Budgets();
     expect(
       b.gateTimeout('chain-gate', device: true),
       const Duration(minutes: 45),

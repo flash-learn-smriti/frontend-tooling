@@ -11,7 +11,7 @@ void main() {
   late Workspace ws;
 
   List<String> flagged(Map<String, String> files) {
-    for (final e in files.entries) {
+    for (final MapEntry<String, String> e in files.entries) {
       File('${dir.path}/${e.key}')
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(e.value);
@@ -26,30 +26,30 @@ void main() {
 
   tearDown(() => dir.deleteSync(recursive: true));
 
-  const ungated = 'Widget build(c) => AnimatedOpacity(opacity: 1);\n';
+  const String ungated = 'Widget build(c) => AnimatedOpacity(opacity: 1);\n';
 
   test('flags a lib file that uses an animation API with no gate (A14)', () {
     expect(
-      flagged({
+      flagged(<String, String>{
         'packages/a/lib/x.dart': ungated,
         'packages/a/lib/y.dart': 'f(c) => showDialog(context: c);\n',
         'packages/a/lib/z.dart': 'w() => CircularProgressIndicator();\n',
         'packages/a/lib/t.dart': 'w() => TweenAnimationBuilder();\n',
         'apps/smriti/lib/r.dart': 'void f() => c.repeat();\n',
       }),
-      unorderedEquals([
+      equals(<String>[
+        'apps/smriti/lib/r.dart',
+        'packages/a/lib/t.dart',
         'packages/a/lib/x.dart',
         'packages/a/lib/y.dart',
         'packages/a/lib/z.dart',
-        'packages/a/lib/t.dart',
-        'apps/smriti/lib/r.dart',
       ]),
     );
   });
 
   test('passes a file that gates with a recognised helper (A14)', () {
     expect(
-      flagged({
+      flagged(<String, String>{
         'packages/a/lib/a.dart': '${ungated}d(c) => context.motion(d);\n',
         'packages/a/lib/b.dart': '${ungated}bool g(c) => c.reduceMotion;\n',
         'packages/a/lib/c.dart': '${ungated}s(c) => c.routeAnimationStyle;\n',
@@ -62,7 +62,7 @@ void main() {
 
   test('ignores test, generated and dev-only files', () {
     expect(
-      flagged({
+      flagged(<String, String>{
         'packages/a/test/x_test.dart': ungated,
         'packages/a/lib/x.g.dart': ungated,
         'packages/a/lib/x.freezed.dart': ungated,
@@ -77,7 +77,7 @@ void main() {
     'ignores animation APIs named only in comments, and AnimatedBuilder',
     () {
       expect(
-        flagged({
+        flagged(<String, String>{
           'packages/a/lib/a.dart': '// AnimatedOpacity(\n/* showDialog( */\n',
           'packages/a/lib/b.dart': 'w() => AnimatedBuilder(animation: a);\n',
         }),
@@ -88,20 +88,22 @@ void main() {
 
   test("checks a part file together with its library's gates", () {
     expect(
-      flagged({
+      flagged(<String, String>{
         'packages/a/lib/lib.dart':
             "part 'lib_part.dart';\nd(c) => context.motion(d);\n",
         'packages/a/lib/lib_part.dart': "part of 'lib.dart';\n$ungated",
         'packages/a/lib/o.dart': "part 'o_part.dart';\n",
         'packages/a/lib/o_part.dart': "part of 'o.dart';\n$ungated",
       }),
-      equals(['packages/a/lib/o.dart']),
+      equals(<String>['packages/a/lib/o.dart']),
     );
   });
 
   test('a motion-check comment exempts a file', () {
     expect(
-      flagged({'packages/a/lib/x.dart': '// motion-check: timer\n$ungated'}),
+      flagged(<String, String>{
+        'packages/a/lib/x.dart': '// motion-check: timer\n$ungated',
+      }),
       isEmpty,
     );
   });

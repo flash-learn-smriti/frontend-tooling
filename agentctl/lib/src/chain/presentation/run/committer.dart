@@ -8,12 +8,13 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/domain/agentctl_codegen.dart';
 import 'package:agentctl/src/gates/domain/golden_images.dart';
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The phase commit and the commit list the run reads its place from.
 @LazySingleton(scope: 'run')
 class Committer with RunAccess {
   Committer({
@@ -37,12 +38,16 @@ class Committer with RunAccess {
   final SandboxLauncher launcher;
 
   Future<void> refreshCommits() async {
-    final base = await git.out(['merge-base', 'HEAD', baseRef]).orThrow();
+    final String base = await git.out(<String>[
+      'merge-base',
+      'HEAD',
+      baseRef,
+    ]).orThrow();
     commits = await repo.commitsSince(base);
   }
 
   Future<String> chainBase() =>
-      git.out(['merge-base', 'HEAD', baseRef]).orThrow();
+      git.out(<String>['merge-base', 'HEAD', baseRef]).orThrow();
 
   Future<String> commitPhase({
     required String subject,
@@ -51,11 +56,9 @@ class Committer with RunAccess {
     String body = '',
   }) async {
     await _agentctlCodegen();
-    // Only snap renders goldens; a PNG changed any other way (a forced update
-    // in test code, a hand edit) would slip past the human's review.
     if (trailers['Phase'] != 'snap') {
-      final images = [
-        for (final c in await repo.pending())
+      final List<String> images = <String>[
+        for (final Change c in await repo.pending())
           if (isGoldenImage(c.path)) c.toString(),
       ];
       if (images.isNotEmpty) {
@@ -67,11 +70,11 @@ class Committer with RunAccess {
         );
       }
     }
-    final reason = overrideReason;
-    final sha = await repo.commit(
+    final String? reason = overrideReason;
+    final String sha = await repo.commit(
       subject: subject,
       body: body,
-      trailers: {...trailers, 'Override': ?reason},
+      trailers: <String, String>{...trailers, 'Override': ?reason},
       scope: scope,
     );
     overrideReason = null;
@@ -81,12 +84,14 @@ class Committer with RunAccess {
     return sha;
   }
 
-  /// Regenerates agentctl's own generated files before the phase commit; a
-  /// failure is logged and the next gate judges the tree (D11).
   Future<void> _agentctlCodegen() async {
-    final pending = [for (final c in await repo.pending()) c.path];
-    if (!wantsCodegen(ws, pending, selfHosting: selfHosting)) return;
-    final r = await agentctlCodegen(
+    final List<String> pending = <String>[
+      for (final Change c in await repo.pending()) c.path,
+    ];
+    if (!wantsCodegen(ws, pending, selfHosting: selfHosting)) {
+      return;
+    }
+    final ProcResult r = await agentctlCodegen(
       ws,
       launcher,
       commonEnv(

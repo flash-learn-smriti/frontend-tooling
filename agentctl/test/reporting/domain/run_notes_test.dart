@@ -10,30 +10,31 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
-Map<String, Object?> _gate(String gate, {bool ok = false, String? summary}) => {
-  'kind': 'gate',
-  'gate': gate,
-  'ok': ok,
-  'summary': summary ?? '$gate ✘',
-};
+Map<String, Object?> _gate(String gate, {bool ok = false, String? summary}) =>
+    <String, Object?>{
+      'kind': 'gate',
+      'gate': gate,
+      'ok': ok,
+      'summary': summary ?? '$gate ✘',
+    };
 
 Map<Object?, Object?> _frontmatter(String note) =>
     loadYaml(note.split('---\n')[1]) as Map<Object?, Object?>;
 
-final _t0 = DateTime.utc(2026, 10, 4, 8);
+final DateTime _kT0 = DateTime.utc(2026, 10, 4, 8);
 
-/// A ledger holding [records], each stamped [at] minutes after [_t0]; a record
-/// without an `at` follows the previous one by a minute.
 Ledger _ledgerOf(Directory dir, List<(num, Map<String, Object?>)> records) {
-  final path = p.join(dir.path, 'chain-05.jsonl');
+  final String path = p.join(dir.path, 'chain-05.jsonl');
   File(path).writeAsStringSync(
-    [
-      for (final (at, r) in records)
-        jsonEncode({
-          'ts': _t0.add(Duration(seconds: (at * 60).round())).toIso8601String(),
+    <String>[
+      for (final (num at, Map<String, Object?> r) in records)
+        jsonEncode(<String, Object?>{
+          'ts': _kT0
+              .add(Duration(seconds: (at * 60).round()))
+              .toIso8601String(),
           ...r,
         }),
-    ].map((l) => '$l\n').join(),
+    ].map((String l) => '$l\n').join(),
   );
   return Ledger(path, files: const IoFileStore(), clock: const SystemClock());
 }
@@ -46,7 +47,7 @@ Map<String, Object?> _launch(
   String subtype = 'success',
   Usage usage = const Usage(input: 10, output: 5, cacheRead: 100),
   int ms = 60000,
-}) => {
+}) => <String, Object?>{
   'kind': 'agent',
   'key': key,
   'role': role,
@@ -59,16 +60,17 @@ Map<String, Object?> _launch(
   'duration_ms': ms,
   'usage': usage.toJson(),
   'cost_usd': 0.1,
-  'context': {'first': 1000, 'peak': 5000},
+  'context': <String, int>{'first': 1000, 'peak': 5000},
 };
 
-Map<String, Object?> _gateRun(String gate, int seconds, {bool ok = true}) => {
-  'kind': 'gate',
-  'gate': gate,
-  'ok': ok,
-  'summary': '$gate ${ok ? 'ok' : 'failed'}',
-  'seconds': seconds,
-};
+Map<String, Object?> _gateRun(String gate, int seconds, {bool ok = true}) =>
+    <String, Object?>{
+      'kind': 'gate',
+      'gate': gate,
+      'ok': ok,
+      'summary': '$gate ${ok ? 'ok' : 'failed'}',
+      'seconds': seconds,
+    };
 
 List<RunFailure> _failuresIn(
   List<Map<String, Object?>> records, {
@@ -80,23 +82,25 @@ List<RunFailure> _failuresIn(
   chain: chain,
 );
 
-String _noteOf(Ledger ledger, {Map<String, ReviewTally> review = const {}}) =>
-    chainRunNote(
-      topic: 't',
-      chain: '05',
-      finished: DateTime.utc(2026, 10, 4, 12),
-      ledger: ledger,
-      costTable: '| cost table |',
-      failures: failuresIn(ledger.rows(), topic: 't', chain: '05'),
-      review: review,
-      now: _t0.add(const Duration(hours: 5)),
-    );
+String _noteOf(
+  Ledger ledger, {
+  Map<String, ReviewTally> review = const <String, ReviewTally>{},
+}) => chainRunNote(
+  topic: 't',
+  chain: '05',
+  finished: DateTime.utc(2026, 10, 4, 12),
+  ledger: ledger,
+  costTable: '| cost table |',
+  failures: failuresIn(ledger.rows(), topic: 't', chain: '05'),
+  review: review,
+  now: _kT0.add(const Duration(hours: 5)),
+);
 
 void main() {
   group('failuresIn', () {
     test('groups failed gates by gate and unit, keeping the first cause', () {
-      final f = _failuresIn(
-        [
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
           _gate('check t 05-02', summary: '1 planned case(s) missing'),
           _gate('check t 05-02', summary: '1 planned case(s) missing'),
           _gate('check t 05-02', summary: 'changes outside feature_deck'),
@@ -107,8 +111,11 @@ void main() {
         chain: '05',
       );
       expect(
-        [for (final x in f) '${x.gate}@${x.where} ×${x.count}: ${x.cause}'],
-        [
+        <String>[
+          for (final RunFailure x in f)
+            '${x.gate}@${x.where} ×${x.count}: ${x.cause}',
+        ],
+        <String>[
           'check@05-02 ×3: 1 planned case(s) missing',
           'polish --verify@05-01 ×1: 2 analyzer diagnostic(s)',
         ],
@@ -117,8 +124,8 @@ void main() {
     });
 
     test('names a goal by its id and a chain-wide gate "chain"', () {
-      final f = _failuresIn(
-        [
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
           _gate('goal t 05 G1 --base=abc'),
           _gate('chain-gate t 05 --base=abc'),
           _gate('bench t'),
@@ -127,28 +134,34 @@ void main() {
         chain: '05',
       );
       expect(
-        [for (final x in f) '${x.gate}@${x.where}'],
-        ['goal@G1', 'chain-gate@chain', 'bench@chain'],
+        <String>[for (final RunFailure x in f) '${x.gate}@${x.where}'],
+        <String>['goal@G1', 'chain-gate@chain', 'bench@chain'],
       );
     });
 
     test('places a gate by its recorded unit of work', () {
-      final f = _failuresIn(
-        [
-          {
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
+          <String, Object?>{
             ..._gate('pin t packages/demo --base=abc'),
             'key': 'review/spec/S1-pin',
           },
-          {..._gate('check t 05-02'), 'key': '05-02/check'},
-          {..._gate('chain-gate t 05 --base=abc'), 'key': 'chain-gate'},
-          {..._gate('goal t 05 G1 --base=abc'), 'key': 'goal/G1'},
+          <String, Object?>{..._gate('check t 05-02'), 'key': '05-02/check'},
+          <String, Object?>{
+            ..._gate('chain-gate t 05 --base=abc'),
+            'key': 'chain-gate',
+          },
+          <String, Object?>{
+            ..._gate('goal t 05 G1 --base=abc'),
+            'key': 'goal/G1',
+          },
         ],
         topic: 't',
         chain: '05',
       );
       expect(
-        [for (final x in f) '${x.gate}@${x.where}'],
-        [
+        <String>[for (final RunFailure x in f) '${x.gate}@${x.where}'],
+        <String>[
           'pin@review/spec/S1',
           'check@05-02',
           'chain-gate@chain',
@@ -158,32 +171,40 @@ void main() {
     });
 
     test('lists every halt after the gates, with its reason', () {
-      final f = _failuresIn(
-        [
-          {'kind': 'halt', 'where': '05-02/check', 'reason': 'out of scope'},
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
+          <String, Object?>{
+            'kind': 'halt',
+            'where': '05-02/check',
+            'reason': 'out of scope',
+          },
           _gate('red t 05-01'),
-          {'kind': 'halt', 'where': '05-02/check', 'reason': 'out of scope'},
+          <String, Object?>{
+            'kind': 'halt',
+            'where': '05-02/check',
+            'reason': 'out of scope',
+          },
         ],
         topic: 't',
         chain: '05',
       );
       expect(
-        [for (final x in f) '${x.kind} ${x.where}'],
-        ['gate 05-01', 'halt 05-02/check', 'halt 05-02/check'],
+        <String>[for (final RunFailure x in f) '${x.kind} ${x.where}'],
+        <String>['gate 05-01', 'halt 05-02/check', 'halt 05-02/check'],
       );
     });
   });
 
   test('the chain note carries its cost in the frontmatter', () {
-    final dir = Directory.systemTemp.createTempSync('run_notes_');
+    final Directory dir = Directory.systemTemp.createTempSync('run_notes_');
     addTearDown(() => dir.deleteSync(recursive: true));
-    final ledger = Ledger(
+    final Ledger ledger = Ledger(
       p.join(dir.path, 'chain-05.jsonl'),
       files: const IoFileStore(),
       clock: const SystemClock(),
     );
     void agent(String key, String model, double cost) => ledger.record(
-      LedgerRow.fromJson({
+      LedgerRow.fromJson(<String, Object?>{
         'kind': 'agent',
         'key': key,
         'turns': 1,
@@ -197,11 +218,19 @@ void main() {
     agent('review/spec/05-01', 'sonnet', 0.25);
     ledger
       ..record(
-        LedgerRow.fromJson({'kind': 'pass', 'key': '05-01/red', 'rung': 5}),
+        LedgerRow.fromJson(<String, Object?>{
+          'kind': 'pass',
+          'key': '05-01/red',
+          'rung': 5,
+        }),
       )
       ..record(LedgerRow.fromJson(_gate('red t 05-01')));
-    final failures = failuresIn(ledger.rows(), topic: 't', chain: '05');
-    final note = chainRunNote(
+    final List<RunFailure> failures = failuresIn(
+      ledger.rows(),
+      topic: 't',
+      chain: '05',
+    );
+    final String note = chainRunNote(
       topic: 't',
       chain: '05',
       finished: DateTime.utc(2026, 9, 30, 12),
@@ -209,8 +238,8 @@ void main() {
       costTable: '| cost table |',
       failures: failures,
     );
-    expect(_frontmatter(note), {
-      'tags': ['chain-run'],
+    expect(_frontmatter(note), <String, Object>{
+      'tags': <String>['chain-run'],
       'topic': 't',
       'chain': '05',
       'finished': '2026-09-30',
@@ -240,27 +269,35 @@ void main() {
   });
 
   test('each failure gets a note named after where it happened', () {
-    final notes = failureNotes(
+    final Map<String, String> notes = failureNotes(
       topic: 't',
       chain: '05',
       finished: DateTime.utc(2026, 9, 30),
       failures: _failuresIn(
-        [
+        <Map<String, Object?>>[
           _gate('polish t 05-01 --verify', summary: 'says: "x" | y'),
-          {'kind': 'halt', 'where': '05-02/check', 'reason': 'a'},
-          {'kind': 'halt', 'where': '05-02/check', 'reason': 'b'},
+          <String, Object?>{
+            'kind': 'halt',
+            'where': '05-02/check',
+            'reason': 'a',
+          },
+          <String, Object?>{
+            'kind': 'halt',
+            'where': '05-02/check',
+            'reason': 'b',
+          },
         ],
         topic: 't',
         chain: '05',
       ),
     );
-    expect(notes.keys, [
+    expect(notes.keys, <String>[
       '05-01-polish-verify.md',
       'halt-05-02-check.md',
       'halt-05-02-check-2.md',
     ]);
-    expect(_frontmatter(notes['05-01-polish-verify.md']!), {
-      'tags': ['run-failure'],
+    expect(_frontmatter(notes['05-01-polish-verify.md']!), <String, Object>{
+      'tags': <String>['run-failure'],
       'topic': 't',
       'chain': '05',
       'finished': '2026-09-30',
@@ -278,16 +315,16 @@ void main() {
     setUp(() => dir = Directory.systemTemp.createTempSync('run_notes_'));
     tearDown(() => dir.deleteSync(recursive: true));
 
-    test('active time is the sum of run spans, halted time the gap between '
-        'them, slept time the usage-limit sleeps', () {
-      final ledger = _ledgerOf(dir, [
-        (0, {'kind': 'run_start'}),
-        (10, {'kind': 'sleep', 'seconds': 300}),
-        (30, {'kind': 'run_end', 'exit': 1}),
-        (90, {'kind': 'run_start'}),
-        (120, {'kind': 'run_end', 'exit': 0}),
+    test('active time sums run spans, halted time is the gaps between them, '
+        'slept time the usage-limit sleeps', () {
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, <String, Object?>{'kind': 'run_start'}),
+        (10, <String, Object?>{'kind': 'sleep', 'seconds': 300}),
+        (30, <String, Object?>{'kind': 'run_end', 'exit': 1}),
+        (90, <String, Object?>{'kind': 'run_start'}),
+        (120, <String, Object?>{'kind': 'run_end', 'exit': 0}),
       ]);
-      final t = runTimes(ledger.rows());
+      final RunTimes t = runTimes(ledger.rows());
       expect(t.runs, 2);
       expect(t.halted, const Duration(minutes: 60));
       expect(t.slept, const Duration(minutes: 5));
@@ -299,31 +336,33 @@ void main() {
     });
 
     test('a run that died without run_end ends at its last record', () {
-      final ledger = _ledgerOf(dir, [
-        (0, {'kind': 'run_start'}),
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, <String, Object?>{'kind': 'run_start'}),
         (20, _gateRun('red', 30)),
-        (200, {'kind': 'run_start'}),
-        (230, {'kind': 'run_end', 'exit': 0}),
+        (200, <String, Object?>{'kind': 'run_start'}),
+        (230, <String, Object?>{'kind': 'run_end', 'exit': 0}),
       ]);
-      final t = runTimes(ledger.rows());
+      final RunTimes t = runTimes(ledger.rows());
       expect(t.active, const Duration(minutes: 50));
       expect(t.halted, const Duration(minutes: 180));
     });
 
     test('the run still going ends at now', () {
-      final ledger = _ledgerOf(dir, [
-        (0, {'kind': 'run_start'}),
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, <String, Object?>{'kind': 'run_start'}),
         (10, _gateRun('red', 30)),
       ]);
-      final t = runTimes(
+      final RunTimes t = runTimes(
         ledger.rows(),
-        now: _t0.add(const Duration(minutes: 45)),
+        now: _kT0.add(const Duration(minutes: 45)),
       );
       expect(t.active, const Duration(minutes: 45));
     });
 
     test('a ledger from before run records has none', () {
-      final ledger = _ledgerOf(dir, [(0, _gateRun('red', 30))]);
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, _gateRun('red', 30)),
+      ]);
       expect(runTimes(ledger.rows()).runs, 0);
     });
   });
@@ -335,14 +374,14 @@ void main() {
 
     test('has one launch row per agent record, two sessions on one rung '
         'included', () {
-      final ledger = _ledgerOf(dir, [
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
         (0, _launch('05-01/red', 'test-writer')),
         (1, _launch('05-01/red', 'test-writer', attempt: 2)),
         (2, _launch('05-01/green', 'implementer', rung: 2, subtype: 'timeout')),
       ]);
-      final note = _noteOf(ledger);
-      final rows = [
-        for (final l in note.split('\n'))
+      final String note = _noteOf(ledger);
+      final List<String> rows = <String>[
+        for (final String l in note.split('\n'))
           if (l.startsWith('| 05-01/')) l,
       ];
       expect(rows, hasLength(3));
@@ -358,7 +397,7 @@ void main() {
     });
 
     test('splits tokens, and the split sums to the total', () {
-      final ledger = _ledgerOf(dir, [
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
         (
           0,
           _launch(
@@ -386,36 +425,36 @@ void main() {
           ),
         ),
       ]);
-      final fm = _frontmatter(_noteOf(ledger));
+      final Map<Object?, Object?> fm = _frontmatter(_noteOf(ledger));
       expect(fm['tokens'], 407);
       expect(fm['tokens_input'], 11);
       expect(fm['tokens_output'], 22);
       expect(fm['tokens_cache_read'], 330);
       expect(fm['tokens_cache_write'], 44);
       expect(
-        (fm['tokens_input'] as int) +
-            (fm['tokens_output'] as int) +
-            (fm['tokens_cache_read'] as int) +
-            (fm['tokens_cache_write'] as int),
+        (fm['tokens_input']! as int) +
+            (fm['tokens_output']! as int) +
+            (fm['tokens_cache_read']! as int) +
+            (fm['tokens_cache_write']! as int),
         fm['tokens'],
       );
     });
 
     test('tabulates every gate run, passes included', () {
-      final ledger = _ledgerOf(dir, [
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
         (0, _gateRun('red t 05-01', 30)),
         (1, _gateRun('red t 05-02', 90, ok: false)),
         (2, _gateRun('red t 05-02', 60)),
         (
           3,
-          {
+          <String, Object?>{
             ..._gateRun('chain-gate t 05 --base=x', 600),
             'packages_run': 4,
             'packages_cached': 2,
           },
         ),
       ]);
-      final note = _noteOf(ledger);
+      final String note = _noteOf(ledger);
       expect(note, contains('## Gates'));
       expect(note, contains('| red | 3 | 1 | 3.0 | 1.5 |'));
       expect(note, contains('| chain-gate | 1 | 0 | 10.0 | 10.0 | 4 | 2 |'));
@@ -423,14 +462,14 @@ void main() {
     });
 
     test('puts run times in the frontmatter', () {
-      final ledger = _ledgerOf(dir, [
-        (0, {'kind': 'run_start'}),
-        (30, {'kind': 'run_end', 'exit': 1}),
-        (90, {'kind': 'run_start'}),
-        (120, {'kind': 'run_end', 'exit': 0}),
-        (121, {'kind': 'halt', 'where': 'x', 'reason': 'r'}),
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, <String, Object?>{'kind': 'run_start'}),
+        (30, <String, Object?>{'kind': 'run_end', 'exit': 1}),
+        (90, <String, Object?>{'kind': 'run_start'}),
+        (120, <String, Object?>{'kind': 'run_end', 'exit': 0}),
+        (121, <String, Object?>{'kind': 'halt', 'where': 'x', 'reason': 'r'}),
       ]);
-      final fm = _frontmatter(_noteOf(ledger));
+      final Map<Object?, Object?> fm = _frontmatter(_noteOf(ledger));
       expect(fm['runs'], 2);
       expect(fm['active_minutes'], 60.0);
       expect(fm['halted_minutes'], 60.0);
@@ -439,33 +478,69 @@ void main() {
     });
 
     test('max_rung is the highest rung that passed, not the highest tried', () {
-      final ledger = _ledgerOf(dir, [
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
         (0, _launch('05-01/green', 'implementer', rung: 5)),
-        (1, {'kind': 'pass', 'key': '05-01/green', 'rung': 3}),
-        (2, {'kind': 'pass', 'key': '05-02/red', 'rung': 1}),
+        (1, <String, Object?>{'kind': 'pass', 'key': '05-01/green', 'rung': 3}),
+        (2, <String, Object?>{'kind': 'pass', 'key': '05-02/red', 'rung': 1}),
       ]);
       expect(_frontmatter(_noteOf(ledger))['max_rung'], 3);
     });
 
     test('counts deferred findings and overrides, and tabulates the review '
         'and the disputes', () {
-      final ledger = _ledgerOf(dir, [
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
         (
           0,
-          {'kind': 'deferred', 'stage': 'quality', 'id': 'B1', 'reason': 'x'},
+          <String, Object?>{
+            'kind': 'deferred',
+            'stage': 'quality',
+            'id': 'B1',
+            'reason': 'x',
+          },
         ),
-        (1, {'kind': 'override', 'key': '05-01/check', 'reason': 'r'}),
-        (2, {'kind': 'ruling', 'step': '05-01', 'verdict': 'test_wrong'}),
-        (3, {'kind': 'ruling', 'step': '05-02', 'verdict': 'test_right'}),
+        (
+          1,
+          <String, Object?>{
+            'kind': 'override',
+            'key': '05-01/check',
+            'reason': 'r',
+          },
+        ),
+        (
+          2,
+          <String, Object?>{
+            'kind': 'ruling',
+            'step': '05-01',
+            'verdict': 'test_wrong',
+          },
+        ),
+        (
+          3,
+          <String, Object?>{
+            'kind': 'ruling',
+            'step': '05-02',
+            'verdict': 'test_right',
+          },
+        ),
       ]);
-      final note = _noteOf(
+      final String note = _noteOf(
         ledger,
-        review: {
-          'spec': ReviewTally(raised: 3, refuted: 1, fixed: 2, deferred: 0),
-          'quality': ReviewTally(raised: 2, refuted: 0, fixed: 1, deferred: 1),
+        review: <String, ReviewTally>{
+          'spec': const ReviewTally(
+            raised: 3,
+            refuted: 1,
+            fixed: 2,
+            deferred: 0,
+          ),
+          'quality': const ReviewTally(
+            raised: 2,
+            refuted: 0,
+            fixed: 1,
+            deferred: 1,
+          ),
         },
       );
-      final fm = _frontmatter(note);
+      final Map<Object?, Object?> fm = _frontmatter(note);
       expect(fm['deferred_findings'], 1);
       expect(fm['overrides'], 1);
       expect(note, contains('| spec | 3 | 1 | 2 | 0 |'));
@@ -475,12 +550,17 @@ void main() {
     });
 
     test('keeps every existing frontmatter key', () {
-      final fm = _frontmatter(
-        _noteOf(_ledgerOf(dir, [(0, _launch('a/red', 'x'))])),
+      final Map<Object?, Object?> fm = _frontmatter(
+        _noteOf(
+          _ledgerOf(dir, <(num, Map<String, Object?>)>[
+            (0, _launch('a/red', 'x')),
+          ]),
+        ),
       );
       expect(
         fm.keys,
-        containsAll([
+        // lint-allow: smriti/unordered-matchers — the frontmatter is a parsed map and the test asserts only that each key is kept, not the key order
+        containsAll(<dynamic>[
           'tags',
           'topic',
           'chain',
@@ -499,31 +579,31 @@ void main() {
   });
 
   test('a halt with no unit of work still names a note', () {
-    final notes = failureNotes(
+    final Map<String, String> notes = failureNotes(
       topic: 't',
       chain: '05',
       finished: DateTime.utc(2026, 9, 30),
       failures: _failuresIn(
-        [
-          {'kind': 'halt', 'where': '', 'reason': 'a'},
-          {'kind': 'halt', 'where': '', 'reason': 'b'},
+        <Map<String, Object?>>[
+          <String, Object?>{'kind': 'halt', 'where': '', 'reason': 'a'},
+          <String, Object?>{'kind': 'halt', 'where': '', 'reason': 'b'},
         ],
         topic: 't',
         chain: '05',
       ),
     );
-    expect(notes.keys, ['halt-1.md', 'halt-2.md']);
+    expect(notes.keys, <String>['halt-1.md', 'halt-2.md']);
   });
 
   group('the halt report appendix', () {
     test('collapses the launches and gates tables in a details block', () {
-      final dir = Directory.systemTemp.createTempSync('run_notes_');
+      final Directory dir = Directory.systemTemp.createTempSync('run_notes_');
       addTearDown(() => dir.deleteSync(recursive: true));
-      final ledger = _ledgerOf(dir, [
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
         (0, _launch('05-01/red', 'test-writer')),
         (1, _gateRun('red t 05-01', 30)),
       ]);
-      final text = haltTelemetry(ledger.rows());
+      final String text = haltTelemetry(ledger.rows());
       expect(text, startsWith('<details>'));
       expect(text, endsWith('</details>'));
       expect(text, contains('| 05-01/red | test-writer |'));

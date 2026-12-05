@@ -4,20 +4,12 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'budgets.freezed.dart';
 
-const _configPath = 'tool/agentctl/config.yaml';
+const String _configPath = 'tool/agentctl/config.yaml';
 
-/// Hard per-run limits (`budgets:` in `tool/agentctl/config.yaml`; every key
-/// optional). The orchestrator kills a run that passes [runTokens] and stops a
-/// phase whose runs together spent [phaseTokens].
-///
-/// [systemPrompt] is `append` (role prompts go after Claude Code's own) or
-/// `replace` (after `prompts/_base.md`). The `*Minutes` fields are watchdogs:
-/// keep [agentIdleMinutes] above 10, since a package's test run is silent for
-/// minutes.
+/// ponytail: Keep `agentIdleMinutes` above 10, since a package's test run stays
+/// silent for minutes and a lower watchdog would kill it.
 @Freezed(fromJson: false, toJson: false)
 abstract class Budgets with _$Budgets {
-  const Budgets._();
-
   const factory Budgets({
     @Default(500000) int runTokens,
     @Default(1500000) int phaseTokens,
@@ -40,15 +32,15 @@ abstract class Budgets with _$Budgets {
     @Default(8) int skepticBatch,
     @Default(2) int reviewMaxRung,
   }) = _Budgets;
+  const Budgets._();
 
-  static const workspaceGates = {'chain-gate', 'bench'};
+  static const Set<String> workspaceGates = <String>{'chain-gate', 'bench'};
 
   Duration get agentIdle => Duration(minutes: agentIdleMinutes);
   Duration get agentMax => Duration(minutes: agentMaxMinutes);
   Duration get infraRetry => Duration(minutes: infraRetryMinutes);
   Duration get resumeWithin => Duration(minutes: resumeWithinMinutes);
 
-  /// How long gate [name] (`agentctl <name> …`) may run.
   Duration gateTimeout(String name, {bool device = false}) => Duration(
     minutes: workspaceGates.contains(name)
         ? workspaceGateMinutes
@@ -58,18 +50,22 @@ abstract class Budgets with _$Budgets {
   );
 }
 
-/// The `budgets:` node of config.yaml (null: defaults) → Budgets, or a parse
-/// failure.
 Either<Failure, Budgets> parseBudgets(Object? node) {
-  if (node == null) return const Right(Budgets());
-  if (node is! Map) {
-    return const Left(Failure.parse(_configPath, 'budgets is not a map'));
+  if (node == null) {
+    return const Right<Failure, Budgets>(Budgets());
   }
-  const d = Budgets();
+  if (node is! Map) {
+    return const Left<Failure, Budgets>(
+      Failure.parse(_configPath, 'budgets is not a map'),
+    );
+  }
+  const Budgets d = Budgets();
   Failure? bad;
   int at(String key, int fallback) {
-    final v = node[key];
-    if (v == null) return fallback;
+    final Object? v = node[key];
+    if (v == null) {
+      return fallback;
+    }
     if (v is! int || v < 1) {
       bad ??= Failure.parse(_configPath, 'budgets.$key must be a positive int');
       return fallback;
@@ -77,7 +73,7 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
     return v;
   }
 
-  final budgets = Budgets(
+  final Budgets budgets = Budgets(
     runTokens: at('run_tokens', d.runTokens),
     phaseTokens: at('phase_tokens', d.phaseTokens),
     maxTurns: at('max_turns', d.maxTurns),
@@ -103,14 +99,16 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
       _ => '',
     },
   );
-  if (bad != null) return Left(bad!);
+  if (bad != null) {
+    return Left<Failure, Budgets>(bad!);
+  }
   if (budgets.systemPrompt.isEmpty) {
-    return const Left(
+    return const Left<Failure, Budgets>(
       Failure.parse(
         _configPath,
         'budgets.system_prompt must be append or replace',
       ),
     );
   }
-  return Right(budgets);
+  return Right<Failure, Budgets>(budgets);
 }

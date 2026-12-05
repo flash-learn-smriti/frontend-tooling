@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 
 import '../../support/fake_clock.dart';
 
-const _path = '/run/chain-01.jsonl';
+const String _kPath = '/run/chain-01.jsonl';
 
 void main() {
   late MemoryFileStore files;
@@ -14,10 +14,10 @@ void main() {
 
   setUp(() {
     files = MemoryFileStore();
-    ledger = Ledger(_path, files: files, clock: FakeClock());
+    ledger = Ledger(_kPath, files: files, clock: FakeClock());
   });
 
-  String raw() => files.read(_path).fold((_) => '', (t) => t);
+  String raw() => files.read(_kPath).fold((_) => '', (String t) => t);
 
   AgentRow agent({
     String key = '01-01/green',
@@ -38,7 +38,7 @@ void main() {
   ) as AgentRow;
 
   group('Ledger rows', () {
-    test('record writes ts from the clock first, then the row\'s keys, '
+    test("record writes ts from the clock first, then the row's keys, "
         'one compact line with a newline (A6)', () {
       ledger.record(const LedgerRow.sleep(key: 'k', seconds: 5));
       expect(
@@ -55,14 +55,15 @@ void main() {
 
     test('rows reads back what record wrote as equal rows with ts set '
         '(A10)', () {
-      final at = DateTime.utc(2026);
-      final written = <LedgerRow>[
+      final DateTime at = DateTime.utc(2026);
+      for (final LedgerRow row in <LedgerRow>[
         const LedgerRow.runStart(),
         const LedgerRow.sleep(key: 'k', seconds: 5),
         agent(),
-      ];
-      written.forEach(ledger.record);
-      expect(ledger.rows(), [
+      ]) {
+        ledger.record(row);
+      }
+      expect(ledger.rows(), <LedgerRow>[
         LedgerRow.runStart(ts: at),
         LedgerRow.sleep(ts: at, key: 'k', seconds: 5),
         agent().copyWith(ts: at),
@@ -72,9 +73,12 @@ void main() {
     test('rows skips a half-written last line and counts it in '
         'skippedLines (A10)', () {
       ledger.record(const LedgerRow.sleep(key: 'k', seconds: 5));
-      files.write(_path, '${raw()}{"ts":"2026-01-01T00:00:00.000Z","kind":"sl');
-      final rows = ledger.rows();
-      expect(rows, [
+      files.write(
+        _kPath,
+        '${raw()}{"ts":"2026-01-01T00:00:00.000Z","kind":"sl',
+      );
+      final List<LedgerRow> rows = ledger.rows();
+      expect(rows, <LedgerRow>[
         LedgerRow.sleep(ts: DateTime.utc(2026), key: 'k', seconds: 5),
       ]);
       expect(ledger.skippedLines, 1);
@@ -87,7 +91,7 @@ void main() {
         ..record(agent())
         ..record(const LedgerRow.sleep(key: 'k', seconds: 5))
         ..record(agent(key: '01-02/green', usage: const Usage(input: 10)));
-      expect(ledger.agentRows.map((r) => r.key), [
+      expect(ledger.agentRows.map((AgentRow r) => r.key), <String>[
         '01-01/green',
         '01-02/green',
       ]);
@@ -110,16 +114,22 @@ void main() {
     });
 
     test('a line of an unknown kind is kept as an unknown row (A10)', () {
-      final line = {
+      final Map<String, Object> line = <String, Object>{
         'ts': '2026-01-01T00:00:00.000Z',
         'kind': 'mystery',
         'x': 1,
       };
-      files.write(_path, '${jsonEncode(line)}\n');
-      final row = ledger.rows().single;
-      expect(row, isA<UnknownRow>());
+      files.write(_kPath, '${jsonEncode(line)}\n');
+      final LedgerRow row = ledger.rows().single;
+      expect(
+        row,
+        isA<UnknownRow>().having(
+          (UnknownRow r) => r.raw,
+          'raw',
+          <String, Object>{...line}..remove('ts'),
+        ),
+      );
       expect(row.ts, DateTime.utc(2026));
-      expect((row as UnknownRow).raw, {...line}..remove('ts'));
       expect(ledger.skippedLines, 0);
     });
   });

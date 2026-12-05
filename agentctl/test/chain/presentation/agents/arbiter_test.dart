@@ -10,7 +10,7 @@ import 'package:test/test.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _testFile = 'packages/demo/test/answer_01_01_test.dart';
+const String _kTestFile = 'packages/demo/test/answer_01_01_test.dart';
 
 void main() {
   late RunUnit u;
@@ -39,12 +39,18 @@ void main() {
   );
 
   void gitAnswers({String stat = '', String untracked = '', String diff = ''}) {
-    when(() => git.out(['diff', '--stat', 'HEAD']))
+    when(() => git.out(<String>['diff', '--stat', 'HEAD']))
         .thenAnswer((_) async => right(stat));
-    when(() => git.out(['ls-files', '--others', '--exclude-standard']))
+    when(() => git.out(<String>['ls-files', '--others', '--exclude-standard']))
         .thenAnswer((_) async => right(untracked));
-    when(() => git.out(['diff', '--src-prefix=a/', '--dst-prefix=b/', 'HEAD']))
-        .thenAnswer((_) async => right(diff));
+    when(
+      () => git.out(<String>[
+        'diff',
+        '--src-prefix=a/',
+        '--dst-prefix=b/',
+        'HEAD',
+      ]),
+    ).thenAnswer((_) async => right(diff));
   }
 
   When<Future<AgentOutcome>> runFixed() => when(
@@ -63,16 +69,15 @@ void main() {
       'diff --git a/$name b/$name\n--- a/$name\n+++ b/$name\n@@ -1 +1 @@\n'
       '+$body\n';
 
-  test('workSoFar lists the diff stat, the untracked files outside .agent/ '
-      'and the fenced diff under Work so far (A12)', () async {
-    final diff = fileDiff('lib/a.dart', 'changed');
+  test('workSoFar lists the diff stat, untracked files outside .agent/ and the diff (A12)', () async {
+    final String diff = fileDiff('lib/a.dart', 'changed');
     gitAnswers(
       stat: ' lib/a.dart | 1 +\n',
       untracked: 'lib/new.dart\n.agent/notes.md\n\n',
       diff: diff,
     );
 
-    final text = await sut().workSoFar('01-01/green');
+    final String text = await sut().workSoFar('01-01/green');
 
     expect(text, contains('Work so far'));
     expect(text, contains('`01-01/green`'));
@@ -85,11 +90,11 @@ void main() {
 
   test('workSoFar with a diff over the cap says where it was cut and names '
       'the files not shown (A12)', () async {
-    final first = fileDiff('lib/a.dart', 'a' * 8000);
-    final second = fileDiff('lib/b.dart', 'b' * 8000);
+    final String first = fileDiff('lib/a.dart', 'a' * 8000);
+    final String second = fileDiff('lib/b.dart', 'b' * 8000);
     gitAnswers(stat: ' 2 files changed\n', diff: first + second);
 
-    final text = await sut().workSoFar('01-01/green');
+    final String text = await sut().workSoFar('01-01/green');
 
     expect(text, contains('The diff is cut at 12000 characters'));
     expect(text, contains('- `lib/b.dart`'));
@@ -100,16 +105,18 @@ void main() {
 
   test("diagnose runs the diagnostician as '<key>/diagnosis' and returns its "
       'notes (A12)', () async {
-    runFixed().thenAnswer((_) async => outcome({'notes': 'root cause: X'}));
-    final failures = [
-      GateOutcome(1, {'summary': 'first failed'}, ''),
-      GateOutcome(1, {'summary': 'second failed'}, ''),
+    runFixed().thenAnswer(
+      (_) async => outcome(<String, Object?>{'notes': 'root cause: X'}),
+    );
+    final List<GateOutcome> failures = <GateOutcome>[
+      GateOutcome(1, <String, Object?>{'summary': 'first failed'}, ''),
+      GateOutcome(1, <String, Object?>{'summary': 'second failed'}, ''),
     ];
 
-    final notes = await sut().diagnose('01-01/green', failures);
+    final String notes = await sut().diagnose('01-01/green', failures);
 
     expect(notes, 'root cause: X');
-    final call = verify(
+    final List<dynamic> call = verify(
       () => agents.runFixed(
         key: captureAny(named: 'key'),
         role: captureAny(named: 'role'),
@@ -123,19 +130,26 @@ void main() {
     expect(call[2], contains('second failed'));
   });
 
-  test('agentReport quotes the summary and notes under '
-      "'What the last agent reported' and is empty without them (A12)", () {
-    final report = Arbiter.agentReport(
-      outcome({'summary': 'did it', 'notes': 'but flaky'}),
-    );
+  test(
+    'agentReport quotes the summary and notes, and is empty without them (A12)',
+    () {
+      final String report = Arbiter.agentReport(
+        outcome(<String, Object?>{'summary': 'did it', 'notes': 'but flaky'}),
+      );
 
-    expect(report, contains('### What the last agent reported'));
-    expect(report, contains('**Summary:** did it'));
-    expect(report, contains('**Notes:** but flaky'));
-    expect(Arbiter.agentReport(null), '');
-    expect(Arbiter.agentReport(outcome({'summary': '', 'notes': ''})), '');
-    expect(Arbiter.agentReport(const AgentOutcome(sessionId: 's')), '');
-  });
+      expect(report, contains('### What the last agent reported'));
+      expect(report, contains('**Summary:** did it'));
+      expect(report, contains('**Notes:** but flaky'));
+      expect(Arbiter.agentReport(null), '');
+      expect(
+        Arbiter.agentReport(
+          outcome(<String, Object?>{'summary': '', 'notes': ''}),
+        ),
+        '',
+      );
+      expect(Arbiter.agentReport(const AgentOutcome(sessionId: 's')), '');
+    },
+  );
 
   group('arbitrate', () {
     late List<List<String>> gateArgs;
@@ -143,18 +157,20 @@ void main() {
 
     setUp(() {
       u.seed(u.step('01-01'));
-      gateArgs = [];
-      gateKeys = [];
+      gateArgs = <List<String>>[];
+      gateKeys = <String>[];
       when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-          .thenAnswer((i) async {
+          .thenAnswer((Invocation i) async {
             gateArgs.add(i.positionalArguments.first as List<String>);
             gateKeys.add(i.namedArguments[#key] as String);
-            return GateOutcome(1, {
+            return GateOutcome(1, <String, Object?>{
               'gate': 't',
               'summary': 'disputed test output',
             }, '');
           });
-      runFixed().thenAnswer((_) async => outcome({'verdict': 'test_wrong'}));
+      runFixed().thenAnswer(
+        (_) async => outcome(<String, Object?>{'verdict': 'test_wrong'}),
+      );
     });
 
     String capturedBrief() =>
@@ -168,19 +184,23 @@ void main() {
             ).captured.single
             as String;
 
-    test('arbitrate runs the t gate on the disputed test file as '
-        "'<id>/green/arbiter' and puts that run's output in the arbiter's "
-        'brief (A12)', () async {
-      final dispute = {'test_file': _testFile, 'reason': 'wrong value'};
+    test("arbitrate runs the t gate as '<id>/green/arbiter' and briefs the arbiter with its output (A12)", () async {
+      final Map<String, String> dispute = <String, String>{
+        'test_file': _kTestFile,
+        'reason': 'wrong value',
+      };
 
-      final verdict = await sut().arbitrate(u.step('01-01'), dispute);
+      final Map<String, Object?> verdict = await sut().arbitrate(
+        u.step('01-01'),
+        dispute,
+      );
 
-      expect(verdict, {'verdict': 'test_wrong'});
-      expect(gateArgs, [
-        ['t', _testFile],
+      expect(verdict, <String, String>{'verdict': 'test_wrong'});
+      expect(gateArgs, <List<String>>[
+        <String>['t', _kTestFile],
       ]);
-      expect(gateKeys, ['01-01/green/arbiter']);
-      final brief = capturedBrief();
+      expect(gateKeys, <String>['01-01/green/arbiter']);
+      final String brief = capturedBrief();
       expect(brief, contains('The dispute'));
       expect(brief, contains('wrong value'));
       expect(brief, contains('What the disputed test does now'));
@@ -190,43 +210,47 @@ void main() {
 
     test('a dispute with no test file, or one the step does not own, runs '
         "the step's own test files (A12)", () async {
-      await sut().arbitrate(u.step('01-01'), {'reason': 'no file'});
-      await sut().arbitrate(u.step('01-01'), {
+      await sut().arbitrate(u.step('01-01'), <String, Object?>{
+        'reason': 'no file',
+      });
+      await sut().arbitrate(u.step('01-01'), <String, Object?>{
         'test_file': 'packages/other/test/foreign_test.dart',
       });
 
-      expect(gateArgs, [
-        ['t', _testFile],
-        ['t', _testFile],
+      expect(gateArgs, <List<String>>[
+        <String>['t', _kTestFile],
+        <String>['t', _kTestFile],
       ]);
     });
   });
 
   group('arbitrateGate', () {
-    const gate = ['check', 'topic', '01-01'];
-    const key = '01-01/check/arbiter';
+    const List<String> gate = <String>['check', 'topic', '01-01'];
+    const String key = '01-01/check/arbiter';
     late List<List<String>> gateArgs;
     late List<String> gateKeys;
 
     setUp(() {
       u.seed(u.step('01-01'));
-      gateArgs = [];
-      gateKeys = [];
+      gateArgs = <List<String>>[];
+      gateKeys = <String>[];
       when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-          .thenAnswer((i) async {
+          .thenAnswer((Invocation i) async {
             gateArgs.add(i.positionalArguments.first as List<String>);
             gateKeys.add(i.namedArguments[#key] as String);
-            return GateOutcome(1, {
+            return GateOutcome(1, <String, Object?>{
               'gate': 'check',
               'summary': 'gate result now',
             }, '');
           });
-      runFixed().thenAnswer((_) async => outcome({'verdict': 'spec_wrong'}));
+      runFixed().thenAnswer(
+        (_) async => outcome(<String, Object?>{'verdict': 'spec_wrong'}),
+      );
     });
 
     Future<Map<String, Object?>> rule() => sut().arbitrateGate(
       u.step('01-01'),
-      {'gate': 'check', 'claim': 'cannot pass'},
+      <String, Object?>{'gate': 'check', 'claim': 'cannot pass'},
       phase: 'check',
       gate: gate,
     );
@@ -244,18 +268,17 @@ void main() {
         'under key 01-01/check/arbiter (A29)', () async {
       await rule();
 
-      expect(gateArgs, [gate]);
-      expect(gateKeys, [key]);
-      final call = launch().captured;
+      expect(gateArgs, <List<String>>[gate]);
+      expect(gateKeys, <String>[key]);
+      final List<dynamic> call = launch().captured;
       expect(call[0], key);
       expect((call[1] as Role).name, 'arbiter');
     });
 
-    test("the gate arbiter's brief holds the dispute and the gate's result "
-        'as JSON, without the gate name (A29)', () async {
+    test("the gate arbiter's brief holds the dispute and result JSON, without the gate name (A29)", () async {
       await rule();
 
-      final brief = launch().captured[2] as String;
+      final String brief = launch().captured[2] as String;
       expect(brief, contains('The dispute'));
       expect(brief, contains('cannot pass'));
       expect(brief, contains('What the gate reports now'));
@@ -268,9 +291,9 @@ void main() {
         'context (A29)', () async {
       await rule();
 
-      final brief = launch().captured[2] as String;
-      final a = sut();
-      final ctx = stepContext(
+      final String brief = launch().captured[2] as String;
+      final Arbiter a = sut();
+      final StepBrief ctx = stepContext(
         u.ws,
         a.plan,
         u.step('01-01'),
@@ -283,7 +306,7 @@ void main() {
     });
 
     test("arbitrateGate returns the arbiter's verdict (A29)", () async {
-      expect(await rule(), {'verdict': 'spec_wrong'});
+      expect(await rule(), <String, String>{'verdict': 'spec_wrong'});
     });
   });
 }

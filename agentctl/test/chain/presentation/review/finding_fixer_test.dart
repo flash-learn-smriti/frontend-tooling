@@ -6,6 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/review/finding_fixer.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:fpdart/fpdart.dart';
@@ -43,10 +44,10 @@ class _Climb {
 Finding _finding({
   String file = 'packages/demo/lib/demo.dart',
   String category = 'correctness',
-  List<String> removeTests = const [],
+  List<String> removeTests = const <String>[],
 }) => Finding(
   id: 'S1',
-  data: {
+  data: <String, Object?>{
     'title': 'off by one',
     'file': file,
     'line': 3,
@@ -70,7 +71,7 @@ void main() {
   late List<ReviewState> saves;
 
   setUpAll(() {
-    registerFallbackValue(roles['implementer']!);
+    registerFallbackValue(roles['implementer']);
     registerFallbackValue(const LadderResult(rung: 0));
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
@@ -92,8 +93,8 @@ void main() {
         diagnoseLast: any(named: 'diagnoseLast'),
         inlined: any(named: 'inlined'),
       ),
-    ).thenAnswer((i) async {
-      final n = i.namedArguments;
+    ).thenAnswer((Invocation i) async {
+      final Map<Symbol, dynamic> n = i.namedArguments;
       climbs.add(
         _Climb(
           n[#key]! as String,
@@ -130,9 +131,10 @@ void main() {
     reporter = MockGitHubReporter();
     lessons = MockLessons();
     github = FakeGitHub();
-    climbs = [];
-    saves = [];
-    when(() => git.head()).thenAnswer((_) async => const Right('h'));
+    climbs = <_Climb>[];
+    saves = <ReviewState>[];
+    when(() => git.head())
+        .thenAnswer((_) async => const Right<Failure, String>('h'));
     when(() => lessons.forRole(any())).thenReturn('');
     stubCommit();
     stubClimb(() => const LadderResult(rung: 1));
@@ -154,58 +156,58 @@ void main() {
   Future<void> fix(Finding f) => fixer.fixFinding(
     'spec',
     f,
-    ReviewBook(ReviewState(findings: [f])),
+    ReviewBook(ReviewState(findings: <Finding>[f])),
     saves.add,
   );
 
-  test('a correctness finding in packages/demo/lib climbs one fixer on '
-      'review/spec/S1-fix with the review max rung, no last diagnosis and a '
-      'quick gate requiring a new test in packages/demo, and the brief asks '
-      'for a test that fails without the fix (A15)', () async {
+  test('a correctness finding in lib climbs the fixer at max rung with a new-test gate (A15)', () async {
     await fix(_finding());
 
     expect(climbs, hasLength(1));
-    final c = climbs.single;
+    final _Climb c = climbs.single;
     expect(c.key, 'review/spec/S1-fix');
     expect(c.role, same(roles['fixer']));
     expect(c.phase, 'fix');
     expect(c.step, 'review/spec/S1');
     expect(c.maxRung, u.ctx.budgets.reviewMaxRung);
     expect(c.diagnoseLast, isFalse);
-    expect(c.gate, [
+    expect(c.gate, <String>[
       'quick',
       'topic',
       '--since=h',
       '--require-new-test=packages/demo',
     ]);
-    expect(c.brief(1, const [], null), contains('fails without your fix'));
+    expect(
+      c.brief(1, const <GateOutcome>[], null),
+      contains('fails without your fix'),
+    );
   });
 
-  test('a convention finding in lib/ and a spec finding in test/ get no '
-      '--require-new-test and no new-test paragraph (A15)', () async {
+  test('lib convention and test spec findings get no --require-new-test or new-test paragraph (A15)', () async {
     await fix(_finding(file: 'lib/a.dart', category: 'convention'));
     await fix(_finding(file: 'test/a_test.dart', category: 'spec'));
 
     expect(climbs, hasLength(2));
-    for (final c in climbs) {
-      expect(c.gate, ['quick', 'topic', '--since=h']);
-      expect(c.brief(1, const [], null), isNot(contains('fails without')));
+    for (final _Climb c in climbs) {
+      expect(c.gate, <String>['quick', 'topic', '--since=h']);
+      expect(
+        c.brief(1, const <GateOutcome>[], null),
+        isNot(contains('fails without')),
+      );
     }
   });
 
-  test("remove_tests are written as JSON to the finding's allow-removed file, "
-      'which the gate gets as --allow-removed and the brief names test by '
-      'test (A15)', () async {
-    await fix(_finding(removeTests: ['a test', 'b test']));
+  test('remove_tests are written to the allow-removed file and passed as --allow-removed (A15)', () async {
+    await fix(_finding(removeTests: <String>['a test', 'b test']));
 
-    final allow = u.paths.allowRemoved('01', 'S1');
-    expect(jsonDecode(u.files.read(allow).getOrElse((_) => '')), [
+    final String allow = u.paths.allowRemoved('01', 'S1');
+    expect(jsonDecode(u.files.read(allow).getOrElse((_) => '')), <String>[
       'a test',
       'b test',
     ]);
-    final c = climbs.single;
+    final _Climb c = climbs.single;
     expect(c.gate, contains('--allow-removed=$allow'));
-    final brief = c.brief(1, const [], null);
+    final String brief = c.brief(1, const <GateOutcome>[], null);
     expect(brief, contains('`a test`'));
     expect(brief, contains('`b test`'));
   });
@@ -216,17 +218,15 @@ void main() {
 
     expect(u.files.exists(u.paths.allowRemoved('01', 'S1')), isFalse);
     expect(
-      climbs.single.gate.where((a) => a.startsWith('--allow-removed')),
+      climbs.single.gate.where((String a) => a.startsWith('--allow-removed')),
       isEmpty,
     );
   });
 
-  test("a passing climb commits 'fix(topic): review finding S1' with the "
-      'title as body and phase review-fix, review, finding and rung trailers '
-      '(A15)', () async {
+  test("a passing climb commits 'fix(topic): review finding S1' with the title body and trailers (A15)", () async {
     await fix(_finding());
 
-    final v = verify(
+    final VerificationResult v = verify(
       () => committer.commitPhase(
         subject: captureAny(named: 'subject'),
         trailers: captureAny(named: 'trailers'),
@@ -235,7 +235,7 @@ void main() {
       ),
     )..called(1);
     expect(v.captured[0], 'fix(topic): review finding S1');
-    expect(v.captured[1], {
+    expect(v.captured[1], <String, String>{
       'Topic': 'topic',
       'Chain': '01',
       'Step': '',
@@ -247,9 +247,7 @@ void main() {
     expect(v.captured[2], 'off by one');
   });
 
-  test('a non-deferrable Halt or a StateError from the climb, or a Halt from '
-      'the commit, propagates with no restore, no ledger row and no reply '
-      '(A15)', () async {
+  test('a non-deferrable Halt or StateError from the climb or commit propagates and leaves nothing (A15)', () async {
     void expectUntouched() {
       verifyNever(() => git.out(any()));
       verifyNever(() => reporter.ensureLabel(any()));
@@ -258,7 +256,7 @@ void main() {
       expect(github.events, isEmpty);
     }
 
-    final halt = Halt('fixer', 'stop', deferrable: false);
+    final Halt halt = Halt('fixer', 'stop');
     stubClimb(() => throw halt);
     await expectLater(fix(_finding()), throwsA(same(halt)));
     expectUntouched();
@@ -276,7 +274,7 @@ void main() {
     expectUntouched();
 
     stubClimb(() => const LadderResult(rung: 1));
-    final commitHalt = Halt('commit', 'protected', deferrable: false);
+    final Halt commitHalt = Halt('commit', 'protected');
     when(
       () => committer.commitPhase(
         subject: any(named: 'subject'),

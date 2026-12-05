@@ -34,6 +34,8 @@ limit, and every file you read is re-sent on each later turn.
 - **Perf budgets** in acceptance examples are counts, never times: rows or queries
   (`QueryCounter`), builds (`BuildCounter`), emitted states. Timings belong only in `bench:`
   files, which never assert.
+- Tests carry no comments (`smriti/comments`): no Arrange/Act/Assert, no narration, no `///`;
+  the case name says it. Only `// ponytail:` and directives are allowed.
 - Widget tests mock blocs and cubits (`MockBloc`/`MockCubit` + `whenListen`).
 
 ## Property cases

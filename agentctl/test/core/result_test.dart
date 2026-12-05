@@ -10,7 +10,7 @@ void main() {
     'g',
     ok: true,
     summary: 's',
-    data: {'b': 1, 'a': 2},
+    data: <String, Object?>{'b': 1, 'a': 2},
     details: details,
   );
 
@@ -24,34 +24,41 @@ void main() {
 
   test('toJson without a report has no report key and never includes '
       'details (A6)', () {
-    expect(result().toJson().keys.toList(), [
+    expect(result().toJson().keys.toList(), <String>[
       'gate',
       'ok',
       'summary',
       'b',
       'a',
     ]);
-    expect(result(details: {'d': 1}).toJson().containsKey('details'), isFalse);
     expect(
-      result(details: {'d': 1}).toJson(report: 'r').containsKey('details'),
+      result(details: <String, Object?>{'d': 1})
+          .toJson()
+          .containsKey('details'),
+      isFalse,
+    );
+    expect(
+      result(details: <String, Object?>{'d': 1})
+          .toJson(report: 'r')
+          .containsKey('details'),
       isFalse,
     );
   });
 
   test('a result built without data or details has empty maps (A6)', () {
-    final r = GateResult('g', ok: false, summary: 's');
+    final GateResult r = GateResult('g', ok: false, summary: 's');
     expect(r.data, <String, Object?>{});
     expect(r.details, <String, Object?>{});
   });
 
   test('writeReport writes toJson plus details with a two-space indent and '
       'returns the relative path (A6)', () {
-    final store = MemoryFileStore();
-    final rel = writeReport(
+    final MemoryFileStore store = MemoryFileStore();
+    final String rel = writeReport(
       '/root',
       'topic',
       'name',
-      result(details: {'d': 1}),
+      result(details: <String, Object?>{'d': 1}),
       files: store,
     );
     expect(rel, '.agent/runs/topic/name.json');

@@ -5,7 +5,7 @@ class FakeClock extends Fake implements Clock {
   FakeClock({DateTime? start}) : _now = start ?? DateTime.utc(2026);
 
   DateTime _now;
-  final List<Duration> slept = [];
+  final List<Duration> slept = <Duration>[];
 
   @override
   DateTime now() => _now;

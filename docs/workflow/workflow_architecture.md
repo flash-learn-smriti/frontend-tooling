@@ -85,4 +85,4 @@ After changing an annotation, regenerate the committed `*.config.dart` files as 
 ## Why
 
 - The code decides every transition ([[agentic_workflow#Requirements]]): the run is plain classes over interfaces, so every collaborator can be tested with fakes and no model.
-- Design notes: [[specs/agentctl_workflow_doc/notes/d11_architecture|the architecture note and AGENTS.md]].
+- Design notes: the architecture note and AGENTS.md.

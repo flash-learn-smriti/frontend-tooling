@@ -1,6 +1,5 @@
+import 'package:agentctl/src/core/failure.dart';
 import 'package:fpdart/fpdart.dart';
-
-import '../../core/failure.dart';
 
 enum EntryType { file, directory, link, notFound }
 

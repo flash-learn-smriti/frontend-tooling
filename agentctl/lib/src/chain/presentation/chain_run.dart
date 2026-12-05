@@ -1,34 +1,31 @@
-/// `agentctl run-chain <topic> <NN>`: one autonomous chain run. Code decides
-/// every transition; agents only write code, tests and findings. Git trailers
-/// record each phase boundary, so re-running the same command resumes.
 library;
 
 import 'dart:async';
 
+import 'package:agentctl/src/chain/domain/entities/run_context.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/exit_codes.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
+import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
+import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
+import 'package:agentctl/src/chain/presentation/phases/step_pipeline.dart';
+import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
+import 'package:agentctl/src/chain/presentation/review/review_pipeline.dart';
+import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
+import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart';
+import 'package:agentctl/src/chain/presentation/run/preflight.dart';
+import 'package:agentctl/src/chain/presentation/run/run_access.dart';
+import 'package:agentctl/src/chain/presentation/run/run_support.dart';
+import 'package:agentctl/src/chain/presentation/run/wrap_up.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart' show Interrupted;
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
-
-import '../../core/infra_failure.dart';
-import '../../core/result.dart';
-import '../../workspace/domain/repo.dart';
-import '../../workspace/domain/supervisor.dart' show Interrupted;
-import '../../workspace/domain/workspace.dart';
-import '../domain/entities/run_context.dart';
-import '../domain/entities/run_state.dart';
-import '../domain/exit_codes.dart';
-import '../domain/ledger.dart';
-import '../domain/state_paths.dart';
-import '../domain/status_file.dart';
-import 'agents/budget_guard.dart';
-import 'gates/chain_gate.dart';
-import 'phases/step_pipeline.dart';
-import 'report/github_reporter.dart';
-import 'review/review_pipeline.dart';
-import 'run/dependencies.dart';
-import 'run/halt_reporter.dart';
-import 'run/preflight.dart';
-import 'run/run_access.dart';
-import 'run/run_support.dart';
-import 'run/wrap_up.dart';
 
 export '../domain/chain_titles.dart';
 export '../domain/entities/review_state.dart';
@@ -62,7 +59,6 @@ class ChainRun with RunAccess {
   final StatePaths paths;
   final Ledger ledger;
 
-  /// What `agentctl status` shows; the agent's stream keeps it fresh.
   final StatusFile status;
   final Preflight preflighter;
   final StepPipeline pipeline;
@@ -86,18 +82,10 @@ class ChainRun with RunAccess {
 
   Future<void> resolveDependencies() => dependencies.resolveDependencies();
 
-  // ---------------------------------------------------------------- state
+  static const int restartCode = chainRestartCode;
 
-  // -------------------------------------------------------------- the run
+  static const int infraCode = chainInfraCode;
 
-  /// See [chainRestartCode].
-  static const restartCode = chainRestartCode;
-
-  /// See [chainInfraCode].
-  static const infraCode = chainInfraCode;
-
-  /// Brackets the run on the ledger, so active time is the sum of the spans
-  /// and halted time the gaps between them. A kill leaves no `run_end`.
   Future<int> run() async {
     await support.quiet(
       'the run record',
@@ -115,15 +103,17 @@ class ChainRun with RunAccess {
   }
 
   Future<int> _run() async {
-    var preflighted = false;
+    bool preflighted = false;
     try {
       reconcileLedger();
-      if (!await preflighter.preflight()) return restartCode;
+      if (!await preflighter.preflight()) {
+        return restartCode;
+      }
       preflighted = true;
       if (ws.files.exists(paths.needsSync)) {
         await reporter.syncGitHub('running');
       }
-      for (final s in chain.steps) {
+      for (final Step s in chain.steps) {
         await pipeline.run(s);
       }
       await chainGate.runChainGate();
@@ -141,17 +131,21 @@ class ChainRun with RunAccess {
     } on Interrupted {
       rethrow;
     } on InfraFailure catch (e) {
-      if (_interrupted) rethrow;
+      if (_interrupted) {
+        rethrow;
+      }
       await haltReporter.reportHalt(haltReporter.infraHalt(e));
       return infraCode;
     } on GateError catch (e) {
-      // Before the PR exists there is nothing to report on: the caller says
-      // what to fix.
-      if (_interrupted || !preflighted) rethrow;
+      if (_interrupted || !preflighted) {
+        rethrow;
+      }
       await haltReporter.reportHalt(Halt(where, e.message));
       return 1;
     } on Object catch (e, st) {
-      if (_interrupted) rethrow;
+      if (_interrupted) {
+        rethrow;
+      }
       await haltReporter.reportHalt(haltReporter.crashHalt(e, st));
       return infraCode;
     }

@@ -38,7 +38,7 @@ When the arbiter rules that a step's spec is wrong ([[workflow_disputes]]), the 
 - **Size:** all edits together change at most `amendLineLimit` lines.
 - **plan-check:** it must pass after the edit; else the edit is reverted and the amendment refused.
 
-The exact wording of each refusal is in [[specs/agentctl_amend_spec/notes/amendment_limits|the limits note]].
+The exact wording of each refusal is in the limits note.
 
 ## What it commits
 
@@ -58,5 +58,5 @@ The amendment is refused when the step was already amended, the plan-amender say
 
 ## Why
 
-- A wrong spec is cheaper to fix in place than to halt on, but an agent that rewrites its own spec without bounds could weaken it, so the limits keep the edit small and keep tests, outline and identity out of reach ([[specs/agentctl_amend_spec/notes/amendment_limits|limits]]).
+- A wrong spec is cheaper to fix in place than to halt on, but an agent that rewrites its own spec without bounds could weaken it, so the limits keep the edit small and keep tests, outline and identity out of reach (limits).
 - One per step stops a loop of disputes and amendments; the second is for a human.

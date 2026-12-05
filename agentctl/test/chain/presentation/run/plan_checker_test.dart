@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:agentctl/src/chain/presentation/run/plan_checker.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
@@ -24,23 +25,31 @@ class _Configs implements ConfigFiles {
 
 void main() {
   group('doneSteps', () {
-    final plan = planOf([
-      [planStep(1, 1, 'demo'), planStep(1, 2, 'demo')],
-      [planStep(2, 1, 'demo'), planStep(2, 2, 'demo')],
-      [planStep(3, 1, 'demo')],
+    final Plan plan = planOf(<List<Step>>[
+      <Step>[planStep(1, 1, 'demo'), planStep(1, 2, 'demo')],
+      <Step>[planStep(2, 1, 'demo'), planStep(2, 2, 'demo')],
+      <Step>[planStep(3, 1, 'demo')],
     ]);
 
-    TrailerCommit commit(String step) =>
-        TrailerCommit('abc', 'c', {'Topic': 'topic', 'Step': step});
+    TrailerCommit commit(String step) => TrailerCommit(
+      'abc',
+      'c',
+      <String, String>{'Topic': 'topic', 'Step': step},
+    );
 
     test('doneSteps holds every step of a lower chain and every step with a commit (A11)', () {
-      final done = doneSteps(plan, 2, [commit('02-01'), commit('')]);
+      final Set<String> done = doneSteps(plan, 2, <TrailerCommit>[
+        commit('02-01'),
+        commit(''),
+      ]);
 
-      expect(done, {'01-01', '01-02', '02-01'});
+      expect(done, <String>{'01-01', '01-02', '02-01'});
     });
 
     test('doneSteps leaves out unrun steps of this chain and of later chains (A11)', () {
-      final done = doneSteps(plan, 2, [commit('02-01')]);
+      final Set<String> done = doneSteps(plan, 2, <TrailerCommit>[
+        commit('02-01'),
+      ]);
 
       expect(done, isNot(contains('02-02')));
       expect(done, isNot(contains('03-01')));
@@ -53,7 +62,7 @@ void main() {
     setUp(() {
       u = RunUnit();
       u.files
-        ..write('/w/docs/specs/topic/plan.md', plan2)
+        ..write('/w/docs/specs/topic/plan.md', kPlan2)
         ..write('/w/docs/specs/topic/requirements.md', '# r\n')
         ..write(
           '/w/tool/agentctl/config.yaml',
@@ -85,7 +94,7 @@ void main() {
           stepFile2(id: '01-02', body: '## Goal\n\nG.\n'),
         );
 
-      final issues = await checker().issues();
+      final List<String> issues = await checker().issues();
 
       expect(issues, contains(contains('body has no "## Do" section')));
     });

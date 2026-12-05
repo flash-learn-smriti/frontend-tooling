@@ -2,18 +2,20 @@ import 'package:agentctl/src/plan/domain/entities/amendment.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
-Map<String, Object?> _edit(String path, String content) => {
+Map<String, Object?> _edit(String path, String content) => <String, Object?>{
   'path': path,
   'content': content,
 };
 
 void main() {
   test('cannot_amend is refused with its summary (A12)', () {
-    final result = Amendment.fromResult({
-      'status': 'cannot_amend',
-      'summary': 'needs a Decision',
-      'edits': [_edit('a.md', 'x')],
-    });
+    final Either<String, Amendment> result = Amendment.fromResult(
+      <String, Object?>{
+        'status': 'cannot_amend',
+        'summary': 'needs a Decision',
+        'edits': <Map<String, Object?>>[_edit('a.md', 'x')],
+      },
+    );
 
     expect(
       result,
@@ -24,11 +26,13 @@ void main() {
   });
 
   test('amended with no edit is refused (A12)', () {
-    final result = Amendment.fromResult({
-      'status': 'amended',
-      'summary': 'nothing',
-      'edits': <Object?>[],
-    });
+    final Either<String, Amendment> result = Amendment.fromResult(
+      <String, Object?>{
+        'status': 'amended',
+        'summary': 'nothing',
+        'edits': <Object?>[],
+      },
+    );
 
     expect(
       result,
@@ -37,11 +41,13 @@ void main() {
   });
 
   test('an edit with an empty path is refused (A12)', () {
-    final result = Amendment.fromResult({
-      'status': 'amended',
-      'summary': 's',
-      'edits': [_edit('a.md', 'x'), _edit('', 'y')],
-    });
+    final Either<String, Amendment> result = Amendment.fromResult(
+      <String, Object?>{
+        'status': 'amended',
+        'summary': 's',
+        'edits': <Map<String, Object?>>[_edit('a.md', 'x'), _edit('', 'y')],
+      },
+    );
 
     expect(
       result,
@@ -52,11 +58,17 @@ void main() {
   });
 
   test('two edits of one path are refused, naming the path (A12)', () {
-    final result = Amendment.fromResult({
-      'status': 'amended',
-      'summary': 's',
-      'edits': [_edit('a.md', 'x'), _edit('b.md', 'y'), _edit('a.md', 'z')],
-    });
+    final Either<String, Amendment> result = Amendment.fromResult(
+      <String, Object?>{
+        'status': 'amended',
+        'summary': 's',
+        'edits': <Map<String, Object?>>[
+          _edit('a.md', 'x'),
+          _edit('b.md', 'y'),
+          _edit('a.md', 'z'),
+        ],
+      },
+    );
 
     expect(
       result,
@@ -65,27 +77,34 @@ void main() {
   });
 
   test('two good edits parse in order with the summary (A12)', () {
-    final result = Amendment.fromResult({
-      'status': 'amended',
-      'summary': 'added a case',
-      'edits': [_edit('z.md', 'one'), _edit('a.md', 'two')],
-    });
+    final Either<String, Amendment> result = Amendment.fromResult(
+      <String, Object?>{
+        'status': 'amended',
+        'summary': 'added a case',
+        'edits': <Map<String, Object?>>[
+          _edit('z.md', 'one'),
+          _edit('a.md', 'two'),
+        ],
+      },
+    );
 
-    final amendment = result.getRight().toNullable();
+    final Amendment? amendment = result.getRight().toNullable();
     expect(amendment, isNotNull);
     expect(amendment!.summary, 'added a case');
-    expect(amendment.edits.keys.toList(), ['z.md', 'a.md']);
-    expect(amendment.edits.values.toList(), ['one', 'two']);
+    expect(amendment.edits.keys.toList(), <String>['z.md', 'a.md']);
+    expect(amendment.edits.values.toList(), <String>['one', 'two']);
   });
 
   test('wrongly typed fields are a Left or empty text, never a throw', () {
-    final badPath = Amendment.fromResult({
-      'status': 'amended',
-      'summary': 's',
-      'edits': [
-        {'path': 5, 'content': 'x'},
-      ],
-    });
+    final Either<String, Amendment> badPath = Amendment.fromResult(
+      <String, Object?>{
+        'status': 'amended',
+        'summary': 's',
+        'edits': <Map<String, Object>>[
+          <String, Object>{'path': 5, 'content': 'x'},
+        ],
+      },
+    );
     expect(
       badPath,
       const Left<String, Amendment>(
@@ -93,15 +112,17 @@ void main() {
       ),
     );
 
-    final badText = Amendment.fromResult({
-      'status': 'amended',
-      'summary': 5,
-      'edits': [
-        {'path': 'a.md', 'content': 1},
-      ],
-    });
-    final amendment = badText.getRight().toNullable();
+    final Either<String, Amendment> badText = Amendment.fromResult(
+      <String, Object?>{
+        'status': 'amended',
+        'summary': 5,
+        'edits': <Map<String, Object>>[
+          <String, Object>{'path': 'a.md', 'content': 1},
+        ],
+      },
+    );
+    final Amendment? amendment = badText.getRight().toNullable();
     expect(amendment!.summary, '');
-    expect(amendment.edits, {'a.md': ''});
+    expect(amendment.edits, <String, String>{'a.md': ''});
   });
 }

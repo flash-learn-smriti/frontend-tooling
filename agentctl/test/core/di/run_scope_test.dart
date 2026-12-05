@@ -31,7 +31,7 @@ void main() {
 
   test('lenientRetry falls back to a default retry when the strict one '
       'throws a GateError (Q1)', () {
-    final strict = InfraRetry(
+    final InfraRetry strict = InfraRetry(
       clock: const SystemClock(),
       budget: const Duration(minutes: 5),
     );
@@ -40,7 +40,7 @@ void main() {
       same(strict),
     );
 
-    final fallback = lenientRetry(
+    final InfraRetry fallback = lenientRetry(
       () => throw GateError('budgets is not a map'),
       clock: const SystemClock(),
     )();
@@ -49,8 +49,8 @@ void main() {
 
   test('pushRunScope registers the workspace, its shell and a lazily built '
       'retry (A7)', () {
-    var built = 0;
-    final retry = InfraRetry(clock: const SystemClock());
+    int built = 0;
+    final InfraRetry retry = InfraRetry(clock: const SystemClock());
     pushRunScope(
       getIt,
       ws: ws,
@@ -78,8 +78,8 @@ void main() {
     expect(getIt.isRegistered<Ledger>(), isFalse);
     await getIt.popScope();
 
-    final paths = StatePaths(dir.path, files: const IoFileStore());
-    final ledger = Ledger(
+    final StatePaths paths = StatePaths(dir.path, files: const IoFileStore());
+    final Ledger ledger = Ledger(
       '${dir.path}/l.jsonl',
       files: const IoFileStore(),
       clock: const SystemClock(),
@@ -96,7 +96,7 @@ void main() {
   });
 
   test('the ledger resolved twice is the instance the scope holds (A7)', () {
-    final ledger = Ledger(
+    final Ledger ledger = Ledger(
       '${dir.path}/l.jsonl',
       files: const IoFileStore(),
       clock: const SystemClock(),
@@ -136,7 +136,7 @@ void main() {
   test(
     'a second run scope shadows the first until it is popped (A7)',
     () async {
-      final other = Workspace(
+      final Workspace other = Workspace(
         '${dir.path}/other',
         RecordingShell(),
         files: const IoFileStore(),
@@ -159,8 +159,8 @@ void main() {
   );
 
   test('withRunScope returns only after the scope is disposed', () async {
-    var disposed = false;
-    final result = await withRunScope(
+    bool disposed = false;
+    final int result = await withRunScope(
       getIt,
       ws: ws,
       retry: () => InfraRetry(clock: const SystemClock()),
@@ -168,7 +168,7 @@ void main() {
         getIt.registerSingleton<String>(
           'held',
           dispose: (_) async {
-            await Future<void>.delayed(const Duration(milliseconds: 20));
+            await Future<void>.value();
             disposed = true;
           },
         );

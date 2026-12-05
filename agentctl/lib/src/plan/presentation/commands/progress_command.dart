@@ -6,7 +6,6 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `progress <topic> [<chain> <status>]`.
 @Injectable(as: AgentctlCommand)
 class ProgressCommand extends GateCommand {
   @override
@@ -17,7 +16,7 @@ class ProgressCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() {
-    final rest = argResults!.rest;
+    final List<String> rest = argResults!.rest;
     return progress(
       workspace,
       GetIt.instance<GitRepositoryInterface>(),

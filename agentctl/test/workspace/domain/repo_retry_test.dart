@@ -19,7 +19,7 @@ void main() {
   late Repo repo;
   late List<Duration> slept;
   late DateTime clock;
-  const offline = ProcResult(
+  const ProcResult offline = ProcResult(
     128,
     '',
     "fatal: unable to access 'https://github.com/x/y.git/': "
@@ -32,15 +32,15 @@ void main() {
     dir = Directory.systemTemp.createTempSync('agentctl_repo_');
     shell = RecordingShell();
     clock = DateTime.utc(2026, 10, 4);
-    slept = [];
-    final ws = Workspace(dir.path, shell, files: const IoFileStore());
+    slept = <Duration>[];
+    final Workspace ws = Workspace(dir.path, shell, files: const IoFileStore());
     repo = Repo(
       ws,
-      environment: const {},
+      environment: const <String, String>{},
       git: GitRepository(
         ws,
         InfraRetry(
-          clock: FunctionClock(() => clock, (d) async {
+          clock: FunctionClock(() => clock, (Duration d) async {
             slept.add(d);
             clock = clock.add(d);
           }),
@@ -52,18 +52,18 @@ void main() {
 
   group('fetch', () {
     test('retries an outage and then succeeds', () async {
-      shell.onEach((e, a) => git(a, 'fetch'), [
+      shell.onEach((String e, List<String> a) => git(a, 'fetch'), <ProcResult>[
         offline,
         const ProcResult(0, '', ''),
       ]);
       await repo.fetch();
       expect(shell.calls, hasLength(2));
-      expect(slept, [const Duration(seconds: 5)]);
+      expect(slept, <Duration>[const Duration(seconds: 5)]);
     });
 
     test('a failure that is not the network is thrown at once', () async {
       shell.on(
-        (e, a) => git(a, 'fetch'),
+        (String e, List<String> a) => git(a, 'fetch'),
         const ProcResult(
           128,
           '',
@@ -74,7 +74,7 @@ void main() {
         repo.fetch(),
         throwsA(
           isA<GateError>().having(
-            (e) => e,
+            (GateError e) => e,
             'plain',
             isNot(isA<InfraFailure>()),
           ),
@@ -84,10 +84,10 @@ void main() {
     });
 
     test('an outage that lasts is an InfraFailure', () async {
-      shell.on((e, a) => git(a, 'fetch'), offline);
+      shell.on((String e, List<String> a) => git(a, 'fetch'), offline);
       await expectLater(repo.fetch(), throwsA(isA<InfraFailure>()));
       expect(
-        slept.fold(Duration.zero, (a, b) => a + b),
+        slept.fold(Duration.zero, (Duration a, Duration b) => a + b),
         const Duration(minutes: 30),
       );
     });
@@ -95,17 +95,20 @@ void main() {
 
   group('push', () {
     test('retries an outage and then succeeds', () async {
-      shell.onEach((e, a) => git(a, 'push'), [
+      shell.onEach((String e, List<String> a) => git(a, 'push'), <ProcResult>[
         offline,
         offline,
         const ProcResult(0, '', ''),
       ]);
       await repo.push('feat-t--01');
       expect(shell.calls, hasLength(3));
-      expect(slept, [const Duration(seconds: 5), const Duration(seconds: 15)]);
+      expect(slept, <Duration>[
+        const Duration(seconds: 5),
+        const Duration(seconds: 15),
+      ]);
       expect(
         shell.calls.last.$2,
-        containsAllInOrder([
+        containsAllInOrder(<dynamic>[
           'push',
           '-u',
           'origin',
@@ -116,7 +119,7 @@ void main() {
 
     test('a rejected push is fatal at once and is never retried', () async {
       shell.on(
-        (e, a) => git(a, 'push'),
+        (String e, List<String> a) => git(a, 'push'),
         const ProcResult(
           1,
           '',
@@ -127,8 +130,12 @@ void main() {
         repo.push('feat-t'),
         throwsA(
           isA<GateError>()
-              .having((e) => e.message, 'message', contains('rejected'))
-              .having((e) => e, 'plain', isNot(isA<InfraFailure>())),
+              .having(
+                (GateError e) => e.message,
+                'message',
+                contains('rejected'),
+              )
+              .having((GateError e) => e, 'plain', isNot(isA<InfraFailure>())),
         ),
       );
       expect(shell.calls, hasLength(1));
@@ -137,7 +144,7 @@ void main() {
 
     test('a refused credential is fatal at once', () async {
       shell.on(
-        (e, a) => git(a, 'push'),
+        (String e, List<String> a) => git(a, 'push'),
         const ProcResult(
           128,
           '',
@@ -151,21 +158,21 @@ void main() {
     test(
       'an outage that lasts is an InfraFailure, not a silent false',
       () async {
-        shell.on((e, a) => git(a, 'push'), offline);
+        shell.on((String e, List<String> a) => git(a, 'push'), offline);
         await expectLater(repo.push('feat-t'), throwsA(isA<InfraFailure>()));
       },
     );
 
     test('a forced push keeps its lease through a retry', () async {
-      shell.onEach((e, a) => git(a, 'push'), [
+      shell.onEach((String e, List<String> a) => git(a, 'push'), <ProcResult>[
         offline,
         const ProcResult(0, '', ''),
       ]);
       await repo.push('feat-t', force: true);
       expect(
         shell.calls
-            .map((c) => c.$2)
-            .every((a) => a.contains('--force-with-lease')),
+            .map(((String, List<dynamic>) c) => c.$2)
+            .every((List<dynamic> a) => a.contains('--force-with-lease')),
         isTrue,
       );
     });

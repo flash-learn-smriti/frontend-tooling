@@ -3,7 +3,6 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/bench_gate.dart';
 import 'package:injectable/injectable.dart';
 
-/// `bench [topic] [--write-baseline]`.
 @Injectable(as: AgentctlCommand)
 class BenchCommand extends GateCommand {
   BenchCommand() {

@@ -3,14 +3,15 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 String _prompt(String name) {
-  final file = File('prompts/$name.md');
+  final File file = File('prompts/$name.md');
   return file.existsSync() ? file.readAsStringSync() : '';
 }
 
+// lint-allow: smriti/test-mirror — checks the prompt markdown files, which have no lib mirror
 void main() {
   group('prompts', () {
     test('the implementer prompt asks for no version bump (A19)', () {
-      final text = _prompt('implementer');
+      final String text = _prompt('implementer');
 
       expect(text, isNotEmpty);
       expect(text, isNot(contains('version bump')));
@@ -18,7 +19,7 @@ void main() {
 
     test('the test-writer prompt asks for no pubspec change and disputes a '
         'missing fuzz_support (A19)', () {
-      final text = _prompt('test-writer');
+      final String text = _prompt('test-writer');
 
       expect(text, contains('fuzz_support'));
       expect(text, isNot(contains('`pubspec.yaml` bullets')));
@@ -27,7 +28,7 @@ void main() {
     });
 
     test('the quality reviewer does not judge version bumps (A19)', () {
-      final text = _prompt('quality-reviewer');
+      final String text = _prompt('quality-reviewer');
 
       expect(text, isNotEmpty);
       expect(text, isNot(contains('version bumps')));
@@ -35,18 +36,18 @@ void main() {
 
     test('the arbiter rules a dispute over an undeclared dependency from the '
         "step's deps: (A19)", () {
-      final text = _prompt('arbiter');
+      final String text = _prompt('arbiter');
 
       expect(text, contains('its `deps:` does not declare'));
       expect(text, contains('spec_wrong'));
     });
 
-    test('the plan-amender prompt names the 40-line cap, the keys it may '
-        'change, the lists that only grow and cannot_amend (A19)', () {
-      final text = _prompt('plan-amender');
+    test('the plan-amender prompt names the 40-line cap, its editable keys '
+        'and cannot_amend (A19)', () {
+      final String text = _prompt('plan-amender');
 
       expect(text, contains('40 changed lines'));
-      for (final phrase in [
+      for (final String phrase in <String>[
         '`tests:` cases',
         '`deps:`',
         '`files:`',
@@ -61,7 +62,7 @@ void main() {
 
     test('the plan-amender prompt is not empty and never holds the stub '
         'marker (A19)', () {
-      final text = _prompt('plan-amender');
+      final String text = _prompt('plan-amender');
 
       expect(text, isNotEmpty);
       expect(
@@ -77,15 +78,15 @@ void main() {
 
     test('the arbiter prompt sends spec_wrong to the plan-amender and no '
         'longer has a human fix the spec (A19)', () {
-      final text = _prompt('arbiter');
+      final String text = _prompt('arbiter');
 
       expect(text, contains('plan-amender'));
       expect(text, isNot(contains('a human fixes the spec')));
     });
 
-    test('the arbiter prompt rules a gate dispute spec_wrong only when files: '
-        'or passes_at_red: must grow (A19)', () {
-      final text = _prompt('arbiter');
+    test('the arbiter prompt rules a gate dispute spec_wrong only when '
+        'files: or passes_at_red: grow (A19)', () {
+      final String text = _prompt('arbiter');
 
       expect(text, contains('## Gate disputes'));
       expect(text, contains('`passes_at_red:`'));
@@ -94,7 +95,7 @@ void main() {
 
     test('the fixer prompt names outside_files and disputes a file the Do '
         'list forces to change (A19)', () {
-      final text = _prompt('fixer');
+      final String text = _prompt('fixer');
 
       expect(text, contains('outside_files'));
       expect(text, contains('test_dispute'));
@@ -102,7 +103,7 @@ void main() {
 
     test('the test-writer prompt disputes cases an earlier step already made '
         'pass (A19)', () {
-      final text = _prompt('test-writer');
+      final String text = _prompt('test-writer');
 
       expect(text, contains('already_passing'));
       expect(text, contains('earlier step'));

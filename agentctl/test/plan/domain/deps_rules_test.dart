@@ -5,10 +5,10 @@ import 'package:test/test.dart';
 Step step(String yaml) =>
     Step.parse('docs/specs/t/chains/01-a/01-01-a.md', '---\n$yaml\n---\n');
 
-const workspace = {'design', 'fuzz_support'};
+const Set<String> kWorkspace = <String>{'design', 'fuzz_support'};
 
 List<String> issues(String yaml) =>
-    depsShapeIssues(step(yaml), workspacePackages: workspace);
+    depsShapeIssues(step(yaml), workspacePackages: kWorkspace);
 
 Matcher hasIssue(String text) => contains(contains(text));
 
@@ -29,7 +29,7 @@ deps:
     });
 
     test('rejects path, git and hosted sources and the override: prefix, naming each entry (A10)', () {
-      final found = issues('''
+      final List<String> found = issues('''
 packages: [feature_deck]
 deps:
   add:
@@ -39,7 +39,7 @@ deps:
     - "override:qux:1.0.0"
 ''');
       expect(found, hasLength(4));
-      for (final entry in [
+      for (final String entry in <String>[
         'foo:{path: ../foo}',
         'bar:{git: https://example.com/bar.git}',
         'baz:{hosted: https://example.com}',
@@ -56,7 +56,7 @@ deps:
     });
 
     test('rejects a pub.dev package without a constraint or with any, and a workspace package with one (A10)', () {
-      final found = issues('''
+      final List<String> found = issues('''
 packages: [feature_deck]
 deps:
   add: ["collection", "dev:meta:any", "design:^7.0.0"]
@@ -71,7 +71,7 @@ deps:
     });
 
     test('rejects Flutter SDK packages and invalid names (A10)', () {
-      final found = issues('''
+      final List<String> found = issues('''
 packages: [feature_deck]
 deps:
   add: ["flutter_test", "dev:integration_test", "Foo:^1.0.0"]
@@ -117,7 +117,7 @@ deps:
     });
 
     test('rejects an upgrade entry with a dev: prefix, without a constraint, or with any (A2)', () {
-      final found = issues('''
+      final List<String> found = issues('''
 packages: [feature_deck]
 deps:
   upgrade: ["dev:path:^1.9.0", "meta", "args:any"]
@@ -131,8 +131,8 @@ deps:
       expect(found, hasIssue('deps: upgrade: args needs a version constraint'));
     });
 
-    test('rejects an upgrade entry with a non-pub.dev source, a Flutter SDK package or a workspace package (A2)', () {
-      final found = issues('''
+    test('rejects an upgrade entry with a non-pub.dev source, a Flutter SDK or a workspace package (A2)', () {
+      final List<String> found = issues('''
 packages: [feature_deck]
 deps:
   upgrade: ["path:{git: x}", "flutter_test:^1.0.0", "design:^7.0.0"]
@@ -170,8 +170,8 @@ deps:
       );
     });
 
-    test('rejects another key under deps: and a remove: entry with a constraint, naming upgrade: among the lists (A2)', () {
-      final found = issues('''
+    test('rejects another deps: key and a remove: entry with a constraint, naming upgrade: (A2)', () {
+      final List<String> found = issues('''
 packages: [feature_deck]
 deps:
   pin: [collection]
@@ -191,7 +191,7 @@ deps:
     });
 
     test('rejects a scalar version: or a top-level add: on a multi-package step (A17)', () {
-      const multi =
+      const String multi =
           'version: and deps: of a step with several packages are maps '
           'keyed by its packages';
       expect(

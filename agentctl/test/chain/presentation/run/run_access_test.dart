@@ -1,6 +1,7 @@
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:test/test.dart';
 
 import '../../../support/plan_builders.dart';
@@ -17,8 +18,8 @@ class _Access with RunAccess {
 
 void main() {
   RunUnit declaring() => RunUnit(
-    plan: planOf([
-      [planStep(1, 1, 'demo', version: '0.2.0'), planStep(1, 2, 'demo')],
+    plan: planOf(<List<Step>>[
+      <Step>[planStep(1, 1, 'demo', version: '0.2.0'), planStep(1, 2, 'demo')],
     ]),
   );
 
@@ -29,29 +30,30 @@ void main() {
   });
 
   test('nextUnit of that step once its deps commit of chain 01 exists is 01-01/red (A17)', () {
-    final u = declaring()..commit('aaaaaaaa1', '01-01', 'deps');
+    final RunUnit u = declaring()..commit('aaaaaaaa1', '01-01', 'deps');
     expect(accessOf(u).nextUnit(), '01-01/red');
   });
 
   test('nextUnit of a strict step that declares neither version: nor deps: is 01-01/red (A17)', () {
-    final u = RunUnit(
-      plan: planOf([
-        [planStep(1, 1, 'demo', tdd: 'strict')],
+    final RunUnit u = RunUnit(
+      plan: planOf(<List<Step>>[
+        <Step>[planStep(1, 1, 'demo', tdd: 'strict')],
       ]),
     );
     expect(accessOf(u).nextUnit(), '01-01/red');
   });
 
   test("a commit of chain 02 with the same step and phase does not count for chain 01's nextUnit (A17)", () {
-    final u = declaring()..commit('bbbbbbbb1', '01-01', 'deps', chain: '02');
+    final RunUnit u = declaring()
+      ..commit('bbbbbbbb1', '01-01', 'deps', chain: '02');
     expect(accessOf(u).nextUnit(), '01-01/deps');
   });
 
   test("where is 'preflight' while currentKey is empty, and currentKey otherwise (A17)", () {
-    final u = declaring();
-    final a = accessOf(u);
+    final RunUnit u = declaring();
+    final _Access a = accessOf(u);
     expect(a.where, 'preflight');
-    u.store.update((s) => s.copyWith(currentKey: '01-01/red'));
+    u.store.update((RunState s) => s.copyWith(currentKey: '01-01/red'));
     expect(a.where, '01-01/red');
   });
 }

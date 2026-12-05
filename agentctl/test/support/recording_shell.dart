@@ -4,32 +4,26 @@ import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:mocktail/mocktail.dart';
 
-/// A [Shell] that runs nothing: it records `(executable, args)` and answers
-/// with the first [on] result whose matcher accepts the call, else success.
 class RecordingShell extends Fake implements Shell {
   RecordingShell({this.passThrough});
 
-  /// Calls it accepts run for real and are not recorded (git in a fixture).
   final bool Function(String exe, List<String> args)? passThrough;
 
-  final calls = <(String, List<String>)>[];
+  final List<(String, List<dynamic>)> calls = <(String, List<String>)>[];
 
-  /// The env each call in [calls] added, in the same order.
-  final envs = <Map<String, String>>[];
+  final List<Map<String, String>> envs = <Map<String, String>>[];
 
-  /// The working directory each call in [calls] asked for, in the same order.
-  final cwds = <String?>[];
+  final List<String?> cwds = <String?>[];
 
-  /// The timeout each call in [calls] asked for, in the same order.
-  final timeouts = <Duration?>[];
+  final List<Duration?> timeouts = <Duration?>[];
 
-  /// The settle each call in [calls] asked for, in the same order.
-  final settles = <Settle?>[];
+  final List<Settle?> settles = <Settle?>[];
 
-  /// What each call in [calls] was sent as a file (`gh … @INPUT`), read before
-  /// the caller deletes it; null for a call without one.
-  final inputs = <String?>[];
-  final _replies =
+  final List<String?> inputs = <String?>[];
+  final List<
+    (bool Function(String, List<String>), ProcResult Function(List<String>))
+  >
+  _replies =
       <
         (bool Function(String, List<String>), ProcResult Function(List<String>))
       >[];
@@ -37,19 +31,16 @@ class RecordingShell extends Fake implements Shell {
   void on(bool Function(String exe, List<String> args) matcher, ProcResult r) =>
       _replies.add((matcher, (_) => r));
 
-  /// [on] with a reply made from the call's args when it comes.
   void onCall(
     bool Function(String exe, List<String> args) matcher,
     ProcResult Function(List<String> args) reply,
   ) => _replies.add((matcher, reply));
 
-  /// [on], but each result answers one matching call, in order; the last
-  /// repeats once the rest are used.
   void onEach(
     bool Function(String exe, List<String> args) matcher,
     List<ProcResult> results,
   ) {
-    var i = 0;
+    int i = 0;
     _replies.add((matcher, (_) => results[i < results.length - 1 ? i++ : i]));
   }
 
@@ -62,7 +53,7 @@ class RecordingShell extends Fake implements Shell {
     String executable,
     List<String> args, {
     String? cwd,
-    Map<String, String> env = const {},
+    Map<String, String> env = const <String, String>{},
     Duration? timeout,
     Settle? settle,
   }) async {
@@ -75,15 +66,21 @@ class RecordingShell extends Fake implements Shell {
     timeouts.add(timeout);
     settles.add(settle);
     inputs.add(_inputOf(args));
-    for (final (matches, reply) in _replies) {
-      if (matches(executable, args)) return reply(args);
+    for (final (
+          bool Function(String, List<String>) matches,
+          ProcResult Function(List<String>) reply,
+        )
+        in _replies) {
+      if (matches(executable, args)) {
+        return reply(args);
+      }
     }
     return const ProcResult(0, '', '');
   }
 
   String? _inputOf(List<String> args) {
-    for (final a in args) {
-      final file = File(a);
+    for (final String a in args) {
+      final File file = File(a);
       if (file.parent.path.contains('agentctl_gh_') && file.existsSync()) {
         return file.readAsStringSync();
       }

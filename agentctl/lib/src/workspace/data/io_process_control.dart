@@ -1,11 +1,10 @@
 import 'dart:io';
 
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
-
-import '../../core/failure.dart';
-import '../domain/clock.dart';
-import '../domain/process_control.dart';
 
 @LazySingleton(as: ProcessControl)
 class IoProcessControl implements ProcessControl {
@@ -14,9 +13,9 @@ class IoProcessControl implements ProcessControl {
   final Clock clock;
 
   Future<bool> _groupAlive(int pid) async =>
-      (await Process.run('bash', [
+      (await Process.run('bash', <String>[
         '-c',
-        'kill -0 -- "-\$1"',
+        r'kill -0 -- "-$1"',
         '_',
         '$pid',
       ])).exitCode ==
@@ -28,20 +27,23 @@ class IoProcessControl implements ProcessControl {
     Duration grace = const Duration(seconds: 5),
   }) async {
     Future<void> signal(String name, ProcessSignal fallback) async {
-      final r = await Process.run('bash', [
+      final ProcessResult r = await Process.run('bash', <String>[
         '-c',
         'kill -$name -- "-\$1"',
         '_',
         '$pid',
       ]);
-      // No such group: the child never led one.
-      if (r.exitCode != 0) Process.killPid(pid, fallback);
+      if (r.exitCode != 0) {
+        Process.killPid(pid, fallback);
+      }
     }
 
     await signal('TERM', ProcessSignal.sigterm);
-    final deadline = clock.now().add(grace);
+    final DateTime deadline = clock.now().add(grace);
     while (clock.now().isBefore(deadline)) {
-      if (!await _groupAlive(pid)) return;
+      if (!await _groupAlive(pid)) {
+        return;
+      }
       await clock.sleep(const Duration(milliseconds: 100));
     }
     await signal('KILL', ProcessSignal.sigkill);
@@ -49,13 +51,13 @@ class IoProcessControl implements ProcessControl {
 
   @override
   bool isAlive(int pid) =>
-      Process.runSync('kill', ['-0', '$pid']).exitCode == 0;
+      Process.runSync('kill', <String>['-0', '$pid']).exitCode == 0;
 
   @override
   Future<bool> nestedUsernsBlocked({String bwrap = 'bwrap'}) async {
     Future<bool> starts(List<String> inner) async {
       try {
-        final r = await Process.run(bwrap, [
+        final ProcessResult r = await Process.run(bwrap, <String>[
           '--unshare-user',
           '--dev-bind',
           '/',
@@ -68,8 +70,8 @@ class IoProcessControl implements ProcessControl {
       }
     }
 
-    return await starts(['true']) &&
-        !await starts([
+    return await starts(<String>['true']) &&
+        !await starts(<String>[
           'bwrap',
           '--unshare-user',
           '--dev-bind',
@@ -83,16 +85,20 @@ class IoProcessControl implements ProcessControl {
   Future<Either<Failure, int>> userId({String id = 'id'}) async {
     final ProcessResult r;
     try {
-      r = await Process.run(id, ['-u']);
+      r = await Process.run(id, <String>['-u']);
     } on ProcessException catch (e) {
-      return Left(Failure.process('id -u', 127, e.message));
+      return Left<Failure, int>(Failure.process('id -u', 127, e.message));
     }
     if (r.exitCode != 0) {
-      return Left(Failure.process('id -u', r.exitCode, '${r.stderr}'));
+      return Left<Failure, int>(
+        Failure.process('id -u', r.exitCode, '${r.stderr}'),
+      );
     }
-    final out = '${r.stdout}'.trim();
-    final uid = int.tryParse(out);
-    if (uid == null) return Left(Failure.parse('id -u', 'not a number: $out'));
-    return Right(uid);
+    final String out = '${r.stdout}'.trim();
+    final int? uid = int.tryParse(out);
+    if (uid == null) {
+      return Left<Failure, int>(Failure.parse('id -u', 'not a number: $out'));
+    }
+    return Right<Failure, int>(uid);
   }
 }

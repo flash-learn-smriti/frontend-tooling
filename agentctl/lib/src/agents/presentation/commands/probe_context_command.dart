@@ -10,7 +10,6 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `probe-context <topic> <step> [--role=] [--model=]`.
 @Injectable(as: AgentctlCommand)
 class ProbeContextCommand extends AgentctlCommand {
   ProbeContextCommand() {
@@ -29,7 +28,7 @@ class ProbeContextCommand extends AgentctlCommand {
 
   @override
   Future<int> run() async {
-    final workspace = GetIt.instance<Workspace>();
+    final Workspace workspace = GetIt.instance<Workspace>();
     out.writeln(
       await probeContext(
         workspace,

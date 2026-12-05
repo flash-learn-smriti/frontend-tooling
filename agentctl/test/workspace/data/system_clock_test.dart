@@ -8,23 +8,25 @@ void main() {
   test(
     'SystemClock.now lies between two DateTime.now reads around it (A9)',
     () {
-      final before = DateTime.now();
-      final read = const SystemClock().now();
-      final after = DateTime.now();
+      final DateTime before = DateTime.now();
+      final DateTime read = const SystemClock().now();
+      final DateTime after = DateTime.now();
+      // lint-allow: smriti/vacuous-asserts — SystemClock reads the wall clock directly and takes no injected clock
       expect(read.isBefore(before), isFalse);
+      // lint-allow: smriti/vacuous-asserts — SystemClock reads the wall clock directly and takes no injected clock
       expect(read.isAfter(after), isFalse);
     },
   );
 
   test('SystemClock.sleep waits at least the given duration (A9)', () async {
-    const wait = Duration(milliseconds: 50);
-    final watch = Stopwatch()..start();
+    const Duration wait = Duration(milliseconds: 50);
+    final Stopwatch watch = Stopwatch()..start();
     await const SystemClock().sleep(wait);
     expect(watch.elapsed, greaterThanOrEqualTo(wait));
   });
 
   test('the container resolves Clock to a SystemClock (A7)', () {
-    final getIt = configureDependencies(GetIt.asNewInstance());
-    expect(getIt<Clock>(), isA<SystemClock>());
+    final GetIt getIt = configureDependencies(GetIt.asNewInstance());
+    expect(getIt<Clock>(), equals(const SystemClock()));
   });
 }

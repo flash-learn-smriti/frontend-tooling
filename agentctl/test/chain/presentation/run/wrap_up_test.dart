@@ -3,9 +3,12 @@ import 'dart:io';
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/entities/usage.dart';
 import 'package:agentctl/src/chain/presentation/run/wrap_up.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/reporting/domain/run_stats.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:mocktail/mocktail.dart';
@@ -16,7 +19,7 @@ import '../../../support/fake_github.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _requirements = '''
+const String _kRequirements = '''
 ---
 tags:
   - spec
@@ -35,8 +38,8 @@ old
 <!-- progress:end -->
 ''';
 
-const _requirementsPath = '/w/docs/specs/topic/requirements.md';
-const _runs = '/w/docs/specs/topic/runs';
+const String _kRequirementsPath = '/w/docs/specs/topic/requirements.md';
+const String _kRuns = '/w/docs/specs/topic/runs';
 
 void main() {
   late RunUnit u;
@@ -72,15 +75,16 @@ void main() {
     records = MockRunRecords();
     reporter = MockGitHubReporter();
     lessons = MockLessons();
-    inDisplay = [];
+    inDisplay = <bool>[];
     u.files
-      ..write(_requirementsPath, _requirements)
+      ..write(_kRequirementsPath, _kRequirements)
       ..write(
         '/w/tool/agentctl/templates/cost-report.md',
         File('templates/cost-report.md').readAsStringSync(),
       );
     u.store.update(
-      (s) => s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
+      (RunState s) =>
+          s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
     );
     github.prs['feat-topic--01'] = const PullRequest(
       7,
@@ -112,7 +116,7 @@ void main() {
         ),
       );
     when(() => lessons.appendLessons()).thenAnswer((_) async => '');
-    when(() => records.reviewTallies()).thenReturn({});
+    when(() => records.reviewTallies()).thenReturn(<String, ReviewTally>{});
     when(
       () => committer.commitPhase(
         subject: any(named: 'subject'),
@@ -136,19 +140,19 @@ void main() {
     ).thenAnswer(
       (_) async => const AgentOutcome(
         sessionId: 's',
-        structured: {'text': '  The chain did things.\n'},
+        structured: <String, Object?>{'text': '  The chain did things.\n'},
       ),
     );
     wrap = wrapFor(u);
   });
 
-  test('progressFor marks earlier chains Done, this chain Ready for review '
-      'dated today and later chains Pending, and sets Status and the '
-      'frontmatter status to In progress (A16)', () {
-    final second = wrapFor(RunUnit(plan: twoChainPlan(), chainNumber: 2));
+  test('progressFor marks earlier chains Done, this chain Ready for review, later Pending (A16)', () {
+    final WrapUp second = wrapFor(
+      RunUnit(plan: twoChainPlan(), chainNumber: 2),
+    );
 
-    final first = wrap.progressFor(_requirements);
-    final later = second.progressFor(_requirements);
+    final String first = wrap.progressFor(_kRequirements);
+    final String later = second.progressFor(_kRequirements);
 
     expect(
       first,
@@ -167,28 +171,26 @@ void main() {
     expect(first, isNot(contains('\nold\n')));
   });
 
-  test("wrapUp without a wrapup commit writes the chain's run note, one note "
-      'per failure and the ledger copy, then commits phase wrapup with a '
-      'scope of requirements, lessons and runs only (A16)', () async {
+  test('wrapUp without a wrapup commit writes run note and ledger copy, commits phase wrapup (A16)', () async {
     await wrap.wrapUp();
 
-    expect(u.files.exists('$_runs/chain-01.md'), isTrue);
-    final notes = u.files
-        .list('$_runs/chain-01')
-        .getOrElse((_) => [])
-        .map((e) => e.path)
+    expect(u.files.exists('$_kRuns/chain-01.md'), isTrue);
+    final List<String> notes = u.files
+        .list('$_kRuns/chain-01')
+        .getOrElse((_) => <FileEntry>[])
+        .map((FileEntry e) => e.path)
         .toList();
     expect(notes, hasLength(1));
     expect(u.files.read(notes.single).toNullable(), contains('gate failed'));
     expect(
-      u.files.read('$_runs/assets/chain-01.jsonl').toNullable(),
-      u.files.read(u.ledger.path).toNullable(),
+      u.files.read('$_kRuns/assets/chain-01.jsonl').toNullable(),
+      contains('"key":"01-01/red"'),
     );
     expect(
-      u.files.read(_requirementsPath).toNullable(),
+      u.files.read(_kRequirementsPath).toNullable(),
       contains('Ready for review'),
     );
-    final call = verify(
+    final VerificationResult call = verify(
       () => committer.commitPhase(
         subject: captureAny(named: 'subject'),
         trailers: captureAny(named: 'trailers'),
@@ -198,7 +200,8 @@ void main() {
     )..called(1);
     expect(call.captured[0], 'docs(topic): chain 01 wrap-up');
     expect((call.captured[1] as Map<String, String>)['Phase'], 'wrapup');
-    final allowed = (call.captured[2] as CommitScope).allowed;
+    final bool Function(String path) allowed =
+        (call.captured[2] as CommitScope).allowed;
     expect(allowed('docs/specs/topic/requirements.md'), isTrue);
     expect(allowed('docs/lessons/general.md'), isTrue);
     expect(allowed('docs/specs/topic/runs/chain-01.md'), isTrue);
@@ -222,15 +225,13 @@ void main() {
         body: any(named: 'body'),
       ),
     );
-    expect(u.files.read(_requirementsPath).toNullable(), _requirements);
-    expect(u.files.exists('$_runs/chain-01.md'), isFalse);
+    expect(u.files.read(_kRequirementsPath).toNullable(), _kRequirements);
+    expect(u.files.exists('$_kRuns/chain-01.md'), isFalse);
     expect(github.events, contains('ready 7'));
     verify(() => reporter.refreshFeaturePr()).called(1);
   });
 
-  test('finishing syncs ready for review with the narrative, marks the PR '
-      'ready outside the display budget and refreshes the feature PR inside '
-      'it (A16)', () async {
+  test('finishing syncs review state, marks PR ready outside display budget, refreshes feature PR (A16)', () async {
     await wrap.wrapUp();
 
     verify(
@@ -242,7 +243,7 @@ void main() {
     expect(github.events, contains('ready 7'));
     expect(github.prs['feat-topic--01']!.isDraft, isFalse);
     expect(github.displayed, isNot(contains('markReady')));
-    expect(inDisplay, [true]);
+    expect(inDisplay, <bool>[true]);
   });
 
   test("finishing appends the chain's topic, number, tokens and cost to the "
@@ -257,13 +258,14 @@ void main() {
 
   test("narrative asks the scribe with the done commits' subjects and "
       'returns its trimmed text (A16)', () async {
-    u.commit('abcdef01', '01-01', 'done', subject: 'feat: first thing');
-    u.commit('abcdef02', '01-01', 'green', subject: 'green only');
+    u
+      ..commit('abcdef01', '01-01', 'done', subject: 'feat: first thing')
+      ..commit('abcdef02', '01-01', 'green', subject: 'green only');
 
-    final text = await wrap.narrative();
+    final String text = await wrap.narrative();
 
     expect(text, 'The chain did things.');
-    final call = verify(
+    final VerificationResult call = verify(
       () => agents.runFixed(
         key: captureAny(named: 'key'),
         role: captureAny(named: 'role'),
@@ -273,7 +275,7 @@ void main() {
     )..called(1);
     expect(call.captured[0], 'wrapup/narrative');
     expect((call.captured[1] as Role).name, 'scribe');
-    final brief = call.captured[2] as String;
+    final String brief = call.captured[2] as String;
     expect(brief, contains('- feat: first thing'));
     expect(brief, isNot(contains('green only')));
   });

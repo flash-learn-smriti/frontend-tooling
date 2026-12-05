@@ -7,15 +7,13 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// Renders the step's declared goldens. No agent: whether the pixels are
-/// right is for the human merging the chain PR, and an unstable or
-/// undeclared golden needs a human's call, so a failure halts.
 @LazySingleton(as: Phase, scope: 'run')
 class SnapPhase with RunAccess implements Phase {
   SnapPhase({
@@ -48,7 +46,9 @@ class SnapPhase with RunAccess implements Phase {
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
     support.markGatePhase('${s.id}/snap');
-    final g = await gateRunner.runGate(GateCall.snap(topic, s.id).toArgs());
+    final GateOutcome g = await gateRunner.runGate(
+      GateCall.snap(topic, s.id).toArgs(),
+    );
     if (!g.ok) {
       throw Halt(
         '${s.id} snap',

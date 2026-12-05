@@ -1,42 +1,39 @@
-/// `agentctl probe-context`: what a session's starting context is made of, per
-/// `--system-prompt` variant (W72). It launches real `claude -p` runs, so a
-/// person runs it, never a test; [probeResult] and [probeTable] are pure.
 library;
 
 import 'dart:convert';
 
-import '../../chain/domain/state_paths.dart';
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../gates/domain/gate_tooling.dart';
-import '../../plan/domain/spec.dart';
-import '../../plan/domain/spec_text.dart';
-import '../../workspace/domain/file_store.dart';
-import '../../workspace/domain/host_environment.dart';
-import '../../workspace/domain/process_control.dart';
-import '../../workspace/domain/repositories/config_repository_interface.dart';
-import '../../workspace/domain/repositories/git_repository_interface.dart';
-import '../../workspace/domain/state_file.dart';
-import '../../workspace/domain/workspace.dart';
-import '../domain/agent_env.dart';
-import '../domain/agent_runner.dart';
-import '../domain/brief_fragments.dart';
-import '../domain/roles.dart';
-import '../domain/step_brief.dart';
-import '../domain/stream_parser.dart';
+import 'package:agentctl/src/agents/domain/agent_env.dart';
+import 'package:agentctl/src/agents/domain/agent_runner.dart';
+import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/agents/domain/stream_parser.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/gate_tooling.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/process_control.dart';
+import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-/// `append` is today's launch; `replace` swaps Claude Code's system prompt for
-/// `_base.md` and the role's; `replace-nosettings` also reads no setting source.
-const probeVariants = ['append', 'replace', 'replace-nosettings'];
+const List<String> probeVariants = <String>[
+  'append',
+  'replace',
+  'replace-nosettings',
+];
 
-/// What the probe asks instead of the step's task.
-const probePrompt =
+const String probePrompt =
     'This is a measurement, not the task: do not use any tool or start the '
     'work. Reply with the first heading of your project instructions '
     '(CLAUDE.md), or with the single word none if you have no project '
     'instructions.';
 
-/// One variant's one-turn run.
 class ProbeResult {
   const ProbeResult({
     required this.variant,
@@ -50,25 +47,21 @@ class ProbeResult {
 
   final String variant;
 
-  /// Tokens the first API call sent: the floor every turn pays.
   final int firstContext;
   final int tools;
   final int agents;
   final int skills;
   final int slashCommands;
 
-  /// The agent's reply to [probePrompt].
   final String answer;
 
-  /// Whether `CLAUDE.md` reached the session: the agent named a heading.
   bool get instructionsLoaded =>
       answer.trim().isNotEmpty &&
       !RegExp(r'^\W*none\W*$', caseSensitive: false).hasMatch(answer.trim());
 }
 
-/// [variant]'s result from the `stream-json` [transcript] lines of its run.
 ProbeResult probeResult(String variant, Iterable<String> transcript) {
-  final parser = StreamParser(variant);
+  final StreamParser parser = StreamParser(variant);
   transcript.forEach(parser.add);
   return ProbeResult(
     variant: variant,
@@ -81,10 +74,9 @@ ProbeResult probeResult(String variant, Iterable<String> transcript) {
   );
 }
 
-/// An aligned text table with a row per [results].
 String probeTable(List<ProbeResult> results) {
-  final rows = [
-    [
+  final List<List<String>> rows = <List<String>>[
+    <String>[
       'variant',
       'first context',
       'tools',
@@ -93,32 +85,31 @@ String probeTable(List<ProbeResult> results) {
       'slash',
       'CLAUDE.md',
     ],
-    for (final r in results)
-      [
+    for (final ProbeResult r in results)
+      <String>[
         r.variant,
         '${r.firstContext}',
         '${r.tools}',
         '${r.agents}',
         '${r.skills}',
         '${r.slashCommands}',
-        r.instructionsLoaded ? 'yes' : 'no',
+        if (r.instructionsLoaded) 'yes' else 'no',
       ],
   ];
-  final widths = [
-    for (var i = 0; i < rows.first.length; i++)
-      rows.map((r) => r[i].length).reduce((a, b) => a > b ? a : b),
+  final List<int> widths = <int>[
+    for (int i = 0; i < rows.first.length; i++)
+      rows
+          .map((List<String> r) => r[i].length)
+          .reduce((int a, int b) => a > b ? a : b),
   ];
-  return [
-    for (final r in rows)
-      [for (var i = 0; i < r.length; i++) r[i].padRight(widths[i])]
+  return <String>[
+    for (final List<String> r in rows)
+      <String>[for (int i = 0; i < r.length; i++) r[i].padRight(widths[i])]
           .join('  ')
           .trimRight(),
   ].join('\n');
 }
 
-/// Launches one real one-turn `claude -p` per [probeVariants] for [stepId]'s
-/// brief as [roleName]'s agent would get it, and returns the table. The runs
-/// use a scratch state dir, so a chain run on [topic] is left alone.
 Future<String> probeContext(
   Workspace ws, {
   required AgentRunnerFor runnerFor,
@@ -126,19 +117,23 @@ Future<String> probeContext(
   required GitRepositoryInterface git,
   required String topic,
   required String stepId,
-  String roleName = 'implementer',
-  String model = 'haiku',
   required FileStore files,
   required ProcessControl control,
   required ConfigRepositoryInterface config,
+  String roleName = 'implementer',
+  String model = 'haiku',
 }) async {
-  final agentRole =
+  final Role agentRole =
       roles[roleName] ?? (throw GateError('unknown role $roleName'));
-  final plan = Plan.load(ws, topic);
-  final step = plan.step(stepId);
-  final sdk = await resolveFlutterSdk(ws.shell, files: files, host: host);
-  final state = files.createTemp('agentctl_probe_').orThrow();
-  final paths = StatePaths(state, files: files)..ensure();
+  final Plan plan = Plan.load(ws, topic);
+  final Step step = plan.step(stepId);
+  final String sdk = await resolveFlutterSdk(
+    ws.shell,
+    files: files,
+    host: host,
+  );
+  final String state = files.createTemp('agentctl_probe_').orThrow();
+  final StatePaths paths = StatePaths(state, files: files)..ensure();
   try {
     await snapshotTooling(ws, paths);
     writeSettings(
@@ -146,14 +141,14 @@ Future<String> probeContext(
       await sandboxLayout(ws, sdk, control: control, host: host, git: git),
       files: files,
     );
-    final context = stepContext(
+    final StepBrief context = stepContext(
       ws,
       plan,
       step,
       agentRole,
       budgets: config.budgets().orThrow(),
     );
-    final brief = sections([
+    final String brief = sections(<(String, String)>[
       ('', 'You are the **${agentRole.name}** for step $stepId of **$topic**.'),
       (
         'Ground rules',
@@ -161,10 +156,12 @@ Future<String> probeContext(
       ),
       ('', context.text),
     ]);
-    final base = ws.read(basePromptFile);
-    final prompt = ws.read(agentRole.promptFile);
-    final session = [for (final v in probeVariants) (v, uuid())];
-    final common = {
+    final String base = ws.read(basePromptFile);
+    final String prompt = ws.read(agentRole.promptFile);
+    final List<(String, String)> session = <(String, String)>[
+      for (final String v in probeVariants) (v, uuid()),
+    ];
+    final Map<String, String> common = <String, String>{
       'AGENT_TOPIC': topic,
       'AGENT_CHAIN': '00',
       'AGENT_WT': ws.root,
@@ -174,15 +171,15 @@ Future<String> probeContext(
       'AGENT_BIN_DIR': paths.binDir,
       'AGENT_TOOLING': paths.toolingDir,
     };
-    final runner = runnerFor(
+    final AgentRunner runner = runnerFor(
       worktree: ws.root,
       baseEnv: agentBaseEnv(sdk, common, host: host),
       transcriptPath: paths.log,
     );
-    final results = <ProbeResult>[];
-    for (final (variant, id) in session) {
+    final List<ProbeResult> results = <ProbeResult>[];
+    for (final (String variant, String id) in session) {
       paths.writeBrief(id, brief, context.inlined);
-      final replace = variant != 'append';
+      final bool replace = variant != 'append';
       await runner
           .run(
             AgentSpec(
@@ -197,7 +194,7 @@ Future<String> probeContext(
               settingSources: variant == 'replace-nosettings' ? '' : 'project',
               settingsFile: paths.settings(agentRole.name),
               tools: agentRole.tools,
-              env: {
+              env: <String, String>{
                 'AGENT_ROLE': agentRole.name,
                 'AGENT_PHASE': 'probe',
                 'AGENT_STEP': stepId,

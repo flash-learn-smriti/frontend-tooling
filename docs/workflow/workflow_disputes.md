@@ -76,4 +76,4 @@ Only the lint-fixer, the chain-gate fixers, the review fixers and red-fix are no
 
 - The arbiter stays, ruling from the spec alone ([[workflow_decisions#W17: Keep the arbiter; one dispute per step|W17]]).
 - A step gets more than one arbitrated dispute because its tests can hold a second, different flaw that needs only another red-fix; the arbiter gets the test run because it was ruling on failures it could not see ([[workflow_decisions#W66: The red gate rejects tests that pass or fail on their setup|W66]]).
-- Red and check disputes are arbitrated because the first agent to dispute a check gate usually named the exact plan fix, and the ladder still climbed to Opus before halting ([[specs/agentctl_amend_spec/notes/d19_gate_disputes|amend spec D19]]).
+- Red and check disputes are arbitrated because the first agent to dispute a check gate usually named the exact plan fix, and the ladder still climbed to Opus before halting (amend spec D19).

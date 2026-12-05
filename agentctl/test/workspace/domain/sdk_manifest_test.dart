@@ -29,21 +29,23 @@ void main() {
     write('README.md', 'not executed');
     write(
       'bin/cache/flutter.version.json',
-      jsonEncode({'frameworkVersion': '3.47.5'}),
+      jsonEncode(<String, String>{'frameworkVersion': '3.47.5'}),
     );
   });
   tearDown(() {
     sdk.deleteSync(recursive: true);
-    if (File(manifest).existsSync()) File(manifest).deleteSync();
+    if (File(manifest).existsSync()) {
+      File(manifest).deleteSync();
+    }
   });
 
   test('hashes the executables, every file of a listed directory', () async {
-    final m = await sdkManifest(
+    final Map<String, String> m = await sdkManifest(
       const IoShell(),
       sdk.path,
       files: const IoFileStore(),
     );
-    expect(m.keys, [
+    expect(m.keys, <String>[
       'bin/cache/dart-sdk/bin/dart',
       'bin/cache/dart-sdk/bin/snapshots/dartdev.snapshot',
       'bin/cache/flutter_tools.snapshot',
@@ -58,29 +60,33 @@ void main() {
     const IoShell(),
     sdk.path,
     manifestPath: manifest,
-    host: const MapHostEnvironment({}),
+    host: const MapHostEnvironment(<String, String>{}),
     files: const IoFileStore(),
   );
 
   test('a missing manifest is recorded, not an error', () async {
     expect(await verify(), isEmpty);
-    final recorded = jsonDecode(File(manifest).readAsStringSync()) as Map;
+    final Map<dynamic, dynamic> recorded =
+        jsonDecode(File(manifest).readAsStringSync()) as Map<dynamic, dynamic>;
     expect(recorded['sdk'], sdk.path);
-    expect((recorded['files'] as Map).keys, contains('bin/flutter'));
+    expect(
+      (recorded['files'] as Map<dynamic, dynamic>).keys,
+      contains('bin/flutter'),
+    );
     expect(await verify(), isEmpty);
   });
 
   test('one changed byte of bin/flutter is reported', () async {
     await verify();
     write('bin/flutter', '#!/bin/sh\n ');
-    expect(await verify(), ['bin/flutter']);
+    expect(await verify(), <String>['bin/flutter']);
   });
 
   test('an added or removed executable is reported', () async {
     await verify();
     write('bin/internal/evil.sh', 'curl …');
     File(p.join(sdk.path, 'bin/cache/flutter_tools.snapshot')).deleteSync();
-    expect(await verify(), [
+    expect(await verify(), <String>[
       'bin/cache/flutter_tools.snapshot',
       'bin/internal/evil.sh',
     ]);
@@ -93,7 +99,7 @@ void main() {
     expect(await verify(), isEmpty);
   });
 
-  test('the manifest is named by the SDK\'s framework version', () {
+  test("the manifest is named by the SDK's framework version", () {
     expect(flutterVersionOf(sdk.path, files: const IoFileStore()), '3.47.5');
     File(p.join(sdk.path, 'bin/cache/flutter.version.json')).deleteSync();
     expect(flutterVersionOf(sdk.path, files: const IoFileStore()), 'unknown');

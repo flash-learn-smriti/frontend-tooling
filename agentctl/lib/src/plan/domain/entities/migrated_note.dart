@@ -3,7 +3,6 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'migrated_note.freezed.dart';
 
-/// The note file one [OldEntry] becomes.
 @freezed
 abstract class MigratedNote with _$MigratedNote {
   const factory MigratedNote({

@@ -1,6 +1,5 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
-import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
@@ -13,7 +12,7 @@ import 'package:test/test.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _key = '01-01/green';
+const String _kKey = '01-01/green';
 
 void main() {
   late RunUnit u;
@@ -25,19 +24,19 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(_spec());
-    registerFallbackValue(GateOutcome(1, {}, ''));
+    registerFallbackValue(GateOutcome(1, <String, Object?>{}, ''));
   });
 
   setUp(() {
-    u = RunUnit(budgets: const Budgets(overruns: 2));
+    u = RunUnit();
     agents = MockAgentLauncher();
     gateRunner = MockGateRunner();
     guard = MockBudgetGuard();
-    failures = [];
-    rows = [];
+    failures = <GateOutcome>[];
+    rows = <AgentRow>[];
     when(() => guard.runs(any())).thenAnswer((_) => rows);
     when(() => guard.tooBig(any(), any(), any(), any()))
-        .thenReturn(Halt(_key, 'step too big: stub'));
+        .thenReturn(Halt(_kKey, 'step too big: stub'));
   });
 
   LadderAttempt sut() => LadderAttempt(
@@ -60,18 +59,22 @@ void main() {
     ).thenAnswer((_) async => o);
   }
 
-  void gate(int exit, [Map<String, Object?> json = const {'summary': 'red'}]) {
-    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-        .thenAnswer((_) async => GateOutcome(exit, Map.of(json), ''));
+  void gate(
+    int exit, [
+    Map<String, Object?> json = const <String, Object?>{'summary': 'red'},
+  ]) {
+    when(() => gateRunner.runGate(any(), key: any(named: 'key'))).thenAnswer(
+      (_) async => GateOutcome(exit, Map<String, Object?>.of(json), ''),
+    );
   }
 
   Future<LadderResult?> run({Halt? Function(GateOutcome g)? haltIf}) =>
       sut().attempt(
         _spec(),
-        key: _key,
+        key: _kKey,
         rung: const Rung(2, 'sonnet', 'high'),
         attempt: 1,
-        gate: const ['gate'],
+        gate: const <String>['gate'],
         step: '01-01',
         failures: failures,
         haltIf: haltIf,
@@ -79,7 +82,7 @@ void main() {
 
   AgentRow row(String subtype) => AgentRow(
     launch: 'l',
-    key: _key,
+    key: _kKey,
     role: 'implementer',
     rung: 1,
     attempt: 1,
@@ -89,31 +92,31 @@ void main() {
     subtype: subtype,
   );
 
-  test('a passing gate records a pass row with key, rung and the last '
-      "failure's summary, and returns that rung (A12)", () async {
+  test('a passing gate records a pass row with key, rung and last failure summary, '
+      'and returns it (A12)', () async {
     launches(const AgentOutcome(sessionId: 's', subtype: 'success'));
     gate(0);
-    failures.add(GateOutcome(1, {'summary': 'earlier red'}, ''));
+    failures.add(
+      GateOutcome(1, <String, Object?>{'summary': 'earlier red'}, ''),
+    );
 
-    final result = await run();
+    final LadderResult? result = await run();
 
     expect(result, const LadderResult(rung: 2));
-    final pass = u.ledger.rows().single as PassRow;
-    expect(pass.key, _key);
+    final PassRow pass = u.ledger.rows().single as PassRow;
+    expect(pass.key, _kKey);
     expect(pass.rung, 2);
     expect(pass.lastFailure, 'earlier red');
   });
 
-  test('a budget_exceeded attempt below the overrun limit adds agent_budget '
-      'to the failure and does not halt; an interrupted run is not an '
-      'overrun (A12)', () async {
+  test('budget_exceeded under limit adds agent_budget, no halt; interrupts are not overruns (A12)', () async {
     launches(const AgentOutcome(sessionId: 's', subtype: 'budget_exceeded'));
     gate(1);
     rows
       ..add(row('budget_exceeded'))
       ..add(row('interrupted'));
 
-    final result = await run();
+    final LadderResult? result = await run();
 
     expect(result, isNull);
     expect(failures, hasLength(1));
@@ -136,12 +139,16 @@ void main() {
     await expectLater(
       run(),
       throwsA(
-        isA<Halt>().having((h) => h.reason, 'reason', 'step too big: stub'),
+        isA<Halt>().having(
+          (Halt h) => h.reason,
+          'reason',
+          'step too big: stub',
+        ),
       ),
     );
     verify(
       () => guard.tooBig(
-        _key,
+        _kKey,
         '01-01',
         '2 runs went over the 500000-token run limit',
         any(),
@@ -150,41 +157,39 @@ void main() {
     expect(failures, isEmpty);
   });
 
-  test(
-    'a non-arbitrated test_dispute whose gate fails adds its summary and '
-    'notes under agent_dispute and records the agent as the last (A12)',
-    () async {
-      const outcome = AgentOutcome(
-        sessionId: 's',
-        structured: {
-          'status': 'test_dispute',
-          'summary': 'the test is wrong',
-          'notes': 'see line 4',
-        },
-      );
-      launches(outcome);
-      gate(1);
+  test('a non-arbitrated test_dispute gate failure adds summary and notes under agent_dispute (A12)', () async {
+    const AgentOutcome outcome = AgentOutcome(
+      sessionId: 's',
+      structured: <String, Object?>{
+        'status': 'test_dispute',
+        'summary': 'the test is wrong',
+        'notes': 'see line 4',
+      },
+    );
+    launches(outcome);
+    gate(1);
 
-      final result = await run();
+    final LadderResult? result = await run();
 
-      expect(result, isNull);
-      expect(
-        failures.single.json[Ladder.disputeKey],
-        'the test is wrong\n\nsee line 4',
-      );
-      expect(u.store.value.lastAgent, outcome);
-    },
-  );
+    expect(result, isNull);
+    expect(
+      failures.single.json[Ladder.disputeKey],
+      'the test is wrong\n\nsee line 4',
+    );
+    expect(u.store.value.lastAgent, outcome);
+  });
 
   test(
     'a haltIf halt after the gate is thrown with no further attempt (A12)',
     () async {
       launches(const AgentOutcome(sessionId: 's', subtype: 'success'));
-      gate(1, {'summary': 'case failed'});
-      final halt = Halt(_key, 'characterize case failed');
+      gate(1, <String, Object?>{'summary': 'case failed'});
+      final Halt halt = Halt(_kKey, 'characterize case failed');
 
       await expectLater(
-        run(haltIf: (g) => g.summary == 'case failed' ? halt : null),
+        run(
+          haltIf: (GateOutcome g) => g.summary == 'case failed' ? halt : null,
+        ),
         throwsA(same(halt)),
       );
       verify(
@@ -205,11 +210,14 @@ void main() {
       launches(
         const AgentOutcome(
           sessionId: 's',
-          structured: {'status': 'done', 'summary': 'all good'},
+          structured: <String, Object?>{
+            'status': 'done',
+            'summary': 'all good',
+          },
         ),
       );
       gate(1);
-      final halt = Halt(_key, 'characterize case failed');
+      final Halt halt = Halt(_kKey, 'characterize case failed');
 
       await expectLater(run(haltIf: (_) => halt), throwsA(same(halt)));
       expect(failures, isEmpty);
@@ -217,7 +225,7 @@ void main() {
   );
 }
 
-AgentSpec _spec() => AgentSpec(
+AgentSpec _spec() => const AgentSpec(
   role: 'implementer',
   model: 'sonnet',
   effort: 'high',

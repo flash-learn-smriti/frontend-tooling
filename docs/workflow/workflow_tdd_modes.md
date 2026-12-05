@@ -46,4 +46,4 @@ No red. Runs [[workflow_phases#green|green]] and the rest. The `implementer` may
 
 ## Why
 
-- Moving code should not need a red phase, and renaming or dropping a case is how a move hides a lost test, so the name and assertion check replaces the freeze. See [[specs/edit_agentctl/notes/refactor_mode|the refactor mode design note]] (history).
+- Moving code should not need a red phase, and renaming or dropping a case is how a move hides a lost test, so the name and assertion check replaces the freeze. See the refactor mode design note (history).

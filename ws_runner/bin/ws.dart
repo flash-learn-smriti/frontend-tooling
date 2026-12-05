@@ -4,46 +4,64 @@ import 'package:args/args.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 Future<void> main(List<String> arguments) async {
-  final parser = ArgParser();
-  parser.addCommand(
-    'test',
-    ArgParser()
-      ..addOption('jobs', abbr: 'j')
-      ..addOption('shard-index')
-      ..addOption('total-shards')
-      ..addFlag('coverage', negatable: false)
-      ..addFlag('verbose', negatable: false)
-      ..addOption('record-timings'),
-  );
-  parser.addCommand(
-    'codegen',
-    ArgParser()
-      ..addOption('env', mandatory: true)
-      ..addOption('jobs', abbr: 'j')
-      ..addFlag('force', negatable: false),
-  );
-  parser.addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'));
-  parser.addCommand('lint');
+  final ArgParser parser = ArgParser()
+    ..addCommand(
+      'test',
+      ArgParser()
+        ..addOption('jobs', abbr: 'j')
+        ..addOption('shard-index')
+        ..addOption('total-shards')
+        ..addFlag('coverage', negatable: false)
+        ..addFlag('verbose', negatable: false)
+        ..addOption('record-timings'),
+    )
+    ..addCommand(
+      'codegen',
+      ArgParser()
+        ..addOption('env', mandatory: true)
+        ..addOption('jobs', abbr: 'j')
+        ..addFlag('force', negatable: false),
+    )
+    ..addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'))
+    ..addCommand(
+      'lint',
+      ArgParser()
+        ..addMultiOption('file')
+        ..addOption('base')
+        ..addOption('step')
+        ..addFlag('changes-only', negatable: false),
+    );
   try {
-    final command = parser.parse(arguments).command;
+    final ArgResults? command = parser.parse(arguments).command;
     if (command == null) {
       throw const FormatException(
-        'usage: ws <test|codegen|l10n|lint> [options]',
+        'usage: ws <test|codegen|l10n|lint [--file <path|dir>]…> [options]',
       );
     }
     int? intOf(String name) {
-      final v = command[name] as String?;
-      if (v == null) return null;
+      final String? v = command[name] as String?;
+      if (v == null) {
+        return null;
+      }
       return int.tryParse(v) ??
           (throw FormatException('--$name needs a number'));
     }
 
     if (command.name == 'lint') {
+      final List<String> files = command['file'] as List<String>;
+      if (files.isNotEmpty) {
+        exit(
+          runLintFiles(Directory.current.path, files, out: stdout, err: stderr),
+        );
+      }
       exit(
         await runLint(
           Directory.current.path,
           runner: const IoProcessRunner(),
           out: stdout,
+          base: command['base'] as String?,
+          step: command['step'] as String?,
+          changesOnly: command['changes-only'] as bool,
         ),
       );
     }
@@ -78,7 +96,8 @@ Future<void> main(List<String> arguments) async {
       );
     }
 
-    final index = intOf('shard-index'), total = intOf('total-shards');
+    final int? index = intOf('shard-index');
+    final int? total = intOf('total-shards');
     if ((index == null) != (total == null) ||
         (total != null && (total < 1 || index! < 0 || index >= total))) {
       throw const FormatException(

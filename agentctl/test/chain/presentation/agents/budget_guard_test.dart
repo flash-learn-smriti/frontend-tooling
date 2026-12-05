@@ -8,9 +8,9 @@ import 'package:test/test.dart';
 
 import '../../../support/run_unit.dart';
 
-const _history = '/state/history.jsonl';
+const String _kHistory = '/state/history.jsonl';
 
-const _stream =
+const String _kStream =
     '{"type":"assistant","message":{"id":"m1","usage":{"input_tokens":100,'
     '"output_tokens":40,"cache_read_input_tokens":60},"content":[]}}\n'
     '{"type":"assistant","message":{"id":"m2","usage":{"input_tokens":10,'
@@ -19,7 +19,7 @@ const _stream =
 String _chain(int n, int tokens) =>
     '{"topic": "t", "chain": $n, "tokens": $tokens, "cost_usd": 0}\n';
 
-Map<String, Object?> _launch(String session, {String? id}) => {
+Map<String, Object?> _launch(String session, {String? id}) => <String, Object?>{
   'kind': 'launch',
   'key': '01-01/red',
   'role': 'test-writer',
@@ -31,13 +31,14 @@ Map<String, Object?> _launch(String session, {String? id}) => {
   'launch': id ?? 'l-$session',
 };
 
-Map<String, Object?> _agent(String session, String launch, Usage usage) => {
-  'kind': 'agent',
-  'key': '01-01/red',
-  'session': session,
-  'launch': launch,
-  'usage': usage.toJson(),
-};
+Map<String, Object?> _agent(String session, String launch, Usage usage) =>
+    <String, Object?>{
+      'kind': 'agent',
+      'key': '01-01/red',
+      'session': session,
+      'launch': launch,
+      'usage': usage.toJson(),
+    };
 
 void main() {
   late RunUnit u;
@@ -57,33 +58,31 @@ void main() {
   void transcript(String session, String text) =>
       u.files.write(u.paths.log(session), text);
 
-  test('tokenBudget is null with one chain on record and 10 times the median, '
-      '30000, with chains of 1000, 3000 and 9000 tokens (A12)', () {
-    u.files.write(_history, _chain(1, 1000));
-    expect(BudgetGuard.tokenBudget(_history, files: u.files), isNull);
+  test('tokenBudget is null with one chain on record, else 10 times the median (A12)', () {
+    u.files.write(_kHistory, _chain(1, 1000));
+    expect(BudgetGuard.tokenBudget(_kHistory, files: u.files), isNull);
 
     u.files.write(
-      _history,
+      _kHistory,
       _chain(1, 1000) + _chain(2, 3000) + _chain(3, 9000),
     );
-    expect(BudgetGuard.tokenBudget(_history, files: u.files), 30000);
+    expect(BudgetGuard.tokenBudget(_kHistory, files: u.files), 30000);
   });
 
-  test("checkBudget throws 'token budget exceeded' once the ledger's usage "
-      'passes the history budget, and does nothing without history (A12)', () {
+  test("checkBudget throws 'token budget exceeded' past the history budget, else passes (A12)", () {
     u.ledger.record(
       LedgerRow.fromJson(_agent('s1', 'l1', const Usage(input: 150))),
     );
     expect(() => guard.checkBudget('01-01/red'), returnsNormally);
 
-    u.files.write(_history, _chain(1, 10) + _chain(2, 10));
+    u.files.write(_kHistory, _chain(1, 10) + _chain(2, 10));
     expect(
       () => guard.checkBudget('01-01/red'),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01/red')
+            .having((Halt h) => h.where, 'where', '01-01/red')
             .having(
-              (h) => h.reason,
+              (Halt h) => h.reason,
               'reason',
               startsWith('token budget exceeded: 150 > 100'),
             ),
@@ -91,14 +90,12 @@ void main() {
     );
   });
 
-  test('reconcileLedger gives a launch with a transcript and no agent row one '
-      'interrupted agent row that spent counts, and a second reconcile adds '
-      'none (A12)', () {
+  test('reconcileLedger records a transcript-only launch as one interrupted row, idempotently (A12)', () {
     u.ledger.record(LedgerRow.fromJson(_launch('s1')));
-    transcript('s1', _stream);
+    transcript('s1', _kStream);
 
     guard.reconcileLedger();
-    final runs = u.ledger.agentRows.toList();
+    final List<AgentRow> runs = u.ledger.agentRows.toList();
     expect(runs, hasLength(1));
     expect(runs.single.subtype, 'interrupted');
     expect(runs.single.key, '01-01/red');
@@ -112,9 +109,8 @@ void main() {
     expect(u.ledger.agentRows, hasLength(1));
   });
 
-  test('reconcileLedger charges an interrupted run its transcript at Sonnet '
-      "5.5's list prices, less what the session's earlier rows paid (W78)", () {
-    const stream =
+  test('reconcileLedger prices an interrupted run at Sonnet 5.5 list, less earlier rows (W78)', () {
+    const String stream =
         '{"type":"assistant","message":{"id":"m1","model":"claude-sonnet-5-5",'
         '"usage":{"input_tokens":100,"output_tokens":40,'
         '"cache_read_input_tokens":60},"content":[]}}\n'
@@ -123,7 +119,7 @@ void main() {
     u.ledger
       ..record(LedgerRow.fromJson(_launch('s1', id: 'first')))
       ..record(
-        LedgerRow.fromJson({
+        LedgerRow.fromJson(<String, Object?>{
           ..._agent('s1', 'first', const Usage(input: 100)),
           'cost_usd': 0.0002,
         }),
@@ -133,7 +129,6 @@ void main() {
 
     guard.reconcileLedger();
 
-    // m1: 100 x \$2 + 60 x \$0.10 + 40 x \$10; m2: 10 x \$2 + 20 x \$10.
     expect(u.ledger.agentRows.last.costUsd, closeTo(0.000826 - 0.0002, 1e-12));
   });
 
@@ -143,7 +138,7 @@ void main() {
       ..record(LedgerRow.fromJson(_launch('s1')))
       ..record(LedgerRow.fromJson(_agent('s1', 'l-s1', const Usage(input: 5))))
       ..record(LedgerRow.fromJson(_launch('s2')));
-    transcript('s1', _stream);
+    transcript('s1', _kStream);
 
     guard.reconcileLedger();
 
@@ -165,20 +160,21 @@ void main() {
         ),
       )
       ..record(LedgerRow.fromJson(_launch('s1', id: 'second')));
-    transcript('s1', _stream);
+    transcript('s1', _kStream);
 
     guard.reconcileLedger();
 
-    final interrupted = u.ledger.agentRows.last;
+    final AgentRow interrupted = u.ledger.agentRows.last;
     expect(interrupted.subtype, 'interrupted');
     expect(interrupted.usage.total, 30);
   });
 
-  test("tooBig is a deferrable Halt 'step too big: <why>' at the step, not "
-      "exhausted, whose details carry the gate's feedback (A12)", () {
-    final gate = GateOutcome(1, {'ok': false}, '{}');
+  test("tooBig is a deferrable, non-exhausted 'step too big' Halt with gate feedback (A12)", () {
+    final GateOutcome gate = GateOutcome(1, <String, Object?>{
+      'ok': false,
+    }, '{}');
 
-    final halt = guard.tooBig(
+    final Halt halt = guard.tooBig(
       '01-01/green',
       '01-01',
       'over budget twice',
@@ -196,7 +192,7 @@ void main() {
 
   {
     void run(String key, int tokens) => u.ledger.record(
-      LedgerRow.fromJson({
+      LedgerRow.fromJson(<String, Object?>{
         'kind': 'agent',
         'key': key,
         'session': 's',
@@ -208,7 +204,7 @@ void main() {
 
     void later() => u.clock.advance(const Duration(minutes: 1));
 
-    test('spent counts only the key\'s runs after its step\'s newest human '
+    test("spent counts only the key's runs after its step's newest human "
         'commit (A23)', () {
       run('01-01/green', 100);
       later();
@@ -231,8 +227,8 @@ void main() {
       later();
       run('01-01/green', 5);
 
-      final rows = guard.runs('01-01/green').toList();
-      expect(rows.map((r) => r.subtype), ['success']);
+      final List<AgentRow> rows = guard.runs('01-01/green').toList();
+      expect(rows.map((AgentRow r) => r.subtype), <String>['success']);
       expect(rows.single.usage.total, 5);
     });
 

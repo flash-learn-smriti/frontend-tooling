@@ -6,11 +6,11 @@ import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
-/// `chain-gate <topic> <NN> --base=sha [--no-cache]`.
 @Injectable(as: AgentctlCommand)
 class ChainGateCommand extends GateCommand {
   ChainGateCommand() {
@@ -27,24 +27,26 @@ class ChainGateCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() async {
-    final ws = workspace;
-    final cacheDir = GetIt.instance<HostEnvironment>()['AGENT_CACHE_DIR'];
-    final base =
+    final Workspace ws = workspace;
+    final String? cacheDir =
+        GetIt.instance<HostEnvironment>()['AGENT_CACHE_DIR'];
+    final String base =
         argResults!.option('base') ??
         (throw GateError('$name: missing --base=<value>\n$usage'));
-    final hasCache = cacheDir != null && cacheDir.isNotEmpty;
+    final bool hasCache = cacheDir != null && cacheDir.isNotEmpty;
     return workspaceGate(
       ws,
       GetIt.instance<GitRepositoryInterface>(),
       'chain-gate',
       base,
       atBase: hasCache
-          ? (files) => GetIt.instance<BaseTests>().runAtBase(
-              ws,
-              base,
-              p.join(cacheDir, 'base-${arg(1, 'chain')}'),
-              files,
-            )
+          ? (Map<String, List<String>> files) =>
+                GetIt.instance<BaseTests>().runAtBase(
+                  ws,
+                  base,
+                  p.join(cacheDir, 'base-${arg(1, 'chain')}'),
+                  files,
+                )
           : null,
       cache: hasCache
           ? GateCache(cacheDir, arg(1, 'chain'), files: ws.files)

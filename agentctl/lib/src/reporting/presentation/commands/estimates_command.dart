@@ -1,3 +1,4 @@
+import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
@@ -6,7 +7,6 @@ import 'package:agentctl/src/workspace/domain/repositories/config_repository_int
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `estimates`.
 @Injectable(as: AgentctlCommand)
 class EstimatesCommand extends GateCommand {
   @override
@@ -18,7 +18,9 @@ class EstimatesCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() async {
-    final board = GetIt.instance<ConfigRepositoryInterface>().board().orThrow();
+    final AgentctlConfig? board = GetIt.instance<ConfigRepositoryInterface>()
+        .board()
+        .orThrow();
     return estimates(workspace, configured: board?.stepsPerDay ?? 10);
   }
 }

@@ -13,7 +13,7 @@ void main() {
   late PreflightUnit p;
 
   void seedSteps(String Function(String id) text) {
-    for (var s = 1; s <= 2; s++) {
+    for (int s = 1; s <= 2; s++) {
       p.u.files.write(
         '/w/docs/specs/topic/chains/01-first/01-0$s-first.md',
         text('01-0$s'),
@@ -22,30 +22,33 @@ void main() {
   }
 
   Matcher gateError(Object message) =>
-      isA<GateError>().having((e) => e.message, 'message', message);
+      isA<GateError>().having((GateError e) => e.message, 'message', message);
 
-  test("a plan with a plan-check issue throws 'plan-check failed:' listing the issue indented, before any git call (A17)", () async {
-    p = PreflightUnit()..happy();
-    seedSteps((id) => stepFile(id: id, tdd: 'bogus'));
+  test(
+    "a plan-check issue throws 'plan-check failed:' before any git call (A17)",
+    () async {
+      p = PreflightUnit()..happy();
+      seedSteps((String id) => stepFile(id: id, tdd: 'bogus'));
 
-    await expectLater(
-      p.preflight.preflight(),
-      throwsA(
-        gateError(
-          allOf(
-            startsWith('plan-check failed:\n  '),
-            contains('tdd must be one of'),
+      await expectLater(
+        p.preflight.preflight(),
+        throwsA(
+          gateError(
+            allOf(
+              startsWith('plan-check failed:\n  '),
+              contains('tdd must be one of'),
+            ),
           ),
         ),
-      ),
-    );
-    verifyNever(() => p.git.branch());
-    expect(p.github.calls, isEmpty);
-  });
+      );
+      verifyNever(() => p.git.branch());
+      expect(p.github.calls, isEmpty);
+    },
+  );
 
-  test("a chain whose steps are all runner: human throws 'chain 01 is run by hand — follow its step files' before any git or GitHub call (A17)", () async {
+  test("an all-human chain throws 'chain 01 is run by hand' before any git or GitHub call (A17)", () async {
     p = PreflightUnit()..happy();
-    seedSteps((id) => stepFile(id: id, extra: 'runner: human\n'));
+    seedSteps((String id) => stepFile(id: id, extra: 'runner: human\n'));
 
     await expectLater(
       p.preflight.preflight(),
@@ -55,7 +58,7 @@ void main() {
     expect(p.github.calls, isEmpty);
   });
 
-  test("on a branch other than the feature branch, the chain branch or a clean lower chain branch, preflight throws 'run the chain from the feature worktree' (A17)", () async {
+  test("on a foreign branch, preflight throws 'run the chain from the feature worktree' (A17)", () async {
     p = PreflightUnit()..happy();
     when(() => p.git.branch()).thenAnswer((_) async => right('elsewhere'));
 
@@ -73,7 +76,7 @@ void main() {
     expect(p.github.calls, isEmpty);
   });
 
-  test("on feat-topic--01 with a clean tree, chain 02's preflight goes on and switches to feat-topic--02 (A17)", () async {
+  test("on feat-topic--01 with a clean tree, chain 02's preflight switches to feat-topic--02 (A17)", () async {
     p = PreflightUnit(chainNumber: 2, chains: 2)..happy();
     when(() => p.git.branch()).thenAnswer((_) async => right('feat-topic--01'));
     p.github.prs['feat-topic--01'] = const PullRequest(
@@ -86,7 +89,7 @@ void main() {
 
     expect(await p.preflight.preflight(), isTrue);
     verify(
-      () => p.git.out([
+      () => p.git.out(<String>[
         'switch',
         '-c',
         'feat-topic--02',
@@ -95,10 +98,13 @@ void main() {
     ).called(1);
   });
 
-  test("uncommitted changes with no current.json of this chain throw 'uncommitted changes and no interrupted phase to resume' listing them (A17)", () async {
+  test("uncommitted changes without this chain's current.json throw 'no interrupted phase to resume' (A17)", () async {
     p = PreflightUnit()..happy();
     when(() => p.repo.pending()).thenAnswer(
-      (_) async => [const Change('M', 'a.dart'), const Change('A', 'b.dart')],
+      (_) async => <Change>[
+        const Change('M', 'a.dart'),
+        const Change('A', 'b.dart'),
+      ],
     );
 
     await expectLater(
@@ -115,10 +121,10 @@ void main() {
     );
   });
 
-  test("uncommitted changes with this chain's current.json go on and log the next unit as resuming its role and session (A17)", () async {
+  test("uncommitted changes with this chain's current.json go on and log the resuming next unit (A17)", () async {
     p = PreflightUnit()..happy();
     when(() => p.repo.pending())
-        .thenAnswer((_) async => [const Change('M', 'a.dart')]);
+        .thenAnswer((_) async => <Change>[const Change('M', 'a.dart')]);
     const InProgress(
       chain: '01',
       key: '01-01/red',

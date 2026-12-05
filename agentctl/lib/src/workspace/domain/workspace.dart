@@ -1,32 +1,26 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
-import 'shell.dart';
-import 'virtual_display.dart';
-
-/// The frontend repository: its root, git, and package directories.
 class Workspace {
   Workspace(
     this.root,
     this.shell, {
-    this.gitDir,
     required this.files,
+    this.gitDir,
     this.devices = DeviceRuns.none,
   });
 
-  /// How device tests get their display and time budget.
   final DeviceRuns devices;
 
   final String root;
   final Shell shell;
 
-  /// The filesystem every [exists], [read] and [write] goes through.
   final FileStore files;
 
-  /// The git dir every [git] call is pinned to, resolved once by the
-  /// orchestrator; null leaves git to find it through `.git`.
   final String? gitDir;
 
   String abs(String rel) => p.normalize(p.join(root, rel));
@@ -38,56 +32,65 @@ class Workspace {
   void write(String rel, String content) =>
       files.write(abs(rel), content).orThrow();
 
-  /// `feature_deck` → `packages/feature_deck`; `smriti` or `apps/smriti` →
-  /// `apps/smriti`. Null when no such package exists.
   String? packageDir(String name) {
-    for (final candidate in [name, 'packages/$name', 'apps/$name']) {
-      if (exists(p.posix.join(candidate, 'pubspec.yaml'))) return candidate;
+    for (final String candidate in <String>[
+      name,
+      'packages/$name',
+      'apps/$name',
+    ]) {
+      if (exists(p.posix.join(candidate, 'pubspec.yaml'))) {
+        return candidate;
+      }
     }
     return null;
   }
 
-  /// The workspace members the root `pubspec.yaml` lists under `workspace:`,
-  /// as directories, in the order it lists them.
   List<String> members() {
-    if (!exists('pubspec.yaml')) return const [];
+    if (!exists('pubspec.yaml')) {
+      return const <String>[];
+    }
     final YamlNode yaml;
     try {
       yaml = loadYamlNode(read('pubspec.yaml'));
     } on YamlException {
-      return const [];
+      return const <String>[];
     }
-    final list = yaml is YamlMap ? yaml['workspace'] : null;
-    return list is YamlList ? [for (final m in list) '$m'] : const [];
+    final Object? list = yaml is YamlMap ? yaml['workspace'] : null;
+    return list is YamlList
+        ? <String>[for (final Object? m in list) '$m']
+        : const <String>[];
   }
 
-  /// The package directory owning [path], e.g. `packages/core/lib/x.dart` →
-  /// `packages/core`.
   static String? owningPackage(String path) {
-    final parts = p.posix.split(path);
-    if (parts.length < 3) return null;
+    final List<String> parts = p.posix.split(path);
+    if (parts.length < 3) {
+      return null;
+    }
     if (parts[0] == 'packages' || parts[0] == 'apps') {
       return p.posix.join(parts[0], parts[1]);
     }
-    if (parts[0] == 'tool' && parts[1] == 'agentctl') return 'tool/agentctl';
+    if (parts[0] == 'tool' && parts[1] == 'agentctl') {
+      return 'tool/agentctl';
+    }
     return null;
   }
 
   Future<ProcResult> run(String exe, List<String> args, {String? cwd}) =>
       shell.run(exe, args, cwd: cwd == null ? root : abs(cwd));
 
-  /// Runs git with hooks and fsmonitor off, so no repository config or
-  /// hook can make the caller run a program, and pinned to [gitDir] when set.
-  Future<ProcResult> git(List<String> args, {String? cwd}) => run('git', [
-    if (gitDir != null) ...['--git-dir=$gitDir', '--work-tree=$root'],
-    '-c',
-    'core.fsmonitor=false',
-    '-c',
-    'core.hooksPath=/dev/null',
-    ...args,
-  ], cwd: cwd);
+  Future<ProcResult> git(List<String> args, {String? cwd}) => run(
+    'git',
+    <String>[
+      if (gitDir != null) ...<String>['--git-dir=$gitDir', '--work-tree=$root'],
+      '-c',
+      'core.fsmonitor=false',
+      '-c',
+      'core.hooksPath=/dev/null',
+      ...args,
+    ],
+    cwd: cwd,
+  );
 
-  /// [run] with [env] added to (or overriding) the inherited environment.
   Future<ProcResult> runWithEnv(
     String exe,
     List<String> args, {
@@ -104,7 +107,6 @@ class Workspace {
     settle: settle,
   );
 
-  /// Runs [command] through bash from [cwd] (default: the root).
   Future<ProcResult> bash(String command, {String? cwd}) =>
-      run('bash', ['-c', command], cwd: cwd);
+      run('bash', <String>['-c', command], cwd: cwd);
 }

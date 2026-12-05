@@ -9,11 +9,11 @@ import '../../../support/preflight_unit.dart';
 void main() {
   late PreflightUnit p;
 
-  const cache = '.dart_tool/hooks_runner/shared/download-x/lib.so';
-  const integrationStep = 'packages/demo/integration_test/a_test.dart';
+  const String cache = '.dart_tool/hooks_runner/shared/download-x/lib.so';
+  const String integrationStep = 'packages/demo/integration_test/a_test.dart';
 
   Matcher gateError(Object message) =>
-      isA<GateError>().having((e) => e.message, 'message', message);
+      isA<GateError>().having((GateError e) => e.message, 'message', message);
 
   void seedChain({required bool device}) {
     p.u.files.write('/w/packages/demo/linux/CMakeLists.txt', '');
@@ -21,8 +21,7 @@ void main() {
       '/w/docs/specs/topic/chains/01-first/01-01-first.md',
       device
           ? stepFile2(
-              id: '01-01',
-              fields: {
+              fields: <String, String>{
                 'tests':
                     '\n  - file: $integrationStep'
                     '\n    cases: ["a case"]',
@@ -46,7 +45,9 @@ void main() {
   }
 
   void toolchain({required bool xvfb, required bool artifacts}) {
-    if (xvfb) p.u.files.write('/usr/bin/Xvfb', '');
+    if (xvfb) {
+      p.u.files.write('/usr/bin/Xvfb', '');
+    }
     if (artifacts) {
       p.u.files.createDir('/sdk/bin/cache/artifacts/engine/linux-x64/');
     }

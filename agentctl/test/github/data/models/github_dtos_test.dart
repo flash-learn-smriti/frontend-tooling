@@ -3,14 +3,16 @@ import 'dart:convert';
 import 'package:agentctl/src/github/data/models/issue_dto.dart';
 import 'package:agentctl/src/github/data/models/milestone_dto.dart';
 import 'package:agentctl/src/github/data/models/pull_request_dto.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:test/test.dart';
 
 Map<String, Object?> _json(String source) =>
     jsonDecode(source) as Map<String, Object?>;
 
+// lint-allow: smriti/test-mirror — GitHub DTO to entity mapping across three models
 void main() {
   test("a gh pr list row maps to today's PullRequest fields (A3)", () {
-    final pr = PullRequestDto.fromJson(
+    final PullRequest pr = PullRequestDto.fromJson(
       _json('''
 {"number": 7, "url": "https://github.com/o/r/pull/7", "state": "OPEN",
  "isDraft": true, "baseRefName": "main", "headRefName": "feat-x",
@@ -29,16 +31,16 @@ void main() {
   });
 
   test('closingIssuesReferences map to the linked issue numbers (A3)', () {
-    final pr = PullRequestDto.fromJson(
+    final PullRequest pr = PullRequestDto.fromJson(
       _json('''
 {"number": 7, "url": "u", "state": "OPEN",
  "closingIssuesReferences": [{"number": 3}, {"number": 12}]}'''),
     ).toEntity();
-    expect(pr.linkedIssues, [3, 12]);
+    expect(pr.linkedIssues, <int>[3, 12]);
   });
 
   test("a REST issue's lower-case state is upper-cased (A3)", () {
-    final issue = IssueDto.fromJson(
+    final Issue issue = IssueDto.fromJson(
       _json('''
 {"number": 4, "html_url": "https://github.com/o/r/issues/4",
  "state": "closed", "title": "T", "body": "B"}'''),
@@ -50,7 +52,7 @@ void main() {
 
   test('a gh issue row with a milestone maps title, body, milestone title '
       'and number', () {
-    final issue = IssueDto.fromJson(
+    final Issue issue = IssueDto.fromJson(
       _json('''
 {"number": 5, "url": "https://github.com/o/r/issues/5", "state": "OPEN",
  "title": "Fix it", "body": "Details",
@@ -66,7 +68,7 @@ void main() {
   });
 
   test('an issue without a milestone maps to null milestone fields', () {
-    final issue = IssueDto.fromJson(
+    final Issue issue = IssueDto.fromJson(
       _json('''
 {"number": 5, "url": "u", "state": "OPEN", "title": "t", "body": "b",
  "milestone": null}'''),
@@ -77,7 +79,7 @@ void main() {
 
   test('a REST milestone maps number, title, description, open and the due '
       'date at midnight UTC', () {
-    final milestone = MilestoneDto.fromJson(
+    final Milestone milestone = MilestoneDto.fromJson(
       _json('''
 {"number": 2, "title": "M1", "description": "First", "state": "open",
  "due_on": "2026-11-05T00:00:00Z"}'''),

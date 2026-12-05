@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:test/test.dart';
 
 import '../_fixture.dart';
@@ -29,15 +31,15 @@ void main() {
 
   test('a test dispute ruled test_wrong commits a red-fix before green and '
       'the chain finishes (A22)', () async {
-    var disputed = false;
-    final runner = FakeRunner((spec) {
+    bool disputed = false;
+    final FakeRunner runner = FakeRunner((AgentSpec spec) {
       if (spec.role == 'implementer' && !disputed) {
         disputed = true;
-        return result(spec, {
+        return result(spec, <String, Object?>{
           'status': 'test_dispute',
           'summary': '',
           'notes': '',
-          'dispute': {
+          'dispute': <String, String>{
             'test_file': 't',
             'case': 'c',
             'claim': 'wrong',
@@ -46,7 +48,7 @@ void main() {
         });
       }
       if (spec.role == 'arbiter') {
-        return result(spec, {
+        return result(spec, <String, Object?>{
           'verdict': 'test_wrong',
           'authority': 'D1',
           'reasoning': 'r',
@@ -58,11 +60,15 @@ void main() {
           'packages/demo/test/answer_01_01_test.dart',
           'void main() {} // fixed\n',
         );
-        return result(spec, {'status': 'done', 'summary': '', 'notes': ''});
+        return result(spec, <String, Object?>{
+          'status': 'done',
+          'summary': '',
+          'notes': '',
+        });
       }
       return defaultAgent(f, spec);
     });
-    final code = await chainRun(
+    final int code = await chainRun(
       f,
       paths,
       runner: runner,
@@ -70,11 +76,11 @@ void main() {
       gh: FakeGitHub(),
     ).run();
     expect(code, 0);
-    final commits = await chainCommits(f);
-    final phases = [
-      for (final c in commits)
+    final List<TrailerCommit> commits = await chainCommits(f);
+    final List<String?> phases = <String?>[
+      for (final TrailerCommit c in commits)
         if (c.step == '01-01') c.phase,
     ];
-    expect(phases.take(3), ['red', 'red-fix', 'green']);
+    expect(phases.take(3), <String>['red', 'red-fix', 'green']);
   });
 }

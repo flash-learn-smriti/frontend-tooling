@@ -5,7 +5,6 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `docs-check`.
 @Injectable(as: AgentctlCommand)
 class DocsCheckCommand extends GateCommand {
   @override

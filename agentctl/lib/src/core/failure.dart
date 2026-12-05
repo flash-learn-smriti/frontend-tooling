@@ -18,20 +18,26 @@ sealed class Failure with _$Failure {
   const factory Failure.infra(String what, String lastError) = RetriesExhausted;
 
   String get message => switch (this) {
-    ProcessFailure(:final command, :final exitCode, :final stderr) =>
+    ProcessFailure(
+      :final String command,
+      :final int exitCode,
+      :final String stderr,
+    ) =>
       "'$command' exited $exitCode: $stderr",
-    FileSystemFailure(:final path, :final reason) => '$path: $reason',
-    ParseFailure(:final source, :final reason) => '$source: $reason',
-    TimeoutFailure(:final command, :final after) =>
+    FileSystemFailure(:final String path, :final String reason) =>
+      '$path: $reason',
+    ParseFailure(:final String source, :final String reason) =>
+      '$source: $reason',
+    TimeoutFailure(:final String command, :final Duration after) =>
       "'$command' timed out after ${after.inSeconds}s",
-    GateFailure(:final text) => text,
-    RetriesExhausted(:final what, :final lastError) =>
+    GateFailure(:final String text) => text,
+    RetriesExhausted(:final String what, :final String lastError) =>
       '$what: still failing after retries: $lastError',
   };
 
   bool get transient => switch (this) {
     TimeoutFailure() => true,
-    GateFailure(:final isTransient) => isTransient,
+    GateFailure(:final bool isTransient) => isTransient,
     ProcessFailure() ||
     FileSystemFailure() ||
     ParseFailure() ||

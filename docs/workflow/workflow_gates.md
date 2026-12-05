@@ -43,7 +43,7 @@ An integration file runs alone on a virtual display, each top-level case in a pr
 
 ## polish
 
-`agentctl polish` runs format and `dart fix`; `polish --verify` then checks that analyze and the import boundaries are clean, that the code is formatted, that the step packages' tests pass, that test names and assertion counts are unchanged and that no new `// ignore:` appeared. The `lint-fixer` runs only when diagnostics remain.
+`agentctl polish` runs format and `dart fix`; `polish --verify` then checks that analyze, the import boundaries and the custom rules ([[code_style#Custom lint rules]]) are clean, that the code is formatted, that the step packages' tests pass, that test names and assertion counts are unchanged and that no new `// ignore:` appeared. The `lint-fixer` runs only when diagnostics remain.
 
 ## check
 

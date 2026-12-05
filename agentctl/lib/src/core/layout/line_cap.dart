@@ -1,12 +1,14 @@
-import '../dart_source.dart' show isGenerated;
+import 'package:agentctl/src/core/dart_source.dart' show isGenerated;
 
-const lineCap = 400;
+const int lineCap = 400;
 
-/// Package-relative `lib/` path → line count.
 List<String> lineCapIssues(Map<String, int> lineCounts) {
-  final issues = <String>[];
-  for (final MapEntry(key: path, value: lines) in lineCounts.entries) {
-    if (isGenerated(path)) continue;
+  final List<String> issues = <String>[];
+  for (final MapEntry<String, int>(key: String path, value: int lines)
+      in lineCounts.entries) {
+    if (isGenerated(path)) {
+      continue;
+    }
     if (lines > lineCap) {
       issues.add('$path: $lines lines (cap $lineCap)');
     }

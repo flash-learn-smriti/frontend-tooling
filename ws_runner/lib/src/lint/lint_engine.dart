@@ -1,0 +1,307 @@
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:ws_runner/src/lint/agents_deps_rule.dart';
+import 'package:ws_runner/src/lint/analysis_include_rule.dart';
+import 'package:ws_runner/src/lint/analytics_name_rule.dart';
+import 'package:ws_runner/src/lint/arb_bn_script_rule.dart';
+import 'package:ws_runner/src/lint/arb_descriptions_rule.dart';
+import 'package:ws_runner/src/lint/arb_parity_rule.dart';
+import 'package:ws_runner/src/lint/arb_unused_rule.dart';
+import 'package:ws_runner/src/lint/bloc_barrel_import_rule.dart';
+import 'package:ws_runner/src/lint/bloc_deps_rule.dart';
+import 'package:ws_runner/src/lint/bloc_handlers_rule.dart';
+import 'package:ws_runner/src/lint/bloc_layout_rule.dart';
+import 'package:ws_runner/src/lint/called_zero_rule.dart';
+import 'package:ws_runner/src/lint/caret_constraint_rule.dart';
+import 'package:ws_runner/src/lint/catch_is_rethrow_rule.dart';
+import 'package:ws_runner/src/lint/clock_rule.dart';
+import 'package:ws_runner/src/lint/comments_rule.dart';
+import 'package:ws_runner/src/lint/directive_cache.dart';
+import 'package:ws_runner/src/lint/domain_pure_rule.dart';
+import 'package:ws_runner/src/lint/emit_after_await_rule.dart';
+import 'package:ws_runner/src/lint/end_of_test_teardown_rule.dart';
+import 'package:ws_runner/src/lint/enum_suffix_rule.dart';
+import 'package:ws_runner/src/lint/enum_switch_wildcard_rule.dart';
+import 'package:ws_runner/src/lint/expression_cast_rule.dart';
+import 'package:ws_runner/src/lint/fallback_values_rule.dart';
+import 'package:ws_runner/src/lint/feature_anatomy_rule.dart';
+import 'package:ws_runner/src/lint/file_class_match_rule.dart';
+import 'package:ws_runner/src/lint/file_length_rule.dart';
+import 'package:ws_runner/src/lint/finder_denylist_rule.dart';
+import 'package:ws_runner/src/lint/freezed_models_rule.dart';
+import 'package:ws_runner/src/lint/function_length_rule.dart';
+import 'package:ws_runner/src/lint/gate_pattern_exception_rule.dart';
+import 'package:ws_runner/src/lint/golden_config_rule.dart';
+import 'package:ws_runner/src/lint/hard_coded_color_rule.dart';
+import 'package:ws_runner/src/lint/hard_coded_layout_rule.dart';
+import 'package:ws_runner/src/lint/hard_coded_type_rule.dart';
+import 'package:ws_runner/src/lint/identity_expected_rule.dart';
+import 'package:ws_runner/src/lint/ignore_allowlist_rule.dart';
+import 'package:ws_runner/src/lint/intent_action_pair_rule.dart';
+import 'package:ws_runner/src/lint/io_conditional_rule.dart';
+import 'package:ws_runner/src/lint/l10n_delegates_rule.dart';
+import 'package:ws_runner/src/lint/left_to_null_rule.dart';
+import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/literal_ui_string_rule.dart';
+import 'package:ws_runner/src/lint/no_nosuchmethod_rule.dart';
+import 'package:ws_runner/src/lint/notification_bypass_rule.dart';
+import 'package:ws_runner/src/lint/one_public_type_rule.dart';
+import 'package:ws_runner/src/lint/page_structure_rule.dart';
+import 'package:ws_runner/src/lint/page_view_suffix_rule.dart';
+import 'package:ws_runner/src/lint/pump_and_settle_rule.dart';
+import 'package:ws_runner/src/lint/pure_entry_rule.dart';
+import 'package:ws_runner/src/lint/random_bound_rule.dart';
+import 'package:ws_runner/src/lint/raw_exception_rule.dart';
+import 'package:ws_runner/src/lint/repository_either_rule.dart';
+import 'package:ws_runner/src/lint/repository_interface_suffix_rule.dart';
+import 'package:ws_runner/src/lint/stray_gitkeep_rule.dart';
+import 'package:ws_runner/src/lint/stream_handle_error_rule.dart';
+import 'package:ws_runner/src/lint/test_constants_rule.dart';
+import 'package:ws_runner/src/lint/test_mirror_rule.dart';
+import 'package:ws_runner/src/lint/test_name_rule.dart';
+import 'package:ws_runner/src/lint/test_src_imports_rule.dart';
+import 'package:ws_runner/src/lint/unordered_matchers_rule.dart';
+import 'package:ws_runner/src/lint/unused_dependency_rule.dart';
+import 'package:ws_runner/src/lint/usecase_shape_rule.dart';
+import 'package:ws_runner/src/lint/vacuous_asserts_rule.dart';
+import 'package:ws_runner/src/lint/verify_once_rule.dart';
+import 'package:ws_runner/src/lint/wall_clock_wait_rule.dart';
+import 'package:ws_runner/src/lint/widget_test_real_bloc_rule.dart';
+
+/// The rule a broken `// lint-allow:` comment breaks.
+const String lintAllowId = 'smriti/lint-allow';
+const String lintAllowGuide = 'docs/guides/code_style.md#Custom lint rules';
+
+/// Every custom rule, fresh: a [LintRule.crossFile] rule keeps state between
+/// [LintRule.prepare] and [LintRule.check].
+List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
+  AgentsDepsRule(),
+  AnalysisIncludeRule(),
+  AnalyticsNameRule(),
+  ArbBnScriptRule(),
+  ArbDescriptionsRule(),
+  ArbParityRule(),
+  ArbUnusedRule(),
+  BlocBarrelImportRule(),
+  BlocDepsRule(),
+  BlocHandlersRule(),
+  BlocLayoutRule(),
+  CalledZeroRule(),
+  CaretConstraintRule(),
+  CatchIsRethrowRule(),
+  ClockRule(),
+  CommentsRule(),
+  DomainPureRule(),
+  EmitAfterAwaitRule(),
+  EndOfTestTeardownRule(),
+  EnumSuffixRule(),
+  EnumSwitchWildcardRule(),
+  ExpressionCastRule(),
+  FallbackValuesRule(),
+  FeatureAnatomyRule(),
+  FileClassMatchRule(),
+  FileLengthRule(),
+  FinderDenylistRule(),
+  FreezedModelsRule(),
+  FunctionLengthRule(),
+  GatePatternExceptionRule(),
+  GoldenConfigRule(),
+  HardCodedColorRule(),
+  HardCodedLayoutRule(),
+  HardCodedTypeRule(),
+  IdentityExpectedRule(),
+  IgnoreAllowlistRule(),
+  IntentActionPairRule(),
+  IoConditionalRule(),
+  L10nDelegatesRule(),
+  LeftToNullRule(),
+  LiteralUiStringRule(),
+  NoNoSuchMethodRule(),
+  NotificationBypassRule(),
+  OnePublicTypeRule(),
+  PageStructureRule(),
+  PageViewSuffixRule(),
+  PumpAndSettleRule(),
+  PureEntryRule(cache: directiveCache),
+  RandomBoundRule(),
+  RawExceptionRule(),
+  RepositoryEitherRule(),
+  RepositoryInterfaceSuffixRule(),
+  StrayGitkeepRule(),
+  StreamHandleErrorRule(),
+  TestConstantsRule(),
+  TestMirrorRule(),
+  TestNameRule(),
+  TestSrcImportsRule(),
+  UnorderedMatchersRule(),
+  UnusedDependencyRule(),
+  UsecaseShapeRule(),
+  VacuousAssertsRule(),
+  VerifyOnceRule(),
+  WallClockWaitRule(),
+  WidgetTestRealBlocRule(),
+];
+
+final RegExp _allowLine = RegExp(r'^\s*//\s*lint-allow\b(.*)$');
+final RegExp _separator = RegExp(r'^(—|–|--|-)\s*');
+final RegExp _whitespace = RegExp(r'\s');
+
+/// Runs [rules] and applies `// lint-allow: smriti/<rule> — <reason>`: on the
+/// line above a violation it silences that rule for that line. An unknown id,
+/// a missing reason or an allow that silences nothing is a [lintAllowId]
+/// violation, which cannot itself be silenced.
+class LintEngine {
+  LintEngine(this.rules);
+
+  final List<LintRule> rules;
+
+  late final Set<String> _known = <String>{
+    for (final LintRule r in rules) r.id,
+  };
+
+  /// Every id a run can report, [lintAllowId] last.
+  List<String> get ids => <String>[
+    for (final LintRule r in rules) r.id,
+    lintAllowId,
+  ];
+
+  /// The violations in [targets] (root-relative path → source), sorted by
+  /// path and line. A [LintRule.crossFile] rule is prepared with [workspace]
+  /// (read only if such a rule applies to a target) overlaid by [targets].
+  List<LintViolation> run(
+    Map<String, String> targets, {
+    Map<String, String> Function()? workspace,
+  }) {
+    final Map<String, List<LintRule>> checked = <String, List<LintRule>>{
+      for (final MapEntry<String, String>(
+            key: String path,
+            value: String source,
+          )
+          in targets.entries)
+        path: <LintRule>[
+          for (final LintRule r in rules)
+            if (r.appliesTo(path) &&
+                r.reportsOn(path) &&
+                r.mayReport(path, source))
+              r,
+        ],
+    };
+    final Set<LintRule> active = <LintRule>{
+      for (final List<LintRule> list in checked.values) ...list,
+    };
+    Map<String, String>? all;
+    for (final LintRule r in rules) {
+      if (!active.contains(r)) {
+        continue;
+      }
+      final Map<String, String> pool;
+      if (r.crossFile && workspace != null) {
+        pool = all ??= <String, String>{...workspace(), ...targets};
+      } else {
+        pool = targets;
+      }
+      r.prepare(<String, String>{
+        for (final MapEntry<String, String> e in pool.entries)
+          if (r.appliesTo(e.key)) e.key: e.value,
+      });
+    }
+
+    final List<LintViolation> out = <LintViolation>[];
+    for (final MapEntry<String, String>(key: String path, value: String source)
+        in targets.entries) {
+      final List<LintRule> applicable = checked[path]!;
+      CompilationUnit? unit;
+      if (applicable.any((LintRule r) => r.needsUnit)) {
+        unit = parseString(
+          content: source,
+          path: path,
+          throwIfDiagnostics: false,
+        ).unit;
+      }
+      final List<LintViolation> found = <LintViolation>[
+        for (final LintRule r in applicable) ...r.check(path, source, unit),
+      ];
+      out.addAll(_suppress(path, source, found));
+    }
+    return out..sort(
+      (LintViolation a, LintViolation b) => a.path != b.path
+          ? a.path.compareTo(b.path)
+          : a.line != b.line
+          ? a.line.compareTo(b.line)
+          : a.rule.compareTo(b.rule),
+    );
+  }
+
+  List<LintViolation> _suppress(
+    String path,
+    String source,
+    List<LintViolation> found,
+  ) {
+    if (!source.contains('lint-allow')) {
+      return found;
+    }
+    final Set<String> known = _known;
+    final List<LintViolation> kept = <LintViolation>[...found];
+    final List<LintViolation> problems = <LintViolation>[];
+    LintViolation problem(int line, String message) => LintViolation(
+      rule: lintAllowId,
+      path: path,
+      line: line,
+      message: message,
+      guide: lintAllowGuide,
+    );
+
+    final List<String> lines = source.split('\n');
+    for (int i = 0; i < lines.length; i++) {
+      if (!lines[i].contains('lint-allow')) {
+        continue;
+      }
+      final RegExpMatch? m = _allowLine.firstMatch(lines[i]);
+      if (m == null) {
+        continue;
+      }
+      final int line = i + 1;
+      final String rest = m.group(1)!;
+      if (!rest.startsWith(':')) {
+        problems.add(
+          problem(line, 'write `// lint-allow: smriti/<rule> — <reason>`'),
+        );
+        continue;
+      }
+      final String body = rest.substring(1).trim();
+      final int space = body.indexOf(_whitespace);
+      final String rule = space < 0 ? body : body.substring(0, space);
+      final String reason = space < 0
+          ? ''
+          : body.substring(space).trim().replaceFirst(_separator, '').trim();
+      if (rule == lintAllowId) {
+        problems.add(problem(line, '$lintAllowId cannot be silenced'));
+      } else if (!known.contains(rule)) {
+        problems.add(
+          problem(
+            line,
+            'unknown rule `$rule`; known: ${(known.toList()..sort()).join(', ')}',
+          ),
+        );
+      } else if (reason.isEmpty) {
+        problems.add(
+          problem(line, 'needs a reason: `// lint-allow: $rule — <reason>`'),
+        );
+      } else {
+        final int before = kept.length;
+        kept.removeWhere(
+          (LintViolation v) => v.rule == rule && v.line == line + 1,
+        );
+        if (kept.length == before) {
+          problems.add(
+            problem(
+              line,
+              'silences nothing: no $rule violation on line ${line + 1}',
+            ),
+          );
+        }
+      }
+    }
+    return <LintViolation>[...kept, ...problems];
+  }
+}

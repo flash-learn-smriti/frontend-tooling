@@ -1,35 +1,32 @@
+import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/device_tests.dart';
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+import 'package:agentctl/src/gates/domain/step_context.dart';
+import 'package:agentctl/src/gates/presentation/agent_tools.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/dart_source.dart';
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../workspace/domain/file_store.dart';
-import '../../workspace/domain/shell.dart';
-import '../../workspace/domain/virtual_display.dart';
-import '../domain/device_tests.dart';
-import '../domain/flutter_tests.dart';
-import '../domain/step_context.dart';
-import 'agent_tools.dart';
-
-/// Green: the pinned tests pass untouched, no stub is left, and the step's own
-/// verify commands succeed.
 Future<GateResult> green(StepContext ctx) async {
-  final step = ctx.step;
-  final problems = <String>[];
-  final details = <String, Object?>{};
+  final Step step = ctx.step;
+  final List<String> problems = <String>[];
+  final Map<String, Object?> details = <String, Object?>{};
 
-  // Tests are frozen once red is committed; a tdd:none step may only delete;
-  // a tdd:refactor step may edit them (its check judges the case names).
   final List<String> testEdits;
   if (step.tdd == 'refactor') {
-    testEdits = const [];
+    testEdits = const <String>[];
   } else if (step.tdd == 'none') {
-    testEdits = [
-      for (final c in await ctx.gitRepository.uncommitted().orThrow())
+    testEdits = <String>[
+      for (final Change c in await ctx.gitRepository.uncommitted().orThrow())
         if (c.isTest && c.status != 'D') c.toString(),
     ];
   } else {
-    final redSha = await ctx.redCommit();
+    final String? redSha = await ctx.redCommit();
     if (redSha == null) {
       return GateResult(
         'green',
@@ -37,12 +34,12 @@ Future<GateResult> green(StepContext ctx) async {
         summary: 'no red commit for ${step.id} — run red first',
       );
     }
-    // Red froze its packages' tests only: one a dev merge changed elsewhere
-    // since is no edit of this step's.
-    final frozen = await ctx.testsFrozenAt() ?? redSha;
-    testEdits = [
-      for (final c in await ctx.gitRepository.changesSince(frozen).orThrow())
-        if (c.isTest && ctx.packageDirs.any((d) => c.path.startsWith('$d/')))
+    final String frozen = await ctx.testsFrozenAt() ?? redSha;
+    testEdits = <String>[
+      for (final Change c
+          in await ctx.gitRepository.changesSince(frozen).orThrow())
+        if (c.isTest &&
+            ctx.packageDirs.any((String d) => c.path.startsWith('$d/')))
           c.toString(),
     ];
   }
@@ -50,40 +47,52 @@ Future<GateResult> green(StepContext ctx) async {
     problems.add('test files changed after red: ${testEdits.join(', ')}');
   }
 
-  final stubs = <String>[];
-  for (final dir in ctx.packageDirs) {
-    final lib = ctx.ws.abs('$dir/lib');
-    if (!ctx.ws.files.exists(lib)) continue;
-    for (final f in ctx.ws.files.list(lib, recursive: true).orThrow()) {
-      if (f.type != EntryType.file || !f.path.endsWith('.dart')) continue;
+  final List<String> stubs = <String>[];
+  for (final String dir in ctx.packageDirs) {
+    final String lib = ctx.ws.abs('$dir/lib');
+    if (!ctx.ws.files.exists(lib)) {
+      continue;
+    }
+    for (final FileEntry f
+        in ctx.ws.files.list(lib, recursive: true).orThrow()) {
+      if (f.type != EntryType.file || !f.path.endsWith('.dart')) {
+        continue;
+      }
       if (stubCount(ctx.ws.files.read(f.path).orThrow()) > 0) {
         stubs.add(p.relative(f.path, from: ctx.ws.root).replaceAll(r'\', '/'));
       }
     }
   }
-  if (stubs.isNotEmpty) problems.add('stubs left in ${stubs.join(', ')}');
+  if (stubs.isNotEmpty) {
+    problems.add('stubs left in ${stubs.join(', ')}');
+  }
 
-  final failing = <String>[];
-  final verifyFailed = <String>[];
+  final List<String> failing = <String>[];
+  final List<String> verifyFailed = <String>[];
   try {
-    for (final MapEntry(key: dir, value: files)
+    for (final MapEntry<String, List<String>>(
+          key: String dir,
+          value: List<String> files,
+        )
         in ctx.testsByPackage().entries) {
-      final run = await runFlutterTests(ctx.ws, dir, files);
+      final TestRun run = await runFlutterTests(ctx.ws, dir, files);
       if (!run.compiled) {
         problems.add('$dir: tests do not compile');
         details['$dir.load_errors'] = run.loadErrors;
       }
-      for (final t in run.failing) {
+      for (final TestOutcome t in run.failing) {
         failing.add('${packageRelative(t.file, dir)}: ${t.name}');
       }
-      if (!run.allPassed) details['$dir.output'] = run.rawTail;
+      if (!run.allPassed) {
+        details['$dir.output'] = run.rawTail;
+      }
     }
     if (failing.isNotEmpty) {
       problems.add('${failing.length} planned test(s) fail');
     }
 
-    for (final command in step.verify) {
-      final r = await runVerifyCommand(ctx.ws, command);
+    for (final String command in step.verify) {
+      final ProcResult r = await runVerifyCommand(ctx.ws, command);
       if (!r.ok) {
         verifyFailed.add(command);
         details['verify: $command'] = tail(r.output);
@@ -94,8 +103,8 @@ Future<GateResult> green(StepContext ctx) async {
       'green',
       ok: false,
       summary: 'display unavailable: ${e.reason}',
-      data: {
-        'display_unavailable': [e.reason],
+      data: <String, Object?>{
+        'display_unavailable': <String>[e.reason],
       },
     );
   }
@@ -109,7 +118,7 @@ Future<GateResult> green(StepContext ctx) async {
     summary: problems.isEmpty
         ? 'green: planned tests and verify pass'
         : problems.join('; '),
-    data: {
+    data: <String, Object?>{
       'failing_tests': failing.take(20).toList(),
       'test_edits': testEdits,
       'stubs_left': stubs,

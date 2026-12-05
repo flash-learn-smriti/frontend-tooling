@@ -48,7 +48,7 @@ void main() {
     supervisor = MockSupervisor();
     when(() => supervisor.stopping).thenReturn(false);
     u = RunUnit(supervisor: supervisor);
-    order = [];
+    order = <String>[];
     preflight = MockPreflight();
     pipeline = MockStepPipeline();
     gate = MockChainGate();
@@ -64,12 +64,12 @@ void main() {
       order.add('preflight');
       return true;
     });
-    when(() => pipeline.run(any())).thenAnswer((i) async {
+    when(() => pipeline.run(any())).thenAnswer((Invocation i) async {
       order.add('step ${(i.positionalArguments.first as Step).id}');
     });
     when(() => halts.reportHalt(any())).thenAnswer((_) async {});
     when(() => reporter.syncGitHub(any(), narrative: any(named: 'narrative')))
-        .thenAnswer((i) async {
+        .thenAnswer((Invocation i) async {
           order.add('sync ${i.positionalArguments.first}');
         });
   });
@@ -77,7 +77,7 @@ void main() {
   test(
     'a GateError thrown by preflight is rethrown and no halt is reported (A17)',
     () async {
-      final error = GateError('no gh');
+      final GateError error = GateError('no gh');
       when(() => preflight.preflight()).thenThrow(error);
 
       await expectLater(buildRun().run(), throwsA(same(error)));
@@ -87,13 +87,13 @@ void main() {
     },
   );
 
-  test('a GateError after preflight is reported as a halt at where with its message, not infra, and run returns 1 (A17)', () async {
+  test('a GateError after preflight is reported as a halt with its message and run returns 1 (A17)', () async {
     when(() => pipeline.run(any())).thenThrow(GateError('fix the spec'));
 
-    final code = await buildRun().run();
+    final int code = await buildRun().run();
 
     expect(code, 1);
-    final halt =
+    final Halt halt =
         verify(() => halts.reportHalt(captureAny())).captured.single as Halt;
     expect(halt.where, 'preflight');
     expect(halt.reason, 'fix the spec');
@@ -104,7 +104,7 @@ void main() {
   test('HaltRepeated returns 1 and reports nothing (A17)', () async {
     when(() => pipeline.run(any())).thenThrow(const HaltRepeated());
 
-    final code = await buildRun().run();
+    final int code = await buildRun().run();
 
     expect(code, 1);
     verifyNever(() => halts.reportHalt(any()));
@@ -118,14 +118,14 @@ void main() {
     verifyNever(() => halts.reportHalt(any()));
     expect(
       u.ledger.rows().last,
-      isA<RunEndRow>().having((e) => e.exit, 'exit', isNull),
+      isA<RunEndRow>().having((RunEndRow e) => e.exit, 'exit', isNull),
     );
   });
 
   test(
     'an error while the supervisor is stopping is rethrown, not reported (A17)',
     () async {
-      final error = StateError('child killed');
+      final StateError error = StateError('child killed');
       when(() => supervisor.stopping).thenReturn(true);
       when(() => pipeline.run(any())).thenThrow(error);
 
@@ -136,17 +136,22 @@ void main() {
     },
   );
 
-  test('with needs-sync present the run syncs GitHub as running after preflight and before the first step; without it, it does not (A17)', () async {
+  test('needs-sync adds a GitHub running sync between preflight and the first step, else none (A17)', () async {
     u.files.write(u.paths.needsSync, '');
 
     await buildRun().run();
 
-    expect(order, ['preflight', 'sync running', 'step 01-01', 'step 01-02']);
+    expect(order, <String>[
+      'preflight',
+      'sync running',
+      'step 01-01',
+      'step 01-02',
+    ]);
 
     order.clear();
     u.files.delete(u.paths.needsSync);
     await buildRun().run();
 
-    expect(order, ['preflight', 'step 01-01', 'step 01-02']);
+    expect(order, <String>['preflight', 'step 01-01', 'step 01-02']);
   });
 }

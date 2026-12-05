@@ -19,18 +19,25 @@ void main() {
   late RunRecords records;
   late GateDisputes disputes;
 
-  const gate = ['check', 'topic', '01-01'];
-  const claim = 'S\n\nN';
-  const dispute = <String, Object?>{'gate': 'check', 'claim': claim};
-  final r = LadderResult(
+  const List<String> gate = <String>['check', 'topic', '01-01'];
+  const String claim = 'S\n\nN';
+  const Map<String, Object?> dispute = <String, Object?>{
+    'gate': 'check',
+    'claim': claim,
+  };
+  const LadderResult r = LadderResult(
     rung: 2,
-    dispute: const AgentOutcome(
+    dispute: AgentOutcome(
       sessionId: 's',
-      structured: {'status': 'test_dispute', 'summary': 'S', 'notes': 'N'},
+      structured: <String, Object?>{
+        'status': 'test_dispute',
+        'summary': 'S',
+        'notes': 'N',
+      },
     ),
   );
 
-  Map<String, Object?> ruling(String verdict) => {
+  Map<String, Object?> ruling(String verdict) => <String, Object?>{
     'verdict': verdict,
     'authority': 'a',
     'reasoning': 'because',
@@ -88,20 +95,23 @@ void main() {
     verify(
       () => arbiter.arbitrateGate(any(), dispute, phase: 'check', gate: gate),
     ).called(1);
-    expect(records.disputes()['01-01'], [
-      {'dispute': dispute, 'ruling': ruling('test_wrong')},
+    expect(records.disputes()['01-01'], <Map<String, Map<String, Object?>>>[
+      <String, Map<String, Object?>>{
+        'dispute': dispute,
+        'ruling': ruling('test_wrong'),
+      },
     ]);
   });
 
-  test('a dispute past disputes_per_step halts before the arbiter, green\'s '
+  test("a dispute past disputes_per_step halts before the arbiter, green's "
       'disputes counting too (A29)', () async {
     build(budgets: const Budgets(disputesPerStep: 3));
     rule('test_wrong');
-    records.saveDisputes({
-      '01-01': [
-        for (var i = 0; i < 3; i++)
-          {
-            'dispute': {'claim': 'c$i'},
+    records.saveDisputes(<String, Object?>{
+      '01-01': <Map<String, Map<String, Object?>>>[
+        for (int i = 0; i < 3; i++)
+          <String, Map<String, Object?>>{
+            'dispute': <String, String>{'claim': 'c$i'},
             'ruling': ruling('test_wrong'),
           },
       ],
@@ -111,10 +121,10 @@ void main() {
       settle(phase: 'red'),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01 red')
-            .having((h) => h.reason, 'reason', contains('gate dispute 4'))
-            .having((h) => h.overridable, 'overridable', isTrue)
-            .having((h) => h.deferrable, 'deferrable', isTrue),
+            .having((Halt h) => h.where, 'where', '01-01 red')
+            .having((Halt h) => h.reason, 'reason', contains('gate dispute 4'))
+            .having((Halt h) => h.overridable, 'overridable', isTrue)
+            .having((Halt h) => h.deferrable, 'deferrable', isTrue),
       ),
     );
     verifyNever(
@@ -133,7 +143,10 @@ void main() {
 
     await settle();
 
-    final rows = u.ledger.rows().whereType<RulingRow>().toList();
+    final List<RulingRow> rows = u.ledger
+        .rows()
+        .whereType<RulingRow>()
+        .toList();
     expect(rows, hasLength(1));
     expect(rows.single.step, '01-01');
     expect(rows.single.verdict, 'test_wrong');
@@ -145,9 +158,9 @@ void main() {
     rule('spec_wrong');
     when(
       () => specDisputes.amend(any(), any(), any(), phase: any(named: 'phase')),
-    ).thenAnswer((_) async => {'dispute': dispute});
+    ).thenAnswer((_) async => <String, Object?>{'dispute': dispute});
 
-    final result = await settle(phase: 'red');
+    final String? result = await settle(phase: 'red');
 
     expect(result, isNull);
     verify(
@@ -164,11 +177,11 @@ void main() {
     build();
     rule('implementation_wrong');
 
-    final result = await settle();
+    final String? result = await settle();
 
     expect(
       result,
-      rulingText({
+      rulingText(<String, Object?>{
         'dispute': dispute,
         'ruling': ruling('implementation_wrong'),
       }),

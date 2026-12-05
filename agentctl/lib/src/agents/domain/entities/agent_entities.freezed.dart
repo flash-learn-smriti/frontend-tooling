@@ -15,14 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$AgentOutcome {
 
- String get sessionId; bool get isError;/// `success`, `error_max_turns`, `error_during_execution`, … or `crash`
-/// when the process died without a result.
- String get subtype; Map<String, Object?>? get structured; String get text; Usage get usage; double get costUsd; int get turns; int get durationMs; int? get apiErrorStatus;/// Set when the plan's usage limit rejected a request, from the stream's
-/// `rate_limit_event`.
- DateTime? get rateLimitedUntil; List<String> get denials; int get exitCode;/// API calls the run made, and the context the first and largest sent.
- int get calls; int get firstContext; int get peakContext;/// Tool name → calls.
- Map<String, int> get tools;/// Which watchdog limit stopped a `timeout` run: `idle` or `max`.
- String? get watchdog;
+ String get sessionId; bool get isError; String get subtype; Map<String, Object?>? get structured; String get text; Usage get usage; double get costUsd; int get turns; int get durationMs; int? get apiErrorStatus; DateTime? get rateLimitedUntil; List<String> get denials; int get exitCode; int get calls; int get firstContext; int get peakContext; Map<String, int> get tools; String? get watchdog;
 /// Create a copy of AgentOutcome
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -236,13 +229,11 @@ return $default(_that.sessionId,_that.isError,_that.subtype,_that.structured,_th
 
 
 class _AgentOutcome extends AgentOutcome {
-  const _AgentOutcome({required this.sessionId, this.isError = false, this.subtype = '',  Map<String, Object?>? structured, this.text = '', this.usage = const Usage(), this.costUsd = 0, this.turns = 0, this.durationMs = 0, this.apiErrorStatus, this.rateLimitedUntil,  List<String> denials = const [], this.exitCode = 0, this.calls = 0, this.firstContext = 0, this.peakContext = 0,  Map<String, int> tools = const {}, this.watchdog}): _structured = structured,_denials = denials,_tools = tools,super._();
+  const _AgentOutcome({required this.sessionId, this.isError = false, this.subtype = '',  Map<String, Object?>? structured, this.text = '', this.usage = const Usage(), this.costUsd = 0, this.turns = 0, this.durationMs = 0, this.apiErrorStatus, this.rateLimitedUntil,  List<String> denials = const <String>[], this.exitCode = 0, this.calls = 0, this.firstContext = 0, this.peakContext = 0,  Map<String, int> tools = const <String, int>{}, this.watchdog}): _structured = structured,_denials = denials,_tools = tools,super._();
   
 
 @override final  String sessionId;
 @override@JsonKey() final  bool isError;
-/// `success`, `error_max_turns`, `error_during_execution`, … or `crash`
-/// when the process died without a result.
 @override@JsonKey() final  String subtype;
  final  Map<String, Object?>? _structured;
 @override Map<String, Object?>? get structured {
@@ -259,8 +250,6 @@ class _AgentOutcome extends AgentOutcome {
 @override@JsonKey() final  int turns;
 @override@JsonKey() final  int durationMs;
 @override final  int? apiErrorStatus;
-/// Set when the plan's usage limit rejected a request, from the stream's
-/// `rate_limit_event`.
 @override final  DateTime? rateLimitedUntil;
  final  List<String> _denials;
 @override@JsonKey() List<String> get denials {
@@ -270,20 +259,16 @@ class _AgentOutcome extends AgentOutcome {
 }
 
 @override@JsonKey() final  int exitCode;
-/// API calls the run made, and the context the first and largest sent.
 @override@JsonKey() final  int calls;
 @override@JsonKey() final  int firstContext;
 @override@JsonKey() final  int peakContext;
-/// Tool name → calls.
  final  Map<String, int> _tools;
-/// Tool name → calls.
 @override@JsonKey() Map<String, int> get tools {
   if (_tools is EqualUnmodifiableMapView) return _tools;
   // ignore: implicit_dynamic_type
   return EqualUnmodifiableMapView(_tools);
 }
 
-/// Which watchdog limit stopped a `timeout` run: `idle` or `max`.
 @override final  String? watchdog;
 
 /// Create a copy of AgentOutcome

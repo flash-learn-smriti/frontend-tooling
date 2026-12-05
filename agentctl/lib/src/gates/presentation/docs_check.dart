@@ -1,18 +1,18 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../workspace/domain/workspace.dart';
+part 'docs_check_stale.dart';
 
-/// The Obsidian vault; the conventions are in `docs/guides/documentation.md`.
-const vaultRoot = 'docs';
+const String vaultRoot = 'docs';
 
-const _topFolders = {
+const Set<String> _topFolders = <String>{
   '_templates',
   'bases',
   'guides',
@@ -23,46 +23,46 @@ const _topFolders = {
   'specs',
   'workflow',
 };
-const _sourceKinds = ['article', 'doc', 'paper', 'probe', 'video'];
+const List<String> _sourceKinds = <String>[
+  'article',
+  'doc',
+  'paper',
+  'probe',
+  'video',
+];
 
-/// This checker and its test spell out the retired paths on purpose.
-const _staleExempt = {
+const Set<String> _staleExempt = <String>{
   'tool/agentctl/lib/src/gates/presentation/docs_check.dart',
   'tool/agentctl/test/gates/presentation/docs_check_test.dart',
 };
 
-/// Inside the vault a `specs` path is vault-relative, and `<sha>:specs/` names a
-/// file in history, so neither is stale. Nor is a spec note's link path
-/// (`specs/<topic>/notes/<name>`), which is vault-relative too.
-final _staleDocs = RegExp(r'(?<![\w/])agent_docs[/]');
-final _staleSpecs = RegExp(r'(?<![\w/\[:])specs[/](?![^\s]*/notes/)');
+final RegExp _staleDocs = RegExp(r'(?<![\w/])agent_docs[/]');
+final RegExp _staleSpecs = RegExp(r'(?<![\w/\[:])specs[/](?![^\s]*/notes/)');
 
-// The retired folders, never spelled with their slash here, so this file
-// passes the guard under a checker built before [_staleExempt] last moved.
-const _retiredDocs = 'agent_docs';
-const _retiredSpecs = 'specs';
+// ponytail: Spells the retired folder name without its slash, so this file
+// passes the repo-wide guard for retired doc paths.
+const String _retiredDocs = 'agent_docs';
+const String _retiredSpecs = 'specs';
 
-final _wikilink = RegExp(r'!?\[\[([^\]]+)\]\]');
-final _fence = RegExp(r'^\s*(```|~~~)');
-final _inlineCode = RegExp(r'`[^`\n]*`');
-final _comment = RegExp(r'<!--.*?-->', dotAll: true);
-final _heading = RegExp(r'^#{1,6}\s+(.+?)\s*#*\s*$');
-final _stepFile = RegExp(r'^\d\d-\d\d-[a-z0-9_-]+\.md$');
-final _frontmatter = RegExp(r'^---\r?\n(.*?)\r?\n---', dotAll: true);
+final RegExp _wikilink = RegExp(r'!?\[\[([^\]]+)\]\]');
+final RegExp _fence = RegExp(r'^\s*(```|~~~)');
+final RegExp _inlineCode = RegExp(r'`[^`\n]*`');
+final RegExp _comment = RegExp('<!--.*?-->', dotAll: true);
+final RegExp _heading = RegExp(r'^#{1,6}\s+(.+?)\s*#*\s*$');
+final RegExp _stepFile = RegExp(r'^\d\d-\d\d-[a-z0-9_-]+\.md$');
+final RegExp _frontmatter = RegExp(r'^---\r?\n(.*?)\r?\n---', dotAll: true);
 
-/// Links, names, placement and frontmatter across the vault, plus a
-/// repository-wide guard against the retired doc paths.
 Future<GateResult> docsCheck(Workspace ws, GitRepositoryInterface git) async {
-  final issues = <String>[];
-  final files = _vaultFiles(ws, issues);
+  final List<String> issues = <String>[];
+  final List<String> files = _vaultFiles(ws, issues);
 
-  final byName = <String, List<String>>{};
-  for (final f in files) {
-    byName.putIfAbsent(_noteName(f), () => []).add(f);
+  final Map<String, List<String>> byName = <String, List<String>>{};
+  for (final String f in files) {
+    byName.putIfAbsent(_noteName(f), () => <String>[]).add(f);
   }
-  for (final e in byName.entries) {
-    final outsideSpecs = [
-      for (final f in e.value)
+  for (final MapEntry<String, List<String>> e in byName.entries) {
+    final List<String> outsideSpecs = <String>[
+      for (final String f in e.value)
         if (!f.startsWith('$vaultRoot/specs/')) f,
     ];
     if (outsideSpecs.length > 1) {
@@ -70,11 +70,15 @@ Future<GateResult> docsCheck(Workspace ws, GitRepositoryInterface git) async {
     }
   }
 
-  for (final f in files) {
+  for (final String f in files) {
     _checkPlacement(ws, f, issues);
-    if (f.endsWith('.canvas')) _checkCanvas(ws, f, issues);
-    if (!f.endsWith('.md') || f.endsWith('.excalidraw.md')) continue;
-    final text = ws.read(f);
+    if (f.endsWith('.canvas')) {
+      _checkCanvas(ws, f, issues);
+    }
+    if (!f.endsWith('.md') || f.endsWith('.excalidraw.md')) {
+      continue;
+    }
+    final String text = ws.read(f);
     _checkFrontmatter(f, text, issues);
     if (!f.startsWith('$vaultRoot/_templates/')) {
       _checkLinks(ws, f, text, files, byName, issues);
@@ -89,20 +93,22 @@ Future<GateResult> docsCheck(Workspace ws, GitRepositoryInterface git) async {
     summary: issues.isEmpty
         ? 'docs vault clean (${files.length} files)'
         : '${issues.length} docs issue(s)',
-    data: {'issues': issues.take(20).toList()},
-    details: {'issues': issues},
+    data: <String, Object?>{'issues': issues.take(20).toList()},
+    details: <String, Object?>{'issues': issues},
   );
 }
 
-/// Vault-relative files, hidden folders skipped; unknown top-level folders
-/// are reported.
 List<String> _vaultFiles(Workspace ws, List<String> issues) {
-  final root = ws.abs(vaultRoot);
-  if (ws.files.type(root) != EntryType.directory) return const [];
-  final out = <String>[];
-  for (final e in ws.files.list(root).orThrow()) {
-    final name = p.basename(e.path);
-    if (name.startsWith('.')) continue;
+  final String root = ws.abs(vaultRoot);
+  if (ws.files.type(root) != EntryType.directory) {
+    return const <String>[];
+  }
+  final List<String> out = <String>[];
+  for (final FileEntry e in ws.files.list(root).orThrow()) {
+    final String name = p.basename(e.path);
+    if (name.startsWith('.')) {
+      continue;
+    }
     if (e.type == EntryType.file) {
       out.add('$vaultRoot/$name');
     } else if (e.type == EntryType.directory) {
@@ -112,28 +118,34 @@ List<String> _vaultFiles(Workspace ws, List<String> issues) {
           '(allowed: ${(_topFolders.toList()..sort()).join(', ')})',
         );
       }
-      for (final f in ws.files.list(e.path, recursive: true).orThrow()) {
-        if (f.type != EntryType.file) continue;
-        final rel = p.posix.joinAll(p.split(p.relative(f.path, from: ws.root)));
-        if (!p.split(rel).any((s) => s.startsWith('.'))) out.add(rel);
+      for (final FileEntry f
+          in ws.files.list(e.path, recursive: true).orThrow()) {
+        if (f.type != EntryType.file) {
+          continue;
+        }
+        final String rel = p.posix.joinAll(
+          p.split(p.relative(f.path, from: ws.root)),
+        );
+        if (!p.split(rel).any((String s) => s.startsWith('.'))) {
+          out.add(rel);
+        }
       }
     }
   }
   return out..sort();
 }
 
-/// What a wikilink names: the file name, without `.md` for notes.
 String _noteName(String path) {
-  final base = p.basename(path);
+  final String base = p.basename(path);
   return base.endsWith('.md') ? base.substring(0, base.length - 3) : base;
 }
 
 void _checkPlacement(Workspace ws, String f, List<String> issues) {
-  final parts = p.split(f);
-  final top = parts.length > 2 ? parts[1] : null;
-  final base = parts.last;
-  final isNote = base.endsWith('.md') && !base.endsWith('.excalidraw.md');
-  final isData = base.endsWith('.base') || base.endsWith('.canvas');
+  final List<String> parts = p.split(f);
+  final String? top = parts.length > 2 ? parts[1] : null;
+  final String base = parts.last;
+  final bool isNote = base.endsWith('.md') && !base.endsWith('.excalidraw.md');
+  final bool isData = base.endsWith('.base') || base.endsWith('.canvas');
 
   if (!isNote &&
       !isData &&
@@ -151,12 +163,11 @@ void _checkPlacement(Workspace ws, String f, List<String> issues) {
     issues.add('$f: canvases belong in maps/');
   }
   if (base.endsWith('.excalidraw.md') && top != '_templates') {
-    final svg = '${base.substring(0, base.length - 3)}.svg';
+    final String svg = '${base.substring(0, base.length - 3)}.svg';
     if (!ws.exists(p.posix.join(p.dirname(f), svg))) {
       issues.add('$f: drawing has no exported $svg beside it');
     }
   }
-  // docs/specs/<topic>/chains/<NN-slug>/<file>
   if (top == 'specs' &&
       parts.length == 6 &&
       parts[3] == 'chains' &&
@@ -173,11 +184,13 @@ void _checkCanvas(Workspace ws, String f, List<String> issues) {
     issues.add('$f: not valid JSON Canvas (${e.message})');
     return;
   }
-  final nodes = json is Map ? json['nodes'] : null;
-  if (nodes is! List) return;
-  for (final n in nodes) {
+  final dynamic nodes = json is Map ? json['nodes'] : null;
+  if (nodes is! List) {
+    return;
+  }
+  for (final dynamic n in nodes) {
     if (n is Map && n['type'] == 'file') {
-      final file = '${n['file']}';
+      final String file = '${n['file']}';
       if (!ws.exists('$vaultRoot/$file')) {
         issues.add('$f: file node "$file" does not exist');
       }
@@ -186,35 +199,43 @@ void _checkCanvas(Workspace ws, String f, List<String> issues) {
 }
 
 void _checkFrontmatter(String f, String text, List<String> issues) {
-  final parts = p.split(f);
-  if (parts.length != 3) return;
-  final folder = parts[1];
-  if (folder != 'sources' && folder != 'milestones') return;
+  final List<String> parts = p.split(f);
+  if (parts.length != 3) {
+    return;
+  }
+  final String folder = parts[1];
+  if (folder != 'sources' && folder != 'milestones') {
+    return;
+  }
 
-  final m = _frontmatter.firstMatch(text);
-  Map<Object?, Object?> fields = const {};
+  final RegExpMatch? m = _frontmatter.firstMatch(text);
+  Map<Object?, Object?> fields = const <Object?, Object?>{};
   if (m != null) {
     try {
-      final yaml = loadYaml(m[1]!);
-      if (yaml is Map) fields = yaml;
+      final dynamic yaml = loadYaml(m[1]!);
+      if (yaml is Map) {
+        fields = yaml;
+      }
     } on YamlException catch (e) {
       issues.add('$f: frontmatter YAML: ${e.message}');
       return;
     }
   }
   void require(String key) {
-    if (fields[key] == null) issues.add('$f: frontmatter is missing "$key"');
+    if (fields[key] == null) {
+      issues.add('$f: frontmatter is missing "$key"');
+    }
   }
 
   void tagged(String tag) {
-    final tags = fields['tags'];
+    final Object? tags = fields['tags'];
     if (tags is! List || !tags.contains(tag)) {
       issues.add('$f: tags must include "$tag"');
     }
   }
 
   if (folder == 'milestones') {
-    for (final key in ['slug', 'title', 'start', 'features']) {
+    for (final String key in <String>['slug', 'title', 'start', 'features']) {
       require(key);
     }
     tagged('milestone');
@@ -222,10 +243,10 @@ void _checkFrontmatter(String f, String text, List<String> issues) {
     if (fields['url'] == null && fields['origin'] == null) {
       issues.add('$f: frontmatter needs "url" or "origin"');
     }
-    for (final key in ['captured', 'kind', 'informs']) {
+    for (final String key in <String>['captured', 'kind', 'informs']) {
       require(key);
     }
-    final kind = fields['kind'];
+    final Object? kind = fields['kind'];
     if (kind != null && !_sourceKinds.contains('$kind')) {
       issues.add('$f: kind "$kind" is not one of ${_sourceKinds.join(', ')}');
     }
@@ -241,32 +262,37 @@ void _checkLinks(
   Map<String, List<String>> byName,
   List<String> issues,
 ) {
-  var inFence = false;
-  final lines = const LineSplitter().convert(
+  bool inFence = false;
+  final List<String> lines = const LineSplitter().convert(
     text.replaceAllMapped(
       _comment,
-      (m) => '\n' * '\n'.allMatches(m[0]!).length,
+      (Match m) => '\n' * '\n'.allMatches(m[0]!).length,
     ),
   );
-  for (final line in lines) {
+  for (final String line in lines) {
     if (_fence.hasMatch(line)) {
       inFence = !inFence;
       continue;
     }
-    if (inFence) continue;
-    for (final m in _wikilink.allMatches(line.replaceAll(_inlineCode, ''))) {
-      final raw = m[1]!;
-      // `\|` escapes the alias pipe inside a table.
-      final target = raw.split('|').first.replaceAll(r'\', '');
-      final hash = target.indexOf('#');
-      final name = hash < 0 ? target : target.substring(0, hash);
-      final anchor = hash < 0 ? null : target.substring(hash + 1);
+    if (inFence) {
+      continue;
+    }
+    for (final RegExpMatch m in _wikilink.allMatches(
+      line.replaceAll(_inlineCode, ''),
+    )) {
+      final String raw = m[1]!;
+      // ponytail: Obsidian escapes the alias pipe in table cells as `\|`, so
+      // the backslash is stripped from the link target.
+      final String target = raw.split('|').first.replaceAll(r'\', '');
+      final int hash = target.indexOf('#');
+      final String name = hash < 0 ? target : target.substring(0, hash);
+      final String? anchor = hash < 0 ? null : target.substring(hash + 1);
 
       final String resolved;
       if (name.isEmpty) {
         resolved = f;
       } else {
-        final candidates = _resolve(name, files, byName);
+        final List<String> candidates = _resolve(name, files, byName);
         if (candidates.isEmpty) {
           issues.add('$f: [[$raw]] does not resolve');
           continue;
@@ -285,7 +311,7 @@ void _checkLinks(
           !resolved.endsWith('.md')) {
         continue;
       }
-      final heading = anchor.split('#').last;
+      final String heading = anchor.split('#').last;
       if (!_headings(ws.read(resolved)).contains(_norm(heading))) {
         issues.add('$f: [[$raw]] has no heading "$heading"');
       }
@@ -298,27 +324,39 @@ List<String> _resolve(
   List<String> files,
   Map<String, List<String>> byName,
 ) {
-  final bare = name.endsWith('.md') ? name.substring(0, name.length - 3) : name;
-  if (!bare.contains('/')) return byName[bare] ?? const [];
-  return [
-    for (final f in files)
+  final String bare = name.endsWith('.md')
+      ? name.substring(0, name.length - 3)
+      : name;
+  if (!bare.contains('/')) {
+    return byName[bare] ?? const <String>[];
+  }
+  return <String>[
+    for (final String f in files)
       if (_matchesPath(f.substring(vaultRoot.length + 1), bare)) f,
   ];
 }
 
 bool _matchesPath(String rel, String target) {
-  final noExt = rel.endsWith('.md') ? rel.substring(0, rel.length - 3) : rel;
+  final String noExt = rel.endsWith('.md')
+      ? rel.substring(0, rel.length - 3)
+      : rel;
   return noExt == target || noExt.endsWith('/$target');
 }
 
 Set<String> _headings(String text) {
-  final out = <String>{};
-  var inFence = false;
-  for (final line in const LineSplitter().convert(text)) {
-    if (_fence.hasMatch(line)) inFence = !inFence;
-    if (inFence) continue;
-    final m = _heading.firstMatch(line);
-    if (m != null) out.add(_norm(m[1]!));
+  final Set<String> out = <String>{};
+  bool inFence = false;
+  for (final String line in const LineSplitter().convert(text)) {
+    if (_fence.hasMatch(line)) {
+      inFence = !inFence;
+    }
+    if (inFence) {
+      continue;
+    }
+    final RegExpMatch? m = _heading.firstMatch(line);
+    if (m != null) {
+      out.add(_norm(m[1]!));
+    }
   }
   return out;
 }
@@ -327,34 +365,3 @@ String _norm(String heading) => heading
     .toLowerCase()
     .replaceAll(RegExp(r'[^\p{L}\p{N}]+', unicode: true), ' ')
     .trim();
-
-Future<void> _checkStalePaths(
-  Workspace ws,
-  GitRepositoryInterface git,
-  List<String> issues,
-) async {
-  final tracked = (await git.listFiles(const [])).getOrElse((_) => const []);
-  for (final f in tracked) {
-    if (_staleExempt.contains(f) || !ws.exists(f)) continue;
-    final String text;
-    try {
-      text = ws.read(f);
-    } on Exception {
-      continue; // binary
-    }
-    final lines = const LineSplitter().convert(text);
-    final inVault = f.startsWith('$vaultRoot/');
-    for (var i = 0; i < lines.length; i++) {
-      if (_staleDocs.hasMatch(lines[i])) {
-        issues.add(
-          '$f:${i + 1}: "$_retiredDocs/" was retired; docs live under docs/',
-        );
-      }
-      if (!inVault && _staleSpecs.hasMatch(lines[i])) {
-        issues.add(
-          '$f:${i + 1}: "$_retiredSpecs/" was retired; specs live under docs/specs/',
-        );
-      }
-    }
-  }
-}

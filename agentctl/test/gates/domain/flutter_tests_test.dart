@@ -13,29 +13,32 @@ import '../../support/recording_shell.dart';
 String _events(List<Map<String, Object?>> events) =>
     events.map(jsonEncode).join('\n');
 
-/// A workspace whose `packages/x` pubspec is [pubspec], on a recording shell.
 (Workspace, RecordingShell) _packageWorkspace(String pubspec) {
-  final root = Directory.systemTemp.createTempSync('agentctl_flutter_tests_');
+  final Directory root = Directory.systemTemp.createTempSync(
+    'agentctl_flutter_tests_',
+  );
   addTearDown(() => root.deleteSync(recursive: true));
   File(p.join(root.path, 'packages/x/pubspec.yaml'))
     ..createSync(recursive: true)
     ..writeAsStringSync(pubspec);
-  final shell = RecordingShell();
+  final RecordingShell shell = RecordingShell();
   return (Workspace(root.path, shell, files: const IoFileStore()), shell);
 }
 
-const _dartPubspec = 'name: x\ndev_dependencies:\n  test: ^1.0.0\n';
-const _flutterPubspec =
+const String _kDartPubspec = 'name: x\ndev_dependencies:\n  test: ^1.0.0\n';
+const String _kFlutterPubspec =
     'name: x\ndev_dependencies:\n  flutter_test:\n    sdk: flutter\n';
 
 void main() {
   group('the test runner', () {
     test('runFlutterTests runs dart test --reporter json in a package without '
         'the Flutter SDK (A18)', () async {
-      final (ws, shell) = _packageWorkspace(_dartPubspec);
-      await runFlutterTests(ws, 'packages/x', ['test/a_test.dart']);
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kDartPubspec,
+      );
+      await runFlutterTests(ws, 'packages/x', <String>['test/a_test.dart']);
       expect(shell.calls.single.$1, 'dart');
-      expect(shell.calls.single.$2, [
+      expect(shell.calls.single.$2, <String>[
         'test',
         '--reporter',
         'json',
@@ -48,10 +51,12 @@ void main() {
 
     test('(guard) runFlutterTests runs flutter test --no-pub in a Flutter '
         'package (A28)', () async {
-      final (ws, shell) = _packageWorkspace(_flutterPubspec);
-      await runFlutterTests(ws, 'packages/x', ['test/a_test.dart']);
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kFlutterPubspec,
+      );
+      await runFlutterTests(ws, 'packages/x', <String>['test/a_test.dart']);
       expect(shell.calls.single.$1, 'flutter');
-      expect(shell.calls.single.$2, [
+      expect(shell.calls.single.$2, <String>[
         'test',
         '--no-pub',
         '--reporter',
@@ -64,16 +69,18 @@ void main() {
 
     test('a dart test resolution failure is reported as an infra failure, not '
         'failing cases', () async {
-      final (ws, shell) = _packageWorkspace(_dartPubspec);
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kDartPubspec,
+      );
       shell.on(
-        (exe, _) => exe == 'dart',
+        (String exe, _) => exe == 'dart',
         const ProcResult(
           1,
           '',
           'Got socket error trying to find package test at https://pub.dev.',
         ),
       );
-      final run = await runFlutterTests(ws, 'packages/x');
+      final TestRun run = await runFlutterTests(ws, 'packages/x');
       expect(run.failing, isEmpty);
       expect(run.compiled, isFalse);
       expect(run.allPassed, isFalse);
@@ -81,13 +88,14 @@ void main() {
       expect(run.rawTail, contains('Got socket error'));
     });
 
-    test('runPackageTests with coverage runs dart test '
-        '--coverage-path=coverage/lcov.info in a package without the Flutter '
-        'SDK (A3)', () async {
-      final (ws, shell) = _packageWorkspace(_dartPubspec);
+    test('runPackageTests with coverage runs dart test --coverage-path '
+        'in a package without Flutter (A3)', () async {
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kDartPubspec,
+      );
       await runPackageTests(ws, 'packages/x', coverage: true);
       expect(shell.calls.single.$1, 'dart');
-      expect(shell.calls.single.$2, [
+      expect(shell.calls.single.$2, <String>[
         'test',
         '--reporter',
         'json',
@@ -98,35 +106,41 @@ void main() {
 
     test('a dart test coverage run is capped at --concurrency=2: test_core '
         'drops suites at the default', () async {
-      for (final (asked, sent) in [(6, 2), (1, 1)]) {
-        final (ws, shell) = _packageWorkspace(_dartPubspec);
+      for (final (int asked, int sent) in <(int, int)>[(6, 2), (1, 1)]) {
+        final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+          _kDartPubspec,
+        );
         await runPackageTests(
           ws,
           'packages/x',
           coverage: true,
           concurrency: asked,
         );
-        final concurrency = shell.calls.single.$2.where(
-          (a) => a.startsWith('--concurrency='),
-        );
-        expect(concurrency, ['--concurrency=$sent'], reason: 'asked $asked');
+        final Iterable<String> concurrency = shell.calls.single.$2
+            .cast<String>()
+            .where((String a) => a.startsWith('--concurrency='));
+        expect(concurrency, <String>[
+          '--concurrency=$sent',
+        ], reason: 'asked $asked');
       }
     });
 
     test('(guard) a flutter coverage run keeps the concurrency it was '
         'given', () async {
-      final (ws, shell) = _packageWorkspace(_flutterPubspec);
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kFlutterPubspec,
+      );
       await runPackageTests(ws, 'packages/x', coverage: true, concurrency: 6);
       expect(shell.calls.single.$2, contains('--concurrency=6'));
     });
 
     test('runPackageTests passes --concurrency=N to flutter test and dart test '
         'when given (A14)', () async {
-      for (final (pubspec, exe) in [
-        (_dartPubspec, 'dart'),
-        (_flutterPubspec, 'flutter'),
+      for (final (String pubspec, String exe) in <(String, String)>[
+        (_kDartPubspec, 'dart'),
+        (_kFlutterPubspec, 'flutter'),
       ]) {
-        final (ws, shell) = _packageWorkspace(pubspec);
+        final (Workspace ws, RecordingShell shell) = _packageWorkspace(pubspec);
         await runPackageTests(ws, 'packages/x', concurrency: 3);
         expect(shell.calls.single.$1, exe);
         expect(shell.calls.single.$2, contains('--concurrency=3'));
@@ -135,18 +149,22 @@ void main() {
 
     test('runPackageTests without coverage passes no coverage flag to dart '
         'test (A3)', () async {
-      final (ws, shell) = _packageWorkspace(_dartPubspec);
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kDartPubspec,
+      );
       await runPackageTests(ws, 'packages/x');
       expect(shell.calls.single.$1, 'dart');
-      expect(shell.calls.single.$2, ['test', '--reporter', 'json']);
+      expect(shell.calls.single.$2, <String>['test', '--reporter', 'json']);
     });
 
     test('(guard) runPackageTests with coverage still runs flutter test '
         '--coverage in a Flutter package (A3)', () async {
-      final (ws, shell) = _packageWorkspace(_flutterPubspec);
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kFlutterPubspec,
+      );
       await runPackageTests(ws, 'packages/x', coverage: true);
       expect(shell.calls.single.$1, 'flutter');
-      expect(shell.calls.single.$2, [
+      expect(shell.calls.single.$2, <String>[
         'test',
         '--no-pub',
         '--reporter',
@@ -155,48 +173,65 @@ void main() {
       ]);
     });
 
-    test('a dart test coverage run settles on the reporter done event: '
-        'test_core can leave a suite isolate open after it', () async {
-      final (ws, shell) = _packageWorkspace(_dartPubspec);
+    test('a dart test coverage run settles on the reporter done event '
+        '(test_core leaves isolates open)', () async {
+      final (Workspace ws, RecordingShell shell) = _packageWorkspace(
+        _kDartPubspec,
+      );
       await runPackageTests(ws, 'packages/x', coverage: true);
-      final settle = shell.settles.single!;
+      final Settle settle = shell.settles.single!;
       expect(
-        jsonEncode({'success': true, 'type': 'done', 'time': 1}),
+        jsonEncode(<String, Object>{
+          'success': true,
+          'type': 'done',
+          'time': 1,
+        }),
         contains(settle.line),
       );
       expect(
-        jsonEncode({'type': 'testDone', 'testID': 3, 'result': 'success'}),
+        jsonEncode(<String, Object>{
+          'type': 'testDone',
+          'testID': 3,
+          'result': 'success',
+        }),
         isNot(contains(settle.line)),
       );
     });
 
     test('(guard) runs without dart test coverage do not settle', () async {
-      final (dartWs, dartShell) = _packageWorkspace(_dartPubspec);
+      final (Workspace dartWs, RecordingShell dartShell) = _packageWorkspace(
+        _kDartPubspec,
+      );
       await runPackageTests(dartWs, 'packages/x');
-      final (flutterWs, flutterShell) = _packageWorkspace(_flutterPubspec);
+      final (Workspace flutterWs, RecordingShell flutterShell) =
+          _packageWorkspace(_kFlutterPubspec);
       await runPackageTests(flutterWs, 'packages/x', coverage: true);
       expect(
-        [dartShell.settles.single, flutterShell.settles.single],
-        [isNull, isNull],
+        <Settle?>[dartShell.settles.single, flutterShell.settles.single],
+        <Matcher>[isNull, isNull],
       );
     });
   });
 
   group('a settled run', () {
-    final passing = {
+    final Map<String, Object> passing = <String, Object>{
       'type': 'testStart',
-      'test': {'id': 1, 'name': 'a', 'suiteID': 0},
+      'test': <String, Object>{'id': 1, 'name': 'a', 'suiteID': 0},
     };
-    final passed = {'type': 'testDone', 'testID': 1, 'result': 'success'};
+    final Map<String, Object> passed = <String, Object>{
+      'type': 'testDone',
+      'testID': 1,
+      'result': 'success',
+    };
 
     test('passes when its done event reports success', () {
-      final run = TestRun.parse(
+      final TestRun run = TestRun.parse(
         ProcResult(
           ProcResult.settledCode,
-          _events([
+          _events(<Map<String, Object?>>[
             passing,
             passed,
-            {'type': 'done', 'success': true},
+            <String, Object?>{'type': 'done', 'success': true},
           ]),
           '',
         ),
@@ -205,13 +240,13 @@ void main() {
     });
 
     test('fails when its done event reports failure', () {
-      final run = TestRun.parse(
+      final TestRun run = TestRun.parse(
         ProcResult(
           ProcResult.settledCode,
-          _events([
+          _events(<Map<String, Object?>>[
             passing,
             passed,
-            {'type': 'done', 'success': false},
+            <String, Object?>{'type': 'done', 'success': false},
           ]),
           '',
         ),
@@ -222,53 +257,70 @@ void main() {
   });
 
   test('parses outcomes, hides passing load tests, keeps errors', () {
-    final run = TestRun.parse(
+    final TestRun run = TestRun.parse(
       ProcResult(
         1,
-        _events([
-          {
+        _events(<Map<String, Object?>>[
+          <String, Object?>{
             'type': 'suite',
-            'suite': {'id': 0, 'path': '/r/p/test/a_test.dart'},
+            'suite': <String, Object>{'id': 0, 'path': '/r/p/test/a_test.dart'},
           },
-          {
+          <String, Object?>{
             'type': 'testStart',
-            'test': {
+            'test': <String, Object>{
               'id': 1,
               'name': 'loading /r/p/test/a_test.dart',
               'suiteID': 0,
             },
           },
-          {
+          <String, Object?>{
             'type': 'testDone',
             'testID': 1,
             'result': 'success',
             'hidden': true,
           },
-          {
+          <String, Object?>{
             'type': 'testStart',
-            'test': {'id': 2, 'name': 'Search returns titles', 'suiteID': 0},
+            'test': <String, Object>{
+              'id': 2,
+              'name': 'Search returns titles',
+              'suiteID': 0,
+            },
           },
-          {
+          <String, Object?>{
             'type': 'error',
             'testID': 2,
             'error': 'UnimplementedError: tdd-stub',
           },
-          {'type': 'testDone', 'testID': 2, 'result': 'error', 'hidden': false},
-          {
-            'type': 'testStart',
-            'test': {'id': 3, 'name': 'Search is empty', 'suiteID': 0},
+          <String, Object?>{
+            'type': 'testDone',
+            'testID': 2,
+            'result': 'error',
+            'hidden': false,
           },
-          {
+          <String, Object?>{
+            'type': 'testStart',
+            'test': <String, Object>{
+              'id': 3,
+              'name': 'Search is empty',
+              'suiteID': 0,
+            },
+          },
+          <String, Object?>{
             'type': 'testDone',
             'testID': 3,
             'result': 'success',
             'hidden': false,
           },
-          {
+          <String, Object?>{
             'type': 'testStart',
-            'test': {'id': 4, 'name': '(setUpAll)', 'suiteID': 0},
+            'test': <String, Object>{
+              'id': 4,
+              'name': '(setUpAll)',
+              'suiteID': 0,
+            },
           },
-          {
+          <String, Object?>{
             'type': 'testDone',
             'testID': 4,
             'result': 'success',
@@ -279,7 +331,7 @@ void main() {
       ),
     );
     expect(run.compiled, isTrue);
-    expect(run.tests.map((t) => t.name), [
+    expect(run.tests.map((TestOutcome t) => t.name), <String>[
       'Search returns titles',
       'Search is empty',
     ]);
@@ -289,20 +341,29 @@ void main() {
   });
 
   test('a suite that fails to load is a compile error', () {
-    final run = TestRun.parse(
+    final TestRun run = TestRun.parse(
       ProcResult(
         1,
-        _events([
-          {
+        _events(<Map<String, Object?>>[
+          <String, Object?>{
             'type': 'testStart',
-            'test': {'id': 1, 'name': 'loading test/a_test.dart', 'suiteID': 0},
+            'test': <String, Object>{
+              'id': 1,
+              'name': 'loading test/a_test.dart',
+              'suiteID': 0,
+            },
           },
-          {
+          <String, Object?>{
             'type': 'error',
             'testID': 1,
             'error': "Error: Method not found: 'searchCards'.",
           },
-          {'type': 'testDone', 'testID': 1, 'result': 'error', 'hidden': false},
+          <String, Object?>{
+            'type': 'testDone',
+            'testID': 1,
+            'result': 'error',
+            'hidden': false,
+          },
         ]),
         '',
       ),
@@ -312,20 +373,24 @@ void main() {
   });
 
   test('a case named "loading …" is a test, not a load error', () {
-    final run = TestRun.parse(
+    final TestRun run = TestRun.parse(
       ProcResult(
         1,
-        _events([
-          {
+        _events(<Map<String, Object?>>[
+          <String, Object?>{
             'type': 'testStart',
-            'test': {
+            'test': <String, Object>{
               'id': 1,
               'name': 'loading swaps to the options in one frame',
               'suiteID': 0,
             },
           },
-          {'type': 'error', 'testID': 1, 'error': 'Expected: false'},
-          {
+          <String, Object?>{
+            'type': 'error',
+            'testID': 1,
+            'error': 'Expected: false',
+          },
+          <String, Object?>{
             'type': 'testDone',
             'testID': 1,
             'result': 'failure',
@@ -343,121 +408,122 @@ void main() {
   });
 
   test('matches a case by exact name or after its group prefix', () {
-    final t = TestOutcome('SearchCards returns titles', 'f');
+    final TestOutcome t = TestOutcome('SearchCards returns titles', 'f');
     expect(t.matches('returns titles'), isTrue);
     expect(t.matches('SearchCards returns titles'), isTrue);
     expect(t.matches('itles'), isFalse);
   });
 
   test('runs with CI=false so the Linux goldens are checked too', () async {
-    final shell = RecordingShell();
+    final RecordingShell shell = RecordingShell();
     await runFlutterTests(
       Workspace('/ws', shell, files: const IoFileStore()),
       'packages/x',
     );
     expect(shell.calls.single.$1, 'flutter');
-    expect(shell.envs.single, {'CI': 'false'});
+    expect(shell.envs.single, <String, String>{'CI': 'false'});
   });
 
-  test(
-    'a widget test keeps the framework\'s exception report as its error',
-    () {
-      final run = TestRun.parse(
-        ProcResult(
-          1,
-          _events([
-            {
-              'type': 'suite',
-              'suite': {'id': 0, 'path': '/r/p/test/a_test.dart'},
+  test("a widget test keeps the framework's exception report as its error", () {
+    final TestRun run = TestRun.parse(
+      ProcResult(
+        1,
+        _events(<Map<String, Object?>>[
+          <String, Object?>{
+            'type': 'suite',
+            'suite': <String, Object>{'id': 0, 'path': '/r/p/test/a_test.dart'},
+          },
+          <String, Object?>{
+            'type': 'testStart',
+            'test': <String, Object>{
+              'id': 1,
+              'name': 'opens the sheet',
+              'suiteID': 0,
             },
-            {
-              'type': 'testStart',
-              'test': {'id': 1, 'name': 'opens the sheet', 'suiteID': 0},
-            },
-            {'type': 'print', 'testID': 1, 'message': 'Error while creating X'},
-            {
-              'type': 'print',
-              'testID': 1,
-              'message':
-                  '══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══\n'
-                  'The following StateError was thrown building Dialog:\n'
-                  'Bad state: GetIt: Object/factory with type DeckDao is not '
-                  'registered inside GetIt.',
-            },
-            {
-              'type': 'error',
-              'testID': 1,
-              'error':
-                  'Test failed. See exception logs above.\n'
-                  'The test description was: opens the sheet',
-            },
-            {
-              'type': 'testDone',
-              'testID': 1,
-              'result': 'error',
-              'hidden': false,
-            },
-          ]),
-          '',
-        ),
-      );
-      final errors = run.failing.single.errors;
-      expect(errors, hasLength(2), reason: 'other prints are not errors');
-      expect(errors.first, contains('is not registered inside GetIt'));
-      expect(failureKind(errors.first), FailureKind.harness);
-      expect(errors.last, startsWith('Test failed.'));
-    },
-  );
+          },
+          <String, Object?>{
+            'type': 'print',
+            'testID': 1,
+            'message': 'Error while creating X',
+          },
+          <String, Object?>{
+            'type': 'print',
+            'testID': 1,
+            'message':
+                '══╡ EXCEPTION CAUGHT BY WIDGETS LIBRARY ╞═══\n'
+                'The following StateError was thrown building Dialog:\n'
+                'Bad state: GetIt: Object/factory with type DeckDao is not '
+                'registered inside GetIt.',
+          },
+          <String, Object?>{
+            'type': 'error',
+            'testID': 1,
+            'error':
+                'Test failed. See exception logs above.\n'
+                'The test description was: opens the sheet',
+          },
+          <String, Object?>{
+            'type': 'testDone',
+            'testID': 1,
+            'result': 'error',
+            'hidden': false,
+          },
+        ]),
+        '',
+      ),
+    );
+    final List<String> errors = run.failing.single.errors;
+    expect(errors, hasLength(2), reason: 'other prints are not errors');
+    expect(errors.first, contains('is not registered inside GetIt'));
+    expect(failureKind(errors.first), FailureKind.harness);
+    expect(errors.last, startsWith('Test failed.'));
+  });
 
   group('failureKind', () {
-    // Messages as the runner printed them in halt comments and lessons.
-    const fixtures = <FailureKind, List<String>>{
-      FailureKind.stub: [
-        "UnimplementedError: tdd-stub\npackage:demo/demo.dart 3:3 answer",
+    const Map<FailureKind, List<String>> fixtures = <FailureKind, List<String>>{
+      FailureKind.stub: <String>[
+        'UnimplementedError: tdd-stub\npackage:demo/demo.dart 3:3 answer',
       ],
-      FailureKind.assertion: [
-        "Expected: <42>\n  Actual: <0>\n",
+      FailureKind.assertion: <String>[
+        'Expected: <42>\n  Actual: <0>\n',
         'Expected: a list with length <2>\n  Actual: []\n   Which: has length 0',
         'No matching calls (actual calls: ...)',
         'The expected call was not called: repo.fetch()',
-        "TestFailure: Expected exactly one match",
+        'TestFailure: Expected exactly one match',
       ],
-      FailureKind.harness: [
-        'Bad state: A test tried to use `any` or `captureAny` on a parameter '
-            'of type `Deck`, but registerFallbackValue was not called to '
-            'register a fallback value for `Deck`.',
+      FailureKind.harness: <String>[
+        'Bad state: A test tried to use `any` or `captureAny` on a parameter of type `Deck`, but registerFallbackValue was not called to register a fallback value for `Deck`.',
         "MissingStubError: 'fetch'\nNo stub was found which matches the arguments",
         "type 'Null' is not a subtype of type 'Future<Either<Failure, Deck>>'",
-        'Bad state: GetIt: Object/factory with type FetchDeck is not '
-            'registered inside GetIt.',
-        'No MaterialLocalizations found.\nBadge widgets require '
-            'MaterialLocalizations to be provided by a Localizations widget.',
+        'Bad state: GetIt: Object/factory with type FetchDeck is not registered inside GetIt.',
+        'No MaterialLocalizations found.\nBadge widgets require MaterialLocalizations to be provided by a Localizations widget.',
         'No Localizations widget found.',
         'No Material widget found.',
         'No Directionality widget found.',
-        'MediaQuery.of() called with a context that does not contain a '
-            'MediaQuery. No MediaQuery ancestor could be found',
-        'Null check operator used on a null value\n'
-            'DeckTheme.of  ThemeExtension<DeckTheme> was null',
+        'MediaQuery.of() called with a context that does not contain a MediaQuery. No MediaQuery ancestor could be found',
+        'Null check operator used on a null value\nDeckTheme.of  ThemeExtension<DeckTheme> was null',
         'Null check operator used on a null value',
         'ProviderNotFoundException: Error: Could not find the correct Provider',
-        'BlocProvider.of() called with a context that does not contain a '
-            'DeckBloc.',
+        'BlocProvider.of() called with a context that does not contain a DeckBloc.',
         'pumpAndSettle timed out',
         'Test timed out after 60 seconds.',
         'TimeoutException after 0:00:30.000000: Test timed out',
         'A Timer is still pending even after the widget tree was disposed.',
         "LateInitializationError: Local 'bloc' has not been initialized.",
       ],
-      FailureKind.unknown: [
+      FailureKind.unknown: <String>[
         '',
         'RangeError (index): Invalid value: Only valid value is 0: 3',
         'FormatException: Unexpected character',
       ],
     };
 
-    for (final MapEntry(key: kind, value: messages) in fixtures.entries) {
-      for (final message in messages) {
+    for (final MapEntry<FailureKind, List<String>>(
+          key: FailureKind kind,
+          value: List<String> messages,
+        )
+        in fixtures.entries) {
+      for (final String message in messages) {
         test('${kind.name}: ${message.split('\n').first}', () {
           expect(failureKind(message), kind);
         });
@@ -467,7 +533,7 @@ void main() {
     test('a stub that also mentions a harness phrase is a stub', () {
       expect(
         failureKind(
-          "UnimplementedError: tdd-stub (No MaterialLocalizations found)",
+          'UnimplementedError: tdd-stub (No MaterialLocalizations found)',
         ),
         FailureKind.stub,
       );

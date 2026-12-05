@@ -11,10 +11,10 @@ class FakeProcess extends Fake implements Process {
   final Completer<int> _exit = Completer<int>();
 
   @override
-  Stream<List<int>> get stdout => const Stream.empty();
+  Stream<List<int>> get stdout => const Stream<List<int>>.empty();
 
   @override
-  Stream<List<int>> get stderr => const Stream.empty();
+  Stream<List<int>> get stderr => const Stream<List<int>>.empty();
 
   @override
   Future<int> get exitCode => _exit.future;
@@ -23,7 +23,9 @@ class FakeProcess extends Fake implements Process {
   bool kill([ProcessSignal signal = ProcessSignal.sigterm]) {
     signals.add(signal);
     final bool done = signal == ProcessSignal.sigkill || exitsOnTerm;
-    if (done && !_exit.isCompleted) _exit.complete(137);
+    if (done && !_exit.isCompleted) {
+      _exit.complete(137);
+    }
     return true;
   }
 }

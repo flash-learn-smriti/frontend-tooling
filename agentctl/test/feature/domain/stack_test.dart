@@ -4,10 +4,14 @@ import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:test/test.dart';
 
 void main() {
-  const url = 'https://pr/1';
+  const String url = 'https://pr/1';
 
   test('stackBase stacks on a ready previous chain (A9)', () {
-    final base = stackBase('t', '02', const PullRequest(1, url, 'OPEN'));
+    final ({String baseRef, String prBase}) base = stackBase(
+      't',
+      '02',
+      const PullRequest(1, url, 'OPEN'),
+    );
     expect(base.baseRef, 'origin/feat-t--01');
     expect(base.prBase, 'feat-t--01');
   });
@@ -15,7 +19,11 @@ void main() {
   test(
     'stackBase uses the feature branch once the previous chain is merged',
     () {
-      final base = stackBase('t', '02', const PullRequest(1, url, 'MERGED'));
+      final ({String baseRef, String prBase}) base = stackBase(
+        't',
+        '02',
+        const PullRequest(1, url, 'MERGED'),
+      );
       expect(base.baseRef, 'origin/feat-t');
       expect(base.prBase, 'feat-t');
     },
@@ -30,7 +38,7 @@ void main() {
       ),
       throwsA(
         isA<GateError>().having(
-          (e) => e.message,
+          (GateError e) => e.message,
           'message',
           allOf(contains('chain 01 is not ready yet'), contains(url)),
         ),
@@ -43,7 +51,7 @@ void main() {
       () => stackBase('t', '02', const PullRequest(1, url, 'CLOSED')),
       throwsA(
         isA<GateError>().having(
-          (e) => e.message,
+          (GateError e) => e.message,
           'message',
           allOf(contains('chain 01 was closed without merging'), contains(url)),
         ),
@@ -56,7 +64,7 @@ void main() {
       () => stackBase('t', '02', null),
       throwsA(
         isA<GateError>().having(
-          (e) => e.message,
+          (GateError e) => e.message,
           'message',
           contains('chain 01 has no PR yet'),
         ),

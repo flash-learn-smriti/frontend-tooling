@@ -11,8 +11,6 @@ import 'package:test/test.dart';
 import 'mocks.dart';
 import 'run_unit.dart';
 
-/// An [AgentSpec] carrying [session] and [prompt], as the stubbed launcher
-/// returns it.
 AgentSpec ladderSpec(String session, String prompt) => AgentSpec(
   role: 'implementer',
   model: 'sonnet',
@@ -24,24 +22,21 @@ AgentSpec ladderSpec(String session, String prompt) => AgentSpec(
   settingsFile: '',
 );
 
-/// The mocked collaborators of a [Ladder] and the stubs the Ladder tests share.
 class LadderHarness {
   LadderHarness() : u = RunUnit();
 
   RunUnit u;
-  final attempts = MockLadderAttempt();
-  final arbiter = MockArbiter();
-  final agents = MockAgentLauncher();
-  final gateRunner = MockGateRunner();
+  final MockLadderAttempt attempts = MockLadderAttempt();
+  final MockArbiter arbiter = MockArbiter();
+  final MockAgentLauncher agents = MockAgentLauncher();
+  final MockGateRunner gateRunner = MockGateRunner();
 
-  /// The rung number of every scripted attempt, in order.
-  final rungs = <int>[];
+  final List<int> rungs = <int>[];
 
-  /// Registers the fallback values the argument matchers need.
   static void registerFallbacks() {
-    registerFallbackValue(roles['implementer']!);
+    registerFallbackValue(roles['implementer']);
     registerFallbackValue(const Rung(1, 'sonnet', 'low'));
-    registerFallbackValue(GateOutcome(1, {}, ''));
+    registerFallbackValue(GateOutcome(1, <String, Object?>{}, ''));
     registerFallbackValue(const LadderResult(rung: 0));
     registerFallbackValue(ladderSpec('fallback', 'p'));
     registerFallbackValue(
@@ -58,12 +53,11 @@ class LadderHarness {
     );
   }
 
-  /// Stubs the launcher's `spec` and the arbiter's `workSoFar` and `diagnose`.
   void stubCollaborators() {
     when(
       () => agents.spec(any(), any(), any(), any(), any(), any(), any(), any()),
-    ).thenAnswer((i) {
-      final a = i.positionalArguments;
+    ).thenAnswer((Invocation i) {
+      final List<dynamic> a = i.positionalArguments;
       return ladderSpec(a[5] as String, a[7] as String);
     });
     when(() => agents.clock).thenReturn(u.clock);
@@ -84,9 +78,8 @@ class LadderHarness {
     gateRunner: gateRunner,
   );
 
-  /// Every attempt fails differently, or passes when [passes].
   void script({bool passes = false}) {
-    var call = 0;
+    int call = 0;
     when(
       () => attempts.attempt(
         any(),
@@ -99,32 +92,35 @@ class LadderHarness {
         arbitrated: any(named: 'arbitrated'),
         haltIf: any(named: 'haltIf'),
       ),
-    ).thenAnswer((i) async {
-      final rung = i.namedArguments[#rung] as Rung;
+    ).thenAnswer((Invocation i) async {
+      final Rung rung = i.namedArguments[#rung] as Rung;
       rungs.add(rung.number);
-      if (passes) return LadderResult(rung: rung.number);
+      if (passes) {
+        return LadderResult(rung: rung.number);
+      }
       (i.namedArguments[#failures] as List<GateOutcome>).add(
-        GateOutcome(1, {'summary': 'x', 'failure_no': call++}, ''),
+        GateOutcome(1, <String, Object?>{
+          'summary': 'x',
+          'failure_no': call++,
+        }, ''),
       );
       return null;
     });
   }
 }
 
-/// Matches the deferrable halt of a ladder still failing at [rung]; checks
-/// `overridable` only when it is given.
 Matcher ladderExhausted(int rung, {bool? overridable}) => throwsA(
   isA<Halt>()
       .having(
-        (h) => h.reason,
+        (Halt h) => h.reason,
         'reason',
         contains('still fails after the last rung (rung $rung)'),
       )
-      .having((h) => h.exhausted, 'exhausted', isTrue)
+      .having((Halt h) => h.exhausted, 'exhausted', isTrue)
       .having(
-        (h) => h.overridable,
+        (Halt h) => h.overridable,
         'overridable',
         overridable == null ? anything : equals(overridable),
       )
-      .having((h) => h.deferrable, 'deferrable', isTrue),
+      .having((Halt h) => h.deferrable, 'deferrable', isTrue),
 );

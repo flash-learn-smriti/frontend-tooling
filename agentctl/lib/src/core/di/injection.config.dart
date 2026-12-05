@@ -400,6 +400,8 @@ extension GetItInjectableX on _i174.GetIt {
             agents: gh<_i56.AgentLauncher>(),
             records: gh<_i1024.RunRecords>(),
             support: gh<_i265.RunSupport>(),
+            github: gh<_i983.GitHubRepositoryInterface>(),
+            reporter: gh<_i803.GitHubReporter>(),
           ),
         );
         gh.lazySingleton<_i343.GateRunner>(

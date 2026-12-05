@@ -1,16 +1,15 @@
-import '../../chain/domain/ledger.dart';
-import '../../chain/domain/state_paths.dart';
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../github/domain/repositories/git_hub_repository_interface.dart';
-import '../../workspace/domain/shell.dart';
-import '../../workspace/domain/trailers.dart';
-import '../../workspace/domain/workspace.dart';
-import '../domain/local_env.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/local_env.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-/// Undoes step [stepId] and everything after it. Before the chain PR merges:
-/// reset the chain branch and force-push it (with lease). After: open a PR
-/// into `feat-<topic>` reverting the step's commits from the kept branch.
 Future<GateResult> rollback(
   Workspace ws,
   String topic,
@@ -21,16 +20,16 @@ Future<GateResult> rollback(
   required RepoFor repoFor,
   required StatePaths state,
 }) async {
-  final chain = stepId.split('-').first;
-  final branch = chainBranch(topic, chain);
-  final feat = featureBranch(topic);
-  final repo = repoFor(ws);
+  final String chain = stepId.split('-').first;
+  final String branch = chainBranch(topic, chain);
+  final String feat = featureBranch(topic);
+  final Repo repo = repoFor(ws);
   await repo.fetch();
-  final pr = await gh.findPr(head: branch).orThrow();
+  final PullRequest? pr = await gh.findPr(head: branch).orThrow();
 
-  Future<List<TrailerCommit>> stepCommits(String ref) async => [
-    for (final c in parseLog(
-      await repo.gitRepository.out([
+  Future<List<TrailerCommit>> stepCommits(String ref) async => <TrailerCommit>[
+    for (final TrailerCommit c in parseLog(
+      await repo.gitRepository.out(<String>[
         'log',
         '--reverse',
         '--format=%H%x1f%s%x1f%B%x1e',
@@ -47,8 +46,8 @@ Future<GateResult> rollback(
     if ((await repo.pending()).isNotEmpty) {
       throw GateError('the tree is not clean');
     }
-    final higher = [
-      for (final ref in (await repo.gitRepository.out([
+    final List<String> higher = <String>[
+      for (final String ref in (await repo.gitRepository.out(<String>[
         'for-each-ref',
         '--format=%(refname:short)',
         'refs/heads/$feat--*',
@@ -64,12 +63,14 @@ Future<GateResult> rollback(
         'a reset would strand the chains stacked on it',
       );
     }
-    final all = await stepCommits('HEAD');
-    final first = all.indexWhere((c) => c.step == stepId);
-    if (first < 0) throw GateError('no commits for step $stepId on $branch');
-    final dropped = all.sublist(first);
+    final List<TrailerCommit> all = await stepCommits('HEAD');
+    final int first = all.indexWhere((TrailerCommit c) => c.step == stepId);
+    if (first < 0) {
+      throw GateError('no commits for step $stepId on $branch');
+    }
+    final List<TrailerCommit> dropped = all.sublist(first);
     say('Rolling $branch back to before $stepId. Discards:');
-    for (final c in dropped) {
+    for (final TrailerCommit c in dropped) {
       say('  $c');
     }
     if (!yes) {
@@ -79,7 +80,7 @@ Future<GateResult> rollback(
         summary: 're-run with YES=1 to do it',
       );
     }
-    await repo.gitRepository.out([
+    await repo.gitRepository.out(<String>[
       'reset',
       '--hard',
       '${dropped.first.sha}^',
@@ -94,18 +95,18 @@ Future<GateResult> rollback(
     );
   }
 
-  final commits = [
-    for (final c in await stepCommits('origin/$branch'))
+  final List<TrailerCommit> commits = <TrailerCommit>[
+    for (final TrailerCommit c in await stepCommits('origin/$branch'))
       if (c.step == stepId) c,
   ];
   if (commits.isEmpty) {
     throw GateError('no commits for step $stepId on origin/$branch');
   }
-  final revert = 'revert-$topic-$stepId';
+  final String revert = 'revert-$topic-$stepId';
   say(
     'Reverting ${commits.length} commit(s) of $stepId on a new branch $revert:',
   );
-  for (final c in commits) {
+  for (final TrailerCommit c in commits) {
     say('  $c');
   }
   if (!yes) {
@@ -118,38 +119,38 @@ Future<GateResult> rollback(
   if ((await repo.pending()).isNotEmpty) {
     throw GateError('the tree is not clean');
   }
-  final back = await repo.gitRepository.branch().orThrow();
-  await repo.gitRepository.out([
+  final String back = await repo.gitRepository.branch().orThrow();
+  await repo.gitRepository.out(<String>[
     'switch',
     '-c',
     revert,
     'origin/$feat',
   ]).orThrow();
-  final r = await repo.gitRepository.run([
+  final ProcResult r = await repo.gitRepository.run(<String>[
     'revert',
     '--no-edit',
-    ...commits.reversed.map((c) => c.sha),
+    ...commits.reversed.map((TrailerCommit c) => c.sha),
   ]).orThrow();
   if (!r.ok) {
-    await repo.gitRepository.run(['revert', '--abort']).orThrow();
-    await repo.gitRepository.out(['switch', back]).orThrow();
-    await repo.gitRepository.run(['branch', '-D', revert]).orThrow();
+    await repo.gitRepository.run(<String>['revert', '--abort']).orThrow();
+    await repo.gitRepository.out(<String>['switch', back]).orThrow();
+    await repo.gitRepository.run(<String>['branch', '-D', revert]).orThrow();
     throw GateError(
       'the revert conflicts; revert by hand:\n${tail(r.output, 20)}',
     );
   }
   await repo.push(revert);
-  final revertPr = await gh
+  final PullRequest revertPr = await gh
       .createPr(
         head: revert,
         base: feat,
         title: 'Revert step $stepId of $topic',
         body:
             'Reverts step `$stepId` (chain $chain, merged in ${pr.url}), built '
-            'from the kept branch `$branch`.\n\n${commits.map((c) => '- $c').join('\n')}',
+            'from the kept branch `$branch`.\n\n${commits.map((TrailerCommit c) => '- $c').join('\n')}',
         draft: false,
       )
       .orThrow();
-  await repo.gitRepository.out(['switch', back]).orThrow();
+  await repo.gitRepository.out(<String>['switch', back]).orThrow();
   return GateResult('rollback', ok: true, summary: 'revert PR ${revertPr.url}');
 }

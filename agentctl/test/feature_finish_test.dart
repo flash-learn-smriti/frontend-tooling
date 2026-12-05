@@ -14,7 +14,7 @@ void main() {
   late Fixture f;
   late StatePaths state;
   late FakeGitHub gh;
-  final said = <String>[];
+  final List<String> said = <String>[];
 
   setUp(() async {
     f = await Fixture.create();
@@ -74,8 +74,9 @@ void main() {
   test('leaves the committed note of a finished chain alone', () async {
     stateFile('runs/chain-01.md');
     stateFile('chain-01.jsonl');
-    f.write('docs/specs/topic/runs/chain-01.md', 'committed\n');
-    f.write('docs/specs/topic/runs/assets/chain-01.jsonl', 'committed\n');
+    f
+      ..write('docs/specs/topic/runs/chain-01.md', 'committed\n')
+      ..write('docs/specs/topic/runs/assets/chain-01.jsonl', 'committed\n');
     await finish();
     expect(f.ws.read('docs/specs/topic/runs/chain-01.md'), 'committed\n');
     expect(
@@ -92,7 +93,7 @@ void main() {
   });
 
   test('feature-finish removes the trusted worktree', () async {
-    await f.git([
+    await f.git(<String>[
       'worktree',
       'add',
       '-q',
@@ -105,7 +106,7 @@ void main() {
     expect(Directory(state.trustedDir).existsSync(), isFalse);
     expect(Directory(state.dir).existsSync(), isFalse);
     expect(
-      await f.git(['worktree', 'list', '--porcelain']),
+      await f.git(<String>['worktree', 'list', '--porcelain']),
       isNot(contains('trusted')),
     );
   });

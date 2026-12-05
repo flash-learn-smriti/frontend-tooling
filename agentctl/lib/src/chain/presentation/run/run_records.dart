@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
@@ -11,7 +12,6 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The run's saved records: each review stage's state and the disputes file.
 @LazySingleton(scope: 'run')
 class RunRecords with RunAccess {
   RunRecords({
@@ -30,8 +30,6 @@ class RunRecords with RunAccess {
   final StatePaths paths;
   final Clock clock;
 
-  /// The saved review of [stage], or null: a damaged file is set aside and
-  /// that review runs again.
   ReviewState? reviewState(String stage) => readJson(
     paths.review(tag, stage),
     ReviewState.fromJson,
@@ -40,33 +38,32 @@ class RunRecords with RunAccess {
     clock: clock,
   );
 
-  /// Every chain's disputes, as one file keeps them.
   Map<String, Object?> allDisputes() =>
       readJson(
         paths.disputes,
-        (j) => j,
+        (Map<String, Object?> j) => j,
         log: log,
         files: ws.files,
         clock: clock,
       ) ??
-      {};
+      <String, Object?>{};
 
   Map<String, Object?> disputes() =>
-      ((allDisputes()[tag] as Map?) ?? {}).cast<String, Object?>();
+      ((allDisputes()[tag] as Map<Object?, Object?>?) ?? <Object?, Object?>{})
+          .cast<String, Object?>();
 
   void saveDisputes(Map<String, Object?> chainDisputes) {
-    final all = allDisputes();
+    final Map<String, Object?> all = allDisputes();
     all[tag] = chainDisputes;
     writeAtomic(paths.disputes, jsonEncode(all), files: ws.files);
   }
 
-  /// What each review stage raised and what became of it.
-  Map<String, ReviewTally> reviewTallies() => {
-    for (final stage in ['spec', 'quality'])
-      if (reviewState(stage) case final r?)
+  Map<String, ReviewTally> reviewTallies() => <String, ReviewTally>{
+    for (final String stage in <String>['spec', 'quality'])
+      if (reviewState(stage) case final ReviewState r?)
         stage: ReviewTally(
           raised: r.findings.length,
-          refuted: r.findings.where((f) => f.refuted).length,
+          refuted: r.findings.where((Finding f) => f.refuted).length,
           fixed: r.confirmed.length - r.deferred.length,
           deferred: r.deferred.length,
         ),

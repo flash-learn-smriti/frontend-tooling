@@ -1,3 +1,4 @@
+import 'package:agentctl/src/chain/domain/entities/status_record.dart';
 import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
@@ -46,7 +47,7 @@ void main() {
     String? state;
     String? key;
     gates.onRun = (_) {
-      final record = StatusFile.load(
+      final StatusRecord? record = StatusFile.load(
         u.paths.status,
         files: u.files,
         clock: u.clock,
@@ -54,28 +55,28 @@ void main() {
       state = record?.state;
       key = record?.key;
     };
-    await runner.runGate(['red'], key: '01-01/red');
+    await runner.runGate(<String>['red'], key: '01-01/red');
     expect(state, 'gate');
     expect(key, '01-01/red');
   });
 
-  test('after each gate run requireProtected is asked for the key, so a gate that changed run.sh halts before the next (A14)', () async {
-    final halt = Halt('01-01/red', 'a gate changed run.sh');
+  test('after each gate run, requireProtected is asked for the key so a changed run.sh halts (A14)', () async {
+    final Halt halt = Halt('01-01/red', 'a gate changed run.sh');
     when(() => support.requireProtected(any())).thenThrow(halt);
     await expectLater(
-      runner.runGate(['red'], key: '01-01/red'),
+      runner.runGate(<String>['red'], key: '01-01/red'),
       throwsA(same(halt)),
     );
     expect(gates.calls, hasLength(1));
     verify(() => support.requireProtected('01-01/red')).called(1);
   });
 
-  test('stale dependencies are resolved for the key before the gate runs, so an SDK changed mid-run halts first (A14)', () async {
+  test('stale dependencies resolve before the gate runs, so an SDK changed mid-run halts first (A14)', () async {
     u.files.delete('/w/.dart_tool/package_config.json');
-    final halt = Halt('01-01/red', 'the SDK changed');
+    final Halt halt = Halt('01-01/red', 'the SDK changed');
     when(() => dependencies.resolve(any())).thenThrow(halt);
     await expectLater(
-      runner.runGate(['red'], key: '01-01/red'),
+      runner.runGate(<String>['red'], key: '01-01/red'),
       throwsA(same(halt)),
     );
     verify(() => dependencies.resolve('01-01/red')).called(1);
@@ -83,23 +84,23 @@ void main() {
   });
 
   test('a pubspec with a git dependency throws the dependency halt before any gate runs (A14)', () async {
-    const base = 'name: demo\nversion: 0.1.0\n';
+    const String base = 'name: demo\nversion: 0.1.0\n';
     u.files.write(
       '/w/packages/demo/pubspec.yaml',
       '${base}dependencies:\n  evil:\n    git: https://example.com/x.git\n',
     );
     u.shell.on(
-      (exe, args) =>
+      (String exe, List<String> args) =>
           exe == 'git' && args.contains('HEAD:packages/demo/pubspec.yaml'),
-      ProcResult(0, base, ''),
+      const ProcResult(0, base, ''),
     );
-    final halt = Halt('01-01/red', 'a git dependency');
+    final Halt halt = Halt('01-01/red', 'a git dependency');
     when(() => dependencies.dependencyHalt(any(), any())).thenReturn(halt);
     await expectLater(
-      runner.runGate(['red'], key: '01-01/red'),
+      runner.runGate(<String>['red'], key: '01-01/red'),
       throwsA(same(halt)),
     );
-    final problems =
+    final List<Object?> problems =
         verify(() => dependencies.dependencyHalt('01-01/red', captureAny()))
                 .captured
                 .single

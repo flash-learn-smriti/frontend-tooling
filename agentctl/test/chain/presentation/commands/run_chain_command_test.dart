@@ -13,7 +13,10 @@ void main() {
   test(
     'run-chain topic x exits 2 with \'"x" is not a chain number\' (A18)',
     () async {
-      expect(await harness.dispatch(RunChainCommand(), ['topic', 'x']), 2);
+      expect(
+        await harness.dispatch(RunChainCommand(), <String>['topic', 'x']),
+        2,
+      );
       expect(harness.firstErrorLine, '"x" is not a chain number');
     },
   );
@@ -21,7 +24,7 @@ void main() {
   test('run-chain with --override and no --reason exits 2 with '
       "'run-chain: missing --reason=<value>' (A18)", () async {
     expect(
-      await harness.dispatch(RunChainCommand(), [
+      await harness.dispatch(RunChainCommand(), <String>[
         'topic',
         '1',
         '--override=01-01/gate',
@@ -33,7 +36,7 @@ void main() {
 
   test("run-chain without a chain exits 2 with 'run-chain: missing <chain>' "
       '(A18)', () async {
-    expect(await harness.dispatch(RunChainCommand(), ['topic']), 2);
+    expect(await harness.dispatch(RunChainCommand(), <String>['topic']), 2);
     expect(harness.firstErrorLine, 'run-chain: missing <chain>');
   });
 }

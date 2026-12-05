@@ -2,7 +2,6 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'gate_call.freezed.dart';
 
-/// One typed gate request: the argv the gate binary is run with.
 @Freezed(fromJson: false, toJson: false)
 sealed class GateCall with _$GateCall {
   const GateCall._();
@@ -44,49 +43,50 @@ sealed class GateCall with _$GateCall {
 
   const factory GateCall.tests(List<String> files) = TestsCall;
 
-  /// The argv the gate binary is run with; its first element names the command.
   List<String> toArgs() => switch (this) {
-    RedCall(:final topic, :final step, :final fix) => [
-      'red',
+    RedCall(:final String topic, :final String step, :final bool fix) =>
+      <String>['red', topic, step, if (fix) '--fix'],
+    GreenCall(:final String topic, :final String step) => <String>[
+      'green',
       topic,
       step,
-      if (fix) '--fix',
     ],
-    GreenCall(:final topic, :final step) => ['green', topic, step],
-    SnapCall(:final topic, :final step) => ['snap', topic, step],
-    PolishCall(:final topic, :final step, :final verify, :final thenVerify) => [
-      'polish',
+    SnapCall(:final String topic, :final String step) => <String>[
+      'snap',
       topic,
       step,
-      if (verify) '--verify',
-      if (thenVerify) '--then-verify',
     ],
-    CheckCall(:final topic, :final step, :final config) => [
-      'check',
-      topic,
-      step,
-      if (config != null) '--config=$config',
-    ],
-    ChainGateCall(:final topic, :final tag, :final base) => [
-      'chain-gate',
-      topic,
-      tag,
-      '--base=$base',
-    ],
-    BenchCall(:final topic) => ['bench', topic],
-    QuickCall(
-      :final topic,
-      :final since,
-      :final requireNewTest,
-      :final allowRemoved,
+    PolishCall(
+      :final String topic,
+      :final String step,
+      :final bool verify,
+      :final bool thenVerify,
     ) =>
-      [
+      <String>[
+        'polish',
+        topic,
+        step,
+        if (verify) '--verify',
+        if (thenVerify) '--then-verify',
+      ],
+    CheckCall(:final String topic, :final String step, :final String? config) =>
+      <String>['check', topic, step, if (config != null) '--config=$config'],
+    ChainGateCall(:final String topic, :final String tag, :final String base) =>
+      <String>['chain-gate', topic, tag, '--base=$base'],
+    BenchCall(:final String topic) => <String>['bench', topic],
+    QuickCall(
+      :final String topic,
+      :final String since,
+      :final String? requireNewTest,
+      :final String? allowRemoved,
+    ) =>
+      <String>[
         'quick',
         topic,
         '--since=$since',
         if (requireNewTest != null) '--require-new-test=$requireNewTest',
         if (allowRemoved != null) '--allow-removed=$allowRemoved',
       ],
-    TestsCall(:final files) => ['t', ...files],
+    TestsCall(:final List<String> files) => <String>['t', ...files],
   };
 }

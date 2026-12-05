@@ -9,20 +9,17 @@ import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// Steps already run: every step of a chain below [chainNumber], and every
-/// non-empty step id of [commits].
 Set<String> doneSteps(
   Plan plan,
   int chainNumber,
   Iterable<TrailerCommit> commits,
-) => {
-  for (final c in plan.chains)
-    if (c.number < chainNumber) ...c.steps.map((s) => s.id),
-  for (final c in commits)
+) => <String>{
+  for (final Chain c in plan.chains)
+    if (c.number < chainNumber) ...c.steps.map((Step s) => s.id),
+  for (final TrailerCommit c in commits)
     if ((c.step ?? '').isNotEmpty) c.step!,
 };
 
-/// The plan-check of the spec as it is on disk, in-process.
 @LazySingleton(scope: 'run')
 class PlanChecker with RunAccess {
   PlanChecker({
@@ -41,9 +38,8 @@ class PlanChecker with RunAccess {
   final ConfigFiles configFiles;
   final GitRepositoryInterface git;
 
-  /// plan-check of the spec as it is on disk now.
   Future<List<String>> issues() {
-    final plan = Plan.load(ws, topic);
+    final Plan plan = Plan.load(ws, topic);
     return planIssuesAtBase(
       ws,
       plan,

@@ -8,14 +8,14 @@ import 'package:test/test.dart';
 void main() {
   test('orThrow returns the value of a Right, on an Either and on a Future '
       'of one', () async {
-    const Either<Failure, int> right = Right(7);
+    const Either<Failure, int> right = Right<Failure, int>(7);
     expect(right.orThrow(), 7);
-    expect(await Future.value(right).orThrow(), 7);
+    expect(await Future<Either<Failure, int>>.value(right).orThrow(), 7);
   });
 
   test('orThrow on a gate failure throws a GateError with its text and '
       'transient flag (A1)', () {
-    const Either<Failure, int> left = Left(
+    const Either<Failure, int> left = Left<Failure, int>(
       Failure.gate('gh pr list --head x failed: HTTP 502', isTransient: true),
     );
     expect(
@@ -23,28 +23,32 @@ void main() {
       throwsA(
         isA<GateError>()
             .having(
-              (e) => e.message,
+              (GateError e) => e.message,
               'message',
               'gh pr list --head x failed: HTTP 502',
             )
-            .having((e) => e.transient, 'transient', isTrue),
+            .having((GateError e) => e.transient, 'transient', isTrue),
       ),
     );
   });
 
   test('orThrow on an infra failure throws an InfraFailure with its what '
       'and last error (A2)', () {
-    const Either<Failure, int> left = Left(
+    const Either<Failure, int> left = Left<Failure, int>(
       Failure.infra('gh pr list', 'HTTP 502'),
     );
     expect(
       left.orThrow,
       throwsA(
         isA<InfraFailure>()
-            .having((e) => e.what, 'what', 'gh pr list')
-            .having((e) => '${e.lastError}', 'lastError', 'HTTP 502')
+            .having((InfraFailure e) => e.what, 'what', 'gh pr list')
             .having(
-              (e) => e.message,
+              (InfraFailure e) => '${e.lastError}',
+              'lastError',
+              'HTTP 502',
+            )
+            .having(
+              (InfraFailure e) => e.message,
               'message',
               'gh pr list: still failing after retries: HTTP 502',
             ),
@@ -54,14 +58,18 @@ void main() {
 
   test('orThrow on a process failure throws a GateError carrying the '
       "failure's message", () {
-    const failure = Failure.process('git push', 128, 'denied');
-    const Either<Failure, int> left = Left(failure);
+    const Failure failure = Failure.process('git push', 128, 'denied');
+    const Either<Failure, int> left = Left<Failure, int>(failure);
     expect(
       left.orThrow,
       throwsA(
         isA<GateError>()
-            .having((e) => e.message, 'message', failure.message)
-            .having((e) => e.transient, 'transient', failure.transient),
+            .having((GateError e) => e.message, 'message', failure.message)
+            .having(
+              (GateError e) => e.transient,
+              'transient',
+              failure.transient,
+            ),
       ),
     );
   });

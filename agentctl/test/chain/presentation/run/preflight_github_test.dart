@@ -24,17 +24,20 @@ void main() {
     );
   }
 
-  test("with chain issue 11, preflight links the PR on feat-topic with 'Closes #11' and moves card 11 to In progress, with no card for the PR and no milestone (A16)", () async {
+  test("preflight links chain PR as 'Closes #11', moves card 11 to In progress, sets no milestone (A16)", () async {
     chainIssue();
 
     await p.preflight.preflight();
 
-    final pr = p.github.prs['feat-topic--01']!;
+    final PullRequest pr = p.github.prs['feat-topic--01']!;
     expect(pr.base, 'feat-topic');
     expect(pr.body, contains('Closes #11'));
     expect(board.statuses[11], BoardStatus.inProgress);
     expect(board.statuses, isNot(contains(pr.number)));
-    expect(p.github.events.where((e) => e.contains('setMilestone')), isEmpty);
+    expect(
+      p.github.events.where((String e) => e.contains('setMilestone')),
+      isEmpty,
+    );
   });
 
   test('a found chain PR whose base is the default branch is retargeted to the feature branch (A16)', () async {
@@ -70,7 +73,7 @@ void main() {
     expect(board.statuses[7], BoardStatus.inProgress);
   });
 
-  test('a board whose check fails stops preflight with a GateError before any GitHub call or branch switch (A16)', () async {
+  test('a failing board check stops preflight with a GateError before any GitHub call or switch (A16)', () async {
     board.options.remove(BoardStatus.draft);
 
     await expectLater(p.preflight.preflight(), throwsA(isA<GateError>()));

@@ -1,15 +1,10 @@
-/// The `--settings` file every agent launches with: the Claude Code sandbox
-/// confining Bash to the worktree, permission rules for the file tools, and the
-/// workflow hooks. The baseline was verified on 2026-09-28; see the "Sandbox
-/// findings" in `docs/workflow/workflow_sandbox_findings.md` before changing any hole.
 library;
 
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/protected_paths.dart';
 import 'package:path/path.dart' as p;
-
-import '../../workspace/domain/protected_paths.dart';
-import 'roles.dart';
 
 export '../../workspace/domain/protected_paths.dart' show protectedPaths;
 
@@ -19,55 +14,42 @@ class SandboxLayout {
     required this.gitCommonDir,
     required this.sdk,
     required this.home,
-    this.hostSockets = const [],
+    this.hostSockets = const <String>[],
     this.allowAllUnixSockets = false,
-    this.sdkEntries = const [],
+    this.sdkEntries = const <String>[],
   });
 
   final String worktree;
 
-  /// The repository's shared git dir; a worktree's own git dir lives inside it.
   final String gitCommonDir;
 
-  /// Resolved Flutter SDK root. It writes lock and stamp files in its
-  /// `bin/cache` on every call (finding 27).
   final String sdk;
   final String home;
 
-  /// Existing [hostSocketCandidates], read-denied.
   final List<String> hostSockets;
 
-  /// The Ubuntu AppArmor workaround ([needsUnixSocketWorkaround]). Without it
-  /// Claude Code's seccomp filter blocks every Unix socket.
+  /// ponytail: Applies the Ubuntu AppArmor workaround
+  /// (`needsUnixSocketWorkaround`), since without it Claude Code's seccomp
+  /// filter blocks every Unix socket.
   final bool allowAllUnixSockets;
 
-  /// The SDK's top-level and `bin/` entries, relative (`.git`, `bin/flutter`):
-  /// all of them but `bin/cache` are write-denied.
   final List<String> sdkEntries;
 
-  /// Caches `flutter` and `dart` write to. Never under a read-allowed parent:
-  /// an allowed ancestor is mounted read-only over its children (findings 3
-  /// and 28). So the whole SDK is here, and all of it but the lock and stamp
-  /// files in its `bin/cache` is in [toolchainWriteDenies].
-  List<String> get writableCaches => [
+  /// ponytail: Keeps `flutter` and `dart` caches out of any read-allowed
+  /// parent, because an allowed ancestor is mounted read-only over its
+  /// children.
+  List<String> get writableCaches => <String>[
     sdk,
     p.join(home, '.dartServer'),
     p.join(home, '.dart-tool'),
     p.join(home, '.config', 'flutter'),
   ];
 
-  /// What the orchestrator and the developer run outside any sandbox:
-  /// readable, never writable (W60). The SDK is readable through
-  /// [writableCaches].
-  List<String> get readOnlyToolchain => [p.join(home, '.pub-cache')];
+  List<String> get readOnlyToolchain => <String>[p.join(home, '.pub-cache')];
 
-  /// The SDK paths an agent must not write: every [sdkEntries] but `bin` and
-  /// `bin/cache`, and what `flutter` and `dart` execute from `bin/cache`.
-  /// Always the executables, the SDK's git dir (the tool runs git in it) and
-  /// the version file naming its manifest, whatever [sdkEntries] holds.
-  List<String> get toolchainWriteDenies => {
-    for (final rel in [
-      for (final e in sdkEntries)
+  List<String> get toolchainWriteDenies => <String>{
+    for (final String rel in <String>[
+      for (final String e in sdkEntries)
         if (e != 'bin' && e != 'bin/cache') e,
       '.git',
       'bin/flutter',
@@ -86,123 +68,111 @@ class SandboxLayout {
   }.toList();
 }
 
-/// [sdk]'s top-level and `bin/` entries, for [SandboxLayout.sdkEntries].
-List<String> listSdkEntries(String sdk, {required FileStore files}) => [
-  for (final dir in ['', 'bin'])
+List<String> listSdkEntries(String sdk, {required FileStore files}) => <String>[
+  for (final String dir in <String>['', 'bin'])
     if (files.type(p.join(sdk, dir)) == EntryType.directory)
-      for (final e in files.list(p.join(sdk, dir)).orThrow())
+      for (final FileEntry e in files.list(p.join(sdk, dir)).orThrow())
         p.join(dir, p.basename(e.path)),
 ]..sort();
 
-/// Unix sockets that reach past the sandbox: D-Bus and systemd --user, the
-/// display, SSH and GPG agents, terminal multiplexers (tmux runs commands for
-/// anyone who can connect) and container engines (root-equivalent).
-/// [tmpNames] are the entries of `/tmp`, for `ssh-agent`'s random directories.
-List<String> hostSocketCandidates(int uid, Iterable<String> tmpNames) => [
-  '/run/user/$uid',
-  '/run/dbus',
-  '/tmp/.X11-unix',
-  '/tmp/.ICE-unix',
-  '/tmp/tmux-$uid',
-  '/run/screen',
-  '/run/docker.sock',
-  '/run/containerd',
-  '/run/podman',
-  '/run/libvirt',
-  '/run/snapd.socket',
-  '/run/snapd-snap.socket',
-  for (final n in tmpNames)
-    if (n.startsWith('ssh-')) '/tmp/$n',
-];
+List<String> hostSocketCandidates(int uid, Iterable<String> tmpNames) =>
+    <String>[
+      '/run/user/$uid',
+      '/run/dbus',
+      '/tmp/.X11-unix',
+      '/tmp/.ICE-unix',
+      '/tmp/tmux-$uid',
+      '/run/screen',
+      '/run/docker.sock',
+      '/run/containerd',
+      '/run/podman',
+      '/run/libvirt',
+      '/run/snapd.socket',
+      '/run/snapd-snap.socket',
+      for (final String n in tmpNames)
+        if (n.startsWith('ssh-')) '/tmp/$n',
+    ];
 
-/// Ubuntu's AppArmor profile breaks Claude Code's seccomp helper (finding 1):
-/// the helper unshares a user namespace inside bubblewrap's, which the
-/// profile forbids. [sysctl] is
-/// `/proc/sys/kernel/apparmor_restrict_unprivileged_userns`, null if absent;
-/// it can read 0 while the profile is loaded (finding 29), so
-/// [nestedUsernsBlocked] is the probe's verdict (`ProcessControl.nestedUsernsBlocked`).
+/// ponytail: Works around Ubuntu's AppArmor profile, which breaks Claude Code's
+/// seccomp helper by forbidding the nested user namespace it unshares; the
+/// probe verdict is `nestedUsernsBlocked`.
 bool needsUnixSocketWorkaround(
   String? sysctl, {
   bool nestedUsernsBlocked = false,
 }) => sysctl?.trim() == '1' || nestedUsernsBlocked;
 
-/// What stays denied of `tool/` under self hosting: every child of it but
-/// `agentctl`, read from disk, and agentctl's analyzer config. A child created
-/// later is not denied here; `Repo.protectedChanges` halts on it.
+/// ponytail: Denies only the `tool/` children that exist at launch; a child
+/// created later is not denied here and `Repo.protectedChanges` must halt on
+/// it.
 List<String> _toolDenies(String wt, FileStore files) {
-  final tool = p.join(wt, 'tool');
-  return [
+  final String tool = p.join(wt, 'tool');
+  return <String>[
     if (files.type(tool) == EntryType.directory)
-      for (final e in files.list(tool).orThrow())
+      for (final FileEntry e in files.list(tool).orThrow())
         if (p.basename(e.path) != 'agentctl') e.path,
     p.join(wt, 'tool/agentctl/analysis_options.yaml'),
   ];
 }
 
-/// [tooling] is the snapshot of the hooks taken from HEAD
-/// (`StatePaths.toolingDir`); Claude Code runs hooks outside its sandbox.
-/// With [selfHosting], `tool/agentctl` is writable (see [protectedPaths]).
 Map<String, Object?> agentSettings(
   SandboxLayout l,
   Role role, {
   required String tooling,
-  bool selfHosting = false,
   required FileStore files,
+  bool selfHosting = false,
 }) {
-  final wt = l.worktree;
+  final String wt = l.worktree;
   String abs(String rel) => p.join(wt, rel);
-  final protectedAbs = [
-    for (final rel in [...protectedPaths, '.git'])
+  final List<String> protectedAbs = <String>[
+    for (final String rel in <String>[...protectedPaths, '.git'])
       if (selfHosting && rel == 'tool') ..._toolDenies(wt, files) else abs(rel),
   ];
   String hook(String name) => '"${p.join(tooling, name)}"';
 
-  return {
-    'sandbox': {
+  return <String, Object?>{
+    'sandbox': <String, Object>{
       'enabled': true,
       'failIfUnavailable': true,
       'allowUnsandboxedCommands': false,
       'autoAllowBashIfSandboxed': true,
-      'filesystem': {
-        'denyRead': [
+      'filesystem': <String, List<String>>{
+        'denyRead': <String>[
           '~/',
           ...l.hostSockets,
           '$wt/**/.env.prod',
           '$wt/**/.env.staging',
         ],
-        'allowRead': [wt, l.gitCommonDir, ...l.readOnlyToolchain],
+        'allowRead': <String>[wt, l.gitCommonDir, ...l.readOnlyToolchain],
         'allowWrite': role.writes ? l.writableCaches : <String>[],
-        'denyWrite': [
+        'denyWrite': <String>[
           ...l.toolchainWriteDenies,
           ...protectedAbs,
           '$wt/**/analysis_options.yaml',
           if (!role.writes) wt,
         ],
       },
-      'network': {
-        // No host at all (W59): dependencies resolve in the orchestrator's
-        // deps phase and its own `pub get`, outside the sandbox.
+      'network': <String, Object>{
         'allowedDomains': <String>[],
         'strictAllowlist': true,
         'allowAllUnixSockets': l.allowAllUnixSockets,
       },
     },
-    'permissions': {
-      'allow': [
-        if (role.writes) ...['Edit(/$wt/**)', 'Write(/$wt/**)'],
+    'permissions': <String, List<String>>{
+      'allow': <String>[
+        if (role.writes) ...<String>['Edit(/$wt/**)', 'Write(/$wt/**)'],
         'Read(/$wt/**)',
         'Glob',
         'Grep',
       ],
-      'deny': [
+      'deny': <String>[
         'Read(**/.env.prod)',
         'Read(**/.env.staging)',
-        // Not .env.dev: Claude Code turns a Read deny into a sandbox read-deny,
-        // and codegen needs the file to bake env.g.dart (W74).
+        // ponytail: Reads `**/tls/**` rather than `.env.dev`, because a Read
+        // deny becomes a sandbox read-deny that would starve codegen of the
+        // file it bakes `env.g.dart` from.
         'Read(**/tls/**)',
-        // Gate reports are long; writers get the gist in their brief (W54).
         if (role.writes) 'Read(/$wt/.agent/runs/**)',
-        for (final path in protectedAbs) ...[
+        for (final String path in protectedAbs) ...<String>[
           'Edit(/$path)',
           'Edit(/$path/**)',
           'Write(/$path)',
@@ -216,42 +186,48 @@ Map<String, Object?> agentSettings(
         'Task',
       ],
     },
-    'enabledPlugins': {'dart-lsp@smriti': false},
-    'hooks': {
-      'SessionStart': [
-        {
-          'hooks': [
-            {'type': 'command', 'command': hook('session_start.sh')},
+    'enabledPlugins': <String, bool>{'dart-lsp@smriti': false},
+    'hooks': <String, List<Map<String, Object>>>{
+      'SessionStart': <Map<String, List<Map<String, String>>>>[
+        <String, List<Map<String, String>>>{
+          'hooks': <Map<String, String>>[
+            <String, String>{
+              'type': 'command',
+              'command': hook('session_start.sh'),
+            },
           ],
         },
       ],
-      'PreToolUse': [
-        {
+      'PreToolUse': <Map<String, Object>>[
+        <String, Object>{
           'matcher': 'Bash',
-          'hooks': [
-            {'type': 'command', 'command': hook('pre_bash.sh')},
+          'hooks': <Map<String, String>>[
+            <String, String>{'type': 'command', 'command': hook('pre_bash.sh')},
           ],
         },
-        {
+        <String, Object>{
           'matcher': 'Read',
-          'hooks': [
-            {'type': 'command', 'command': hook('pre_read.sh')},
+          'hooks': <Map<String, String>>[
+            <String, String>{'type': 'command', 'command': hook('pre_read.sh')},
           ],
         },
         if (role.writes)
-          {
+          <String, Object>{
             'matcher': 'Edit|Write|MultiEdit|NotebookEdit',
-            'hooks': [
-              {'type': 'command', 'command': hook('pre_edit.sh')},
+            'hooks': <Map<String, String>>[
+              <String, String>{
+                'type': 'command',
+                'command': hook('pre_edit.sh'),
+              },
             ],
           },
       ],
-      if (role.writes) ...{
-        'PostToolUse': [
-          {
+      if (role.writes) ...<String, List<Map<String, Object>>>{
+        'PostToolUse': <Map<String, Object>>[
+          <String, Object>{
             'matcher': 'Edit|Write|MultiEdit',
-            'hooks': [
-              {
+            'hooks': <Map<String, Object>>[
+              <String, Object>{
                 'type': 'command',
                 'command': hook('post_edit.sh'),
                 'timeout': 300,

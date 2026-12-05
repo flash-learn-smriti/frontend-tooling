@@ -1,34 +1,39 @@
-import '../../chain/domain/entities/agentctl_config.dart';
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../github/domain/entities/board_config.dart';
-import '../../github/domain/entities/github_entities.dart';
-import '../../github/domain/repositories/board_repository_interface.dart';
-import '../../github/domain/repositories/git_hub_repository_interface.dart';
-import '../../plan/domain/milestone.dart';
-import '../../workspace/domain/repo.dart';
-import '../../workspace/domain/workspace.dart';
+import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/milestone.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-const _devBranch = 'dev';
+const String _devBranch = 'dev';
 
-/// The issue body: the brief and the machine line `feature-start` reads back.
 String featureIssueBody(ScheduledFeature scheduled) =>
     '${scheduled.feature.brief.trim()}\n\n'
     '<!-- agentctl:estimate steps=${scheduled.feature.maxSteps} '
     'days=${scheduled.days} -->\n';
 
-/// The first paragraph under `## Goal`, on one line.
 String _goal(String content) {
-  final lines = content.split('\n');
-  final at = lines.indexWhere((l) => l.trim() == '## Goal');
-  if (at < 0) return '';
-  final paragraph = <String>[];
-  for (final l in lines.skip(at + 1)) {
+  final List<String> lines = content.split('\n');
+  final int at = lines.indexWhere((String l) => l.trim() == '## Goal');
+  if (at < 0) {
+    return '';
+  }
+  final List<String> paragraph = <String>[];
+  for (final String l in lines.skip(at + 1)) {
     if (l.trim().isEmpty) {
-      if (paragraph.isEmpty) continue;
+      if (paragraph.isEmpty) {
+        continue;
+      }
       break;
     }
-    if (l.startsWith('#')) break;
+    if (l.startsWith('#')) {
+      break;
+    }
     paragraph.add(l.trim());
   }
   return paragraph.join(' ');
@@ -38,9 +43,6 @@ bool _sameDay(DateTime? a, DateTime? b) => a == null || b == null
     ? a == b
     : a.year == b.year && a.month == b.month && a.day == b.day;
 
-/// Commits the milestone note to `dev`, then creates or updates the GitHub
-/// milestone, its feature issues, their dependencies and their board cards.
-/// Safe to re-run; it never closes, re-titles or re-statuses anything.
 Future<GateResult> publishMilestone(
   Workspace ws,
   String slug, {
@@ -50,8 +52,8 @@ Future<GateResult> publishMilestone(
   required Repo repo,
   void Function(String line)? say,
 }) async {
-  final notePath = 'docs/milestones/$slug.md';
-  final lines = <String>[];
+  final String notePath = 'docs/milestones/$slug.md';
+  final List<String> lines = <String>[];
   void report(String line) {
     lines.add(line);
     say?.call(line);
@@ -66,9 +68,9 @@ Future<GateResult> publishMilestone(
   if (!ws.exists(notePath)) {
     throw GateError('$notePath not found — write it with /plan-milestone');
   }
-  final pending = await repo.pending();
-  final others = [
-    for (final c in pending)
+  final List<Change> pending = await repo.pending();
+  final List<String> others = <String>[
+    for (final Change c in pending)
       if (c.path != notePath) c.path,
   ];
   if (others.isNotEmpty) {
@@ -78,16 +80,19 @@ Future<GateResult> publishMilestone(
     );
   }
 
-  final content = ws.read(notePath);
-  final note = MilestoneNote.parse(notePath, content);
-  final scheduled = schedule(note, stepsPerDay: config.stepsPerDay);
+  final String content = ws.read(notePath);
+  final MilestoneNote note = MilestoneNote.parse(notePath, content);
+  final List<ScheduledFeature> scheduled = schedule(
+    note,
+    stepsPerDay: config.stepsPerDay,
+  );
   await board?.ensureReady().orThrow();
 
   if (pending.isNotEmpty) {
     await repo.commit(
       subject: 'docs(milestone): $slug',
-      trailers: {'Topic': slug, 'Phase': 'milestone'},
-      scope: CommitScope(allowed: (path) => path == notePath),
+      trailers: <String, String>{'Topic': slug, 'Phase': 'milestone'},
+      scope: CommitScope(allowed: (String path) => path == notePath),
     );
     try {
       await repo.push(_devBranch);
@@ -102,9 +107,9 @@ Future<GateResult> publishMilestone(
     report('✔ committed and pushed $notePath');
   }
 
-  final dueOn = scheduled.last.target;
-  final description = '${_goal(content)}\n\n$notePath';
-  var milestone = await gh.findMilestone(note.title).orThrow();
+  final DateTime dueOn = scheduled.last.target;
+  final String description = '${_goal(content)}\n\n$notePath';
+  Milestone? milestone = await gh.findMilestone(note.title).orThrow();
   if (milestone == null) {
     milestone = await gh
         .createMilestone(note.title, description: description, dueOn: dueOn)
@@ -124,18 +129,22 @@ Future<GateResult> publishMilestone(
     report('• milestone "${note.title}" is up to date');
   }
 
-  final inMilestone = await gh.milestoneIssues(note.title).orThrow();
-  final numbers = <String, int>{};
-  final data = <String, Object?>{};
-  for (final s in scheduled) {
-    final f = s.feature;
+  final List<Issue> inMilestone = await gh
+      .milestoneIssues(note.title)
+      .orThrow();
+  final Map<String, int> numbers = <String, int>{};
+  final Map<String, Object?> data = <String, Object?>{};
+  for (final ScheduledFeature s in scheduled) {
+    final MilestoneFeature f = s.feature;
     Issue? issue;
-    var verb = 'reused';
+    String verb = 'reused';
     if (f.issue != null) {
       issue = await gh.issue(f.issue!).orThrow();
     } else {
-      for (final i in inMilestone) {
-        if (i.title == f.title) issue = i;
+      for (final Issue i in inMilestone) {
+        if (i.title == f.title) {
+          issue = i;
+        }
       }
     }
     if (issue == null) {
@@ -146,7 +155,9 @@ Future<GateResult> publishMilestone(
     }
     if (issue.milestone != note.title) {
       await gh.setMilestone(issue.number, milestone.number).orThrow();
-      if (verb == 'reused') verb = 'updated';
+      if (verb == 'reused') {
+        verb = 'updated';
+      }
     }
     numbers[f.topic] = issue.number;
     data['#${issue.number}'] = verb;
@@ -169,26 +180,28 @@ Future<GateResult> publishMilestone(
     }
   }
 
-  for (final f in note.features) {
-    final feature = numbers[f.topic]!;
-    final have = {
-      for (final i in await gh.blockedBy(feature).orThrow()) i.number,
+  for (final MilestoneFeature f in note.features) {
+    final int feature = numbers[f.topic]!;
+    final Set<int> have = <int>{
+      for (final Issue i in await gh.blockedBy(feature).orThrow()) i.number,
     };
-    for (final d in f.dependsOn) {
-      final blocker = d.startsWith('#')
+    for (final String d in f.dependsOn) {
+      final int blocker = d.startsWith('#')
           ? int.parse(d.substring(1))
           : numbers[d]!;
-      if (have.contains(blocker)) continue;
+      if (have.contains(blocker)) {
+        continue;
+      }
       await gh.addBlockedBy(feature, blocker).orThrow();
       report('✔ #$feature is blocked by #$blocker');
     }
   }
 
-  final extras = [
-    for (final i in inMilestone)
+  final List<int> extras = <int>[
+    for (final Issue i in inMilestone)
       if (!numbers.values.contains(i.number)) i.number,
   ];
-  for (final n in extras) {
+  for (final int n in extras) {
     report('#$n is in the milestone but not in the note');
   }
 
@@ -196,7 +209,7 @@ Future<GateResult> publishMilestone(
     'publish-milestone',
     ok: true,
     summary: lines.join('\n'),
-    data: {
+    data: <String, Object?>{
       'milestone': note.title,
       'issues': data,
       if (extras.isNotEmpty) 'not_in_note': extras,

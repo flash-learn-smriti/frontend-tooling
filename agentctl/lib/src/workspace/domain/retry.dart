@@ -1,43 +1,39 @@
 import 'dart:async';
 
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:fpdart/fpdart.dart';
 
-import '../../chain/domain/entities/ledger_row.dart';
-import '../../core/failure.dart';
-import '../../core/infra_failure.dart';
-import '../../core/result.dart';
-import 'clock.dart';
-
-/// What `gh`, `git` and `flutter pub get` print when the network or GitHub
-/// is down rather than the request wrong. One list, matched case-blind.
-const transientPatterns = [
-  r'Could not resolve host',
-  r'Connection reset',
-  r'Connection refused',
-  r'timed out',
+const List<String> transientPatterns = <String>[
+  'Could not resolve host',
+  'Connection reset',
+  'Connection refused',
+  'timed out',
   r'\bTLS\b',
   r'\bEOF\b',
   r'HTTP 5\d\d',
   r'\b50[234]\b',
-  r'rate limit',
-  r'abuse detection',
-  r'Failed host lookup',
-  r'Network is unreachable',
-  r'remote end hung up',
-  r'RPC failed',
+  'rate limit',
+  'abuse detection',
+  'Failed host lookup',
+  'Network is unreachable',
+  'remote end hung up',
+  'RPC failed',
 ];
 
-final _transient = RegExp(transientPatterns.join('|'), caseSensitive: false);
+final RegExp _transient = RegExp(
+  transientPatterns.join('|'),
+  caseSensitive: false,
+);
 
 bool transientText(String output) => _transient.hasMatch(output);
 
-/// A failure of `gh`, `git` or pub that retrying may cure: a [GateError] its
-/// raiser marked [GateError.transient]. An [InfraFailure] already spent a
-/// budget.
 bool transientError(Object error) =>
     error is GateError && error is! InfraFailure && error.transient;
 
-/// Seconds to wait after the [failures]th failure: 5, 15, 45, then 120.
 Duration infraDelay(int failures) => Duration(
   seconds: switch (failures) {
     1 => 5,
@@ -47,12 +43,6 @@ Duration infraDelay(int failures) => Duration(
   },
 );
 
-/// Runs [run], again after each [transient] failure, until [budget] is spent;
-/// then [InfraFailure]. Any other error is rethrown at once. [maxAttempts]
-/// caps the tries too. [onRetried] hears of a call that needed more than one.
-///
-/// The budget counts the later of the clock and the sleeps taken, so an
-/// injected [sleep] that does not move [now] still ends.
 Future<T> retryInfra<T>(
   String what,
   Future<T> Function() run, {
@@ -64,27 +54,33 @@ Future<T> retryInfra<T>(
   void Function(String line)? log,
   void Function(int attempts, Duration waited)? onRetried,
 }) async {
-  final started = now();
-  var slept = Duration.zero;
+  final DateTime started = now();
+  Duration slept = Duration.zero;
   Duration elapsed() {
-    final clock = now().difference(started);
+    final Duration clock = now().difference(started);
     return clock > slept ? clock : slept;
   }
 
-  for (var attempt = 1; ; attempt++) {
+  for (int attempt = 1; ; attempt++) {
     try {
-      final result = await run();
-      if (attempt > 1) onRetried?.call(attempt, elapsed());
+      final T result = await run();
+      if (attempt > 1) {
+        onRetried?.call(attempt, elapsed());
+      }
       return result;
     } on Object catch (e) {
-      if (!transient(e)) rethrow;
-      final remaining = budget - elapsed();
+      if (!transient(e)) {
+        rethrow;
+      }
+      final Duration remaining = budget - elapsed();
       if (remaining <= Duration.zero ||
           (maxAttempts != null && attempt >= maxAttempts)) {
         throw InfraFailure(what, e);
       }
-      var wait = infraDelay(attempt);
-      if (wait > remaining) wait = remaining;
+      Duration wait = infraDelay(attempt);
+      if (wait > remaining) {
+        wait = remaining;
+      }
       log?.call(
         '  ↻ $what failed (attempt $attempt); retrying in ${wait.inSeconds}s',
       );
@@ -94,9 +90,8 @@ Future<T> retryInfra<T>(
   }
 }
 
-const _displayKey = #agentctlDisplayWrite;
+const Symbol _displayKey = #agentctlDisplayWrite;
 
-/// [retryInfra] with a run's clock, budget, log and ledger.
 class InfraRetry {
   InfraRetry({
     required this.clock,
@@ -109,23 +104,15 @@ class InfraRetry {
   final Duration budget;
   final void Function(String line)? log;
 
-  /// Gets `{kind: retry, what, attempts, seconds}` for a call that needed
-  /// a retry.
   final void Function(LedgerRow row)? record;
 
-  /// Tries a display write gets (W63): it never holds a run up.
-  static const displayAttempts = 2;
+  static const int displayAttempts = 2;
 
-  /// Runs [body], and every [run] under it, with the display budget:
-  /// [displayAttempts] tries, not [budget]. How a caller says a GitHub write
-  /// is only for show, without the write knowing.
   static Future<T> display<T>(Future<T> Function() body) =>
-      runZoned(body, zoneValues: {_displayKey: true});
+      runZoned(body, zoneValues: <Object?, Object?>{_displayKey: true});
 
-  /// Whether the caller runs under [display].
   static bool get inDisplay => Zone.current[_displayKey] == true;
 
-  /// [op] again after a transient failure ([transientError] unless given).
   Future<T> run<T>(
     String what,
     Future<T> Function() op, {
@@ -139,7 +126,7 @@ class InfraRetry {
     budget: budget,
     maxAttempts: inDisplay ? displayAttempts : null,
     log: log,
-    onRetried: (attempts, waited) => record?.call(
+    onRetried: (int attempts, Duration waited) => record?.call(
       LedgerRow.retry(
         what: what,
         attempts: attempts,
@@ -148,22 +135,20 @@ class InfraRetry {
     ),
   );
 
-  /// [op] again after a transient Left, with [run]'s delays, budget, display
-  /// cap, log and record.
   Future<Either<Failure, T>> runEither<T>(
     String what,
     Future<Either<Failure, T>> Function() op,
   ) async {
     try {
       return await run<Either<Failure, T>>(what, () async {
-        final result = await op();
+        final Either<Failure, T> result = await op();
         return result.fold(
-          (f) => f.transient ? throw _TransientLeft(f) : result,
+          (Failure f) => f.transient ? throw _TransientLeft(f) : result,
           (_) => result,
         );
-      }, transient: (e) => e is _TransientLeft);
+      }, transient: (Object e) => e is _TransientLeft);
     } on InfraFailure catch (e) {
-      final last = e.lastError;
+      final Object last = e.lastError;
       return left(
         Failure.infra(
           what,
@@ -174,7 +159,6 @@ class InfraRetry {
   }
 }
 
-/// A transient [Failure] in flight through [retryInfra].
 class _TransientLeft implements Exception {
   _TransientLeft(this.failure);
 

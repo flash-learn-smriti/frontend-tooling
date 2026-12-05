@@ -24,23 +24,27 @@ import 'support/function_clock.dart';
 import 'support/recording_shell.dart';
 
 bool _running(String pattern) =>
-    Process.runSync('pgrep', ['-f', pattern]).exitCode == 0;
+    Process.runSync('pgrep', <String>['-f', pattern]).exitCode == 0;
 
-/// Whether no process matches [pattern] within a moment: the kernel needs a
-/// beat to retire a killed process.
+/// ponytail: Waits a moment before reporting no match, because the kernel needs
+/// time to retire a killed process.
 Future<bool> _gone(String pattern) async {
-  for (var i = 0; i < 30; i++) {
-    if (!_running(pattern)) return true;
+  for (int i = 0; i < 30; i++) {
+    if (!_running(pattern)) {
+      return true;
+    }
+    // lint-allow: smriti/wall-clock-wait — the kernel retires real processes on its own clock
     await Future<void>.delayed(const Duration(milliseconds: 100));
   }
   return false;
 }
 
+// lint-allow: smriti/test-mirror — process supervision across shell, agents and gates
 void main() {
   group('IoShell timeout', () {
     test('kills the process and answers 124 well within the limit', () async {
-      final watch = Stopwatch()..start();
-      final r = await const IoShell().runWithEnv('sleep', [
+      final Stopwatch watch = Stopwatch()..start();
+      final ProcResult r = await const IoShell().runWithEnv('sleep', <String>[
         '31337',
       ], timeout: const Duration(seconds: 1));
       expect(r.exitCode, 124);
@@ -51,7 +55,7 @@ void main() {
     test(
       'takes the whole process group down, grandchildren included',
       () async {
-        final r = await const IoShell().runWithEnv('bash', [
+        final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
           '-c',
           'echo started; sleep 31338 & wait',
         ], timeout: const Duration(seconds: 2));
@@ -62,7 +66,7 @@ void main() {
     );
 
     test('returns the real result when the process is in time', () async {
-      final r = await const IoShell().runWithEnv('bash', [
+      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
         '-c',
         'echo out; echo err >&2; exit 3',
       ], timeout: const Duration(seconds: 30));
@@ -73,8 +77,8 @@ void main() {
   group('IoShell settle', () {
     test('kills a process lingering past its settle line and answers 125 with '
         'its output', () async {
-      final watch = Stopwatch()..start();
-      final r = await const IoShell().runWithEnv('bash', [
+      final Stopwatch watch = Stopwatch()..start();
+      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
         '-c',
         'echo before; echo "the end"; sleep 31339 & wait',
       ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
@@ -87,7 +91,7 @@ void main() {
 
     test('returns the real result when the process exits after its settle '
         'line', () async {
-      final r = await const IoShell().runWithEnv('bash', [
+      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
         '-c',
         'echo "the end"; exit 3',
       ], settle: const Settle('the end'));
@@ -95,7 +99,7 @@ void main() {
     });
 
     test('finds a settle line split across output chunks', () async {
-      final r = await const IoShell().runWithEnv('bash', [
+      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
         '-c',
         'printf "the e"; sleep 0.3; echo "nd"; sleep 31340 & wait',
       ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
@@ -106,23 +110,28 @@ void main() {
 
   group('Supervisor', () {
     test('stop kills every registered group and refuses new work', () async {
-      final supervisor = Supervisor(
+      final Supervisor supervisor = Supervisor(
         control: const IoProcessControl(SystemClock()),
       );
-      final shell = IoShell(supervisor: supervisor);
-      final running = shell.runWithEnv('bash', [
+      final IoShell shell = IoShell(supervisor: supervisor);
+      final Future<ProcResult> running = shell.runWithEnv('bash', <String>[
         '-c',
         'sleep 31339 & wait',
       ], timeout: const Duration(minutes: 5));
+      // lint-allow: smriti/wall-clock-wait — a real child process must start before it is probed
       await Future<void>.delayed(const Duration(milliseconds: 500));
       expect(_running('sleep 31339'), isTrue);
       await supervisor.stop();
-      final r = await running.timeout(const Duration(seconds: 10));
+      final ProcResult r = await running.timeout(const Duration(seconds: 10));
       expect(r.ok, isFalse);
       expect(await _gone('sleep 31339'), isTrue);
       expect(supervisor.guard, throwsA(isA<Interrupted>()));
       expect(
-        () => shell.runWithEnv('true', [], timeout: const Duration(seconds: 5)),
+        () => shell.runWithEnv(
+          'true',
+          <String>[],
+          timeout: const Duration(seconds: 5),
+        ),
         throwsA(isA<Interrupted>()),
       );
     });
@@ -130,21 +139,21 @@ void main() {
 
   group('SandboxedGates', () {
     test('give each gate the timeout of its kind', () async {
-      final shell = RecordingShell();
-      final gates = SandboxedGates(
+      final RecordingShell shell = RecordingShell();
+      final SandboxedGates gates = SandboxedGates(
         Workspace('/tmp', shell, files: const IoFileStore()),
         launcher: RunShLauncher(
           shell,
           StatePaths('/tmp/state', files: const IoFileStore()),
         ),
         bin: 'agentctl',
-        env: const {},
+        env: const <String, String>{},
         budgets: const Budgets(stepGateMinutes: 7, workspaceGateMinutes: 31),
       );
-      for (final gate in ['green', 'chain-gate', 'bench', 't']) {
-        await gates.run([gate, 'topic']);
+      for (final String gate in <String>['green', 'chain-gate', 'bench', 't']) {
+        await gates.run(<String>[gate, 'topic']);
       }
-      expect(shell.timeouts, [
+      expect(shell.timeouts, <Duration>[
         const Duration(minutes: 7),
         const Duration(minutes: 31),
         const Duration(minutes: 31),
@@ -153,18 +162,18 @@ void main() {
     });
 
     test('report a killed gate as timed out', () async {
-      final shell = RecordingShell()
+      final RecordingShell shell = RecordingShell()
         ..on((_, _) => true, const ProcResult(124, 'partial', 'killed'));
-      final gates = SandboxedGates(
+      final SandboxedGates gates = SandboxedGates(
         Workspace('/tmp', shell, files: const IoFileStore()),
         launcher: RunShLauncher(
           shell,
           StatePaths('/tmp/state', files: const IoFileStore()),
         ),
         bin: 'agentctl',
-        env: const {},
+        env: const <String, String>{},
       );
-      final g = await gates.run(['red', 'topic', '01-01']);
+      final GateOutcome g = await gates.run(<String>['red', 'topic', '01-01']);
       expect(g.timedOut, isTrue);
       expect(g.ok, isFalse);
     });
@@ -172,32 +181,35 @@ void main() {
 
   group('runInterruptible', () {
     test('a signal stops the children, records it and exits 130', () async {
-      final supervisor = Supervisor(
+      final Supervisor supervisor = Supervisor(
         control: const IoProcessControl(SystemClock()),
       );
-      final shell = IoShell(supervisor: supervisor);
-      final signal = StreamController<ProcessSignal>();
-      final exits = <int>[];
-      var recorded = 0;
-      final exited = Completer<void>();
-      final body = Completer<int>();
-      final run = runInterruptible(
+      final IoShell shell = IoShell(supervisor: supervisor);
+      final StreamController<ProcessSignal> signal =
+          StreamController<ProcessSignal>();
+      addTearDown(signal.close);
+      final List<int> exits = <int>[];
+      int recorded = 0;
+      final Completer<void> exited = Completer<void>();
+      final Completer<int> body = Completer<int>();
+      final Future<int> run = runInterruptible(
         supervisor: supervisor,
-        signals: [signal.stream],
+        signals: <Stream<ProcessSignal>>[signal.stream],
         onInterrupt: () => recorded++,
-        exitProcess: (code) {
+        exitProcess: (int code) {
           exits.add(code);
           exited.complete();
           body.complete(1);
         },
         body: () async {
-          await shell.runWithEnv('bash', [
+          await shell.runWithEnv('bash', <String>[
             '-c',
             'sleep 31341 & wait',
           ], timeout: const Duration(minutes: 5));
           return body.future;
         },
       );
+      // lint-allow: smriti/wall-clock-wait — a real child process must start before it is probed
       await Future<void>.delayed(const Duration(milliseconds: 500));
       expect(_running('sleep 31341'), isTrue);
       signal
@@ -205,19 +217,19 @@ void main() {
         ..add(ProcessSignal.sigint);
       await exited.future.timeout(const Duration(seconds: 15));
       await run;
-      expect(exits, [130], reason: 'a second signal changes nothing');
+      expect(exits, <int>[130], reason: 'a second signal changes nothing');
       expect(recorded, greaterThanOrEqualTo(1));
       expect(await _gone('sleep 31341'), isTrue);
     });
 
     test('a launch refused after the stop ends the run with 130', () async {
-      final supervisor = Supervisor(
+      final Supervisor supervisor = Supervisor(
         control: const IoProcessControl(SystemClock()),
       );
-      var recorded = 0;
-      final code = await runInterruptible(
+      int recorded = 0;
+      final int code = await runInterruptible(
         supervisor: supervisor,
-        signals: const [],
+        signals: const <Stream<ProcessSignal>>[],
         onInterrupt: () => recorded++,
         body: () async {
           await supervisor.stop();
@@ -232,24 +244,26 @@ void main() {
     test(
       'SIGTERM to a real process leaves nothing running and exits 130',
       () async {
-        final process = await Process.start(Platform.resolvedExecutable, [
-          'test/_interruptible.dart',
-        ]);
-        final lines = process.stdout
+        final Process process = await Process.start(
+          Platform.resolvedExecutable,
+          <String>['test/_interruptible.dart'],
+        );
+        final Future<List<String>> lines = process.stdout
             .transform(utf8.decoder)
             .transform(const LineSplitter())
             .toList();
         unawaited(process.stderr.drain<void>());
-        for (var i = 0; i < 100 && !_running('sleep 31344'); i++) {
+        for (int i = 0; i < 100 && !_running('sleep 31344'); i++) {
+          // lint-allow: smriti/wall-clock-wait — polls for a real child process that is not yet running
           await Future<void>.delayed(const Duration(milliseconds: 200));
         }
         expect(_running('sleep 31344'), isTrue);
-        process.kill(ProcessSignal.sigterm);
+        process.kill();
         expect(
           await process.exitCode.timeout(const Duration(seconds: 20)),
           interruptedExit,
         );
-        expect(await lines, ['started', 'recorded']);
+        expect(await lines, <String>['started', 'recorded']);
         expect(await _gone('sleep 31344'), isTrue);
       },
     );
@@ -260,7 +274,7 @@ void main() {
           supervisor: Supervisor(
             control: const IoProcessControl(SystemClock()),
           ),
-          signals: const [],
+          signals: const <Stream<ProcessSignal>>[],
           onInterrupt: () => fail('not interrupted'),
           body: () async => 7,
         ),
@@ -275,9 +289,9 @@ void main() {
     tearDown(() => dir.deleteSync(recursive: true));
 
     String script(String body) {
-      final file = File(p.join(dir.path, 'claude'))
+      final File file = File(p.join(dir.path, 'claude'))
         ..writeAsStringSync('#!/usr/bin/env bash\n$body\n');
-      Process.runSync('chmod', ['0755', file.path]);
+      Process.runSync('chmod', <String>['0755', file.path]);
       return file.path;
     }
 
@@ -288,8 +302,8 @@ void main() {
       void Function()? onActivity,
     }) => ClaudeCli(
       worktree: dir.path,
-      baseEnv: {'PATH': Platform.environment['PATH']!},
-      transcriptPath: (s) => p.join(dir.path, '$s.jsonl'),
+      baseEnv: <String, String>{'PATH': Platform.environment['PATH']!},
+      transcriptPath: (String s) => p.join(dir.path, '$s.jsonl'),
       clock: const SystemClock(),
       control: const IoProcessControl(SystemClock()),
       files: const IoFileStore(),
@@ -300,7 +314,7 @@ void main() {
       onActivity: onActivity,
     );
 
-    const spec = AgentSpec(
+    const AgentSpec spec = AgentSpec(
       role: 'implementer',
       model: 'm',
       effort: 'low',
@@ -314,11 +328,11 @@ void main() {
     test(
       'an agent silent past the idle limit is killed with its children',
       () async {
-        final claude = script(
+        final String claude = script(
           'echo \'{"type":"system","subtype":"init","tools":[]}\'\n'
           'sleep 31340 & wait',
         );
-        final o = await cli(
+        final AgentOutcome o = await cli(
           claude,
           idle: const Duration(seconds: 1),
         ).run(spec).orThrow();
@@ -332,12 +346,12 @@ void main() {
     test(
       'an agent that keeps talking is killed at the wall-clock limit',
       () async {
-        final claude = script(
+        final String claude = script(
           'while true; do echo \'{"type":"system","subtype":"tick"}\'; '
           'sleep 0.1; done',
         );
-        var lines = 0;
-        final o = await cli(
+        int lines = 0;
+        final AgentOutcome o = await cli(
           claude,
           idle: const Duration(seconds: 30),
           max: const Duration(seconds: 1),
@@ -354,7 +368,7 @@ void main() {
     );
 
     test('a run that finishes in time is untouched', () async {
-      final result = jsonEncode({
+      final String result = jsonEncode(<String, Object>{
         'type': 'result',
         'subtype': 'success',
         'session_id': 's1',
@@ -362,8 +376,8 @@ void main() {
         'result': 'ok',
         'num_turns': 1,
       });
-      final claude = script("echo '$result'");
-      final o = await cli(
+      final String claude = script("echo '$result'");
+      final AgentOutcome o = await cli(
         claude,
         idle: const Duration(seconds: 30),
         max: const Duration(seconds: 30),
@@ -388,19 +402,18 @@ void main() {
         jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
 
     test('update writes who runs what, and since when', () {
-      final status = StatusFile(
+      StatusFile(
         path,
         clock: FunctionClock(() => clock, (_) async {}),
         files: const IoFileStore(),
-      );
-      status.update(
+      ).update(
         chain: '01',
         key: '01-01/green',
         role: 'implementer',
         model: 'sonnet',
         state: 'agent',
       );
-      expect(read(), {
+      expect(read(), <String, Object>{
         'pid': pid,
         'chain': '01',
         'key': '01-01/green',
@@ -410,21 +423,27 @@ void main() {
         'since': '2026-10-04T12:00:00.000Z',
         'last_event': '2026-10-04T12:00:00.000Z',
       });
-      expect(Directory(dir.path).listSync().map((e) => p.basename(e.path)), [
-        'status.json',
-      ], reason: 'the temp file was renamed away');
+      expect(
+        Directory(dir.path)
+            .listSync()
+            .map((FileSystemEntity e) => p.basename(e.path)),
+        <String>['status.json'],
+        reason: 'the temp file was renamed away',
+      );
     });
 
     test('a sleep records until when, and the next state drops it', () {
-      final status = StatusFile(
-        path,
-        clock: FunctionClock(() => clock, (_) async {}),
-        files: const IoFileStore(),
-      )..update(state: 'agent', key: 'k');
-      status.update(
-        state: 'sleeping',
-        until: clock.add(const Duration(hours: 1)),
-      );
+      final StatusFile status =
+          StatusFile(
+              path,
+              clock: FunctionClock(() => clock, (_) async {}),
+              files: const IoFileStore(),
+            )
+            ..update(state: 'agent', key: 'k')
+            ..update(
+              state: 'sleeping',
+              until: clock.add(const Duration(hours: 1)),
+            );
       expect(read()['until'], '2026-10-04T13:00:00.000Z');
       expect(read()['key'], 'k', reason: 'keeps what it already knew');
       status.update(state: 'gate');
@@ -432,7 +451,7 @@ void main() {
     });
 
     test('touch refreshes last_event at most every 30 seconds', () {
-      final status = StatusFile(
+      final StatusFile status = StatusFile(
         path,
         clock: FunctionClock(() => clock, (_) async {}),
         files: const IoFileStore(),
@@ -447,8 +466,8 @@ void main() {
     });
 
     test('touch tells onWrite only when it wrote', () {
-      var writes = 0;
-      final status = StatusFile(
+      int writes = 0;
+      final StatusFile status = StatusFile(
         path,
         clock: FunctionClock(() => clock, (_) async {}),
         files: const IoFileStore(),
@@ -480,7 +499,7 @@ void main() {
         );
 
     Map<String, Object?> sample(String state, {Map<String, Object?>? extra}) =>
-        {
+        <String, Object?>{
           'pid': 4242,
           'chain': '01',
           'key': '01-01/green',
@@ -493,7 +512,7 @@ void main() {
         };
 
     test('a live run shows its work and the age of the last event', () {
-      final r = report(sample('agent'));
+      final StatusReport r = report(sample('agent'));
       expect(r.dead, isFalse);
       expect(r.text, contains('01-01/green'));
       expect(r.text, contains('last event 1m 30s ago'));
@@ -501,22 +520,29 @@ void main() {
     });
 
     test('a sleeping run says until when', () {
-      final r = report(
-        sample('sleeping', extra: {'until': '2026-10-04T13:00:00.000Z'}),
+      final StatusReport r = report(
+        sample(
+          'sleeping',
+          extra: <String, Object?>{'until': '2026-10-04T13:00:00.000Z'},
+        ),
       );
       expect(r.dead, isFalse);
       expect(r.text, contains('sleeping until 2026-10-04T13:00:00.000Z'));
     });
 
     test('a run whose process is gone is DEAD', () {
-      final r = report(sample('agent'), alive: false);
+      final StatusReport r = report(sample('agent'), alive: false);
       expect(r.dead, isTrue);
       expect(r.text, contains('DEAD'));
     });
 
     test('a run that ended on purpose is not DEAD', () {
-      for (final state in ['halted', 'finished', 'interrupted']) {
-        final r = report(sample(state), alive: false);
+      for (final String state in <String>[
+        'halted',
+        'finished',
+        'interrupted',
+      ]) {
+        final StatusReport r = report(sample(state), alive: false);
         expect(r.dead, isFalse, reason: state);
         expect(r.text, contains(state));
       }

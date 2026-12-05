@@ -6,7 +6,6 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `green <topic> <step>`.
 @Injectable(as: AgentctlCommand)
 class GreenCommand extends GateCommand {
   @override
@@ -17,7 +16,7 @@ class GreenCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() async {
-    final ctx = await StepContext.load(
+    final StepContext ctx = await StepContext.load(
       workspace,
       arg(0, 'topic'),
       arg(1, 'step'),

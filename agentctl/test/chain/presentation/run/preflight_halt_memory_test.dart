@@ -2,6 +2,7 @@ import 'package:agentctl/src/chain/presentation/run/preflight.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -10,7 +11,7 @@ import '../../../support/preflight_unit.dart';
 void main() {
   late PreflightUnit p;
 
-  test("a halt record matching HEAD, tree and step file logs its report, 'nothing changed since this halt' and RETRY=1 and throws HaltRepeated with no GitHub call, keeping the record (A17)", () async {
+  test('a matching halt logs its report and RETRY=1 hint, throws HaltRepeated and keeps the record (A17)', () async {
     p = PreflightUnit()..happy();
     await p.saveHalt();
 
@@ -37,18 +38,18 @@ void main() {
     expect(p.u.files.exists(p.u.paths.halt('01')), isFalse);
   });
 
-  test("a stale halt with uncommitted changes and no current.json throws 'uncommitted changes' and keeps the record (A17)", () async {
+  test("a stale halt with uncommitted changes throws 'uncommitted changes' and keeps the record (A17)", () async {
     p = PreflightUnit()..happy();
     await p.saveHalt();
     p.answerGit('h2');
     when(() => p.repo.pending())
-        .thenAnswer((_) async => [const Change('M', 'lib/a.dart')]);
+        .thenAnswer((_) async => <Change>[const Change('M', 'lib/a.dart')]);
 
     await expectLater(
       p.preflight.preflight(),
       throwsA(
         isA<GateError>().having(
-          (e) => e.message,
+          (GateError e) => e.message,
           'message',
           contains('uncommitted changes'),
         ),
@@ -57,7 +58,7 @@ void main() {
     expect(p.u.files.exists(p.u.paths.halt('01')), isTrue);
   });
 
-  test("with retry, a matching halt sets retryUnit to its where and retryExhausted to its exhausted, and preflight deletes the record (A17)", () async {
+  test('with retry, a matching halt sets retryUnit and retryExhausted, then deletes the record (A17)', () async {
     p = PreflightUnit(retry: true)..happy();
     await p.saveHalt(exhausted: true);
 
@@ -79,21 +80,22 @@ void main() {
   });
 
   test("a damaged halt record is set aside and preflight goes on, leaving chain 02's record alone (A17)", () async {
-    p = PreflightUnit()..happy();
-    p.answerGit('h1');
+    p = PreflightUnit()
+      ..happy()
+      ..answerGit('h1');
     p.u.files
       ..write(p.u.paths.halt('01'), '{"trunc')
       ..write(p.u.paths.halt('02'), 'other chain');
 
     await p.preflight.preflight();
 
-    final name = p.u.paths.halt('01');
+    final String name = p.u.paths.halt('01');
     expect(p.u.files.exists(name), isFalse);
     expect(
       p.u.files
           .list(name.substring(0, name.lastIndexOf('/')))
           .orThrow()
-          .map((e) => e.path.split('/').last),
+          .map((FileEntry e) => e.path.split('/').last),
       contains(startsWith('halt-01.json.corrupt-')),
     );
     expect(p.u.files.read(p.u.paths.halt('02')).orThrow(), 'other chain');

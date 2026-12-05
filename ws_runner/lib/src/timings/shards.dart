@@ -7,23 +7,31 @@ List<List<String>> shards(
   Map<String, Duration> timings,
   int totalShards,
 ) {
-  final known = packages
+  final Duration known = packages
       .where(timings.containsKey)
-      .map((n) => timings[n]!)
-      .fold<Duration>(Duration.zero, (a, b) => a > b ? a : b);
+      .map((String n) => timings[n]!)
+      .fold<Duration>(Duration.zero, (Duration a, Duration b) => a > b ? a : b);
   Duration cost(String n) => timings[n] ?? known;
 
-  final ordered = [...packages]
-    ..sort((a, b) {
-      final c = cost(b).compareTo(cost(a));
+  final List<String> ordered = <String>[...packages]
+    ..sort((String a, String b) {
+      final int c = cost(b).compareTo(cost(a));
       return c != 0 ? c : a.compareTo(b);
     });
-  final result = List.generate(totalShards, (_) => <String>[]);
-  final totals = List.filled(totalShards, Duration.zero);
-  for (final name in ordered) {
-    var best = 0;
-    for (var i = 1; i < totalShards; i++) {
-      if (totals[i] < totals[best]) best = i;
+  final List<List<String>> result = List<List<String>>.generate(
+    totalShards,
+    (_) => <String>[],
+  );
+  final List<Duration> totals = List<Duration>.filled(
+    totalShards,
+    Duration.zero,
+  );
+  for (final String name in ordered) {
+    int best = 0;
+    for (int i = 1; i < totalShards; i++) {
+      if (totals[i] < totals[best]) {
+        best = i;
+      }
     }
     result[best].add(name);
     totals[best] += cost(name);

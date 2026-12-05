@@ -6,8 +6,6 @@ part 'milestone_dto.g.dart';
 
 @freezed
 abstract class MilestoneDto with _$MilestoneDto {
-  const MilestoneDto._();
-
   const factory MilestoneDto({
     required int number,
     required String title,
@@ -15,6 +13,7 @@ abstract class MilestoneDto with _$MilestoneDto {
     @Default('open') String state,
     @JsonKey(name: 'due_on') String? dueOn,
   }) = _MilestoneDto;
+  const MilestoneDto._();
 
   factory MilestoneDto.fromJson(Map<String, Object?> json) =>
       _$MilestoneDtoFromJson(json);

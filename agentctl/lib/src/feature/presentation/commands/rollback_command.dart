@@ -9,10 +9,10 @@ import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/lock_store.dart';
 import 'package:agentctl/src/workspace/domain/locks.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `rollback`.
 @Injectable(as: AgentctlCommand)
 class RollbackCommand extends GateCommand {
   RollbackCommand() {
@@ -28,14 +28,14 @@ class RollbackCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() async {
-    final ws = workspace;
+    final Workspace ws = workspace;
     await requireTools(ws);
-    final state = StatePaths.forTopic(
+    final StatePaths state = StatePaths.forTopic(
       arg(0, 'topic'),
       host: GetIt.instance<HostEnvironment>(),
       files: ws.files,
     );
-    final lock = RunLock.acquire(
+    final RunLock lock = RunLock.acquire(
       state.runLock,
       locks: GetIt.instance<LockStore>(),
       clock: GetIt.instance<Clock>(),

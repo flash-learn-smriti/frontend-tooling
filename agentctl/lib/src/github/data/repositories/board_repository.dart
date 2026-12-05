@@ -1,20 +1,19 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/github/data/datasources/gh_command.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 
-import '../../../core/failure.dart';
-import '../../../workspace/domain/file_store.dart';
-import '../../../workspace/domain/retry.dart';
-import '../../../workspace/domain/shell.dart';
-import '../../../workspace/domain/workspace.dart';
-import '../../domain/entities/board_config.dart';
-import '../../domain/repositories/board_repository_interface.dart';
-import '../datasources/gh_command.dart';
+const List<String> _priorities = <String>['P0', 'P1', 'P2'];
+const List<String> _sizes = <String>['XS', 'S', 'M', 'L', 'XL'];
 
-const _priorities = ['P0', 'P1', 'P2'];
-const _sizes = ['XS', 'S', 'M', 'L', 'XL'];
-
-const _projectQuery = r'''
+const String _projectQuery = r'''
 query($owner: String!, $number: Int!) {
   repositoryOwner(login: $owner) {
     ... on ProjectV2Owner {
@@ -31,7 +30,7 @@ query($owner: String!, $number: Int!) {
   }
 }''';
 
-const _itemsQuery = r'''
+const String _itemsQuery = r'''
 query($node: ID!) {
   node(id: $node) {
     ... on Issue {
@@ -51,14 +50,14 @@ query($node: ID!) {
   }
 }''';
 
-const _addMutation = r'''
+const String _addMutation = r'''
 mutation($project: ID!, $content: ID!) {
   addProjectV2ItemById(input: {projectId: $project, contentId: $content}) {
     item { id }
   }
 }''';
 
-const _updateMutation = r'''
+const String _updateMutation = r'''
 mutation($project: ID!, $item: ID!, $field: ID!, $value: ProjectV2FieldValue!) {
   updateProjectV2ItemFieldValue(
     input: {projectId: $project, itemId: $item, fieldId: $field, value: $value}
@@ -72,7 +71,6 @@ class _Field {
 
   final String id;
 
-  /// Option name → id; empty for a number or date field.
   final Map<String, String> options;
 }
 
@@ -81,11 +79,9 @@ class _Item {
 
   final String id;
 
-  /// Field name → the single-select option name or the `YYYY-MM-DD` date.
   final Map<String, String> values;
 }
 
-/// Carries a [Failure] out of the helpers to [_guard].
 class _Stop implements Exception {
   _Stop(this.failure);
 
@@ -103,7 +99,6 @@ class BoardRepository implements BoardRepositoryInterface {
   final FileStore files;
   final BoardConfig config;
 
-  /// Retries an outage; none without one.
   final InfraRetry? retry;
 
   String? _projectId;
@@ -127,7 +122,7 @@ class BoardRepository implements BoardRepositoryInterface {
         input: input,
         retry: retry,
         files: files,
-      )).getOrElse((f) => throw _Stop(f));
+      )).getOrElse((Failure f) => throw _Stop(f));
 
   Future<Map<String, Object?>> _graphql(
     String query,
@@ -135,15 +130,16 @@ class BoardRepository implements BoardRepositoryInterface {
   ) async {
     final String out;
     try {
-      out = await _gh([
-        'api',
-        'graphql',
-        '--input',
-        '@INPUT',
-      ], input: jsonEncode({'query': query, 'variables': variables}));
+      out = await _gh(
+        <String>['api', 'graphql', '--input', '@INPUT'],
+        input: jsonEncode(<String, Object>{
+          'query': query,
+          'variables': variables,
+        }),
+      );
     } on _Stop catch (e) {
-      final f = e.failure;
-      final m = f.message.toLowerCase();
+      final Failure f = e.failure;
+      final String m = f.message.toLowerCase();
       if (f is GateFailure && m.contains('project') && m.contains('scope')) {
         _fail(
           '${f.message}\nThe gh token needs the project scope: '
@@ -157,26 +153,29 @@ class BoardRepository implements BoardRepositoryInterface {
   }
 
   Future<void> _load() async {
-    if (_fields != null) return;
-    final data = await _graphql(_projectQuery, {
-      'owner': config.owner,
-      'number': config.number,
-    });
-    final project =
-        (data['repositoryOwner'] as Map?)?['projectV2']
+    if (_fields != null) {
+      return;
+    }
+    final Map<String, Object?> data = await _graphql(
+      _projectQuery,
+      <String, Object?>{'owner': config.owner, 'number': config.number},
+    );
+    final Map<String, Object?>? project =
+        (data['repositoryOwner'] as Map<String, Object?>?)?['projectV2']
             as Map<String, Object?>?;
     if (project == null) {
       _fail('Smriti board #${config.number} of ${config.owner} was not found');
     }
     _projectId = '${project['id']}';
-    _fields = {
-      for (final n
-          in ((project['fields']! as Map)['nodes']! as List)
+    _fields = <String, _Field>{
+      for (final Map<String, Object?> n
+          in ((project['fields']! as Map<String, Object?>)['nodes']!
+                  as List<Object?>)
               .cast<Map<String, Object?>>())
         if (n['name'] != null)
-          '${n['name']}': _Field('${n['id']}', {
-            for (final o
-                in ((n['options'] as List?) ?? const [])
+          '${n['name']}': _Field('${n['id']}', <String, String>{
+            for (final Map<String, Object?> o
+                in ((n['options'] as List<Object?>?) ?? const <dynamic>[])
                     .cast<Map<String, Object?>>())
               '${o['name']}': '${o['id']}',
           }),
@@ -184,7 +183,7 @@ class BoardRepository implements BoardRepositoryInterface {
   }
 
   _Field _field(String key) {
-    final name = config.fields[key]!;
+    final String name = config.fields[key]!;
     return _fields![name] ?? _fail('Smriti board has no "$name" field');
   }
 
@@ -195,12 +194,12 @@ class BoardRepository implements BoardRepositoryInterface {
   @override
   Future<Either<Failure, Unit>> ensureReady() => _guard(() async {
     await _load();
-    final missing = <String>[];
+    final List<String> missing = <String>[];
     void check(String key, Iterable<String> wanted) {
-      final name = config.fields[key]!;
-      final field = _fields![name];
-      final absent = [
-        for (final w in wanted)
+      final String name = config.fields[key]!;
+      final _Field? field = _fields![name];
+      final List<String> absent = <String>[
+        for (final String w in wanted)
           if (field == null || !field.options.containsKey(w)) w,
       ];
       if (absent.isNotEmpty) {
@@ -217,34 +216,41 @@ class BoardRepository implements BoardRepositoryInterface {
     return unit;
   });
 
-  final _nodeIds = <int, String>{};
+  final Map<int, String> _nodeIds = <int, String>{};
 
-  // GraphQL bodies get no {owner}/{repo} substitution, so REST finds the id.
-  Future<String> _nodeId(int issue) async => _nodeIds[issue] ??= await _gh([
-    'api',
-    'repos/{owner}/{repo}/issues/$issue',
-    '--jq',
-    '.node_id',
-  ]);
+  // ponytail: GraphQL bodies get no `{owner}/{repo}` substitution, so the node
+  // id is looked up through REST instead.
+  Future<String> _nodeId(int issue) async => _nodeIds[issue] ??= await _gh(
+    <String>['api', 'repos/{owner}/{repo}/issues/$issue', '--jq', '.node_id'],
+  );
 
-  /// The issue's item on this board, null when it is not on it.
   Future<_Item?> _item(int issue) async {
     await _load();
-    final node = await _nodeId(issue);
-    final data = await _graphql(_itemsQuery, {'node': node});
-    final items =
-        (((data['node'] as Map?)?['projectItems'] as Map?)?['nodes'] as List?)
+    final String node = await _nodeId(issue);
+    final Map<String, Object?> data = await _graphql(
+      _itemsQuery,
+      <String, Object?>{'node': node},
+    );
+    final List<Map<String, Object?>> items =
+        (((data['node'] as Map<String, Object?>?)?['projectItems']
+                    as Map<String, Object?>?)?['nodes']
+                as List<Object?>?)
             ?.cast<Map<String, Object?>>() ??
-        const [];
-    for (final item in items) {
-      if ((item['project']! as Map)['id'] != _projectId) continue;
-      final values = <String, String>{};
-      for (final v
-          in ((item['fieldValues']! as Map)['nodes']! as List)
+        const <Map<String, Object?>>[];
+    for (final Map<String, Object?> item in items) {
+      if ((item['project']! as Map<String, Object?>)['id'] != _projectId) {
+        continue;
+      }
+      final Map<String, String> values = <String, String>{};
+      for (final Map<String, Object?> v
+          in ((item['fieldValues']! as Map<String, Object?>)['nodes']!
+                  as List<Object?>)
               .cast<Map<String, Object?>>()) {
-        final field = (v['field'] as Map?)?['name'];
-        final value = v['name'] ?? v['date'];
-        if (field != null && value != null) values['$field'] = '$value';
+        final Object? field = (v['field'] as Map<String, Object?>?)?['name'];
+        final Object? value = v['name'] ?? v['date'];
+        if (field != null && value != null) {
+          values['$field'] = '$value';
+        }
       }
       return _Item('${item['id']}', values);
     }
@@ -252,14 +258,16 @@ class BoardRepository implements BoardRepositoryInterface {
   }
 
   Future<String> _itemId(int issue) async {
-    final existing = await _item(issue);
-    if (existing != null) return existing.id;
-    final node = await _nodeId(issue);
-    final data = await _graphql(_addMutation, {
-      'project': _projectId,
-      'content': node,
-    });
-    return '${((data['addProjectV2ItemById']! as Map)['item']! as Map)['id']}';
+    final _Item? existing = await _item(issue);
+    if (existing != null) {
+      return existing.id;
+    }
+    final String node = await _nodeId(issue);
+    final Map<String, Object?> data = await _graphql(
+      _addMutation,
+      <String, Object?>{'project': _projectId, 'content': node},
+    );
+    return '${((data['addProjectV2ItemById']! as Map<String, Object?>)['item']! as Map<String, Object?>)['id']}';
   }
 
   Future<void> _write(
@@ -267,7 +275,7 @@ class BoardRepository implements BoardRepositoryInterface {
     String fieldKey,
     Map<String, Object?> value,
   ) async {
-    await _graphql(_updateMutation, {
+    await _graphql(_updateMutation, <String, Object?>{
       'project': _projectId,
       'item': item,
       'field': _field(fieldKey).id,
@@ -282,9 +290,11 @@ class BoardRepository implements BoardRepositoryInterface {
 
   @override
   Future<Either<Failure, BoardStatus?>> status(int issue) => _guard(() async {
-    final name = (await _item(issue))?.values[config.fields['status']];
-    for (final e in config.statuses.entries) {
-      if (e.value == name) return e.key;
+    final String? name = (await _item(issue))?.values[config.fields['status']];
+    for (final MapEntry<BoardStatus, String> e in config.statuses.entries) {
+      if (e.value == name) {
+        return e.key;
+      }
     }
     return null;
   });
@@ -293,8 +303,8 @@ class BoardRepository implements BoardRepositoryInterface {
   Future<Either<Failure, Unit>> setStatus(int issue, BoardStatus status) =>
       _guard(() async {
         await _load();
-        final option = _option('status', config.statuses[status]!);
-        await _write(await _itemId(issue), 'status', {
+        final String option = _option('status', config.statuses[status]!);
+        await _write(await _itemId(issue), 'status', <String, Object?>{
           'singleSelectOptionId': option,
         });
         return unit;
@@ -309,30 +319,42 @@ class BoardRepository implements BoardRepositoryInterface {
     DateTime? start,
     DateTime? target,
   }) => _guard(() async {
-    if ([priority, size, estimate, start, target].every((v) => v == null)) {
+    if (<Object?>[
+      priority,
+      size,
+      estimate,
+      start,
+      target,
+    ].every((Object? v) => v == null)) {
       return unit;
     }
     await _load();
-    final item = await _itemId(issue);
+    final String item = await _itemId(issue);
     if (priority != null) {
-      await _write(item, 'priority', {
+      await _write(item, 'priority', <String, Object?>{
         'singleSelectOptionId': _option('priority', priority),
       });
     }
     if (size != null) {
-      await _write(item, 'size', {
+      await _write(item, 'size', <String, Object?>{
         'singleSelectOptionId': _option('size', size),
       });
     }
-    if (estimate != null) await _write(item, 'estimate', {'number': estimate});
-    if (start != null) await _write(item, 'start', {'date': _date(start)});
-    if (target != null) await _write(item, 'target', {'date': _date(target)});
+    if (estimate != null) {
+      await _write(item, 'estimate', <String, Object?>{'number': estimate});
+    }
+    if (start != null) {
+      await _write(item, 'start', <String, Object?>{'date': _date(start)});
+    }
+    if (target != null) {
+      await _write(item, 'target', <String, Object?>{'date': _date(target)});
+    }
     return unit;
   });
 
   @override
   Future<Either<Failure, DateTime?>> startDate(int issue) => _guard(() async {
-    final v = (await _item(issue))?.values[config.fields['start']];
+    final String? v = (await _item(issue))?.values[config.fields['start']];
     return v == null ? null : DateTime.parse('${v}T00:00:00Z');
   });
 

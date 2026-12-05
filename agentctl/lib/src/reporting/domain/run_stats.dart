@@ -1,7 +1,5 @@
-import '../../chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 
-/// Where a chain's time went: the spans of its runs and the gaps between
-/// them, from `run_start` and `run_end` records.
 class RunTimes {
   const RunTimes({
     this.runs = 0,
@@ -10,48 +8,51 @@ class RunTimes {
     this.slept = Duration.zero,
   });
 
-  /// Runs of the chain: `run_start` records.
   final int runs;
 
-  /// Time inside runs, usage-limit sleeps not counted.
   final Duration active;
 
-  /// Time between one run's end and the next one's start.
   final Duration halted;
 
-  /// Time spent waiting out usage limits.
   final Duration slept;
 }
 
-/// [records] of one chain's ledger as [RunTimes]. A run that died has no
-/// `run_end`: it ends at the last record before the next run starts. The last
-/// run, still going, ends at [now] when given, else at the last record.
 RunTimes runTimes(List<LedgerRow> records, {DateTime? now}) {
-  var runs = 0;
+  int runs = 0;
   DateTime? open;
   DateTime? last;
-  var spans = Duration.zero;
-  var halted = Duration.zero;
+  Duration spans = Duration.zero;
+  Duration halted = Duration.zero;
   DateTime? lastEnd;
-  var slept = 0;
+  int slept = 0;
 
   void close(DateTime end) {
-    final start = open;
-    if (start == null) return;
+    final DateTime? start = open;
+    if (start == null) {
+      return;
+    }
     spans += end.difference(start);
     lastEnd = end;
     open = null;
   }
 
-  for (final r in records) {
-    final ts = r.ts;
-    if (r is SleepRow) slept += r.seconds;
-    if (ts == null) continue;
+  for (final LedgerRow r in records) {
+    final DateTime? ts = r.ts;
+    if (r is SleepRow) {
+      slept += r.seconds;
+    }
+    if (ts == null) {
+      continue;
+    }
     switch (r) {
       case RunStartRow():
-        if (open != null) close(last ?? ts);
-        final end = lastEnd;
-        if (end != null && ts.isAfter(end)) halted += ts.difference(end);
+        if (open != null) {
+          close(last ?? ts);
+        }
+        final DateTime? end = lastEnd;
+        if (end != null && ts.isAfter(end)) {
+          halted += ts.difference(end);
+        }
         open = ts;
         runs++;
       case RunEndRow():
@@ -61,9 +62,11 @@ RunTimes runTimes(List<LedgerRow> records, {DateTime? now}) {
     }
     last = ts;
   }
-  if (open != null) close(now ?? last ?? open!);
-  final sleeping = Duration(seconds: slept);
-  final active = spans - sleeping;
+  if (open != null) {
+    close(now ?? last ?? open!);
+  }
+  final Duration sleeping = Duration(seconds: slept);
+  final Duration active = spans - sleeping;
   return RunTimes(
     runs: runs,
     active: active.isNegative ? Duration.zero : active,
@@ -72,7 +75,6 @@ RunTimes runTimes(List<LedgerRow> records, {DateTime? now}) {
   );
 }
 
-/// One agent launch, from an `agent` record.
 class Launch {
   Launch(AgentRow r)
     : key = r.key,
@@ -100,51 +102,51 @@ class Launch {
   final Duration time;
 }
 
-List<Launch> launchesIn(List<LedgerRow> records) => [
-  for (final r in records.whereType<AgentRow>()) Launch(r),
+List<Launch> launchesIn(List<LedgerRow> records) => <Launch>[
+  for (final AgentRow r in records.whereType<AgentRow>()) Launch(r),
 ];
 
-/// What one gate cost across a chain.
 class GateStat {
   GateStat(this.name);
 
-  /// The gate's own name, without its arguments: `red`, `chain-gate`.
   final String name;
   int runs = 0;
   int failures = 0;
   Duration total = Duration.zero;
   Duration longest = Duration.zero;
 
-  /// Packages tested and packages skipped on the cache, when the gate says.
   int? packagesRun;
   int? packagesCached;
 }
 
-/// Every `gate` record of [records], passes included, per gate in order of
-/// first appearance.
 List<GateStat> gateStatsIn(List<LedgerRow> records) {
-  final stats = <String, GateStat>{};
-  for (final r in records.whereType<GateRow>()) {
-    final name = r.gate.split(' ').first;
-    final s = stats.putIfAbsent(name, () => GateStat(name));
-    final took = Duration(seconds: r.seconds);
+  final Map<String, GateStat> stats = <String, GateStat>{};
+  for (final GateRow r in records.whereType<GateRow>()) {
+    final String name = r.gate.split(' ').first;
+    final GateStat s = stats.putIfAbsent(name, () => GateStat(name));
+    final Duration took = Duration(seconds: r.seconds);
     s
       ..runs += 1
       ..failures += r.ok ? 0 : 1
       ..total += took;
-    if (took > s.longest) s.longest = took;
-    final run = r.packagesRun;
-    final cached = r.packagesCached;
-    if (run != null) s.packagesRun = (s.packagesRun ?? 0) + run;
-    if (cached != null) s.packagesCached = (s.packagesCached ?? 0) + cached;
+    if (took > s.longest) {
+      s.longest = took;
+    }
+    final int? run = r.packagesRun;
+    final int? cached = r.packagesCached;
+    if (run != null) {
+      s.packagesRun = (s.packagesRun ?? 0) + run;
+    }
+    if (cached != null) {
+      s.packagesCached = (s.packagesCached ?? 0) + cached;
+    }
   }
   return stats.values.toList();
 }
 
 Duration gateTime(List<GateStat> gates) =>
-    gates.fold(Duration.zero, (a, g) => a + g.total);
+    gates.fold(Duration.zero, (Duration a, GateStat g) => a + g.total);
 
-/// What a review stage raised and what became of it.
 class ReviewTally {
   const ReviewTally({
     required this.raised,
@@ -159,14 +161,14 @@ class ReviewTally {
   final int deferred;
 }
 
-/// An arbiter's ruling on a step's test dispute.
 typedef Ruling = ({String step, String verdict});
 
-List<Ruling> rulingsIn(List<LedgerRow> records) => [
-  for (final r in records.whereType<RulingRow>())
+List<Ruling> rulingsIn(List<LedgerRow> records) => <Ruling>[
+  for (final RulingRow r in records.whereType<RulingRow>())
     (step: r.step, verdict: r.verdict),
 ];
 
-/// The highest rung a unit of work passed at (0: none needed an agent).
-int maxPassedRung(List<LedgerRow> records) =>
-    records.whereType<PassRow>().fold(0, (m, r) => r.rung > m ? r.rung : m);
+int maxPassedRung(List<LedgerRow> records) => records.whereType<PassRow>().fold(
+  0,
+  (int m, PassRow r) => r.rung > m ? r.rung : m,
+);

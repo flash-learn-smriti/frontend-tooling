@@ -23,7 +23,11 @@ void main() {
     'progress topic x exits 2 with \'"x" is not a chain number\' (A18)',
     () async {
       expect(
-        await harness.dispatch(ProgressCommand(), ['topic', 'x', 'done']),
+        await harness.dispatch(ProgressCommand(), <String>[
+          'topic',
+          'x',
+          'done',
+        ]),
         2,
       );
       expect(harness.firstErrorLine, '"x" is not a chain number');

@@ -1,6 +1,7 @@
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
 import 'package:fpdart/fpdart.dart';
@@ -21,11 +22,11 @@ void main() {
   late ChainGate gate;
 
   setUpAll(() {
-    registerFallbackValue(roles['implementer']!);
+    registerFallbackValue(roles['implementer']);
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
     registerFallbackValue(const LadderResult(rung: 0));
-    registerFallbackValue(GateOutcome(1, {}, ''));
+    registerFallbackValue(GateOutcome(1, <String, Object?>{}, ''));
   });
 
   setUp(() {
@@ -37,7 +38,8 @@ void main() {
     support = MockRunSupport();
     lessons = MockLessons();
     when(() => support.clock).thenReturn(u.clock);
-    when(() => git.head()).thenAnswer((_) async => const Right('abc'));
+    when(() => git.head())
+        .thenAnswer((_) async => const Right<Failure, String>('abc'));
     when(() => committer.chainBase()).thenAnswer((_) async => 'base');
     when(
       () => committer.commitPhase(
@@ -87,16 +89,21 @@ void main() {
     ).thenAnswer(climbed);
   }
 
-  const chainArgs = ['chain-gate', 'topic', '01', '--base=base'];
+  const List<String> chainArgs = <String>[
+    'chain-gate',
+    'topic',
+    '01',
+    '--base=base',
+  ];
 
-  test("a green chain gate runs once with key chain-gate and commits 'chore(topic): chain 01 green' with phase chain-gate and no rung; an existing chain-gate commit skips it all (A14)", () async {
+  test("a green chain gate runs once and commits 'chore(topic): chain 01 green'; a rerun skips it (A14)", () async {
     when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-        .thenAnswer((_) async => GateOutcome(0, {}, ''));
+        .thenAnswer((_) async => GateOutcome(0, <String, Object?>{}, ''));
 
     await gate.runChainGate();
 
     verify(() => gateRunner.runGate(chainArgs, key: 'chain-gate')).called(1);
-    final c = verify(
+    final List<dynamic> c = verify(
       () => committer.commitPhase(
         subject: captureAny(named: 'subject'),
         trailers: captureAny(named: 'trailers'),
@@ -105,7 +112,7 @@ void main() {
       ),
     ).captured;
     expect(c[0], 'chore(topic): chain 01 green');
-    final trailers = c[1] as Map<String, String>;
+    final Map<String, String> trailers = c[1] as Map<String, String>;
     expect(trailers['Phase'], 'chain-gate');
     expect(trailers, isNot(contains('Rung')));
 
@@ -124,15 +131,18 @@ void main() {
     );
   });
 
-  test('a chain gate red only in tests climbs one fixer per failing package with that package and the quick gate since HEAD, then re-runs the gate and commits that rung (A14)', () async {
+  test('a chain gate red only in tests climbs a fixer per failing package, then re-runs and commits (A14)', () async {
     stubClimb();
-    final red = GateOutcome(1, {
-      'checks': {'test': false, 'lint': true},
-      'failing_packages': {
-        'packages/demo': ['a fails'],
+    final GateOutcome red = GateOutcome(1, <String, Object?>{
+      'checks': <String, bool>{'test': false, 'lint': true},
+      'failing_packages': <String, List<String>>{
+        'packages/demo': <String>['a fails'],
       },
     }, '');
-    final outcomes = [red, GateOutcome(0, {}, '')];
+    final List<GateOutcome> outcomes = <GateOutcome>[
+      red,
+      GateOutcome(0, <String, Object?>{}, ''),
+    ];
     when(() => gateRunner.runGate(any(), key: any(named: 'key')))
         .thenAnswer((_) async => outcomes.removeAt(0));
 
@@ -142,7 +152,7 @@ void main() {
       () => ladder.climb(
         key: 'chain-gate/demo',
         role: any(named: 'role'),
-        gate: ['quick', 'topic', '--since=abc'],
+        gate: <String>['quick', 'topic', '--since=abc'],
         phase: 'fix',
         step: 'chain-gate',
         brief: any(named: 'brief'),
@@ -158,7 +168,7 @@ void main() {
       ),
     ).called(1);
     verify(() => gateRunner.runGate(chainArgs, key: 'chain-gate')).called(2);
-    final trailers =
+    final Map<String, String> trailers =
         verify(
               () => committer.commitPhase(
                 subject: any(named: 'subject'),
@@ -174,15 +184,15 @@ void main() {
 
   test('a chain gate red outside tests climbs one fixer with key chain-gate and the failure as prior (A14)', () async {
     stubClimb();
-    final red = GateOutcome(1, {
-      'checks': {'test': true, 'lint': false},
+    final GateOutcome red = GateOutcome(1, <String, Object?>{
+      'checks': <String, bool>{'test': true, 'lint': false},
     }, '');
     when(() => gateRunner.runGate(any(), key: any(named: 'key')))
         .thenAnswer((_) async => red);
 
     await gate.runChainGate();
 
-    final prior =
+    final List<GateOutcome> prior =
         verify(
               () => ladder.climb(
                 key: 'chain-gate',
@@ -203,14 +213,15 @@ void main() {
               ),
             ).captured.single
             as List<GateOutcome>;
-    expect(prior, [same(red)]);
+    expect(prior, <Matcher>[same(red)]);
     verify(() => gateRunner.runGate(chainArgs, key: 'chain-gate')).called(1);
   });
 
-  test("runBench runs the bench gate and writes its JSON to the chain's bench file; an existing file or a broken outcome writes nothing (A14)", () async {
-    const benchArgs = ['bench', 'topic'];
-    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-        .thenAnswer((_) async => GateOutcome(0, {'median': 3}, ''));
+  test('runBench writes the bench JSON once; an existing file or a broken outcome writes nothing (A14)', () async {
+    const List<String> benchArgs = <String>['bench', 'topic'];
+    when(() => gateRunner.runGate(any(), key: any(named: 'key'))).thenAnswer(
+      (_) async => GateOutcome(0, <String, Object?>{'median': 3}, ''),
+    );
 
     await gate.runBench();
     verify(() => gateRunner.runGate(benchArgs)).called(1);
@@ -228,23 +239,24 @@ void main() {
     );
 
     u.files.delete(u.paths.bench('01'));
-    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-        .thenAnswer((_) async => GateOutcome(2, {'median': 9}, ''));
+    when(() => gateRunner.runGate(any(), key: any(named: 'key'))).thenAnswer(
+      (_) async => GateOutcome(2, <String, Object?>{'median': 9}, ''),
+    );
     await gate.runBench();
     expect(u.files.exists(u.paths.bench('01')), isFalse);
   });
 
   Future<String> fixerBrief() async {
     stubClimb();
-    final red = GateOutcome(1, {
-      'checks': {'test': true, 'agentctl_coverage': false},
+    final GateOutcome red = GateOutcome(1, <String, Object?>{
+      'checks': <String, bool>{'test': true, 'agentctl_coverage': false},
     }, '');
     when(() => gateRunner.runGate(any(), key: any(named: 'key')))
         .thenAnswer((_) async => red);
 
     await gate.runChainGate();
 
-    final brief =
+    final String Function(int, List<GateOutcome>, String?) brief =
         verify(
               () => ladder.climb(
                 key: 'chain-gate',
@@ -265,11 +277,11 @@ void main() {
               ),
             ).captured.single
             as String Function(int, List<GateOutcome>, String?);
-    return brief(1, [red], null);
+    return brief(1, <GateOutcome>[red], null);
   }
 
-  test("the chain-gate fixer's brief says a red agentctl_coverage means tool/agentctl's line coverage fell below its floor and asks for unit tests of the code the chain added or left untested (A8)", () async {
-    final text = await fixerBrief();
+  test("the chain-gate fixer's brief explains a red agentctl_coverage and asks for unit tests (A8)", () async {
+    final String text = await fixerBrief();
 
     expect(text, contains('agentctl_coverage'));
     expect(text, contains('fell below its floor'));
@@ -283,7 +295,7 @@ void main() {
     },
   );
 
-  test("(guard) the chain-gate fixer's brief still asks for tests of the uncovered lines when diff coverage is below 90 % (A8)", () async {
+  test("(guard) the chain-gate fixer's brief still asks for tests of uncovered lines below 90 % (A8)", () async {
     expect(await fixerBrief(), contains('Coverage below 90 %'));
   });
 }

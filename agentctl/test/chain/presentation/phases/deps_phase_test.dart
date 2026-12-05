@@ -28,7 +28,7 @@ void main() {
   Step demoStep() => Step.parse(
     'docs/specs/topic/chains/01-first/01-01-first.md',
     stepFile2(
-      fields: {
+      fields: <String, String>{
         'version': '0.2.0',
         'deps': '{add: ["collection:^1.19.0"], remove: [equatable]}',
       },
@@ -38,8 +38,8 @@ void main() {
   setUp(() {
     declaring = demoStep();
     u = RunUnit(
-      plan: planOf([
-        [declaring],
+      plan: planOf(<List<Step>>[
+        <Step>[declaring],
       ]),
     );
     u.files
@@ -48,9 +48,11 @@ void main() {
         'name: demo\nversion: 0.1.0\ndependencies:\n  equatable: ^2.0.0\n',
       )
       ..write('/w/pubspec.lock', '# lock\n');
-    events = [];
+    events = <String>[];
     pubAddError = null;
-    u.shell.onCall((e, a) => a.first == 'pub', (a) {
+    u.shell.onCall((String e, List<String> a) => a.first == 'pub', (
+      List<String> a,
+    ) {
       events.add('pub ${a.skip(1).join(' ')}');
       return pubAddError != null && a[1] == 'add'
           ? ProcResult(1, '', pubAddError!)
@@ -80,19 +82,22 @@ void main() {
     committer: committer,
     dependencies: dependencies,
     infra: retry ?? InfraRetry(clock: u.clock),
-    host: MapHostEnvironment(const {'PATH': '/usr/bin:/bin'}),
+    host: const MapHostEnvironment(<String, String>{'PATH': '/usr/bin:/bin'}),
   );
 
-  test("a step with deps: and version: runs pub remove then pub add in packages/demo, rewrites version: 0.2.0 and commits 'build(demo): 01-01 deps and version' with phase deps (A13)", () async {
+  test('a step with deps: and version: runs pub remove and pub add, bumps version, commits deps (A13)', () async {
     await phase().run(declaring);
 
     expect(
-      [for (final (exe, args) in u.shell.calls) '$exe ${args.join(' ')}'],
-      ['dart pub remove equatable', 'dart pub add collection:^1.19.0'],
+      <String>[
+        for (final (String exe, List<dynamic> args) in u.shell.calls)
+          '$exe ${args.join(' ')}',
+      ],
+      <String>['dart pub remove equatable', 'dart pub add collection:^1.19.0'],
     );
-    expect(u.shell.cwds, ['/w/packages/demo', '/w/packages/demo']);
+    expect(u.shell.cwds, <String>['/w/packages/demo', '/w/packages/demo']);
     expect(u.ws.read('packages/demo/pubspec.yaml'), contains('version: 0.2.0'));
-    final call = verify(
+    final VerificationResult call = verify(
       () => committer.commitPhase(
         subject: captureAny(named: 'subject'),
         trailers: captureAny(named: 'trailers'),
@@ -100,7 +105,7 @@ void main() {
       ),
     )..called(1);
     expect(call.captured[0], 'build(demo): 01-01 deps and version');
-    expect(call.captured[1], {
+    expect(call.captured[1], <String, String>{
       'Topic': 'topic',
       'Chain': '01',
       'Step': '01-01',
@@ -110,17 +115,17 @@ void main() {
     });
   });
 
-  test('dependencies are resolved after pub add and before the commit, whose scope allows only pubspec.lock and packages/demo/pubspec.yaml (A13)', () async {
+  test('dependencies resolve after pub add and before the commit, scoped to lock and pubspec (A13)', () async {
     await phase().run(declaring);
 
-    expect(events, [
+    expect(events, <String>[
       'pub remove equatable',
       'pub add collection:^1.19.0',
       'resolve',
       'commit',
     ]);
     verify(() => dependencies.resolve('01-01 deps')).called(1);
-    final scope =
+    final CommitScope scope =
         verify(
               () => committer.commitPhase(
                 subject: any(named: 'subject'),
@@ -135,10 +140,15 @@ void main() {
     expect(scope.allowed('packages/other/pubspec.yaml'), isFalse);
   });
 
-  test('appliesTo is true only for a step that declares deps: or version:, and isDone only once a deps commit of the step is in the chain (A13)', () {
-    final versionOnly = planStep(1, 2, 'demo', version: '0.3.0');
-    final depsOnly = planStep(1, 3, 'demo', add: ['collection:^1.19.0']);
-    final neither = planStep(1, 4, 'demo');
+  test('appliesTo only for steps declaring deps: or version:, isDone once a deps commit lands (A13)', () {
+    final Step versionOnly = planStep(1, 2, 'demo', version: '0.3.0');
+    final Step depsOnly = planStep(
+      1,
+      3,
+      'demo',
+      add: <String>['collection:^1.19.0'],
+    );
+    final Step neither = planStep(1, 4, 'demo');
 
     expect(phase().appliesTo(declaring), isTrue);
     expect(phase().appliesTo(versionOnly), isTrue);
@@ -146,9 +156,10 @@ void main() {
     expect(phase().appliesTo(neither), isFalse);
 
     expect(phase().isDone(declaring), isFalse);
-    u.commit('aaaaaaaa1', '01-01', 'red');
-    u.commit('bbbbbbbb2', '01-02', 'deps');
-    u.commit('cccccccc3', '01-01', 'deps', chain: '02');
+    u
+      ..commit('aaaaaaaa1', '01-01', 'red')
+      ..commit('bbbbbbbb2', '01-02', 'deps')
+      ..commit('cccccccc3', '01-01', 'deps', chain: '02');
     expect(phase().isDone(declaring), isFalse);
     u.commit('dddddddd4', '01-01', 'deps');
     expect(phase().isDone(declaring), isTrue);
@@ -165,31 +176,31 @@ void main() {
     );
   }
 
-  test("a version-solving failure halts at '01-01 deps' as a plan defect after one pub add, with no resolve and no commit (A6)", () async {
+  test("a version-solving failure halts at '01-01 deps' as a plan defect, no resolve or commit (A6)", () async {
     pubAddError = 'version solving failed';
 
     await expectLater(
       phase().run(declaring),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01 deps')
+            .having((Halt h) => h.where, 'where', '01-01 deps')
             .having(
-              (h) => h.reason,
+              (Halt h) => h.reason,
               'reason',
               "plan defect: the step's deps: do not resolve with the workspace",
             )
-            .having((h) => h.overridable, 'overridable', isFalse)
-            .having((h) => h.infra, 'infra', isFalse)
-            .having((h) => h.step, 'step', '01-01')
+            .having((Halt h) => h.overridable, 'overridable', isFalse)
+            .having((Halt h) => h.infra, 'infra', isFalse)
+            .having((Halt h) => h.step, 'step', '01-01')
             .having(
-              (h) => h.details,
+              (Halt h) => h.details,
               'details',
               contains('version solving failed'),
             ),
       ),
     );
 
-    expect(events.where((e) => e.startsWith('pub add')), hasLength(1));
+    expect(events.where((String e) => e.startsWith('pub add')), hasLength(1));
     verifyNoResolveNorCommit();
   });
 
@@ -202,16 +213,16 @@ void main() {
         phase().run(declaring),
         throwsA(
           isA<Halt>()
-              .having((h) => h.where, 'where', '01-01 deps')
+              .having((Halt h) => h.where, 'where', '01-01 deps')
               .having(
-                (h) => h.reason,
+                (Halt h) => h.reason,
                 'reason',
                 "the step's deps: or version: could not be applied",
               )
-              .having((h) => h.overridable, 'overridable', isFalse)
-              .having((h) => h.step, 'step', '01-01')
+              .having((Halt h) => h.overridable, 'overridable', isFalse)
+              .having((Halt h) => h.step, 'step', '01-01')
               .having(
-                (h) => h.details,
+                (Halt h) => h.details,
                 'details',
                 contains('Could not find package nope at https://pub.dev'),
               ),
@@ -238,15 +249,17 @@ void main() {
   test(
     'an upgrade-only step runs pub add, resolves and commits its deps (A6)',
     () async {
-      final upgrading = Step.parse(
+      final Step upgrading = Step.parse(
         'docs/specs/topic/chains/01-first/01-01-first.md',
-        stepFile2(fields: {'deps': '{upgrade: ["equatable:^2.1.0"]}'}),
+        stepFile2(
+          fields: <String, String>{'deps': '{upgrade: ["equatable:^2.1.0"]}'},
+        ),
       );
 
       expect(phase().appliesTo(upgrading), isTrue);
       await phase().run(upgrading);
 
-      expect(events, ['pub add equatable:^2.1.0', 'resolve', 'commit']);
+      expect(events, <String>['pub add equatable:^2.1.0', 'resolve', 'commit']);
     },
   );
 }

@@ -4,14 +4,18 @@ import 'package:test/test.dart';
 void main() {
   group('findings', () {
     test('keep the reviewer unit they came from', () {
-      const f = Finding(id: 'S1', data: {'title': 't'}, source: '01-01');
+      const Finding f = Finding(
+        id: 'S1',
+        data: <String, Object?>{'title': 't'},
+        source: '01-01',
+      );
       expect(Finding.fromJson(f.toJson()).source, '01-01');
     });
 
     test('from a state file without a source have none', () {
-      final j = const Finding(
+      final Map<String, Object?> j = const Finding(
         id: 'S1',
-        data: {'title': 't'},
+        data: <String, Object?>{'title': 't'},
         source: '01-01',
       ).toJson()..remove('source');
       expect(Finding.fromJson(j).source, '');

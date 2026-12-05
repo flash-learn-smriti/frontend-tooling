@@ -8,11 +8,14 @@ The workspace task runner: a pure Dart package (`resolution: workspace`, no Flut
 Barrel `lib/ws_runner.dart`; sources under `lib/src/`, tests under `test/` mirror them:
 `workspace/` (the member model from the root `pubspec.yaml`), `scheduler/` (job pool, budget),
 `timings/` (`TimingStore`, shards), `coverage/` (lcov merge), `process/` (`ProcessRunner`, the only
-seam to processes), `commands/test_command.dart`.
+seam to processes), `lint/` (the `LintRule` interface, `LintEngine` with `lint-allow`, one
+`<name>_rule.dart` per rule), `commands/` (one file per subcommand).
 
 ## Commands
 
-`just test` (`J=`, `SHARDS=`/`SHARD=`, `COVERAGE=1`, `VERBOSE=1`), `just test-timings`.
+`just test` (`J=`, `SHARDS=`/`SHARD=`, `COVERAGE=1`, `VERBOSE=1`), `just test-timings`, `just lint`,
+`ws lint --file <path|dir>` (custom rules only; what the hooks and `polish` run),
+`ws lint --changes-only --base <ref> [--step <file>]` (change rules only; agentctl's `check`).
 
 ## Decisions
 
@@ -20,3 +23,11 @@ seam to processes), `commands/test_command.dart`.
 - D4: the output and the `ALL TESTS PASSED` / `TESTS FAILED` tail are the old `just test`'s; agents read them.
 - D5: times go to `.dart_tool/ws_runner/timings.json` each run; `just test-timings` records the committed `tool/ws_runner/timings.json`.
 - D6: shards split packages by committed time, longest first, to balance.
+- D7: a new rule is a `LintRule` added to `defaultLintRules`; its id and guide anchor are its
+  contract (`docs/guides/code_style.md#Custom lint rules`); its `covers` keywords name the lessons it retires. A rule that follows other files sets `crossFile`, so
+  `--file` still sees the workspace; it narrows what it can report with `reportsOn`/`mayReport`
+  (necessary conditions only), which decide whether `--file` reads the workspace.
+- D8: a rule that compares a change with its base is a `ChangeRule` in `defaultChangeRules`; it
+  reads a `ChangeSet` (`readChangeSet`: `git diff -M -U0 <base>` plus untracked files), never git
+  itself. `ws lint` runs them when a base resolves (`--base`, `LINT_BASE`, `origin/dev`); `--file`
+  never does.

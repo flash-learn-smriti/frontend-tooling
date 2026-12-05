@@ -1,1 +1,1 @@
-- **{{date}}** · [{{tag}}] {{what}} **Rule:** {{rule}} ([{{topic}} chain {{chain}}]({{pr_url}}))
+- **{{date}}** · [{{tag}}] [checkable: {{checkable}}] {{what}} **Rule:** {{rule}} ([{{topic}} chain {{chain}}]({{pr_url}}))

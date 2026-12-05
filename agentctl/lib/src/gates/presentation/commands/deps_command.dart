@@ -7,7 +7,6 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `deps`.
 @Injectable(as: AgentctlCommand)
 class DepsCommand extends GateCommand {
   @override
@@ -20,7 +19,7 @@ class DepsCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() {
-    final host = GetIt.instance<HostEnvironment>();
+    final HostEnvironment host = GetIt.instance<HostEnvironment>();
     return deps(
       workspace,
       host: host,

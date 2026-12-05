@@ -1,6 +1,7 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show Role, role;
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/phases/red_phase.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
@@ -31,23 +32,22 @@ void main() {
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
     registerFallbackValue(const LadderResult(rung: 0));
-    registerFallbackValue(GateOutcome(0, {}, ''));
+    registerFallbackValue(GateOutcome(0, <String, Object?>{}, ''));
   });
 
   void build(String tdd) {
-    final text = tdd == 'strict'
+    final String? text = tdd == 'strict'
         ? null
         : stepFile(id: '01-01', tdd: tdd, stubs: '');
-    final base = RunUnit();
+    final RunUnit base = RunUnit();
     step = text == null
         ? base.step('01-01')
         : Step.parse(base.step('01-01').path, text);
     u = RunUnit(
-      plan: planOf([
-        [step, base.step('01-02')],
+      plan: planOf(<List<Step>>[
+        <Step>[step, base.step('01-02')],
       ]),
-    );
-    u.seed(step, text);
+    )..seed(step, text);
     ladder = MockLadder();
     committer = MockCommitter();
     disputes = MockGateDisputes();
@@ -86,7 +86,7 @@ void main() {
 
   Future<({_Brief brief, _HaltIf? haltIf})> runAndCapture() async {
     await phase.run(step);
-    final c = verify(
+    final List<dynamic> c = verify(
       () => ladder.climb(
         key: any(named: 'key'),
         role: any(named: 'role'),
@@ -105,11 +105,11 @@ void main() {
     return (brief: c[0] as _Brief, haltIf: c[1] as _HaltIf?);
   }
 
-  test("a strict step climbs 01-01/red as test-writer with the red gate and the step's packages, then commits 'test(demo): 01-01 pin step 01-01' with phase red and the rung (A13)", () async {
+  test('a strict step climbs 01-01/red as test-writer and commits the pin step as red (A13)', () async {
     build('strict');
     await phase.run(step);
 
-    final climb = verify(
+    final List<dynamic> climb = verify(
       () => ladder.climb(
         key: captureAny(named: 'key'),
         role: captureAny(named: 'role'),
@@ -127,12 +127,12 @@ void main() {
     ).captured;
     expect(climb[0], '01-01/red');
     expect((climb[1] as Role).name, 'test-writer');
-    expect(climb[2], ['red', 'topic', '01-01']);
+    expect(climb[2], <String>['red', 'topic', '01-01']);
     expect(climb[3], 'red');
     expect(climb[4], '01-01');
     expect(climb[5], u.ws.packageDir('demo'));
 
-    final commit = verify(
+    final List<dynamic> commit = verify(
       () => committer.commitPhase(
         subject: captureAny(named: 'subject'),
         trailers: captureAny(named: 'trailers'),
@@ -147,7 +147,7 @@ void main() {
 
   test('the strict red brief asks for tdd-stub stubs and names the red self-check (A13)', () async {
     build('strict');
-    final text = (await runAndCapture()).brief(1, [], null);
+    final String text = (await runAndCapture()).brief(1, <GateOutcome>[], null);
 
     expect(text, contains('tdd-stub'));
     expect(text, contains('red topic 01-01'));
@@ -155,17 +155,21 @@ void main() {
 
   test('the characterize red brief calls a failing case a finding and names no red self-check (A13)', () async {
     build('characterize');
-    final text = (await runAndCapture()).brief(1, [], null);
+    final String text = (await runAndCapture()).brief(1, <GateOutcome>[], null);
 
     expect(text, contains('finding'));
     expect(text, isNot(contains('tdd-stub')));
     expect(text, isNot(contains('red topic 01-01')));
   });
 
-  test("strict and characterize red briefs say dependencies and versions are the plan's and name test_dispute, with no pubspec bullet or version bump (A13)", () async {
-    for (final tdd in ['strict', 'characterize']) {
+  test("strict and characterize red briefs keep versions the plan's and name test_dispute (A13)", () async {
+    for (final String tdd in <String>['strict', 'characterize']) {
       build(tdd);
-      final text = (await runAndCapture()).brief(1, [], null);
+      final String text = (await runAndCapture()).brief(
+        1,
+        <GateOutcome>[],
+        null,
+      );
 
       expect(
         text,
@@ -182,14 +186,14 @@ void main() {
     }
   });
 
-  test("the characterize haltIf is a Halt at 01-01/red with the gate's summary and the failing case for a non-empty characterize_failing, and null for an empty one (A13)", () async {
+  test('the characterize haltIf halts at 01-01/red for failing cases and is null when none fail (A13)', () async {
     build('characterize');
-    final haltIf = (await runAndCapture()).haltIf!;
+    final _HaltIf haltIf = (await runAndCapture()).haltIf!;
 
-    final halt = haltIf(
-      GateOutcome(1, {
+    final Halt? halt = haltIf(
+      GateOutcome(1, <String, Object?>{
         'summary': '1 characterize case failed',
-        'characterize_failing': ['answers 42'],
+        'characterize_failing': <String>['answers 42'],
       }, ''),
     );
     expect(halt, isNotNull);
@@ -199,15 +203,24 @@ void main() {
     expect(halt.details, contains('answers 42'));
 
     expect(
-      haltIf(GateOutcome(0, {'characterize_failing': <String>[]}, '')),
+      haltIf(
+        GateOutcome(0, <String, Object?>{
+          'characterize_failing': <String>[],
+        }, ''),
+      ),
       isNull,
     );
   });
 
-  test('appliesTo is true for strict and characterize and false for refactor and none; isDone once a red commit of the step is in the chain (A13)', () {
+  test('appliesTo covers strict and characterize only; isDone needs a red commit in the chain (A13)', () {
     build('strict');
-    for (final tdd in ['strict', 'characterize', 'refactor', 'none']) {
-      final s = Step.parse(
+    for (final String tdd in <String>[
+      'strict',
+      'characterize',
+      'refactor',
+      'none',
+    ]) {
+      final Step s = Step.parse(
         step.path,
         stepFile(id: '01-01', tdd: tdd, stubs: ''),
       );
@@ -224,17 +237,16 @@ void main() {
     expect(phase.isDone(u.step('01-02')), isFalse);
   });
 
-  const dispute = LadderResult(
+  const LadderResult dispute = LadderResult(
     rung: 2,
     dispute: AgentOutcome(
       sessionId: 's',
-      structured: {'summary': 'already passes'},
+      structured: <String, Object?>{'summary': 'already passes'},
     ),
   );
 
-  /// Each climb's `[brief, gateFirst, arbitrated, startRung]`.
   List<List<Object?>> climbs() {
-    final c = verify(
+    final List<dynamic> c = verify(
       () => ladder.climb(
         key: any(named: 'key'),
         role: any(named: 'role'),
@@ -250,11 +262,13 @@ void main() {
         inlined: any(named: 'inlined'),
       ),
     ).captured;
-    return [for (var i = 0; i < c.length; i += 4) c.sublist(i, i + 4)];
+    return <List<Object?>>[
+      for (int i = 0; i < c.length; i += 4) c.sublist(i, i + 4),
+    ];
   }
 
   void climbAnswers(List<LadderResult> results) {
-    final queue = [...results];
+    final List<LadderResult> queue = <LadderResult>[...results];
     when(
       () => ladder.climb(
         key: any(named: 'key'),
@@ -286,7 +300,7 @@ void main() {
 
   test('red climbs arbitrated, and a test_dispute is settled through GateDisputes for the red gate (A29)', () async {
     build('strict');
-    climbAnswers([dispute, const LadderResult(rung: 2)]);
+    climbAnswers(<LadderResult>[dispute, const LadderResult(rung: 2)]);
     settleAnswers(() async => 'keep going');
 
     await phase.run(step);
@@ -296,12 +310,12 @@ void main() {
         step,
         dispute,
         phase: 'red',
-        gate: ['red', 'topic', '01-01'],
+        gate: <String>['red', 'topic', '01-01'],
       ),
     ).called(1);
-    final c = climbs();
+    final List<List<Object?>> c = climbs();
     expect(c, hasLength(2));
-    expect(c.map((x) => x[2]), everyElement(isTrue));
+    expect(c.map((List<Object?> x) => x[2]), everyElement(isTrue));
     verify(
       () => committer.commitPhase(
         subject: any(named: 'subject'),
@@ -313,15 +327,15 @@ void main() {
 
   test('after an amendment red climbs again from the gate on the amended step (A30)', () async {
     build('strict');
-    climbAnswers([dispute, const LadderResult(rung: 0)]);
-    final amended = Step.parse(
+    climbAnswers(<LadderResult>[dispute, const LadderResult(rung: 0)]);
+    final Step amended = Step.parse(
       step.path,
-      stepFile2(id: '01-01', fields: {'title': 'Amended red title'}),
+      stepFile2(fields: <String, String>{'title': 'Amended red title'}),
     );
     settleAnswers(() async {
       u.store.update(
-        (s) => s.copyWith(
-          chain: Chain(s.chain!.number, s.chain!.dir, [
+        (RunState s) => s.copyWith(
+          chain: Chain(s.chain!.number, s.chain!.dir, <Step>[
             amended,
             ...s.chain!.steps.skip(1),
           ]),
@@ -332,30 +346,33 @@ void main() {
 
     await phase.run(step);
 
-    final c = climbs();
+    final List<List<Object?>> c = climbs();
     expect(c, hasLength(2));
     expect(c[0][1], isFalse);
     expect(c[1][1], isTrue);
     expect(
-      (c[0][0] as _Brief)(1, [], null),
+      (c[0][0]! as _Brief)(1, <GateOutcome>[], null),
       isNot(contains('Amended red title')),
     );
-    expect((c[1][0] as _Brief)(1, [], null), contains('Amended red title'));
+    expect(
+      (c[1][0]! as _Brief)(1, <GateOutcome>[], null),
+      contains('Amended red title'),
+    );
   });
 
   test('after any other ruling red climbs again from the disputed rung with the ruling in its brief (A31)', () async {
     build('strict');
-    climbAnswers([dispute, const LadderResult(rung: 3)]);
+    climbAnswers(<LadderResult>[dispute, const LadderResult(rung: 3)]);
     settleAnswers(() async => 'the cases are fine, keep them');
 
     await phase.run(step);
 
-    final c = climbs();
+    final List<List<Object?>> c = climbs();
     expect(c, hasLength(2));
     expect(c[1][1], isFalse);
     expect(c[1][3], dispute.rung);
-    final first = (c[0][0] as _Brief)(1, [], null);
-    final second = (c[1][0] as _Brief)(1, [], null);
+    final String first = (c[0][0]! as _Brief)(1, <GateOutcome>[], null);
+    final String second = (c[1][0]! as _Brief)(1, <GateOutcome>[], null);
     expect(first, isNot(contains('the cases are fine, keep them')));
     expect(second, contains('Arbiter ruling on your gate dispute'));
     expect(second, contains('the cases are fine, keep them'));
@@ -374,7 +391,7 @@ void main() {
         gate: any(named: 'gate'),
       ),
     );
-    final commit = verify(
+    final List<dynamic> commit = verify(
       () => committer.commitPhase(
         subject: captureAny(named: 'subject'),
         trailers: captureAny(named: 'trailers'),

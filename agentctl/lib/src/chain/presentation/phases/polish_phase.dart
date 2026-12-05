@@ -1,6 +1,7 @@
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show role;
 import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
@@ -20,7 +21,6 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The polish phase: format, fix, and a lint-fixer when lints remain.
 @LazySingleton(as: Phase, scope: 'run')
 class PolishPhase with RunAccess implements Phase {
   PolishPhase({
@@ -56,16 +56,17 @@ class PolishPhase with RunAccess implements Phase {
 
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
-    final key = '${s.id}/polish';
-    final record = InProgress.load(
+    final String key = '${s.id}/polish';
+    final InProgress? record = InProgress.load(
       paths.inProgress,
       files: ws.files,
       clock: support.clock,
     );
-    final verify = GateCall.polish(topic, s.id, verify: true).toArgs();
-    // Re-snapshot the tests only if the lint-fixer hasn't started editing.
-    // Polish verifies in the same invocation when it leaves nothing to fix;
-    // otherwise the verify gate runs after the lint-fixer.
+    final List<String> verify = GateCall.polish(
+      topic,
+      s.id,
+      verify: true,
+    ).toArgs();
     final GateOutcome v;
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
@@ -76,46 +77,49 @@ class PolishPhase with RunAccess implements Phase {
     } else {
       v = await gateRunner.runGate(verify, key: key);
     }
-    var rung = 0;
+    int rung = 0;
     if (!v.ok) {
-      final ctx = stepContext(
+      final StepBrief ctx = stepContext(
         ws,
         plan,
         s,
         role('lint-fixer'),
         budgets: budgets,
       );
-      final r = await ladder.climb(
+      final LadderResult r = await ladder.climb(
         key: key,
         role: role('lint-fixer'),
         inlined: ctx.inlined,
         gate: verify,
         phase: 'polish',
         step: s.id,
-        prior: [v],
+        prior: <GateOutcome>[v],
         packages: dirsOf(ws, s).join(' '),
-        brief: (rung, failures, notes) => sections([
-          ('', 'You are the **lint-fixer** for step ${s.id} of **$topic**.'),
-          (
-            'Your task',
-            '`dart format` and `dart fix` already ran. Clear the '
-                'analyzer diagnostics and import-boundary violations below '
-                'without changing behaviour or what any test asserts. Never add '
-                '`// '
-                'ignore:`.',
-          ),
-          (
-            'Ground rules',
-            groundRules(
-              worktree: ws.root,
-              writes: true,
-              selfCheck: 'polish $topic ${s.id} --verify',
+        brief: (int rung, List<GateOutcome> failures, String? notes) => sections(
+          <(String, String)>[
+            ('', 'You are the **lint-fixer** for step ${s.id} of **$topic**.'),
+            (
+              'Your task',
+              '`dart format` and `dart fix` already ran. Clear the '
+                  'analyzer diagnostics, import-boundary violations and custom '
+                  'lint violations (`smriti/*`, each naming its guide) below '
+                  'without changing behaviour or what any test asserts. Never add '
+                  '`// '
+                  'ignore:`.',
             ),
-          ),
-          ('What the gate reports', failuresSection(failures)),
-          ('', ctx.text),
-          ('Diagnosis of earlier failures', notes ?? ''),
-        ]),
+            (
+              'Ground rules',
+              groundRules(
+                worktree: ws.root,
+                writes: true,
+                selfCheck: 'polish $topic ${s.id} --verify',
+              ),
+            ),
+            ('What the gate reports', failuresSection(failures)),
+            ('', ctx.text),
+            ('Diagnosis of earlier failures', notes ?? ''),
+          ],
+        ),
       );
       rung = r.rung;
     }

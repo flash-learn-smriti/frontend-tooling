@@ -1,15 +1,15 @@
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/entities/line_coverage.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../workspace/domain/workspace.dart';
-import 'entities/line_coverage.dart';
-
-/// The line coverage of the package at [packageDir]'s own test run.
 Future<GateResult> measureCoverage(Workspace ws, String packageDir) async {
-  final lcovPath = '$packageDir/coverage/lcov.info';
-  if (ws.exists(lcovPath)) ws.files.delete(ws.abs(lcovPath)).orThrow();
-  final run = await runPackageTests(ws, packageDir, coverage: true);
+  final String lcovPath = '$packageDir/coverage/lcov.info';
+  if (ws.exists(lcovPath)) {
+    ws.files.delete(ws.abs(lcovPath)).orThrow();
+  }
+  final TestRun run = await runPackageTests(ws, packageDir, coverage: true);
   if (!run.compiled) {
     return GateResult(
       'coverage',
@@ -31,13 +31,17 @@ Future<GateResult> measureCoverage(Workspace ws, String packageDir) async {
       summary: '$packageDir: no coverage/lcov.info written',
     );
   }
-  final c = lineCoverageOf(ws.read(lcovPath), packageDir);
+  final LineCoverage c = lineCoverageOf(ws.read(lcovPath), packageDir);
   return GateResult(
     'coverage',
     ok: true,
     summary:
         '$packageDir line coverage ${c.percent}% '
         '(${c.hit}/${c.executable} lines)',
-    data: {'percent': c.percent, 'hit': c.hit, 'executable': c.executable},
+    data: <String, Object?>{
+      'percent': c.percent,
+      'hit': c.hit,
+      'executable': c.executable,
+    },
   );
 }

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
@@ -12,11 +13,13 @@ import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
 import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/chain/presentation/run/plan_checker.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/result.dart' show GateError;
 import 'package:agentctl/src/plan/domain/amendment_rules.dart';
 import 'package:agentctl/src/plan/domain/entities/amendment.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
 import 'package:agentctl/src/workspace/domain/retry.dart';
@@ -24,7 +27,6 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
-/// Asks the plan-amender for a fix of a spec the arbiter ruled wrong.
 @LazySingleton(scope: 'run')
 class PlanAmender with RunAccess {
   PlanAmender({
@@ -51,29 +53,28 @@ class PlanAmender with RunAccess {
   final InfraRetry infra;
   final HostEnvironment host;
 
-  /// The plan-amender's fix of [s] after [verdict] ruled [dispute], or why
-  /// there is none.
-  /// [phase] is the phase whose ladder disputed: `red`, `green` or `check`.
   Future<Either<String, Amendment>> propose(
     Step s,
     Map<String, Object?> dispute,
     Map<String, Object?> verdict, {
     required String phase,
   }) async {
-    final context = stepContext(
+    final StepBrief context = stepContext(
       ws,
       plan,
       s,
       role('plan-amender'),
       budgets: budgets,
     );
-    const json = JsonEncoder.withIndent('  ');
-    final later = chain.steps.skipWhile((c) => c.id != s.id).skip(1);
-    final o = await agents.runFixed(
+    const JsonEncoder json = JsonEncoder.withIndent('  ');
+    final Iterable<Step> later = chain.steps
+        .skipWhile((Step c) => c.id != s.id)
+        .skip(1);
+    final AgentOutcome o = await agents.runFixed(
       key: '${s.id}/$phase/amend',
       role: role('plan-amender'),
       inlined: context.inlined,
-      brief: sections([
+      brief: sections(<(String, String)>[
         (
           '',
           'You are the **plan-amender** for step ${s.id} of **$topic**, '
@@ -87,8 +88,8 @@ class PlanAmender with RunAccess {
         ('', context.text),
         (
           'Later steps of the chain',
-          [
-            for (final l in later)
+          <String>[
+            for (final Step l in later)
               '### `${l.path}`\n\n${fenced(ws.read(l.path))}',
           ].join('\n\n'),
         ),
@@ -97,73 +98,78 @@ class PlanAmender with RunAccess {
     return Amendment.fromResult(o.structured!);
   }
 
-  /// Applies [a] to the spec and commits it; the commit's sha, or why not.
   Future<Either<String, String>> apply(Step s, Amendment a) async {
-    final before = {
-      for (final p in a.edits.keys)
-        if (amendmentPathIssues(plan, s, [p]).isEmpty && ws.exists(p))
+    final Map<String, String> before = <String, String>{
+      for (final String p in a.edits.keys)
+        if (amendmentPathIssues(plan, s, <String>[p]).isEmpty && ws.exists(p))
           p: ws.read(p),
     };
-    final issues = amendmentIssues(plan, s, before, a.edits);
-    if (issues.isNotEmpty) return Left(issues.join('; '));
+    final List<String> issues = amendmentIssues(plan, s, before, a.edits);
+    if (issues.isNotEmpty) {
+      return Left<String, String>(issues.join('; '));
+    }
     a.edits.forEach(ws.write);
-    final failed = await checker.issues();
+    final List<String> failed = await checker.issues();
     if (failed.isNotEmpty) {
       before.forEach(ws.write);
-      return Left(
+      return Left<String, String>(
         'plan-check failed after the amendment: '
         '${failed.take(5).join('; ')}',
       );
     }
-    final added = a.edits.containsKey(s.path)
+    final Map<String, List<String>> added = a.edits.containsKey(s.path)
         ? addedDeps(
             Step.parse(s.path, before[s.path]!),
             Step.parse(s.path, a.edits[s.path]!),
           )
         : const <String, List<String>>{};
     if (added.isNotEmpty) {
-      final refused = await _applyDeps(s, added);
+      final String? refused = await _applyDeps(s, added);
       if (refused != null) {
         before.forEach(ws.write);
-        return Left(refused);
+        return Left<String, String>(refused);
       }
     }
-    final sha = await committer.commitPhase(
+    final String sha = await committer.commitPhase(
       subject: 'docs($topic): ${s.id} amend the spec',
       trailers: trailersFor('amend', step: s.id),
       scope: CommitScope(
         allowed: a.edits.containsKey,
-        include: (c) => a.edits.containsKey(c.path),
+        include: (Change c) => a.edits.containsKey(c.path),
       ),
       body: a.summary,
     );
     plan = Plan.load(ws, topic);
     chain = plan.chain(chainNumber);
-    return Right(sha);
+    return Right<String, String>(sha);
   }
 
-  /// Adds [added] to the package pubspecs and commits them; why not, if so.
   Future<String?> _applyDeps(Step s, Map<String, List<String>> added) async {
-    final single = s.packages.length == 1;
-    final d = Step(
+    final bool single = s.packages.length == 1;
+    final Step d = Step(
       path: s.path,
-      fields: {
+      fields: <String, Object?>{
         'id': s.id,
         'packages': s.packages,
         'deps': single
-            ? {'add': added[s.packages.single]}
-            : {
-                for (final e in added.entries) e.key: {'add': e.value},
+            ? <String, List<String>?>{'add': added[s.packages.single]}
+            : <String, Map<String, List<String>>>{
+                for (final MapEntry<String, List<String>> e in added.entries)
+                  e.key: <String, List<String>>{'add': e.value},
               },
       },
       body: '',
-      issues: const [],
+      issues: const <String>[],
     );
     try {
       await infra.run('pub add', () async {
-        final r = await DepsApplier(ws, sdk: sdk, host: host).apply(d);
+        final Either<Failure, Unit> r = await DepsApplier(
+          ws,
+          sdk: sdk,
+          host: host,
+        ).apply(d);
         r.match(
-          (f) => throw GateError(f.message, transient: f.transient),
+          (Failure f) => throw GateError(f.message, transient: f.transient),
           (_) {},
         );
       });
@@ -171,13 +177,16 @@ class PlanAmender with RunAccess {
       return 'the amended deps: could not be applied: ${e.message}';
     }
     await dependencies.resolve('${s.id} amend');
-    final dirs = dirsOf(ws, s);
+    final List<String> dirs = dirsOf(ws, s);
     bool pubspecs(String p) =>
-        p == 'pubspec.lock' || dirs.any((x) => p == '$x/pubspec.yaml');
+        p == 'pubspec.lock' || dirs.any((String x) => p == '$x/pubspec.yaml');
     await committer.commitPhase(
       subject: 'build${scopeOf(s)}: ${s.id} amended deps',
       trailers: trailersFor('deps', step: s.id),
-      scope: CommitScope(allowed: pubspecs, include: (c) => pubspecs(c.path)),
+      scope: CommitScope(
+        allowed: pubspecs,
+        include: (Change c) => pubspecs(c.path),
+      ),
     );
     return null;
   }

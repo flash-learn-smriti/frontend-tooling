@@ -1,42 +1,29 @@
 import 'dart:io' show Platform;
 
-import 'package:ws_runner/ws_runner.dart'
-    show Job, JobResult, Scheduler, defaultJobs, perPackageConcurrency;
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/base_failures.dart';
+import 'package:agentctl/src/gates/domain/diff_coverage.dart';
+import 'package:agentctl/src/gates/domain/entities/line_coverage.dart';
+import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+import 'package:agentctl/src/gates/domain/gate_cache.dart';
+import 'package:agentctl/src/gates/domain/human_only_failures.dart';
+import 'package:agentctl/src/gates/presentation/docs_check.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:ws_runner/ws_runner.dart';
 
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../workspace/domain/repositories/git_repository_interface.dart';
-import '../../workspace/domain/shell.dart';
-import '../../workspace/domain/workspace.dart';
-import '../domain/base_failures.dart';
-import '../domain/diff_coverage.dart';
-import '../domain/entities/line_coverage.dart';
-import '../domain/flutter_tests.dart';
-import '../domain/gate_cache.dart';
-import '../domain/human_only_failures.dart';
-import 'docs_check.dart';
+const int coverageThreshold = 90;
 
-const coverageThreshold = 90;
-
-/// The workspace packages the chain gate tests: `packages/*` and `apps/*`
-/// members with a `test/` directory, sorted (what `just test` iterates).
-/// `tool/agentctl` is a member too; [workspaceGate] tests it apart, only when
-/// the chain changed it.
-List<String> testPackages(Workspace ws) => [
-  for (final dir in ws.members())
+List<String> testPackages(Workspace ws) => <String>[
+  for (final String dir in ws.members())
     if ((dir.startsWith('packages/') || dir.startsWith('apps/')) &&
         ws.exists('$dir/test'))
       dir,
 ]..sort();
 
-/// Workspace green since [base]: every package's tests (once, with coverage
-/// in the same run for the packages the chain touched), `just lint`, format
-/// check, the docs vault check and ≥ 90 % coverage of the changed
-/// non-generated `lib/` lines.
-///
-/// With a [cache], a package whose inputs are what they were when it last
-/// passed is not run again; [noCache] runs everything anyway, and still
-/// records the passes.
 Future<GateResult> workspaceGate(
   Workspace ws,
   GitRepositoryInterface git,
@@ -48,47 +35,54 @@ Future<GateResult> workspaceGate(
   Future<Map<String, TestRun>> Function(Map<String, List<String>>)? atBase,
   int? cores,
 }) async {
-  final checks = <String, bool>{};
-  final details = <String, Object?>{};
+  final Map<String, bool> checks = <String, bool>{};
+  final Map<String, Object?> details = <String, Object?>{};
 
   Future<void> run(String check, Future<ProcResult> proc) async {
-    final r = await proc;
+    final ProcResult r = await proc;
     checks[check] = r.ok;
-    if (!r.ok) details[check] = tail(r.output, 60);
+    if (!r.ok) {
+      details[check] = tail(r.output);
+    }
   }
 
-  final packages = testPackages(ws);
-  if (packages.isEmpty) throw GateError('no packages with a test/ directory');
-  final changed = await changedLines(ws, git, base);
-  final touched = touchedPackages(changed);
-  final changes = await git.changesSince(base).orThrow();
+  final List<String> packages = testPackages(ws);
+  if (packages.isEmpty) {
+    throw GateError('no packages with a test/ directory');
+  }
+  final Map<String, Set<int>> changed = await changedLines(ws, git, base);
+  final Set<String> touched = touchedPackages(changed);
+  final List<Change> changes = await git.changesSince(base).orThrow();
 
-  final entries = cache?.load() ?? <String, CacheEntry>{};
-  final fileHashes = <String, String>{};
-  final lcovs = <String, String>{};
-  final failing = <String, TestRun>{};
-  final cached = <String>[];
-  final hashes = <String, String?>{};
-  var ran = 0;
-  final toRun = <String>[];
-  for (final dir in packages) {
-    final coverage = touched.contains(dir);
-    final hash = cache == null
+  final Map<String, CacheEntry> entries =
+      cache?.load() ?? <String, CacheEntry>{};
+  final Map<String, String> fileHashes = <String, String>{};
+  final Map<String, String> lcovs = <String, String>{};
+  final Map<String, TestRun> failing = <String, TestRun>{};
+  final List<String> cached = <String>[];
+  final Map<String, String?> hashes = <String, String?>{};
+  int ran = 0;
+  final List<String> toRun = <String>[];
+  for (final String dir in packages) {
+    final bool coverage = touched.contains(dir);
+    final String? hash = cache == null
         ? null
         : await inputHash(ws, git, dir, fileHashes: fileHashes);
-    final entry = entries[dir];
+    final CacheEntry? entry = entries[dir];
     if (!noCache &&
         entry != null &&
         entry.hash == hash &&
         (!coverage || entry.coverage)) {
-      final lcov = coverage ? cache!.readLcov(entry) : '';
+      final String? lcov = coverage ? cache!.readLcov(entry) : '';
       if (lcov != null) {
         cached.add(dir);
-        if (coverage) lcovs[dir] = lcov;
+        if (coverage) {
+          lcovs[dir] = lcov;
+        }
         continue;
       }
     }
-    final lcovPath = ws.abs('$dir/coverage/lcov.info');
+    final String lcovPath = ws.abs('$dir/coverage/lcov.info');
     if (coverage && ws.files.exists(lcovPath)) {
       ws.files.delete(lcovPath).orThrow();
     }
@@ -96,15 +90,15 @@ Future<GateResult> workspaceGate(
     hashes[dir] = hash;
   }
   ran = toRun.length;
-  final coreCount = cores ?? Platform.numberOfProcessors;
-  final jobCount = defaultJobs(coreCount);
-  final runs = <String, TestRun>{};
-  final outcomes = Scheduler(jobs: jobCount).run([
-    for (final dir in toRun)
+  final int coreCount = cores ?? Platform.numberOfProcessors;
+  final int jobCount = defaultJobs(coreCount);
+  final Map<String, TestRun> runs = <String, TestRun>{};
+  final Stream<JobOutcome> outcomes = Scheduler(jobs: jobCount).run(<Job>[
+    for (final String dir in toRun)
       Job(
         id: dir,
         run: () async {
-          final tests = await runPackageTests(
+          final TestRun tests = await runPackageTests(
             ws,
             dir,
             coverage: touched.contains(dir),
@@ -116,15 +110,19 @@ Future<GateResult> workspaceGate(
       ),
   ]);
   await outcomes.drain<void>();
-  for (final dir in [...toRun]..sort()) {
-    final coverage = touched.contains(dir);
-    final tests = runs[dir];
-    if (tests == null) continue;
-    final lcovPath = ws.abs('$dir/coverage/lcov.info');
-    final lcov = coverage && ws.files.exists(lcovPath)
+  for (final String dir in <String>[...toRun]..sort()) {
+    final bool coverage = touched.contains(dir);
+    final TestRun? tests = runs[dir];
+    if (tests == null) {
+      continue;
+    }
+    final String lcovPath = ws.abs('$dir/coverage/lcov.info');
+    final String lcov = coverage && ws.files.exists(lcovPath)
         ? ws.files.read(lcovPath).orThrow()
         : '';
-    if (coverage) lcovs[dir] = lcov;
+    if (coverage) {
+      lcovs[dir] = lcov;
+    }
     if (tests.allPassed) {
       if (cache != null) {
         entries[dir] = CacheEntry(
@@ -139,12 +137,12 @@ Future<GateResult> workspaceGate(
     }
   }
   String? agentctlLcov;
-  if (changes.any((c) => c.path.startsWith('$agentctlDir/'))) {
-    final hash = cache == null
+  if (changes.any((Change c) => c.path.startsWith('$agentctlDir/'))) {
+    final String? hash = cache == null
         ? null
         : await inputHash(ws, git, agentctlDir, fileHashes: fileHashes);
-    final entry = entries[agentctlDir];
-    final stored = entry == null || !entry.coverage
+    final CacheEntry? entry = entries[agentctlDir];
+    final String? stored = entry == null || !entry.coverage
         ? null
         : cache?.readLcov(entry);
     if (!noCache && entry != null && entry.hash == hash && stored != null) {
@@ -152,9 +150,11 @@ Future<GateResult> workspaceGate(
       agentctlLcov = stored;
     } else {
       ran++;
-      final lcovPath = ws.abs('$agentctlDir/coverage/lcov.info');
-      if (ws.files.exists(lcovPath)) ws.files.delete(lcovPath).orThrow();
-      final tests = await _agentctlSuite(ws);
+      final String lcovPath = ws.abs('$agentctlDir/coverage/lcov.info');
+      if (ws.files.exists(lcovPath)) {
+        ws.files.delete(lcovPath).orThrow();
+      }
+      final TestRun tests = await _agentctlSuite(ws);
       if (tests.allPassed) {
         if (ws.files.exists(lcovPath)) {
           agentctlLcov = ws.files.read(lcovPath).orThrow();
@@ -176,30 +176,44 @@ Future<GateResult> workspaceGate(
   }
   cache?.save(entries);
 
-  final atBaseFailures = <String, List<String>>{};
+  final Map<String, List<String>> atBaseFailures = <String, List<String>>{};
   if (failing.isNotEmpty && atBase != null) {
-    final files = {
-      for (final MapEntry(key: dir, value: run) in failing.entries)
+    final Map<String, List<String>> files = <String, List<String>>{
+      for (final MapEntry<String, TestRun>(key: String dir, value: TestRun run)
+          in failing.entries)
         if (run.compiled && run.failing.isNotEmpty)
-          dir: {for (final t in run.failing) packageRelative(t.file, dir)}
-              .toList(),
+          dir: <String>{
+            for (final TestOutcome t in run.failing)
+              packageRelative(t.file, dir),
+          }.toList(),
     };
     if (files.isNotEmpty) {
-      final predating = predatingFailures(failing, await atBase(files));
-      for (final MapEntry(key: dir, value: gone) in predating.entries) {
-        atBaseFailures[dir] = [for (final t in gone) t.name];
-        final left = [
-          for (final t in failing[dir]!.failing)
+      final Map<String, List<TestOutcome>> predating = predatingFailures(
+        failing,
+        await atBase(files),
+      );
+      for (final MapEntry<String, List<TestOutcome>>(
+            key: String dir,
+            value: List<TestOutcome> gone,
+          )
+          in predating.entries) {
+        atBaseFailures[dir] = <String>[
+          for (final TestOutcome t in gone) t.name,
+        ];
+        final List<TestOutcome> left = <TestOutcome>[
+          for (final TestOutcome t in failing[dir]!.failing)
             if (!gone.contains(t)) t,
         ];
         if (left.isEmpty) {
           failing.remove(dir);
-          if (dir == agentctlDir) agentctlLcov = _readLcov(ws, dir);
+          if (dir == agentctlDir) {
+            agentctlLcov = _readLcov(ws, dir);
+          }
         } else {
           failing[dir] = TestRun(
             failing[dir]!.exitCode,
             left,
-            const [],
+            const <String>[],
             failing[dir]!.rawTail,
           );
         }
@@ -208,42 +222,62 @@ Future<GateResult> workspaceGate(
   }
 
   checks['test'] = failing.isEmpty;
-  if (failing.isNotEmpty) details['test'] = _failureReport(failing);
-  await run('lint', ws.run('just', ['lint']));
+  if (failing.isNotEmpty) {
+    details['test'] = _failureReport(failing);
+  }
+  await run(
+    'lint',
+    ws.runWithEnv(
+      'just',
+      <String>['lint'],
+      env: <String, String>{'LINT_BASE': ''},
+    ),
+  );
   await run(
     'format',
-    ws.run('dart', ['format', '--output=none', '--set-exit-if-changed', '.']),
+    ws.run('dart', <String>[
+      'format',
+      '--output=none',
+      '--set-exit-if-changed',
+      '.',
+    ]),
   );
 
-  final docs = await docsCheck(ws, git);
+  final GateResult docs = await docsCheck(ws, git);
   checks['docs'] = docs.ok;
-  if (!docs.ok) details['docs'] = docs.details['issues'];
+  if (!docs.ok) {
+    details['docs'] = docs.details['issues'];
+  }
 
-  final cov = coverageFromLcov(
+  final DiffCoverage cov = coverageFromLcov(
     ws,
     changed,
     lcovs,
-    failures: {
-      for (final dir in touched)
+    failures: <String, String>{
+      for (final String dir in touched)
         if (failing[dir] != null) dir: tail(failing[dir]!.rawTail, 30),
     },
   );
   checks['coverage'] = cov.meets(coverageThreshold);
-  final uncovered = [
-    for (final e in cov.uncovered.entries) '${e.key}: ${lineRanges(e.value)}',
+  final List<String> uncovered = <String>[
+    for (final MapEntry<String, List<int>> e in cov.uncovered.entries)
+      '${e.key}: ${lineRanges(e.value)}',
   ];
   if (!checks['coverage']!) {
-    details['coverage'] = {'failures': cov.failures, 'uncovered': uncovered};
+    details['coverage'] = <String, List<String>>{
+      'failures': cov.failures,
+      'uncovered': uncovered,
+    };
   }
 
-  final agentctlCov = agentctlLcov == null
+  final LineCoverage? agentctlCov = agentctlLcov == null
       ? null
       : lineCoverageOf(agentctlLcov, agentctlDir);
   String? agentctlText;
-  var agentctlSuffix = '';
+  String agentctlSuffix = '';
   if (agentctlCov != null) {
-    final floor = coverageFloor?.toStringAsFixed(1);
-    final percent = agentctlCov.percent.toStringAsFixed(1);
+    final String? floor = coverageFloor?.toStringAsFixed(1);
+    final String percent = agentctlCov.percent.toStringAsFixed(1);
     if (coverageFloor != null) {
       checks['agentctl_coverage'] = agentctlCov.meets(coverageFloor);
     }
@@ -254,8 +288,8 @@ Future<GateResult> workspaceGate(
         ', agentctl coverage $percent%${floor == null ? '' : ' (floor $floor%)'}';
   }
 
-  final failed = [
-    for (final e in checks.entries)
+  final List<String> failed = <String>[
+    for (final MapEntry<String, bool> e in checks.entries)
       if (!e.value) e.key,
   ];
   return GateResult(
@@ -264,7 +298,7 @@ Future<GateResult> workspaceGate(
     summary: failed.isEmpty
         ? '$name green: test, lint, format, docs, diff coverage ${cov.percent}%$agentctlSuffix'
         : 'failed: ${failed.join(', ')}',
-    data: {
+    data: <String, Object?>{
       'checks': checks,
       'base': base,
       'diff_coverage': '${cov.percent}% (${cov.hit}/${cov.executable} lines)',
@@ -274,36 +308,34 @@ Future<GateResult> workspaceGate(
       if (!checks['coverage']!) 'uncovered': uncovered.take(20).toList(),
       if (atBaseFailures.isNotEmpty) 'failing_at_base': atBaseFailures,
       if (failing.isNotEmpty)
-        'failing_packages': {
-          for (final e in failing.entries)
-            e.key: [for (final t in e.value.failing.take(10)) t.name],
+        'failing_packages': <String, List<String>>{
+          for (final MapEntry<String, TestRun> e in failing.entries)
+            e.key: <String>[
+              for (final TestOutcome t in e.value.failing.take(10)) t.name,
+            ],
         },
     },
     details: details,
   );
 }
 
-/// `tool/agentctl`'s own check: `dart analyze --fatal-infos`, then its whole
-/// suite (slow, so only once per chain, always with coverage). An analyzer failure
-/// skips the suite and comes back as a run that did not build.
 Future<TestRun> _agentctlSuite(Workspace ws) async {
-  final analysis = await ws.run('dart', [
+  final ProcResult analysis = await ws.run('dart', <String>[
     'analyze',
     '--fatal-infos',
   ], cwd: agentctlDir);
   if (!analysis.ok) {
-    return TestRun(analysis.exitCode, const [], [
+    return TestRun(analysis.exitCode, const <TestOutcome>[], <String>[
       'dart analyze --fatal-infos failed',
-    ], 'dart analyze --fatal-infos failed:\n${tail(analysis.output, 60)}');
+    ], 'dart analyze --fatal-infos failed:\n${tail(analysis.output)}');
   }
   return runPackageTests(ws, agentctlDir, coverage: true);
 }
 
-/// Each failing package with its failing tests and what they said; a package
-/// that did not build has no tests to name, so its output tail stands in.
 String _failureReport(Map<String, TestRun> failing) {
-  final out = StringBuffer();
-  for (final MapEntry(key: dir, value: run) in failing.entries) {
+  final StringBuffer out = StringBuffer();
+  for (final MapEntry<String, TestRun>(key: String dir, value: TestRun run)
+      in failing.entries) {
     out.writeln(
       '$dir: ${run.compiled ? '${run.failing.length} failing' : 'does not compile'}',
     );
@@ -311,7 +343,7 @@ String _failureReport(Map<String, TestRun> failing) {
       out.writeln(tail(run.rawTail, 30));
       continue;
     }
-    for (final t in run.failing) {
+    for (final TestOutcome t in run.failing) {
       out.writeln('  ${t.name}');
       if (t.errors.isNotEmpty) {
         out.writeln('    ${t.errors.first.split('\n').first}');
@@ -322,6 +354,6 @@ String _failureReport(Map<String, TestRun> failing) {
 }
 
 String? _readLcov(Workspace ws, String dir) {
-  final path = ws.abs('$dir/coverage/lcov.info');
+  final String path = ws.abs('$dir/coverage/lcov.info');
   return ws.files.exists(path) ? ws.files.read(path).orThrow() : null;
 }
