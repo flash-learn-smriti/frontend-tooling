@@ -76,6 +76,19 @@ void main() {
     }
   });
 
+  test(
+    'mutation_hunks_per_step of 0 is rejected as a non-positive int (S3)',
+    () {
+      expect(
+        _failure(
+          parseBudgets(_budgets('budgets:\n  mutation_hunks_per_step: 0\n')),
+        )?.message,
+        'tool/agentctl/config.yaml: budgets.mutation_hunks_per_step must be a '
+        'positive int',
+      );
+    },
+  );
+
   test('system_prompt other than append or replace fails word for word '
       '(A11)', () {
     expect(
@@ -170,5 +183,52 @@ void main() {
       const Duration(minutes: 45),
     );
     expect(b.gateTimeout('bench', device: true), const Duration(minutes: 45));
+  });
+
+  test('config.yaml sets mutation_hunks_per_step to the Budgets default, a '
+      'positive cap (S3)', () {
+    final Object? node = (loadYaml(
+      File('config.yaml').readAsStringSync(),
+    ) as YamlMap)['budgets'];
+    final Budgets b = parseBudgets(node).orThrow();
+    expect(
+      (node! as YamlMap)['mutation_hunks_per_step'],
+      isA<int>().having((int v) => v, 'value', b.mutationHunksPerStep),
+    );
+    expect(
+      (node as YamlMap)['mutation_hunks_per_step'],
+      b.mutationHunksPerStep,
+    );
+    expect(b.mutationHunksPerStep, const Budgets().mutationHunksPerStep);
+    expect(b.mutationHunksPerStep, greaterThan(0));
+  });
+
+  test('a custom mutation_hunks_per_step overrides the default and leaves '
+      'disputes_per_step alone (S3)', () {
+    final Budgets b = parseBudgets(
+      _budgets('budgets:\n  mutation_hunks_per_step: 5'),
+    ).orThrow();
+    expect(b.mutationHunksPerStep, 5);
+    expect(b.disputesPerStep, const Budgets().disputesPerStep);
+    expect(const Budgets(mutationHunksPerStep: 7).mutationHunksPerStep, 7);
+  });
+
+  test('an absent mutation_hunks_per_step is the default (S3)', () {
+    final Budgets b = parseBudgets(_budgets('budgets:\n  disputes_per_step: 5'))
+        .orThrow();
+    expect(b.mutationHunksPerStep, const Budgets().mutationHunksPerStep);
+  });
+
+  test('a non-positive mutation_hunks_per_step fails with a parse failure '
+      '(S3)', () {
+    expect(
+      _failure(
+        parseBudgets(_budgets('budgets:\n  mutation_hunks_per_step: 0')),
+      ),
+      const Failure.parse(
+        _kP,
+        'budgets.mutation_hunks_per_step must be a positive int',
+      ),
+    );
   });
 }

@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$LadderResult {
 
- int get rung; AgentOutcome? get dispute;
+ int get rung; AgentOutcome? get dispute; GateOutcome? get testFailure;
 /// Create a copy of LadderResult
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $LadderResultCopyWith<LadderResult> get copyWith => _$LadderResultCopyWithImpl<L
 @override
 bool operator ==(Object other) {
   final _this = this as LadderResult;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is LadderResult&&(identical(other.rung, _this.rung) || other.rung == _this.rung)&&(identical(other.dispute, _this.dispute) || other.dispute == _this.dispute));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is LadderResult&&(identical(other.rung, _this.rung) || other.rung == _this.rung)&&(identical(other.dispute, _this.dispute) || other.dispute == _this.dispute)&&(identical(other.testFailure, _this.testFailure) || other.testFailure == _this.testFailure));
 }
 
 
 @override
 int get hashCode {
   final _this = this as LadderResult;
-  return Object.hash(runtimeType,_this.rung,_this.dispute);
+  return Object.hash(runtimeType,_this.rung,_this.dispute,_this.testFailure);
 }
 
 @override
 String toString() {
   final _this = this as LadderResult;
-  return 'LadderResult(rung: ${_this.rung}, dispute: ${_this.dispute})';
+  return 'LadderResult(rung: ${_this.rung}, dispute: ${_this.dispute}, testFailure: ${_this.testFailure})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $LadderResultCopyWith<$Res>  {
   factory $LadderResultCopyWith(LadderResult value, $Res Function(LadderResult) _then) = _$LadderResultCopyWithImpl;
 @useResult
 $Res call({
- int rung, AgentOutcome? dispute
+ int rung, AgentOutcome? dispute, GateOutcome? testFailure
 });
 
 
@@ -68,11 +68,12 @@ class _$LadderResultCopyWithImpl<$Res>
 
 /// Create a copy of LadderResult
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? rung = null,Object? dispute = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? rung = null,Object? dispute = freezed,Object? testFailure = freezed,}) {
   return _then(LadderResult(
 rung: null == rung ? _self.rung : rung // ignore: cast_nullable_to_non_nullable
 as int,dispute: freezed == dispute ? _self.dispute : dispute // ignore: cast_nullable_to_non_nullable
-as AgentOutcome?,
+as AgentOutcome?,testFailure: freezed == testFailure ? _self.testFailure : testFailure // ignore: cast_nullable_to_non_nullable
+as GateOutcome?,
   ));
 }
 /// Create a copy of LadderResult
@@ -169,10 +170,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int rung,  AgentOutcome? dispute)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int rung,  AgentOutcome? dispute,  GateOutcome? testFailure)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _LadderResult() when $default != null:
-return $default(_that.rung,_that.dispute);case _:
+return $default(_that.rung,_that.dispute,_that.testFailure);case _:
   return orElse();
 
 }
@@ -190,10 +191,10 @@ return $default(_that.rung,_that.dispute);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int rung,  AgentOutcome? dispute)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int rung,  AgentOutcome? dispute,  GateOutcome? testFailure)  $default,) {final _that = this;
 switch (_that) {
 case _LadderResult():
-return $default(_that.rung,_that.dispute);case _:
+return $default(_that.rung,_that.dispute,_that.testFailure);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -210,10 +211,10 @@ return $default(_that.rung,_that.dispute);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int rung,  AgentOutcome? dispute)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int rung,  AgentOutcome? dispute,  GateOutcome? testFailure)?  $default,) {final _that = this;
 switch (_that) {
 case _LadderResult() when $default != null:
-return $default(_that.rung,_that.dispute);case _:
+return $default(_that.rung,_that.dispute,_that.testFailure);case _:
   return null;
 
 }
@@ -225,11 +226,12 @@ return $default(_that.rung,_that.dispute);case _:
 
 
 class _LadderResult extends LadderResult {
-  const _LadderResult({required this.rung, this.dispute}): super._();
+  const _LadderResult({required this.rung, this.dispute, this.testFailure}): super._();
   
 
 @override final  int rung;
 @override final  AgentOutcome? dispute;
+@override final  GateOutcome? testFailure;
 
 /// Create a copy of LadderResult
 /// with the given fields replaced by the non-null parameter values.
@@ -241,18 +243,18 @@ _$LadderResultCopyWith<_LadderResult> get copyWith => __$LadderResultCopyWithImp
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LadderResult&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.dispute, dispute) || other.dispute == dispute));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _LadderResult&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.dispute, dispute) || other.dispute == dispute)&&(identical(other.testFailure, testFailure) || other.testFailure == testFailure));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,rung,dispute);
+    return Object.hash(runtimeType,rung,dispute,testFailure);
 }
 
 @override
 String toString() {
-    return 'LadderResult(rung: $rung, dispute: $dispute)';
+    return 'LadderResult(rung: $rung, dispute: $dispute, testFailure: $testFailure)';
 }
 
 
@@ -263,7 +265,7 @@ abstract mixin class _$LadderResultCopyWith<$Res> implements $LadderResultCopyWi
   factory _$LadderResultCopyWith(_LadderResult value, $Res Function(_LadderResult) _then) = __$LadderResultCopyWithImpl;
 @override @useResult
 $Res call({
- int rung, AgentOutcome? dispute
+ int rung, AgentOutcome? dispute, GateOutcome? testFailure
 });
 
 
@@ -280,11 +282,12 @@ class __$LadderResultCopyWithImpl<$Res>
 
 /// Create a copy of LadderResult
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? rung = null,Object? dispute = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? rung = null,Object? dispute = freezed,Object? testFailure = freezed,}) {
   return _then(_LadderResult(
 rung: null == rung ? _self.rung : rung // ignore: cast_nullable_to_non_nullable
 as int,dispute: freezed == dispute ? _self.dispute : dispute // ignore: cast_nullable_to_non_nullable
-as AgentOutcome?,
+as AgentOutcome?,testFailure: freezed == testFailure ? _self.testFailure : testFailure // ignore: cast_nullable_to_non_nullable
+as GateOutcome?,
   ));
 }
 

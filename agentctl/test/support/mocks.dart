@@ -10,6 +10,7 @@ import 'package:agentctl/src/chain/presentation/agents/plan_amender.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
+import 'package:agentctl/src/chain/presentation/phases/red_probe.dart';
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_pipeline.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
@@ -37,6 +38,7 @@ import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
+import 'package:agentctl/src/workspace/domain/tree_copier.dart';
 import 'package:mocktail/mocktail.dart';
 
 class MockClock extends Mock implements Clock {}
@@ -118,5 +120,9 @@ class MockSupervisor extends Mock implements Supervisor {}
 class MockPlanAmender extends Mock implements PlanAmender {}
 
 class MockGateDisputes extends Mock implements GateDisputes {}
+
+class MockRedProbe extends Mock implements RedProbe {}
+
+class MockTreeCopier extends Mock implements TreeCopier {}
 
 class MockSpecDisputes extends Mock implements SpecDisputes {}

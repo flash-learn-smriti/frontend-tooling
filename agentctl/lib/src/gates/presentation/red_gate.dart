@@ -1,11 +1,138 @@
+import 'package:agentctl/src/agents/domain/brief_ids.dart';
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/gates/domain/assertion_reasons.dart';
+import 'package:agentctl/src/gates/domain/fallback_coverage.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
-import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/gates/domain/subject_double.dart';
+import 'package:agentctl/src/gates/domain/tautology_forms.dart';
+import 'package:agentctl/src/gates/presentation/subject_checks.dart';
+import 'package:agentctl/src/plan/domain/breaking_symbols.dart';
+import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
+import 'package:agentctl/src/plan/domain/existing_tests.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:yaml/yaml.dart';
+
+final RegExp _diagnostic = RegExp(
+  r'^\s*(?:error|warning|info) - (\S+?):(\d+):\d+ - .* - (\S+)\s*$',
+  multiLine: true,
+);
+
+Future<List<String>> _touchedTestFiles(StepContext ctx) async => <String>[
+  for (final Change c in await ctx.changesSinceBase())
+    if (c.status != 'D' &&
+        c.isTest &&
+        c.isDart &&
+        !isGenerated(c.path) &&
+        ctx.inStepPackages(c.path) &&
+        ctx.ws.exists(c.path))
+      c.path,
+];
+
+Future<List<String>> _analyzeTests(StepContext ctx) async {
+  final List<String> touched = await _touchedTestFiles(ctx);
+  if (touched.isNotEmpty) {
+    await ctx.ws.run('dart', <String>['fix', '--apply', ...touched]);
+    await ctx.ws.run('dart', <String>['format', ...touched]);
+  }
+  final List<String> files = <String>[
+    for (final String dir in ctx.packageDirs) ...await ctx.testFiles(dir),
+  ];
+  if (files.isEmpty) {
+    return const <String>[];
+  }
+  final ProcResult r = await ctx.ws.run('dart', <String>[
+    'analyze',
+    ...analyzerFlags(ctx.step.verify),
+    ...files,
+  ]);
+  final List<String> findings = analyzerFindings(r.stdout);
+  if (findings.isEmpty && !r.ok) {
+    return <String>['dart analyze failed: ${tail(r.output, 5)}'];
+  }
+  return <String>[
+    for (final String f in findings)
+      if (_isTestTreeFinding(f)) f,
+  ];
+}
+
+Future<List<String>> _fallbackProblems(StepContext ctx) async => <String>[
+  for (final FallbackGap g in await stepFallbackGaps(ctx))
+    '${g.file}:${g.line} matches ${g.type}, which has no fallback — ${g.hint}',
+];
+
+List<String> _assertionReasonFindings(StepContext ctx) {
+  final Plan plan = ctx.plan;
+  final Set<String> ids = briefIds(
+    ctx.step,
+    ctx.ws.exists('${plan.dir}/plan.md')
+        ? ctx.ws.read('${plan.dir}/plan.md')
+        : '',
+    ctx.ws.exists(plan.requirements) ? ctx.ws.read(plan.requirements) : '',
+    notes: plan.format >= 4 ? specNotes(ctx.ws, plan) : const <LinkedNote>[],
+  );
+  return <String>[
+    for (final String file in stepTestFiles(ctx))
+      for (final String problem in assertionReasonProblems(
+        ctx.ws.read(file),
+        ids,
+      ))
+        '$file assertion_reason: $problem; see $assertionReasonsDocs',
+  ];
+}
+
+bool _isTestTreeFinding(String finding) =>
+    finding.substring(0, finding.indexOf(':')).split('/').contains('test');
+
+List<String> analyzerFlags(List<String> verify) {
+  for (final String command in verify) {
+    final RegExpMatch? m = RegExp(r'\bdart analyze\b([^&|;]*)')
+        .firstMatch(command);
+    if (m != null) {
+      return <String>[
+        for (final String t in m[1]!.split(RegExp(r'\s+')))
+          if (t.startsWith('-')) t,
+      ];
+    }
+  }
+  return const <String>['--fatal-infos'];
+}
+
+List<String> analyzerFindings(String output) => <String>[
+  for (final RegExpMatch m in _diagnostic.allMatches(output))
+    '${m[1]}:${m[2]} ${m[3]}',
+];
+
+List<String> analyzerProblems(List<String> findings) => findings.isEmpty
+    ? const <String>[]
+    : <String>[
+        '${findings.length} analyzer finding(s) in test files: ${findings.join(', ')}',
+      ];
+
+List<ExistingTestHit> _deletedSymbolHits(StepContext ctx) {
+  final List<String> symbols = <String>[
+    for (final BreakingSymbol s in breakingSymbols(ctx.step))
+      if (s.origin == BreakingOrigin.doBullet) s.name,
+  ];
+  if (symbols.isEmpty) {
+    return const <ExistingTestHit>[];
+  }
+  return existingTestHits(
+    ctx.ws,
+    stepTestScopeDirs(ctx.ws, ctx.step.packages),
+    symbols,
+  );
+}
+
+List<String> deletedSymbolProblems(List<ExistingTestHit> hits) => <String>[
+  for (final ExistingTestHit h in hits)
+    '${h.file}:${h.line} still names deleted ${h.symbol}',
+];
 
 Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final Step step = ctx.step;
@@ -22,6 +149,7 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final Map<String, Object?> details = <String, Object?>{};
   final bool judgeReason = !fix && step.tdd != 'characterize';
   final List<String> unexpected = <String>[];
+  final Set<String> subjects = subjectNames(ctx);
 
   for (final MapEntry<String, List<String>>(
         key: String dir,
@@ -70,6 +198,10 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
               hits.where((TestOutcome t) => !t.passed),
               wrongReason,
               unclassified,
+              body: ctx.ws.exists(spec.file)
+                  ? caseBodyOf(ctx.ws.read(spec.file), c)
+                  : null,
+              subjects: subjects,
             );
           }
         }
@@ -91,6 +223,20 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
     libChanges.add(c.path);
     stubs += stubCount(ctx.ws.read(c.path));
   }
+  final List<String> analyzer = await _analyzeTests(ctx);
+  problems
+    ..addAll(analyzerProblems(analyzer))
+    ..addAll(await _fallbackProblems(ctx));
+  final List<ExistingTestHit> deletedRefs = _deletedSymbolHits(ctx);
+  problems.addAll(deletedSymbolProblems(deletedRefs));
+  final List<({String file, SubjectDouble hit})> doubles = subjectDoubleHits(
+    ctx,
+  );
+  problems.addAll(subjectDoubleProblems(doubles));
+  final List<String> casesMissing = casesMissingSubject(ctx);
+  problems
+    ..addAll(casesMissing)
+    ..addAll(_assertionReasonFindings(ctx));
   if (problems.isEmpty) {
     problems.addAll(
       redProblems(
@@ -123,6 +269,16 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
       'wrong_reason': wrongReason,
       'unclassified': unclassified,
       'lib_changes': libChanges,
+      'analyzer': analyzer,
+      'subject_doubles': <String>[
+        for (final ({String file, SubjectDouble hit}) h in doubles)
+          '${h.file}:${h.hit.line} ${h.hit.type}',
+      ],
+      'cases_missing_subject': casesMissing,
+      'deleted_symbol_refs': <String>[
+        for (final ExistingTestHit h in deletedRefs)
+          '${h.file}:${h.line} ${h.symbol}',
+      ],
       'stubs': stubs,
       'golden_setup': goldenSetup,
       if (step.tdd == 'characterize') 'characterize_failing': failing,
@@ -135,8 +291,10 @@ void _classify(
   String name,
   Iterable<TestOutcome> hits,
   List<Map<String, String>> wrongReason,
-  List<Map<String, String>> unclassified,
-) {
+  List<Map<String, String>> unclassified, {
+  required String? body,
+  required Set<String> subjects,
+}) {
   final String error =
       <String>[
         for (final TestOutcome t in hits)
@@ -144,19 +302,31 @@ void _classify(
       ].firstOrNull ??
       '';
   final String line = _headline(error);
-  switch (failureKind(error)) {
-    case FailureKind.harness:
-      final ({String hint, String line}) cause = harnessError(error)!;
-      wrongReason.add(<String, String>{
-        'case': name,
-        'kind': FailureKind.harness.name,
-        'error': cause.line.trim(),
-        'hint': cause.hint,
-      });
-    case FailureKind.unknown:
-      unclassified.add(<String, String>{'case': name, 'error': line});
-    case FailureKind.stub || FailureKind.assertion:
-      break;
+  final FailureKind kind = failureKind(error);
+  if (kind == FailureKind.harness) {
+    final ({String hint, String line}) cause = harnessError(error)!;
+    wrongReason.add(<String, String>{
+      'case': name,
+      'kind': FailureKind.harness.name,
+      'error': cause.line.trim(),
+      'hint': cause.hint,
+    });
+    return;
+  }
+  final String? form = body == null ? null : tautologyForm(body, subjects);
+  if (form == 'self-comparison' ||
+      (form == 'no-subject' && kind == FailureKind.assertion)) {
+    wrongReason.add(<String, String>{
+      'case': name,
+      'kind': 'tautology',
+      'error': line,
+      'hint':
+          'the case ${form == 'self-comparison' ? 'compares two calls of the subject' : 'asserts without reaching the subject'}; see $tautologyDocs',
+    });
+    return;
+  }
+  if (kind == FailureKind.unknown) {
+    unclassified.add(<String, String>{'case': name, 'error': line});
   }
 }
 

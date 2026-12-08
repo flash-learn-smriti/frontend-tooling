@@ -4,6 +4,7 @@ import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/package_paths.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
@@ -125,6 +126,12 @@ mixin RunAccess {
   TrailerCommit? lastFor(String step) =>
       commits.where((TrailerCommit c) => c.step == step).lastOrNull;
 
+  bool _mutationDone(Step s) =>
+      ctx.ledger?.rows().whereType<MutationRow>().any(
+        (MutationRow r) => r.key == '${s.id}/mutation',
+      ) ??
+      true;
+
   String nextUnit() {
     for (final Step s in chain.steps) {
       if (has('done', step: s.id)) {
@@ -138,6 +145,9 @@ mixin RunAccess {
       }
       if (s.tdd != 'characterize' && !has('green', step: s.id)) {
         return '${s.id}/green';
+      }
+      if (hasRed(s) && has('green', step: s.id) && !_mutationDone(s)) {
+        return '${s.id}/mutation';
       }
       if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
         return '${s.id}/snap';

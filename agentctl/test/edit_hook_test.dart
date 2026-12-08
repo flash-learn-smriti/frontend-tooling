@@ -381,6 +381,43 @@ void main() {
       ]);
     });
 
+    test(
+      'hands back only analyzer errors and warnings, not infos or hints',
+      () async {
+        final String fakeBin = p.join(wt, 'fakebin');
+        Directory(fakeBin).createSync(recursive: true);
+        stub(
+          'fakebin/dart',
+          r'printf "%s\n" '
+              '"INFO|LINT|unused_import|packages/demo/lib/x.dart|1|8|6|Unused import" '
+              '"HINT|LINT|prefer_x|packages/demo/lib/x.dart|2|1|3|Hinted" '
+              '"WARNING|LINT|unused_element|packages/demo/lib/x.dart|3|1|4|Warned" '
+              '"ERROR|COMPILE|undefined_name|packages/demo/lib/x.dart|4|1|3|Undefined"',
+        );
+        stub(
+          'run.sh',
+          'if [[ "\$1" == bash ]]; then\n'
+              '  PATH="$fakeBin:\$PATH" "\$@"\n'
+              'fi',
+        );
+        final ({int code, String err, String out}) r = await post(
+          'packages/demo/lib/x.dart',
+          selfHosting: false,
+        );
+        expect(r.code, 0, reason: r.err);
+        final Map<String, Object?> out =
+            jsonDecode(r.out) as Map<String, Object?>;
+        final String ctx =
+            (out['hookSpecificOutput']!
+                    as Map<String, Object?>)['additionalContext']!
+                as String;
+        expect(ctx, contains('line 3: Warned'));
+        expect(ctx, contains('line 4: Undefined'));
+        expect(ctx, isNot(contains('unused import')));
+        expect(ctx, isNot(contains('Hinted')));
+      },
+    );
+
     test('runs the custom rules on the edited file in the sandbox and hands '
         'their violations back', () async {
       stub(

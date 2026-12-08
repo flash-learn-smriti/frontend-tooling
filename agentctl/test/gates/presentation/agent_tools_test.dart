@@ -150,6 +150,146 @@ void main() {
         ),
       );
     });
+
+    test('a failing case whose error is test-side is tagged with its harness '
+        'hint', () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          1,
+          _events(<(String, bool, String)>[
+            ('feeds', false, 'Bad state: Stream has already been listened to.'),
+          ]),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/a_test.dart',
+      ]);
+      final List<dynamic> failing = r.data['failing']! as List<dynamic>;
+      final String first = failing.single as String;
+      expect(
+        first,
+        startsWith(
+          'packages/demo/test/a_test.dart: feeds [test-side: '
+          'listen to the stream once, or make it a broadcast stream]',
+        ),
+      );
+    });
+
+    test('a test-side case with two test-side errors is tagged with the first '
+        "error's harness hint", () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          1,
+          <Map<String, Object>>[
+            <String, Object>{
+              'type': 'suite',
+              'suite': <String, Object>{'id': 0, 'path': 'test/a_test.dart'},
+            },
+            <String, Object>{
+              'type': 'testStart',
+              'test': <String, Object>{'id': 1, 'name': 'feeds', 'suiteID': 0},
+            },
+            <String, Object>{
+              'type': 'error',
+              'testID': 1,
+              'error': 'Bad state: Stream has already been listened to.',
+            },
+            <String, Object>{
+              'type': 'error',
+              'testID': 1,
+              'error': 'There is already a verification in progress',
+            },
+            <String, Object>{
+              'type': 'testDone',
+              'testID': 1,
+              'result': 'failure',
+            },
+          ].map(jsonEncode).join('\n'),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/a_test.dart',
+      ]);
+      final List<dynamic> failing = r.data['failing']! as List<dynamic>;
+      expect(
+        failing.single as String,
+        startsWith(
+          'packages/demo/test/a_test.dart: feeds [test-side: '
+          'listen to the stream once, or make it a broadcast stream]',
+        ),
+      );
+    });
+
+    test('a failing case with a product-side assertion is not tagged '
+        'test-side', () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          1,
+          _events(<(String, bool, String)>[
+            ('adds', false, 'Expected: <1>\n  Actual: <2>'),
+          ]),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/a_test.dart',
+      ]);
+      final List<dynamic> failing = r.data['failing']! as List<dynamic>;
+      expect(failing.single as String, isNot(contains('[test-side')));
+    });
+
+    test('a load error whose analyzer diagnostics are all under test/ is '
+        'tagged test-side', () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          1,
+          _events(<(String, bool, String)>[
+            (
+              'loading test/foo_test.dart',
+              false,
+              "error • Undefined name 'x' • test/foo_test.dart:3:1 • "
+                  'undefined_identifier',
+            ),
+          ]),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/foo_test.dart',
+      ]);
+      final List<dynamic> loadErrors = r.data['load_errors']! as List<dynamic>;
+      expect(loadErrors.single as String, contains('[test-side]'));
+    });
+
+    test('a load error whose analyzer diagnostics point at lib/ is not '
+        'tagged test-side', () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          1,
+          _events(<(String, bool, String)>[
+            (
+              'loading test/foo_test.dart',
+              false,
+              "error • Undefined name 'x' • lib/foo.dart:3:1 • "
+                  'undefined_identifier',
+            ),
+          ]),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/foo_test.dart',
+      ]);
+      final List<dynamic> loadErrors = r.data['load_errors']! as List<dynamic>;
+      expect(loadErrors.single as String, isNot(contains('[test-side')));
+    });
   });
 
   group('t on integration files', () {

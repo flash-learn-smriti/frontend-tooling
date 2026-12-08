@@ -160,6 +160,45 @@ class GreenPhase with RunAccess implements Phase {
         );
         return;
       }
+      final GateOutcome? testFailure = r.testFailure;
+      if (testFailure != null) {
+        // ponytail: Auto red-fixes and arbitrated disputes each count against
+        // `disputes_per_step` separately, so a step can spend its budget on both.
+        final int autoFixes =
+            ledger
+                .rows()
+                .whereType<GateRow>()
+                .where(
+                  (GateRow row) =>
+                      row.gate == 'green/auto-red-fix' &&
+                      row.key == '${s.id}/green',
+                )
+                .length +
+            1;
+        if (autoFixes > budgets.disputesPerStep) {
+          throw Halt(
+            '${s.id} green',
+            'test-side green failure $autoFixes in one step '
+                '(`disputes_per_step: ${budgets.disputesPerStep}`)',
+            details: testFailure.failingErrors.join('\n'),
+            step: s.id,
+          );
+        }
+        ledger.record(
+          LedgerRow.gate(
+            gate: 'green/auto-red-fix',
+            ok: false,
+            exit: testFailure.exitCode,
+            summary: testFailure.summary,
+            seconds: 0,
+            key: '${s.id}/green',
+          ),
+        );
+        await redFix(s, _testSideRuling(testFailure.failingErrors));
+        startRung = r.rung < 1 ? null : r.rung;
+        first = false;
+        continue;
+      }
       final Map<String, Object?> disputes = records.disputes();
       final int count = ((disputes[s.id] as List<Object?>?)?.length ?? 0) + 1;
       final Map<String, Object?> dispute =
@@ -215,6 +254,11 @@ class GreenPhase with RunAccess implements Phase {
     }
   }
 
+  String _testSideRuling(List<String> errors) =>
+      'The green run failed only on test setup, not on the behaviour. Fix '
+      'these errors in the pinned tests:\n\n'
+      '${errors.map((String e) => '- $e').join('\n')}';
+
   Future<void> redFix(Step s, String ruling) async {
     final StepBrief ctx = stepContext(
       ws,
@@ -236,8 +280,8 @@ class GreenPhase with RunAccess implements Phase {
           sections(<(String, String)>[
             (
               '',
-              'You are the **test-writer** for step ${s.id} of **$topic**. The '
-                  'arbiter ruled one of your pinned tests wrong.',
+              'You are the **test-writer** for step ${s.id} of **$topic**. One '
+                  'of your pinned tests is wrong.',
             ),
             (
               'Your task',

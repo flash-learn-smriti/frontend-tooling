@@ -93,6 +93,8 @@ abstract class Step with _$Step {
 
   List<String> get removesPonytails => _removes('ponytails');
 
+  List<String> get removesFiles => _removes('files');
+
   Map<String, String> get versions {
     final Object? v = fields['version'];
     if (v is Map) {

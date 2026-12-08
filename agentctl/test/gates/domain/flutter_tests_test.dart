@@ -510,6 +510,17 @@ void main() {
         'TimeoutException after 0:00:30.000000: Test timed out',
         'A Timer is still pending even after the widget tree was disposed.',
         "LateInitializationError: Local 'bloc' has not been initialized.",
+        'Bad state: A test tried to use `any` on a parameter of type `Deck`, but registerFallbackValue was not previously called.',
+        'No matching calls.\nAll calls:\n  repo.fetch(1) [VERIFIED]',
+        'No matching calls.\nExpected: repo.fetch(any) called(0)\n  Actual: no calls',
+        'Bad state: There is already a verification in progress.',
+        "Expected: <Instance of 'Deck'>\n  Actual: <Instance of 'Deck'>\n",
+        'A SemanticsHandle was active at the end of the test.',
+        'The value of a foundation debug variable was changed by the test.',
+        'Bad state: Stream has already been listened to.',
+        'TimeoutException after 0:00:30.000000: tearDownAll did not complete',
+        'Bad state: Type DeckBloc is already registered inside GetIt.',
+        "  error • The getter 'title' isn't defined for the type 'Deck' • test/deck_test.dart:14:7 • undefined_getter",
       ],
       FailureKind.unknown: <String>[
         '',
@@ -553,5 +564,350 @@ void main() {
       );
       expect(harnessHint('Expected: <1>'), isNull);
     });
+
+    test('an analyzer error in a lib file is not harness', () {
+      expect(
+        failureKind(
+          "  error • The getter 'title' isn't defined for the type 'Deck' • lib/deck.dart:14:7 • undefined_getter",
+        ),
+        isNot(FailureKind.harness),
+      );
+    });
+
+    test('a real product failure is not harness', () {
+      expect(
+        failureKind(
+          'Expected: <Deck(title: Algebra)>\n  Actual: <Deck(title: Physics)>\n',
+        ),
+        FailureKind.assertion,
+      );
+    });
+
+    test('expected and actual that only share a prefix are not harness', () {
+      expect(
+        failureKind('Expected: <Deck 1>\n  Actual: <Deck 10>\n'),
+        FailureKind.assertion,
+      );
+    });
+  });
+
+  group('isTestSide (green routing)', () {
+    const List<String> strict = <String>[
+      'Bad state: A test tried to use `any` on a parameter of type `Deck`, but registerFallbackValue was not previously called.',
+      'No matching calls.\nAll calls:\n  repo.fetch(1) [VERIFIED]',
+      'No matching calls.\nExpected: repo.fetch(any) called(0)\n  Actual: no calls',
+      'Bad state: There is already a verification in progress.',
+      "Expected: <Instance of 'Deck'>\n  Actual: <Instance of 'Deck'>\n",
+      'Expected: <Deck\n  title: Algebra>\n  Actual: <Deck\n  title: Algebra>\n',
+      'pumpAndSettle timed out',
+      'A SemanticsHandle was active at the end of the test.',
+      'The value of a foundation debug variable was changed by the test.',
+      'Bad state: Stream has already been listened to.',
+      'Bad state: GetIt: Object/factory with type FetchDeck is not registered inside GetIt.',
+      'Bad state: Type DeckBloc is already registered inside GetIt.',
+      "  error • The getter 'title' isn't defined for the type 'Deck' • test/deck_test.dart:14:7 • undefined_getter",
+    ];
+
+    const List<String> ambiguous = <String>[
+      'Null check operator used on a null value',
+      'Null check operator used on a null value\nDeckTheme.of  ThemeExtension<DeckTheme> was null',
+      "type 'Null' is not a subtype of type 'Future<Either<Failure, Deck>>'",
+      "LateInitializationError: Local 'bloc' has not been initialized.",
+      'TimeoutException after 0:00:30.000000: Future not completed',
+      'TimeoutException after 0:00:30.000000: tearDownAll did not complete',
+      'TimeoutException after 0:00:30.000000: tearDown did not complete',
+      'Test timed out after 60 seconds.',
+      'No Material widget found.\nScaffold requires a Material ancestor.',
+      'MediaQuery.of() called with a context that does not contain a MediaQuery. No MediaQuery ancestor could be found',
+      'ProviderNotFoundException: Error: Could not find the correct Provider',
+    ];
+
+    for (final String message in strict) {
+      test(
+        'a test-side signature is test-side: ${message.split('\n').first}',
+        () {
+          expect(isTestSide(message), isTrue);
+        },
+      );
+    }
+
+    for (final String message in ambiguous) {
+      test(
+        'an ambiguous harness hint is not test-side: ${message.split('\n').first}',
+        () {
+          expect(isTestSide(message), isFalse);
+          expect(
+            harnessHint(message),
+            isNotNull,
+            reason: 'still a red-gate hint',
+          );
+        },
+      );
+    }
+
+    test('a product TimeoutException is not test-side', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:30.000000: Future not completed',
+        ),
+        isFalse,
+      );
+    });
+
+    test('a verifyNever or called(0) outside a No matching calls block is not '
+        'test-side', () {
+      expect(
+        isTestSide(
+          'Expected: repo.fetch(any) called(0)\n  Actual: repo.fetch(1) was called 1 time',
+        ),
+        isFalse,
+      );
+    });
+
+    test('a multi-line identical Expected and Actual is test-side', () {
+      expect(
+        isTestSide(
+          'Expected: <Deck(\n  title: Algebra)>\n  Actual: <Deck(\n  title: Algebra)>\n',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a multi-line differing Expected and Actual is not test-side', () {
+      expect(
+        isTestSide(
+          'Expected: <Deck(\n  title: Algebra)>\n  Actual: <Deck(\n  title: Physics)>\n',
+        ),
+        isFalse,
+      );
+    });
+
+    test('a stub is not test-side', () {
+      expect(isTestSide('UnimplementedError: tdd-stub'), isFalse);
+    });
+
+    test('a multi-line teardown timeout whose frame names runTearDowns is '
+        'test-side', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:05.000000: Future not completed\n'
+          'package:test_api/src/backend/invoker.dart 296:30  Invoker.runTearDowns.<fn>',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a multi-line timeout with a later frame mentioning tearDown is '
+        'test-side', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:05.000000: Future not completed\n'
+          'test/foo_test.dart 12:5  main.<fn>.tearDown',
+        ),
+        isTrue,
+      );
+    });
+
+    test(
+      'a body timeout whose later frame is addTearDown is not test-side',
+      () {
+        expect(
+          isTestSide(
+            'TimeoutException after 0:00:05.000000: Future not completed\n'
+            'package:test_api/src/backend/invoker.dart 250:3  Invoker.addTearDown\n'
+            'test/foo_test.dart 20:3  main.<fn>',
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test('a body timeout that only mentions tearDown in its message is not '
+        'test-side', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:05.000000: waiting for tearDown signal',
+        ),
+        isFalse,
+      );
+    });
+
+    test('(guard) a body timeout with no teardown frame stays ambiguous', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:30.000000: Test timed out after 30 seconds.\n'
+          'test/foo_test.dart 20:3  main.<fn>',
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+      'an analyzer error in a package lib/src/test file is not test-side',
+      () {
+        expect(
+          isTestSide(
+            "  error • Undefined name 'x' • packages/foo/lib/src/test/x.dart:3:1 • undefined_identifier",
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test('an analyzer error in a bare lib/src/test file is not test-side', () {
+      expect(
+        isTestSide(
+          "  error • Undefined name 'x' • lib/src/test/x.dart:3:1 • undefined_identifier",
+        ),
+        isFalse,
+      );
+    });
+
+    test('a teardown timeout whose only teardown-looking frame is in lib/ is '
+        'not test-side', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:05.000000: Future not completed\n'
+          'packages/foo/lib/src/session.dart 40:5  Session.tearDown',
+        ),
+        isFalse,
+      );
+    });
+
+    test('a teardown timeout with a test/ frame calling tearDown is '
+        'test-side', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:05.000000: Future not completed\n'
+          'test/foo_test.dart 12:5  main.<fn>.tearDown',
+        ),
+        isTrue,
+      );
+    });
+
+    test('a teardown timeout with a runTearDowns frame is test-side', () {
+      expect(
+        isTestSide(
+          'TimeoutException after 0:00:05.000000: Future not completed\n'
+          'package:test_api/src/backend/invoker.dart 296:30  Invoker.runTearDowns',
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('isTestSideLoadError (load routing)', () {
+    test('an analyzer error in a test/ file is test-side', () {
+      expect(
+        isTestSideLoadError(
+          "error • Undefined name 'x' • test/x_test.dart:3:1 • undefined_identifier",
+        ),
+        isTrue,
+      );
+    });
+
+    test('an analyzer error in a package test/ file is test-side', () {
+      expect(
+        isTestSideLoadError(
+          "error • Undefined name 'x' • packages/foo/test/x_test.dart:3:1 • undefined_identifier",
+        ),
+        isTrue,
+      );
+    });
+
+    test('an analyzer error in a bare lib/src/test file is not test-side', () {
+      expect(
+        isTestSideLoadError(
+          "error • Undefined name 'x' • lib/src/test/x.dart:3:1 • undefined_identifier",
+        ),
+        isFalse,
+      );
+    });
+
+    test(
+      'an analyzer error in a package lib/src/test file is not test-side',
+      () {
+        expect(
+          isTestSideLoadError(
+            "error • Undefined name 'x' • packages/foo/lib/src/test/x.dart:3:1 • undefined_identifier",
+          ),
+          isFalse,
+        );
+      },
+    );
+  });
+
+  group('isTestSideCase (case routing)', () {
+    TestOutcome outcome(String name, List<String> errors) =>
+        TestOutcome(name, 'test/foo_test.dart')
+          ..result = 'failure'
+          ..errors.addAll(errors);
+
+    test('a case whose errors are all test-side is test-side', () {
+      expect(
+        isTestSideCase(
+          outcome('answers 42', <String>[
+            'Bad state: GetIt: Object/factory with type FetchDeck is not registered inside GetIt.',
+            'Stream has already been listened to.',
+          ]),
+        ),
+        isTrue,
+      );
+    });
+
+    test('a tearDownAll case whose TimeoutException has a runTearDowns frame '
+        'is test-side', () {
+      const String timeout =
+          'TimeoutException after 0:00:30.000000: Test timed out after 30 seconds.\n'
+          'package:test_api/src/backend/invoker.dart 296:30  Invoker.runTearDowns.<fn>';
+      expect(
+        isTestSideCase(outcome('(tearDownAll)', <String>[timeout])),
+        isTrue,
+      );
+    });
+
+    test('a tearDownAll case with only a bare TimeoutException is not '
+        'test-side', () {
+      expect(
+        isTestSideCase(
+          outcome('(tearDownAll)', <String>[
+            'TimeoutException after 0:00:30.000000: Test timed out after 30 seconds.',
+          ]),
+        ),
+        isFalse,
+      );
+    });
+
+    test('a case with no errors is not test-side', () {
+      expect(isTestSideCase(outcome('answers 42', <String>[])), isFalse);
+    });
+
+    test(
+      'a tearDownAll case with a plain assertion error is not test-side',
+      () {
+        expect(
+          isTestSideCase(
+            outcome('(tearDownAll)', <String>[
+              'Expected: <1>\n  Actual: <2>\n',
+            ]),
+          ),
+          isFalse,
+        );
+      },
+    );
+
+    test(
+      'a normal case with a bare body TimeoutException is not test-side',
+      () {
+        expect(
+          isTestSideCase(
+            outcome('answers 42', <String>[
+              'TimeoutException after 0:00:30.000000: Test timed out after 30 seconds.',
+            ]),
+          ),
+          isFalse,
+        );
+      },
+    );
   });
 }

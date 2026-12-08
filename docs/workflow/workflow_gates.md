@@ -25,7 +25,8 @@ A red verdict goes to the fixer of its phase on the ladder, with the verdict and
 Verdict keys:
 
 - `already_passing` lists a case that passes before any implementation.
-- `wrong_reason` lists a case that fails on its setup (a missing mocktail fallback or stub, a GetIt registration, a localization delegate, a theme extension, a provider, a pending timer), with a hint for the fix.
+- `wrong_reason` lists a case that fails on its setup (a missing mocktail fallback or stub, a GetIt registration, a localization delegate, a theme extension, a provider, a pending timer), with a hint for the fix. Kind `tautology` lists a failing case whose only failure is an assertion that never touches the subject, or that compares two calls of the subject ([[testing#Tautologies]]).
+- Subject doubles fail the red gate: a test file that mocks, fakes or implements a subject type named in the step's `stubs:` is reported with the type and line, and so is a case that never constructs or calls a real subject.
 - `unclassified` lists a failure no pattern knows. It is accepted and reported.
 - `golden_setup` lists a golden whose package does not declare the `golden` tag.
 

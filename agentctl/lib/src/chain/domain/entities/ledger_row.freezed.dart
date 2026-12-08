@@ -92,7 +92,7 @@ extension LedgerRowPatterns on LedgerRow {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RunStartRow value)?  runStart,TResult Function( RunEndRow value)?  runEnd,TResult Function( InterruptedRow value)?  interrupted,TResult Function( LaunchRow value)?  launch,TResult Function( WatchdogRow value)?  watchdog,TResult Function( GateWatchdogRow value)?  gateWatchdog,TResult Function( SleepRow value)?  sleep,TResult Function( OverrideRow value)?  override,TResult Function( PassRow value)?  pass,TResult Function( NoProgressRow value)?  noProgress,TResult Function( AgentRow value)?  agent,TResult Function( GateRow value)?  gate,TResult Function( HaltRow value)?  halt,TResult Function( RulingRow value)?  ruling,TResult Function( VerdictRow value)?  verdict,TResult Function( DeferredRow value)?  deferred,TResult Function( LessonDroppedRow value)?  lessonDropped,TResult Function( RetryRow value)?  retry,TResult Function( RevertedRow value)?  reverted,TResult Function( RedactedRow value)?  redacted,TResult Function( UnknownRow value)?  unknown,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RunStartRow value)?  runStart,TResult Function( RunEndRow value)?  runEnd,TResult Function( InterruptedRow value)?  interrupted,TResult Function( LaunchRow value)?  launch,TResult Function( WatchdogRow value)?  watchdog,TResult Function( GateWatchdogRow value)?  gateWatchdog,TResult Function( SleepRow value)?  sleep,TResult Function( OverrideRow value)?  override,TResult Function( PassRow value)?  pass,TResult Function( NoProgressRow value)?  noProgress,TResult Function( AgentRow value)?  agent,TResult Function( GateRow value)?  gate,TResult Function( MutationRow value)?  mutation,TResult Function( HaltRow value)?  halt,TResult Function( RulingRow value)?  ruling,TResult Function( VerdictRow value)?  verdict,TResult Function( DeferredRow value)?  deferred,TResult Function( LessonDroppedRow value)?  lessonDropped,TResult Function( RetryRow value)?  retry,TResult Function( RevertedRow value)?  reverted,TResult Function( RedactedRow value)?  redacted,TResult Function( UnknownRow value)?  unknown,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
@@ -107,7 +107,8 @@ return override(_that);case PassRow() when pass != null:
 return pass(_that);case NoProgressRow() when noProgress != null:
 return noProgress(_that);case AgentRow() when agent != null:
 return agent(_that);case GateRow() when gate != null:
-return gate(_that);case HaltRow() when halt != null:
+return gate(_that);case MutationRow() when mutation != null:
+return mutation(_that);case HaltRow() when halt != null:
 return halt(_that);case RulingRow() when ruling != null:
 return ruling(_that);case VerdictRow() when verdict != null:
 return verdict(_that);case DeferredRow() when deferred != null:
@@ -134,7 +135,7 @@ return unknown(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RunStartRow value)  runStart,required TResult Function( RunEndRow value)  runEnd,required TResult Function( InterruptedRow value)  interrupted,required TResult Function( LaunchRow value)  launch,required TResult Function( WatchdogRow value)  watchdog,required TResult Function( GateWatchdogRow value)  gateWatchdog,required TResult Function( SleepRow value)  sleep,required TResult Function( OverrideRow value)  override,required TResult Function( PassRow value)  pass,required TResult Function( NoProgressRow value)  noProgress,required TResult Function( AgentRow value)  agent,required TResult Function( GateRow value)  gate,required TResult Function( HaltRow value)  halt,required TResult Function( RulingRow value)  ruling,required TResult Function( VerdictRow value)  verdict,required TResult Function( DeferredRow value)  deferred,required TResult Function( LessonDroppedRow value)  lessonDropped,required TResult Function( RetryRow value)  retry,required TResult Function( RevertedRow value)  reverted,required TResult Function( RedactedRow value)  redacted,required TResult Function( UnknownRow value)  unknown,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RunStartRow value)  runStart,required TResult Function( RunEndRow value)  runEnd,required TResult Function( InterruptedRow value)  interrupted,required TResult Function( LaunchRow value)  launch,required TResult Function( WatchdogRow value)  watchdog,required TResult Function( GateWatchdogRow value)  gateWatchdog,required TResult Function( SleepRow value)  sleep,required TResult Function( OverrideRow value)  override,required TResult Function( PassRow value)  pass,required TResult Function( NoProgressRow value)  noProgress,required TResult Function( AgentRow value)  agent,required TResult Function( GateRow value)  gate,required TResult Function( MutationRow value)  mutation,required TResult Function( HaltRow value)  halt,required TResult Function( RulingRow value)  ruling,required TResult Function( VerdictRow value)  verdict,required TResult Function( DeferredRow value)  deferred,required TResult Function( LessonDroppedRow value)  lessonDropped,required TResult Function( RetryRow value)  retry,required TResult Function( RevertedRow value)  reverted,required TResult Function( RedactedRow value)  redacted,required TResult Function( UnknownRow value)  unknown,}){
 final _that = this;
 switch (_that) {
 case RunStartRow():
@@ -149,7 +150,8 @@ return override(_that);case PassRow():
 return pass(_that);case NoProgressRow():
 return noProgress(_that);case AgentRow():
 return agent(_that);case GateRow():
-return gate(_that);case HaltRow():
+return gate(_that);case MutationRow():
+return mutation(_that);case HaltRow():
 return halt(_that);case RulingRow():
 return ruling(_that);case VerdictRow():
 return verdict(_that);case DeferredRow():
@@ -172,7 +174,7 @@ return unknown(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RunStartRow value)?  runStart,TResult? Function( RunEndRow value)?  runEnd,TResult? Function( InterruptedRow value)?  interrupted,TResult? Function( LaunchRow value)?  launch,TResult? Function( WatchdogRow value)?  watchdog,TResult? Function( GateWatchdogRow value)?  gateWatchdog,TResult? Function( SleepRow value)?  sleep,TResult? Function( OverrideRow value)?  override,TResult? Function( PassRow value)?  pass,TResult? Function( NoProgressRow value)?  noProgress,TResult? Function( AgentRow value)?  agent,TResult? Function( GateRow value)?  gate,TResult? Function( HaltRow value)?  halt,TResult? Function( RulingRow value)?  ruling,TResult? Function( VerdictRow value)?  verdict,TResult? Function( DeferredRow value)?  deferred,TResult? Function( LessonDroppedRow value)?  lessonDropped,TResult? Function( RetryRow value)?  retry,TResult? Function( RevertedRow value)?  reverted,TResult? Function( RedactedRow value)?  redacted,TResult? Function( UnknownRow value)?  unknown,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RunStartRow value)?  runStart,TResult? Function( RunEndRow value)?  runEnd,TResult? Function( InterruptedRow value)?  interrupted,TResult? Function( LaunchRow value)?  launch,TResult? Function( WatchdogRow value)?  watchdog,TResult? Function( GateWatchdogRow value)?  gateWatchdog,TResult? Function( SleepRow value)?  sleep,TResult? Function( OverrideRow value)?  override,TResult? Function( PassRow value)?  pass,TResult? Function( NoProgressRow value)?  noProgress,TResult? Function( AgentRow value)?  agent,TResult? Function( GateRow value)?  gate,TResult? Function( MutationRow value)?  mutation,TResult? Function( HaltRow value)?  halt,TResult? Function( RulingRow value)?  ruling,TResult? Function( VerdictRow value)?  verdict,TResult? Function( DeferredRow value)?  deferred,TResult? Function( LessonDroppedRow value)?  lessonDropped,TResult? Function( RetryRow value)?  retry,TResult? Function( RevertedRow value)?  reverted,TResult? Function( RedactedRow value)?  redacted,TResult? Function( UnknownRow value)?  unknown,}){
 final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
@@ -187,7 +189,8 @@ return override(_that);case PassRow() when pass != null:
 return pass(_that);case NoProgressRow() when noProgress != null:
 return noProgress(_that);case AgentRow() when agent != null:
 return agent(_that);case GateRow() when gate != null:
-return gate(_that);case HaltRow() when halt != null:
+return gate(_that);case MutationRow() when mutation != null:
+return mutation(_that);case HaltRow() when halt != null:
 return halt(_that);case RulingRow() when ruling != null:
 return ruling(_that);case VerdictRow() when verdict != null:
 return verdict(_that);case DeferredRow() when deferred != null:
@@ -213,7 +216,7 @@ return unknown(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( DateTime? ts)?  runStart,TResult Function( DateTime? ts,  int? exit)?  runEnd,TResult Function( String key,  DateTime? ts)?  interrupted,TResult Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)?  launch,TResult Function( String key,  String role,  String limit,  String session,  DateTime? ts)?  watchdog,TResult Function( String key,  String gate,  int seconds,  DateTime? ts)?  gateWatchdog,TResult Function( String key,  int seconds,  DateTime? ts)?  sleep,TResult Function( String key,  String reason,  DateTime? ts)?  override,TResult Function( String key,  int rung,  DateTime? ts,  String? lastFailure)?  pass,TResult Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)?  noProgress,TResult Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)?  gate,TResult Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)?  halt,TResult Function( String step,  String verdict,  DateTime? ts)?  ruling,TResult Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts)?  verdict,TResult Function( String stage,  String id,  String reason,  DateTime? ts)?  deferred,TResult Function( String reason,  Map<String, Object?> entry,  DateTime? ts)?  lessonDropped,TResult Function( String what,  int attempts,  int seconds,  DateTime? ts)?  retry,TResult Function( List<String> paths,  DateTime? ts)?  reverted,TResult Function( String where,  List<String> names,  DateTime? ts)?  redacted,TResult Function( Map<String, Object?> raw,  DateTime? ts)?  unknown,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( DateTime? ts)?  runStart,TResult Function( DateTime? ts,  int? exit)?  runEnd,TResult Function( String key,  DateTime? ts)?  interrupted,TResult Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)?  launch,TResult Function( String key,  String role,  String limit,  String session,  DateTime? ts)?  watchdog,TResult Function( String key,  String gate,  int seconds,  DateTime? ts)?  gateWatchdog,TResult Function( String key,  int seconds,  DateTime? ts)?  sleep,TResult Function( String key,  String reason,  DateTime? ts)?  override,TResult Function( String key,  int rung,  DateTime? ts,  String? lastFailure)?  pass,TResult Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)?  noProgress,TResult Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)?  gate,TResult Function( String key,  int hunksTried,  int survivors,  int seconds,  DateTime? ts,  int skipped,  List<String> notes)?  mutation,TResult Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)?  halt,TResult Function( String step,  String verdict,  DateTime? ts)?  ruling,TResult Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts)?  verdict,TResult Function( String stage,  String id,  String reason,  DateTime? ts)?  deferred,TResult Function( String reason,  Map<String, Object?> entry,  DateTime? ts)?  lessonDropped,TResult Function( String what,  int attempts,  int seconds,  DateTime? ts)?  retry,TResult Function( List<String> paths,  DateTime? ts)?  reverted,TResult Function( String where,  List<String> names,  DateTime? ts)?  redacted,TResult Function( Map<String, Object?> raw,  DateTime? ts)?  unknown,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
 return runStart(_that.ts);case RunEndRow() when runEnd != null:
@@ -227,7 +230,8 @@ return override(_that.key,_that.reason,_that.ts);case PassRow() when pass != nul
 return pass(_that.key,_that.rung,_that.ts,_that.lastFailure);case NoProgressRow() when noProgress != null:
 return noProgress(_that.key,_that.rung,_that.fingerprint,_that.action,_that.ts);case AgentRow() when agent != null:
 return agent(_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.ts,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow() when gate != null:
-return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case HaltRow() when halt != null:
+return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case MutationRow() when mutation != null:
+return mutation(_that.key,_that.hunksTried,_that.survivors,_that.seconds,_that.ts,_that.skipped,_that.notes);case HaltRow() when halt != null:
 return halt(_that.where,_that.reason,_that.step,_that.ts,_that.infra);case RulingRow() when ruling != null:
 return ruling(_that.step,_that.verdict,_that.ts);case VerdictRow() when verdict != null:
 return verdict(_that.stage,_that.id,_that.refuted,_that.source,_that.ts);case DeferredRow() when deferred != null:
@@ -254,7 +258,7 @@ return unknown(_that.raw,_that.ts);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( DateTime? ts)  runStart,required TResult Function( DateTime? ts,  int? exit)  runEnd,required TResult Function( String key,  DateTime? ts)  interrupted,required TResult Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)  launch,required TResult Function( String key,  String role,  String limit,  String session,  DateTime? ts)  watchdog,required TResult Function( String key,  String gate,  int seconds,  DateTime? ts)  gateWatchdog,required TResult Function( String key,  int seconds,  DateTime? ts)  sleep,required TResult Function( String key,  String reason,  DateTime? ts)  override,required TResult Function( String key,  int rung,  DateTime? ts,  String? lastFailure)  pass,required TResult Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)  noProgress,required TResult Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)  agent,required TResult Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)  gate,required TResult Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)  halt,required TResult Function( String step,  String verdict,  DateTime? ts)  ruling,required TResult Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts)  verdict,required TResult Function( String stage,  String id,  String reason,  DateTime? ts)  deferred,required TResult Function( String reason,  Map<String, Object?> entry,  DateTime? ts)  lessonDropped,required TResult Function( String what,  int attempts,  int seconds,  DateTime? ts)  retry,required TResult Function( List<String> paths,  DateTime? ts)  reverted,required TResult Function( String where,  List<String> names,  DateTime? ts)  redacted,required TResult Function( Map<String, Object?> raw,  DateTime? ts)  unknown,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( DateTime? ts)  runStart,required TResult Function( DateTime? ts,  int? exit)  runEnd,required TResult Function( String key,  DateTime? ts)  interrupted,required TResult Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)  launch,required TResult Function( String key,  String role,  String limit,  String session,  DateTime? ts)  watchdog,required TResult Function( String key,  String gate,  int seconds,  DateTime? ts)  gateWatchdog,required TResult Function( String key,  int seconds,  DateTime? ts)  sleep,required TResult Function( String key,  String reason,  DateTime? ts)  override,required TResult Function( String key,  int rung,  DateTime? ts,  String? lastFailure)  pass,required TResult Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)  noProgress,required TResult Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)  agent,required TResult Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)  gate,required TResult Function( String key,  int hunksTried,  int survivors,  int seconds,  DateTime? ts,  int skipped,  List<String> notes)  mutation,required TResult Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)  halt,required TResult Function( String step,  String verdict,  DateTime? ts)  ruling,required TResult Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts)  verdict,required TResult Function( String stage,  String id,  String reason,  DateTime? ts)  deferred,required TResult Function( String reason,  Map<String, Object?> entry,  DateTime? ts)  lessonDropped,required TResult Function( String what,  int attempts,  int seconds,  DateTime? ts)  retry,required TResult Function( List<String> paths,  DateTime? ts)  reverted,required TResult Function( String where,  List<String> names,  DateTime? ts)  redacted,required TResult Function( Map<String, Object?> raw,  DateTime? ts)  unknown,}) {final _that = this;
 switch (_that) {
 case RunStartRow():
 return runStart(_that.ts);case RunEndRow():
@@ -268,7 +272,8 @@ return override(_that.key,_that.reason,_that.ts);case PassRow():
 return pass(_that.key,_that.rung,_that.ts,_that.lastFailure);case NoProgressRow():
 return noProgress(_that.key,_that.rung,_that.fingerprint,_that.action,_that.ts);case AgentRow():
 return agent(_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.ts,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow():
-return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case HaltRow():
+return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case MutationRow():
+return mutation(_that.key,_that.hunksTried,_that.survivors,_that.seconds,_that.ts,_that.skipped,_that.notes);case HaltRow():
 return halt(_that.where,_that.reason,_that.step,_that.ts,_that.infra);case RulingRow():
 return ruling(_that.step,_that.verdict,_that.ts);case VerdictRow():
 return verdict(_that.stage,_that.id,_that.refuted,_that.source,_that.ts);case DeferredRow():
@@ -291,7 +296,7 @@ return unknown(_that.raw,_that.ts);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( DateTime? ts)?  runStart,TResult? Function( DateTime? ts,  int? exit)?  runEnd,TResult? Function( String key,  DateTime? ts)?  interrupted,TResult? Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)?  launch,TResult? Function( String key,  String role,  String limit,  String session,  DateTime? ts)?  watchdog,TResult? Function( String key,  String gate,  int seconds,  DateTime? ts)?  gateWatchdog,TResult? Function( String key,  int seconds,  DateTime? ts)?  sleep,TResult? Function( String key,  String reason,  DateTime? ts)?  override,TResult? Function( String key,  int rung,  DateTime? ts,  String? lastFailure)?  pass,TResult? Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)?  noProgress,TResult? Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult? Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)?  gate,TResult? Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)?  halt,TResult? Function( String step,  String verdict,  DateTime? ts)?  ruling,TResult? Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts)?  verdict,TResult? Function( String stage,  String id,  String reason,  DateTime? ts)?  deferred,TResult? Function( String reason,  Map<String, Object?> entry,  DateTime? ts)?  lessonDropped,TResult? Function( String what,  int attempts,  int seconds,  DateTime? ts)?  retry,TResult? Function( List<String> paths,  DateTime? ts)?  reverted,TResult? Function( String where,  List<String> names,  DateTime? ts)?  redacted,TResult? Function( Map<String, Object?> raw,  DateTime? ts)?  unknown,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( DateTime? ts)?  runStart,TResult? Function( DateTime? ts,  int? exit)?  runEnd,TResult? Function( String key,  DateTime? ts)?  interrupted,TResult? Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)?  launch,TResult? Function( String key,  String role,  String limit,  String session,  DateTime? ts)?  watchdog,TResult? Function( String key,  String gate,  int seconds,  DateTime? ts)?  gateWatchdog,TResult? Function( String key,  int seconds,  DateTime? ts)?  sleep,TResult? Function( String key,  String reason,  DateTime? ts)?  override,TResult? Function( String key,  int rung,  DateTime? ts,  String? lastFailure)?  pass,TResult? Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)?  noProgress,TResult? Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult? Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)?  gate,TResult? Function( String key,  int hunksTried,  int survivors,  int seconds,  DateTime? ts,  int skipped,  List<String> notes)?  mutation,TResult? Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)?  halt,TResult? Function( String step,  String verdict,  DateTime? ts)?  ruling,TResult? Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts)?  verdict,TResult? Function( String stage,  String id,  String reason,  DateTime? ts)?  deferred,TResult? Function( String reason,  Map<String, Object?> entry,  DateTime? ts)?  lessonDropped,TResult? Function( String what,  int attempts,  int seconds,  DateTime? ts)?  retry,TResult? Function( List<String> paths,  DateTime? ts)?  reverted,TResult? Function( String where,  List<String> names,  DateTime? ts)?  redacted,TResult? Function( Map<String, Object?> raw,  DateTime? ts)?  unknown,}) {final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
 return runStart(_that.ts);case RunEndRow() when runEnd != null:
@@ -305,7 +310,8 @@ return override(_that.key,_that.reason,_that.ts);case PassRow() when pass != nul
 return pass(_that.key,_that.rung,_that.ts,_that.lastFailure);case NoProgressRow() when noProgress != null:
 return noProgress(_that.key,_that.rung,_that.fingerprint,_that.action,_that.ts);case AgentRow() when agent != null:
 return agent(_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.ts,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow() when gate != null:
-return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case HaltRow() when halt != null:
+return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case MutationRow() when mutation != null:
+return mutation(_that.key,_that.hunksTried,_that.survivors,_that.seconds,_that.ts,_that.skipped,_that.notes);case HaltRow() when halt != null:
 return halt(_that.where,_that.reason,_that.step,_that.ts,_that.infra);case RulingRow() when ruling != null:
 return ruling(_that.step,_that.verdict,_that.ts);case VerdictRow() when verdict != null:
 return verdict(_that.stage,_that.id,_that.refuted,_that.source,_that.ts);case DeferredRow() when deferred != null:
@@ -1256,6 +1262,92 @@ as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_
 as String,packagesRun: freezed == packagesRun ? _self.packagesRun : packagesRun // ignore: cast_nullable_to_non_nullable
 as int?,packagesCached: freezed == packagesCached ? _self.packagesCached : packagesCached // ignore: cast_nullable_to_non_nullable
 as int?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class MutationRow extends LedgerRow {
+  const MutationRow({required this.key, required this.hunksTried, required this.survivors, required this.seconds, this.ts, this.skipped = 0,  List<String> notes = const <String>[]}): _notes = notes,super._();
+  
+
+ final  String key;
+ final  int hunksTried;
+ final  int survivors;
+ final  int seconds;
+@override final  DateTime? ts;
+@JsonKey() final  int skipped;
+ final  List<String> _notes;
+@JsonKey() List<String> get notes {
+  if (_notes is EqualUnmodifiableListView) return _notes;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_notes);
+}
+
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$MutationRowCopyWith<MutationRow> get copyWith => _$MutationRowCopyWithImpl<MutationRow>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MutationRow&&(identical(other.key, key) || other.key == key)&&(identical(other.hunksTried, hunksTried) || other.hunksTried == hunksTried)&&(identical(other.survivors, survivors) || other.survivors == survivors)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.skipped, skipped) || other.skipped == skipped)&&const DeepCollectionEquality().equals(other.notes, _notes));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,key,hunksTried,survivors,seconds,ts,skipped,const DeepCollectionEquality().hash(_notes));
+}
+
+@override
+String toString() {
+    return 'LedgerRow.mutation(key: $key, hunksTried: $hunksTried, survivors: $survivors, seconds: $seconds, ts: $ts, skipped: $skipped, notes: $notes)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $MutationRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res> {
+  factory $MutationRowCopyWith(MutationRow value, $Res Function(MutationRow) _then) = _$MutationRowCopyWithImpl;
+@override @useResult
+$Res call({
+ String key, int hunksTried, int survivors, int seconds, DateTime? ts, int skipped, List<String> notes
+});
+
+
+
+
+}
+/// @nodoc
+class _$MutationRowCopyWithImpl<$Res>
+    implements $MutationRowCopyWith<$Res> {
+  _$MutationRowCopyWithImpl(this._self, this._then);
+
+  final MutationRow _self;
+  final $Res Function(MutationRow) _then;
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? hunksTried = null,Object? survivors = null,Object? seconds = null,Object? ts = freezed,Object? skipped = null,Object? notes = null,}) {
+  return _then(MutationRow(
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+as String,hunksTried: null == hunksTried ? _self.hunksTried : hunksTried // ignore: cast_nullable_to_non_nullable
+as int,survivors: null == survivors ? _self.survivors : survivors // ignore: cast_nullable_to_non_nullable
+as int,seconds: null == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
+as int,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,skipped: null == skipped ? _self.skipped : skipped // ignore: cast_nullable_to_non_nullable
+as int,notes: null == notes ? _self._notes : notes // ignore: cast_nullable_to_non_nullable
+as List<String>,
   ));
 }
 

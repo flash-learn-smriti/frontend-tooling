@@ -191,7 +191,7 @@ void _workspace(int iterations) {
   _printRuleTable(times, 15);
 }
 
-void _file(String path, int iterations) {
+Future<void> _file(String path, int iterations) async {
   final String root = _root();
   final List<double> total = <double>[];
   final List<double> realTotal = <double>[];
@@ -228,7 +228,7 @@ void _file(String path, int iterations) {
     violations = v.length;
     crossRead = read;
     final Stopwatch real = Stopwatch()..start();
-    runLintFiles(
+    await runLintFiles(
       root,
       <String>[path],
       out: StringBuffer(),
@@ -695,7 +695,7 @@ void _equiv(int n) {
   }
 }
 
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
   if (args.isEmpty) {
     stderr.writeln(
       'usage: lint_bench <workspace [n]|file <path> [n]|snapshot <out.json>|equiv [n]>',
@@ -706,7 +706,7 @@ void main(List<String> args) {
     case 'workspace':
       _workspace(_iterations(args, 1));
     case 'file':
-      _file(args[1], _iterations(args, 2));
+      await _file(args[1], _iterations(args, 2));
     case 'snapshot':
       _snapshot(args[1]);
     case 'equiv':

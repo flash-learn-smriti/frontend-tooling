@@ -57,6 +57,30 @@ void main() {
       );
     });
 
+    test('the prober is a writing ladder role on the implementer lessons, '
+        'schema and write tools (#904)', () {
+      final Role? prober = roles['prober'];
+      final Role? implementer = roles['implementer'];
+
+      expect(prober, isNotNull);
+      expect(prober?.model, isNull);
+      expect(prober?.onLadder, isTrue);
+      expect(prober?.writes, isTrue);
+      expect(prober?.lessons, 'implementer');
+      expect(prober?.schema, equals(implementer?.schema));
+      expect(
+        prober?.tools,
+        orderedEquals(<String>[
+          'Bash',
+          'Read',
+          'Edit',
+          'Write',
+          'Glob',
+          'Grep',
+        ]),
+      );
+    });
+
     test('the lesson-scribe schema requires checkable as a yes/no enum', () {
       final Map<String, Object?>? schema = roles['lesson-scribe']?.schema;
       final Map<String, Object?>? entries =

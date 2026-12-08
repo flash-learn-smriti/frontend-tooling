@@ -16,7 +16,8 @@ Step _step(String removes) =>
     Step.parse(_kPath, '---\nid: 01-01\n$removes---\n# 01-01\n');
 
 String _shape(String found) =>
-    '$_kPath: removes: only tests: and ponytails: lists of strings (found $found)';
+    '$_kPath: removes: only tests:, ponytails: and files: lists of strings '
+    '(found $found)';
 
 List<String> _issues(String removes) {
   final Workspace ws = Workspace(
@@ -49,6 +50,11 @@ void main() {
     expect(section, contains('ponytails:'));
     expect(section, contains('smriti/deleted-tests'));
     expect(section, contains('smriti/ponytail-removed'));
+
+    final int bullet = section.indexOf('- **`removes:`**');
+    expect(bullet, isNonNegative);
+    final int next = section.indexOf('\n- ', bullet + 1);
+    expect(section.substring(bullet, next), contains('files:'));
   });
 
   group('Step removes accessors', () {
@@ -72,6 +78,12 @@ removes:
       final Step step = _step('removes:\n  tests: ["only tests"]\n');
       expect(step.removesTests, <String>['only tests']);
       expect(step.removesPonytails, isEmpty);
+    });
+
+    test('read the files list, empty without it', () {
+      final Step step = _step('removes:\n  files: ["a_test.dart"]\n');
+      expect(step.removesFiles, <String>['a_test.dart']);
+      expect(_step('title: x\n').removesFiles, isEmpty);
     });
 
     test('are empty when removes: is not a map', () {
@@ -105,7 +117,29 @@ removes:
 
     test('rejects an unknown key, naming it', () {
       expect(
-        _issues('removes:\n  tests: ["a"]\n  files: ["b"]\n'),
+        _issues('removes:\n  tests: ["a"]\n  screens: ["b"]\n'),
+        equals(<String>[_shape('screens')]),
+      );
+    });
+
+    test('accepts a files: list of strings, alone or with the others', () {
+      expect(_issues('removes:\n  files: ["a_test.dart"]\n'), isEmpty);
+      expect(
+        _issues(
+          'removes:\n  tests: ["a case"]\n  ponytails: ["a reason"]\n'
+          '  files: ["a_test.dart"]\n',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('rejects a files: value that is not a list of strings', () {
+      expect(
+        _issues('removes:\n  files: "a_test.dart"\n'),
+        equals(<String>[_shape('files')]),
+      );
+      expect(
+        _issues('removes:\n  files: [1]\n'),
         equals(<String>[_shape('files')]),
       );
     });

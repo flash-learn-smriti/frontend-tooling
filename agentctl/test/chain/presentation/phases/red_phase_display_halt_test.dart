@@ -25,6 +25,7 @@ void main() {
   late RunUnit u;
   late MockLadder ladder;
   late MockCommitter committer;
+  late MockRedProbe probe;
   late Step step;
   late Map<String, _HaltIf?> haltIfs;
 
@@ -52,6 +53,9 @@ void main() {
     )..seed(step, text);
     ladder = MockLadder();
     committer = MockCommitter();
+    probe = MockRedProbe();
+    when(() => probe.run(any()))
+        .thenAnswer((_) async => <Map<String, String>>[]);
     haltIfs = <String, _HaltIf?>{};
     when(
       () => ladder.climb(
@@ -67,6 +71,7 @@ void main() {
         packages: any(named: 'packages'),
         haltIf: any(named: 'haltIf'),
         inlined: any(named: 'inlined'),
+        prior: any(named: 'prior'),
       ),
     ).thenAnswer((Invocation i) async {
       haltIfs[i.namedArguments[#key] as String] =
@@ -91,6 +96,7 @@ void main() {
       ladder: ladder,
       committer: committer,
       disputes: MockGateDisputes(),
+      probe: probe,
     ).run(step);
     verify(
       () => ladder.climb(
@@ -106,6 +112,7 @@ void main() {
         packages: any(named: 'packages'),
         haltIf: any(named: 'haltIf'),
         inlined: any(named: 'inlined'),
+        prior: any(named: 'prior'),
       ),
     ).called(1);
     verify(
@@ -168,6 +175,7 @@ void main() {
         packages: any(named: 'packages'),
         haltIf: any(named: 'haltIf'),
         inlined: any(named: 'inlined'),
+        prior: any(named: 'prior'),
       ),
     ).called(1);
     verify(
@@ -203,6 +211,7 @@ void main() {
         packages: any(named: 'packages'),
         haltIf: any(named: 'haltIf'),
         inlined: any(named: 'inlined'),
+        prior: any(named: 'prior'),
       ),
     ).called(1);
     verify(

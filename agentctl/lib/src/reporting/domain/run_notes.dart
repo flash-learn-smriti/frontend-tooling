@@ -125,6 +125,7 @@ String chainRunNote({
     'gate_minutes: ${_minutes(gateTime(gates))}',
     'deferred_findings: ${rows.whereType<DeferredRow>().length}',
     'overrides: ${rows.whereType<OverrideRow>().length}',
+    'mutation_survivors: ${rows.whereType<MutationRow>().fold(0, (int s, MutationRow r) => s + r.survivors)}',
     '---',
     '# Chain $chain run',
     '',
@@ -149,6 +150,10 @@ String chainRunNote({
     '## Disputes',
     '',
     disputesTable(rulingsIn(rows)),
+    '',
+    '## Survivors',
+    '',
+    survivorsTable(rows.whereType<MutationRow>().toList()),
     '',
     '## Failures',
     '',
@@ -196,6 +201,15 @@ String disputesTable(List<Ruling> rulings) => rulings.isEmpty
         '| Step | Ruling |',
         '| --- | --- |',
         for (final Ruling r in rulings) '| ${r.step} | ${r.verdict} |',
+      ].join('\n');
+
+String survivorsTable(List<MutationRow> rows) => rows.isEmpty
+    ? '_No hunk was mutated._'
+    : <String>[
+        '| Step | Hunks tried | Survivors | Skipped | Minutes |',
+        '| --- | ---: | ---: | ---: | ---: |',
+        for (final MutationRow r in rows)
+          '| ${r.key} | ${r.hunksTried} | ${r.survivors} | ${r.skipped} | ${(r.seconds / 60).toStringAsFixed(1)} |',
       ].join('\n');
 
 String haltTelemetry(List<LedgerRow> rows) {

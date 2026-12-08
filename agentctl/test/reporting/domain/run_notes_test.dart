@@ -2,10 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/pr_body.dart';
 import 'package:agentctl/src/reporting/domain/run_notes.dart';
 import 'package:agentctl/src/reporting/domain/run_stats.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/templates.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
@@ -96,7 +101,114 @@ String _noteOf(
   now: _kT0.add(const Duration(hours: 5)),
 );
 
+Map<String, Object?> _mutation(
+  String key,
+  int tried,
+  int survivors,
+  int seconds,
+) => <String, Object?>{
+  'kind': 'mutation',
+  'key': key,
+  'hunks_tried': tried,
+  'survivors': survivors,
+  'seconds': seconds,
+};
+
 void main() {
+  group('survivors', () {
+    test('the table lists hunks tried, survivors and minutes per step', () {
+      final String table = survivorsTable(<MutationRow>[
+        const MutationRow(
+          key: '05-01/mutation',
+          hunksTried: 4,
+          survivors: 1,
+          seconds: 90,
+        ),
+        const MutationRow(
+          key: '05-02/mutation',
+          hunksTried: 3,
+          survivors: 0,
+          seconds: 60,
+        ),
+      ]);
+      expect(table.split('\n'), <String>[
+        '| Step | Hunks tried | Survivors | Skipped | Minutes |',
+        '| --- | ---: | ---: | ---: | ---: |',
+        '| 05-01/mutation | 4 | 1 | 0 | 1.5 |',
+        '| 05-02/mutation | 3 | 0 | 0 | 1.0 |',
+      ]);
+    });
+
+    test('the table shows the skipped count of a row with skipped hunks', () {
+      final String table = survivorsTable(<MutationRow>[
+        const MutationRow(
+          key: '05-03/mutation',
+          hunksTried: 5,
+          survivors: 2,
+          seconds: 120,
+          skipped: 7,
+        ),
+      ]);
+      expect(table.split('\n'), <String>[
+        '| Step | Hunks tried | Survivors | Skipped | Minutes |',
+        '| --- | ---: | ---: | ---: | ---: |',
+        '| 05-03/mutation | 5 | 2 | 7 | 2.0 |',
+      ]);
+    });
+
+    test('an empty table says no hunk was mutated', () {
+      expect(survivorsTable(const <MutationRow>[]), '_No hunk was mutated._');
+    });
+
+    test('the run note shows a Survivors section after Disputes with the '
+        'per-chain count in the frontmatter', () {
+      final Directory dir = Directory.systemTemp.createTempSync('rn_surv_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (
+          0,
+          <String, Object?>{
+            'kind': 'ruling',
+            'step': '05-01',
+            'verdict': 'test_wrong',
+          },
+        ),
+        (1, _mutation('05-01/mutation', 4, 1, 90)),
+        (2, _mutation('05-02/mutation', 3, 2, 30)),
+      ]);
+      final String note = chainRunNote(
+        topic: 't',
+        chain: '05',
+        finished: DateTime.utc(2026, 10, 4, 12),
+        ledger: ledger,
+        costTable: '| cost table |',
+        failures: const <RunFailure>[],
+        now: _kT0.add(const Duration(hours: 5)),
+      );
+      expect(_frontmatter(note)['mutation_survivors'], 3);
+      final int disputes = note.indexOf('## Disputes');
+      final int survivors = note.indexOf('## Survivors');
+      expect(disputes, isNonNegative);
+      expect(survivors, greaterThan(disputes));
+      expect(survivors, lessThan(note.indexOf('## Failures')));
+      expect(note, contains('| 05-01/mutation | 4 | 1 | 0 | 1.5 |'));
+      expect(note, contains('| 05-02/mutation | 3 | 2 | 0 | 0.5 |'));
+      expect(note, contains('| 05-01 | test_wrong |'));
+    });
+
+    test('a chain without a mutation row shows the empty line and zero '
+        'survivors', () {
+      final Directory dir = Directory.systemTemp.createTempSync('rn_surv0_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, <String, Object?>{'kind': 'run_start'}),
+      ]);
+      final String note = _noteOf(ledger);
+      expect(_frontmatter(note)['mutation_survivors'], 0);
+      expect(note, contains('## Survivors\n\n_No hunk was mutated._'));
+    });
+  });
+
   group('failuresIn', () {
     test('groups failed gates by gate and unit, keeping the first cause', () {
       final List<RunFailure> f = _failuresIn(
@@ -263,6 +375,7 @@ void main() {
       'gate_minutes': 0.0,
       'deferred_findings': 0,
       'overrides': 0,
+      'mutation_survivors': 0,
     });
     expect(note, contains('| cost table |'));
     expect(note, contains('| gate | 05-01 | red | 1 | red t 05-01 ✘ |  |'));
@@ -608,6 +721,65 @@ void main() {
       expect(text, endsWith('</details>'));
       expect(text, contains('| 05-01/red | test-writer |'));
       expect(text, contains('| red | 1 | 0 |'));
+    });
+  });
+
+  group('the probe in the run notes (#904)', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('run_notes_'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('lists the prober launch with role prober and counts it as an agent '
+        'run', () {
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, _launch('05-01/red', 'test-writer')),
+        (1, _launch('05-01/probe', 'prober')),
+      ]);
+      final String note = _noteOf(ledger);
+      expect(
+        note,
+        contains(
+          '| 05-01/probe | prober | sonnet high | 1 | 1 | success | 4 | 115 | 5.0k | 1.0 |',
+        ),
+      );
+      expect(_frontmatter(note)['agent_runs'], 2);
+      expect(
+        haltTelemetry(ledger.rows()),
+        contains('| 05-01/probe | prober |'),
+      );
+    });
+
+    test('tabulates the probe gate under its gate name, failures included', () {
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (
+          0,
+          <String, Object?>{
+            ..._gateRun('probe', 30, ok: false),
+            'key': '05-01/probe',
+          },
+        ),
+      ]);
+      final String note = _noteOf(ledger);
+      expect(note, contains('| probe | 1 | 1 | 0.5 | 0.5 |'));
+    });
+
+    test('the cost report lists the prober role with its tokens and cost', () {
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, _launch('05-01/red', 'test-writer')),
+        (1, _launch('05-01/probe', 'prober')),
+      ]);
+      final String report = costReport(
+        Templates(
+          Workspace('/w', const IoShell(), files: MemoryFileStore()),
+          read: (String _) => '{{rows}}\n{{by_role}}',
+        ),
+        ledger,
+        _kT0,
+        _kT0.add(const Duration(hours: 5)),
+      );
+      expect(report, contains('| 05-01 | probe | prober | 1 |'));
+      expect(report, contains(r'test-writer 0.1k ($0.10)'));
+      expect(report, contains(r'prober 0.1k ($0.10)'));
     });
   });
 }

@@ -137,6 +137,15 @@ LedgerRow _rowFromJson(Map<String, Object?> j) {
       packagesRun: _ni(j, 'packages_run'),
       packagesCached: _ni(j, 'packages_cached'),
     ),
+    'mutation' => LedgerRow.mutation(
+      ts: ts,
+      key: _s(j, 'key'),
+      hunksTried: _i(j, 'hunks_tried'),
+      survivors: _i(j, 'survivors'),
+      seconds: _i(j, 'seconds'),
+      skipped: (j['skipped'] as num?)?.toInt() ?? 0,
+      notes: _l(j, 'notes'),
+    ),
     'halt' => LedgerRow.halt(
       ts: ts,
       where: _s(j, 'where'),

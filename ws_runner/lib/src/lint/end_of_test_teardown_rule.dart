@@ -41,8 +41,8 @@ class EndOfTestTeardownRule extends TestLintRule {
           path,
           unit,
           n,
-          'the SemanticsHandle is checked before addTearDown runs; call '
-          '`handle.dispose()` as the last statement of the test body',
+          'the SemanticsHandle is checked before addTearDown runs; '
+          'use `withSemantics(tester, (handle) async {…})` from test_support',
         ),
       for (final (AstNode n, String name) in v.overrides)
         at(
@@ -50,7 +50,7 @@ class EndOfTestTeardownRule extends TestLintRule {
           unit,
           n,
           'assigns $name in the test body, which leaks when the test fails; '
-          'use `variant: TargetPlatformVariant.only(…)` on testWidgets',
+          'use `withTargetPlatform(platform, () async {…})` from test_support',
         ),
     ];
   }

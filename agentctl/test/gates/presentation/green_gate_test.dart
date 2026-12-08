@@ -236,4 +236,204 @@ void main() {
       ]);
     });
   });
+
+  group('the errors that route a failing green gate to red-fix', () {
+    late RecordingShell shell;
+
+    const String testSide =
+        "Object of type 'Sink' is not registered inside GetIt";
+    const String stream = 'Stream has already been listened to.';
+    const String assertion = 'Expected: <1>\n  Actual: <2>\n   Which: was <2>';
+    const String loadInTestHelper =
+        "• test/helpers/mocks.dart:3:5 • Undefined name 'fake'. "
+        '• undefined_identifier';
+    const String loadInLib =
+        "• packages/demo/lib/demo.dart:1:5 • Undefined name 'fake'. "
+        '• undefined_identifier';
+
+    Map<String, Object> suite() => <String, Object>{
+      'type': 'suite',
+      'suite': <String, Object>{
+        'id': 0,
+        'path': '/w/packages/demo/test/answer_01_01_test.dart',
+      },
+    };
+
+    Map<String, Object> start(int id, String name) => <String, Object>{
+      'type': 'testStart',
+      'test': <String, Object>{'id': id, 'name': name, 'suiteID': 0},
+    };
+
+    Map<String, Object> error(int id, String message) => <String, Object>{
+      'type': 'error',
+      'testID': id,
+      'error': message,
+    };
+
+    Map<String, Object> done(int id, String result) => <String, Object>{
+      'type': 'testDone',
+      'testID': id,
+      'result': result,
+    };
+
+    Future<GateResult> runWith(
+      List<Map<String, Object>> events, {
+      List<String> cases = const <String>['answers 42'],
+      bool stubbed = false,
+    }) async {
+      shell = RecordingShell();
+      ws = Workspace('/w', shell, files: MemoryFileStore())
+        ..write('docs/specs/topic/requirements.md', '# requirements\n')
+        ..write('docs/specs/topic/plan.md', kPlan2)
+        ..write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(
+            fields: <String, String>{
+              'tests':
+                  '\n  - file: packages/demo/test/answer_01_01_test.dart'
+                  '\n    cases: [${cases.map((String c) => '"$c"').join(', ')}]',
+              'stubs': '',
+              'verify': '["true"]',
+            },
+          ),
+        )
+        ..write('packages/demo/pubspec.yaml', 'name: demo\n')
+        ..write('packages/demo/test/answer_01_01_test.dart', 'void main() {}\n')
+        ..write(
+          'packages/demo/lib/demo.dart',
+          stubbed
+              ? "int answer() => throw UnimplementedError('tdd-stub');\n"
+              : 'int answer() => 42;\n',
+        );
+      changes('packages/other/x.dart');
+      shell.on(
+        (String exe, List<String> args) => exe == 'dart',
+        ProcResult(1, events.map(jsonEncode).join('\n'), ''),
+      );
+      return runGreen();
+    }
+
+    test('a case whose first error is test-side and whose second is an '
+        'assertion is not routed', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'answers 42'),
+        error(1, testSide),
+        error(1, assertion),
+        done(1, 'failure'),
+      ]);
+      expect(r.ok, isFalse);
+      expect(r.data['failing_errors'], isEmpty);
+    });
+
+    test('a case is routed only when every one of its errors is test-side, '
+        'and keeps each of them', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'answers 42'),
+        error(1, testSide),
+        error(1, stream),
+        done(1, 'failure'),
+      ]);
+      expect(r.data['failing_errors'], <String>[testSide, stream]);
+    });
+
+    test('one case with a real assertion blocks routing of the test-side '
+        'case beside it', () async {
+      final GateResult r = await runWith(
+        <Map<String, Object>>[
+          suite(),
+          start(1, 'answers 42'),
+          error(1, testSide),
+          done(1, 'failure'),
+          start(2, 'keeps the order'),
+          error(2, assertion),
+          done(2, 'failure'),
+        ],
+        cases: const <String>['answers 42', 'keeps the order'],
+      );
+      expect(r.data['failing_errors'], isEmpty);
+    });
+
+    test(
+      'a load error in a helper under test/ is test-side and routes',
+      () async {
+        final GateResult r = await runWith(<Map<String, Object>>[
+          suite(),
+          start(1, 'loading test/helpers/mocks.dart'),
+          error(1, loadInTestHelper),
+          done(1, 'error'),
+        ]);
+        expect(r.ok, isFalse);
+        expect(r.data['failing_errors'], <String>[
+          'loading test/helpers/mocks.dart: $loadInTestHelper',
+        ]);
+      },
+    );
+
+    test('a load error in lib/ is not routed', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'loading packages/demo/lib/demo.dart'),
+        error(1, loadInLib),
+        done(1, 'error'),
+      ]);
+      expect(r.ok, isFalse);
+      expect(r.data['failing_errors'], isEmpty);
+    });
+
+    test('a test-side load error with stubs left is not auto-routed', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'loading test/helpers/mocks.dart'),
+        error(1, loadInTestHelper),
+        done(1, 'error'),
+      ], stubbed: true);
+      expect(r.summary, contains('stubs left'));
+      expect(r.data['failing_errors'], isEmpty);
+    });
+
+    test(
+      'a test-side failing case with stubs left is not auto-routed',
+      () async {
+        final GateResult r = await runWith(<Map<String, Object>>[
+          suite(),
+          start(1, 'answers 42'),
+          error(1, testSide),
+          done(1, 'failure'),
+        ], stubbed: true);
+        expect(r.summary, contains('stubs left'));
+        expect(r.data['failing_errors'], isEmpty);
+      },
+    );
+
+    test('a failing tearDownAll whose timeout has a runTearDowns frame is '
+        'routed as test-side', () async {
+      const String timeout =
+          'TimeoutException after 0:00:30.000000: Test timed out after 30 seconds.\n'
+          'package:test_api/src/backend/invoker.dart 296:30  Invoker.runTearDowns.<fn>';
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, '(tearDownAll)'),
+        error(1, timeout),
+        done(1, 'error'),
+      ]);
+      expect(r.data['failing_errors'], <String>[timeout]);
+    });
+
+    test('a failing tearDownAll whose only error is a bare body timeout is '
+        'not routed', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, '(tearDownAll)'),
+        error(
+          1,
+          'TimeoutException after 0:00:30.000000: Test timed out after 30 seconds.',
+        ),
+        done(1, 'error'),
+      ]);
+      expect(r.ok, isFalse);
+      expect(r.data['failing_errors'], isEmpty);
+    });
+  });
 }

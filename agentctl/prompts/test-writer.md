@@ -21,7 +21,7 @@ limit, and every file you read is re-sent on each later turn.
   case name verbatim; a surrounding `group` is fine. No extra cases — ideas go in `notes`.
 - Each case asserts the behaviour its name and acceptance example describe, through the public
   API in `stubs:`. Assert outcomes (emitted states, returned values, rendered text, dispatched
-  intents, repository calls), never implementation details. No vacuous assertions.
+  intents, repository calls), never implementation details. No vacuous assertions; no tautologies (`docs/guides/testing.md#Tautologies`).
 - `tdd: behaviour` (UI): assert what renders in each state, what a tap or shortcut dispatches,
   what differs per breakpoint. No sizes, colours or paddings in `tests:` files.
 - **`goldens:`** — write each listed golden test file (`test/goldens/**_golden_test.dart`): an
@@ -34,9 +34,16 @@ limit, and every file you read is re-sent on each later turn.
 - **Perf budgets** in acceptance examples are counts, never times: rows or queries
   (`QueryCounter`), builds (`BuildCounter`), emitted states. Timings belong only in `bench:`
   files, which never assert.
+- **Existing tests this step affects** (in your brief) — each listed file is edited to match the
+  step, or its reason for staying as it is goes in `notes`.
 - Tests carry no comments (`smriti/comments`): no Arrange/Act/Assert, no narration, no `///`;
   the case name says it. Only `// ponytail:` and directives are allowed.
 - Widget tests mock blocs and cubits (`MockBloc`/`MockCubit` + `whenListen`).
+- **Assertion reasons**: every `expect` and `verify` carries `reason:` naming an id present in the
+  brief — `'A<n>'`, `'D<n>'` or `'setup'`; never invent one. Assert only what the cited id requires.
+  Write expected counts and lengths as expressions over the fixture (`fixture.length + 3`), not
+  literals, unless the literal is the contract itself — then name it in the reason. The red gate
+  fails assertions lacking a valid reason. See `docs/guides/testing.md#Assertion reasons`.
 
 ## Property cases
 

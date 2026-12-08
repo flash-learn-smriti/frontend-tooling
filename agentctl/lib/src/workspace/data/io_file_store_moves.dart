@@ -25,6 +25,15 @@ extension on IoFileStore {
     }
   }
 
+  Either<Failure, Unit> _link(String target, String path) {
+    try {
+      Link(path).createSync(target);
+      return const Right<Failure, Unit>(unit);
+    } on FileSystemException catch (e) {
+      return Left<Failure, Unit>(_failure(path, e));
+    }
+  }
+
   Either<Failure, String> _resolveLinks(String path) {
     try {
       return Right<Failure, String>(File(path).resolveSymbolicLinksSync());

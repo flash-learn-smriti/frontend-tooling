@@ -113,6 +113,77 @@ void main() {
       expect(ledger.sleptSeconds, 12);
     });
 
+    test('a prober launch and the probe gate round-trip under the '
+        '<step>/probe key (#904)', () {
+      const AgentRow probe = LedgerRow.agent(
+        launch: 'l2',
+        key: '01-01/probe',
+        role: 'prober',
+        rung: 1,
+        attempt: 1,
+        model: 'sonnet',
+        effort: 'medium',
+        session: 's2',
+        subtype: 'success',
+        usage: Usage(input: 7),
+        costUsd: 0.2,
+      ) as AgentRow;
+      ledger
+        ..record(probe)
+        ..record(
+          const LedgerRow.gate(
+            gate: 'probe',
+            ok: false,
+            exit: 1,
+            summary: 'probe failed',
+            seconds: 9,
+            key: '01-01/probe',
+          ),
+        );
+      expect(ledger.rows(), <LedgerRow>[
+        probe.copyWith(ts: DateTime.utc(2026)),
+        LedgerRow.gate(
+          ts: DateTime.utc(2026),
+          gate: 'probe',
+          ok: false,
+          exit: 1,
+          summary: 'probe failed',
+          seconds: 9,
+          key: '01-01/probe',
+        ),
+      ]);
+    });
+
+    test('prober launches count in agentRows, usage and costUsd '
+        'alongside the real runs (#904)', () {
+      ledger
+        ..record(agent())
+        ..record(
+          const LedgerRow.agent(
+            launch: 'l2',
+            key: '01-01/probe',
+            role: 'prober',
+            rung: 1,
+            attempt: 1,
+            model: 'sonnet',
+            effort: 'medium',
+            session: 's2',
+            subtype: 'success',
+            usage: Usage(input: 7),
+            costUsd: 0.25,
+          ),
+        );
+      expect(
+        ledger.agentRows.map((AgentRow r) => '${r.key}|${r.role}'),
+        <String>['01-01/green|implementer', '01-01/probe|prober'],
+      );
+      expect(
+        ledger.usage,
+        const Usage(input: 8, output: 2, cacheRead: 3, cacheWrite: 4),
+      );
+      expect(ledger.costUsd, 0.75);
+    });
+
     test('a line of an unknown kind is kept as an unknown row (A10)', () {
       final Map<String, Object> line = <String, Object>{
         'ts': '2026-01-01T00:00:00.000Z',

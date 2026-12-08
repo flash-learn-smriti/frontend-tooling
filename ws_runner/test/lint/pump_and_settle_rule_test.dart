@@ -27,8 +27,8 @@ void main() {
           kSource,
           path: 'apps/smriti/integration_test/flows/f.dart',
         ).first,
-        '2 pumpAndSettle in a device flow; pump a bounded duration or wait for '
-        'a finder',
+        '2 pumpAndSettle in a device flow; use `pumpFor(tester, duration)` or '
+        '`pumpUntilFound(tester, finder)` from test_support',
       );
     },
   );

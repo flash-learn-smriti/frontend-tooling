@@ -3,6 +3,7 @@ import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/green_phase.dart';
+import 'package:agentctl/src/chain/presentation/phases/mutation_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/red_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/snap_phase.dart';
@@ -22,7 +23,7 @@ import '../../../support/fake_runner.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-// lint-allow: smriti/test-mirror — DI wiring of the six step phases across run scope and pipeline
+// lint-allow: smriti/test-mirror — DI wiring of the seven step phases across run scope and pipeline
 void main() {
   late GetIt scope;
 
@@ -55,11 +56,12 @@ void main() {
 
   test('the run scope holds six phases, one of each kind (A5)', () {
     final Iterable<Phase> phases = scope.getAll<Phase>();
-    expect(phases, hasLength(6));
+    expect(phases, hasLength(7));
     expect(phases.map((Phase p) => p.runtimeType).toSet(), <Type>{
       DepsPhase,
       RedPhase,
       GreenPhase,
+      MutationPhase,
       SnapPhase,
       PolishPhase,
       CheckPhase,
@@ -74,6 +76,7 @@ void main() {
         DepsPhase,
         RedPhase,
         GreenPhase,
+        MutationPhase,
         SnapPhase,
         PolishPhase,
         CheckPhase,
@@ -82,6 +85,7 @@ void main() {
         5,
         10,
         20,
+        25,
         30,
         40,
         50,

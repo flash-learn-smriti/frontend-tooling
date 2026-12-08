@@ -290,6 +290,189 @@ void main() {
     ]);
   });
 
+  test(
+    'an all-test-side green failure reaches red-fix with its errors (#905)',
+    () async {
+      const String error = "MissingStubError: 'lookup' was called with no stub";
+      build(
+        results: <LadderResult>[
+          LadderResult(
+            rung: 0,
+            testFailure: GateOutcome(1, <String, Object?>{
+              'failing_errors': <String>[error],
+            }, ''),
+          ),
+          const LadderResult(rung: 1),
+          const LadderResult(rung: 2),
+        ],
+      );
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'climb 01-01/green/red-fix',
+        'commit test(demo): 01-01 correct a pinned test',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      expect(climbs.map((_Climb c) => c.key), <String>[
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+      ]);
+      expect(climbs[1].role, 'test-writer');
+      expect(climbs[1].brief(1, <GateOutcome>[], null), contains(error));
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+
+      final List<GateRow> rows = u.ledger
+          .rows()
+          .whereType<GateRow>()
+          .where((GateRow r) => r.gate == 'green/auto-red-fix')
+          .toList();
+      expect(rows, hasLength(1));
+      expect(rows.single.ok, isFalse);
+      expect(rows.single.key, '01-01/green');
+      expect(u.ledger.rows().whereType<RulingRow>(), isEmpty);
+    },
+  );
+
+  test('a test-side failure after an implementer rung red-fixes tests only and resumes green from that rung', () async {
+    build(
+      results: <LadderResult>[
+        LadderResult(
+          rung: 2,
+          testFailure: GateOutcome(1, <String, Object?>{
+            'failing_errors': <String>[
+              "MissingStubError: 'lookup' was called with no stub",
+            ],
+          }, ''),
+        ),
+        const LadderResult(rung: 1),
+        const LadderResult(rung: 2),
+      ],
+    );
+    await phase.run(step);
+
+    expect(events, <String>[
+      'climb 01-01/green',
+      'climb 01-01/green/red-fix',
+      'commit test(demo): 01-01 correct a pinned test',
+      'climb 01-01/green',
+      'commit feat(demo): 01-01 green',
+    ]);
+    expect(climbs[0].startRung, isNull);
+    expect(climbs[1].role, 'test-writer');
+    expect(
+      climbs[1].brief(1, <GateOutcome>[], null),
+      contains("The implementer's work in `lib/` stays as it is."),
+    );
+    expect(climbs[2].startRung, 2);
+
+    final bool Function(Change change) include = scopes.first.include!;
+    expect(include(const Change('M', 'packages/demo/lib/demo.dart')), isFalse);
+    final List<dynamic> subjects = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).captured;
+    expect(subjects, hasLength(2));
+    expect(
+      subjects.join('\n'),
+      isNot(anyOf(contains('revert'), contains('reset'), contains('checkout'))),
+    );
+    verifyNever(() => arbiter.arbitrate(any(), any()));
+  });
+
+  LadderResult testSideFailure() => LadderResult(
+    rung: 0,
+    testFailure: GateOutcome(1, <String, Object?>{
+      'failing_errors': <String>[
+        "MissingStubError: 'lookup' was called with no stub",
+      ],
+    }, ''),
+  );
+
+  test(
+    'repeated test-side green failures halt past disputes_per_step (#905)',
+    () async {
+      build(
+        results: <LadderResult>[
+          testSideFailure(),
+          const LadderResult(rung: 1),
+          testSideFailure(),
+          const LadderResult(rung: 1),
+          testSideFailure(),
+          const LadderResult(rung: 2),
+        ],
+      );
+
+      await expectLater(phase.run(step), throwsA(isA<Halt>()));
+
+      expect(climbs.map((_Climb c) => c.key), <String>[
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+      ]);
+      expect(events.where((String e) => e.startsWith('commit')), <String>[
+        'commit test(demo): 01-01 correct a pinned test',
+        'commit test(demo): 01-01 correct a pinned test',
+      ]);
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+    },
+  );
+
+  test(
+    'the auto red-fix cap follows a custom disputes_per_step budget (#905)',
+    () async {
+      build(
+        budgets: const Budgets(disputesPerStep: 1),
+        results: <LadderResult>[
+          testSideFailure(),
+          const LadderResult(rung: 1),
+          testSideFailure(),
+          const LadderResult(rung: 2),
+        ],
+      );
+
+      await expectLater(phase.run(step), throwsA(isA<Halt>()));
+
+      expect(climbs.map((_Climb c) => c.key), <String>[
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+      ]);
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+    },
+  );
+
+  test(
+    'a green failure with a product error keeps the arbiter path (#905)',
+    () async {
+      build(
+        results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],
+        rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+      );
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'arbitrate',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      expect(
+        u.ledger.rows().whereType<GateRow>().where(
+          (GateRow r) => r.gate == 'green/auto-red-fix',
+        ),
+        isEmpty,
+      );
+    },
+  );
+
   test('implementer_wrong re-climbs from the disputed rung and only the first climb gets gateFirst (A13)', () async {
     build(
       results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],

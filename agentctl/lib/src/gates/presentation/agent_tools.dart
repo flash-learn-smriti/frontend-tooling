@@ -43,12 +43,14 @@ Future<GateResult> testFiles(Workspace ws, List<String> files) async {
     }
     passed += run.tests.where((TestOutcome t) => t.passed).length;
     for (final String e in run.loadErrors) {
-      loadErrors.add('$dir: ${_head(e)}');
+      final String side = isTestSideLoadError(e) ? '[test-side] ' : '';
+      loadErrors.add('$dir: $side${_head(e)}');
     }
     for (final TestOutcome t in run.failing) {
       final String file = '$dir/${packageRelative(t.file, dir)}';
       final String error = t.errors.isEmpty ? '' : '\n${_head(t.errors.first)}';
-      failing.add('$file: ${t.name}$error');
+      final String tag = isTestSideCase(t) ? _testSideTag(t) : '';
+      failing.add('$file: ${t.name}$tag$error');
     }
   }
   final bool ok = failing.isEmpty && loadErrors.isEmpty;
@@ -73,6 +75,11 @@ String packageRelative(String file, String dir) {
   return i < 0
       ? file.substring(file.indexOf('test/'))
       : file.substring(i + dir.length + 1);
+}
+
+String _testSideTag(TestOutcome t) {
+  final String? hint = t.errors.map(harnessHint).nonNulls.firstOrNull;
+  return hint == null ? ' [test-side]' : ' [test-side: $hint]';
 }
 
 String _head(String error) {

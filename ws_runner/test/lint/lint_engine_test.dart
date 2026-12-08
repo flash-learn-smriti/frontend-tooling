@@ -159,6 +159,7 @@ void main() {
         'smriti/enum-suffix',
         'smriti/enum-switch-wildcard',
         'smriti/expression-cast',
+        'smriti/fallback-coverage',
         'smriti/fallback-values',
         'smriti/feature-anatomy',
         'smriti/file-class-match',

@@ -74,6 +74,9 @@ class LadderAttempt with RunAccess {
         step: step,
       );
     }
+    if (g.failingErrors.isNotEmpty) {
+      return LadderResult(rung: rung.number, testFailure: g);
+    }
     if (o.subtype == 'budget_exceeded') {
       final Iterable<AgentRow> overruns = budgetGuard
           .runs(key)

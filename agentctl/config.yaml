@@ -13,6 +13,7 @@ budgets:
   attempts_per_rung: 2    # fresh sessions per rung before climbing
   overruns: 2             # launches over run_tokens before "step too big"
   disputes_per_step: 2    # arbitrated test disputes per step; the next one halts
+  mutation_hunks_per_step: 3  # lib hunks per step the mutation gate reverts; the rest are skipped
   brief_tokens: 15000     # plan-check: the largest implementer or test-writer brief of a step
   system_prompt: append   # replace: prompts/_base.md instead of Claude Code's default
   # Watchdog: a hang is killed, never waited out. The usage-limit sleep is exempt.
@@ -50,6 +51,7 @@ roles:
   implementer: {start_rung: 1}  # Haiku trial (W77); start_rung 2 is the Sonnet-low default
   fixer: {start_rung: 2, max_rung: 4}
   test-writer: {start_rung: 3, max_rung: 4}
+  prober: {start_rung: 1, max_rung: 1}  # satisfiability probe (#904): stays on sonnet low
 
 # Regexes no lib/ line of any step may add (reported by `check`). Turn a lesson recorded a third
 # time into one; lessons are for what code cannot check. Each: {pattern: '<regex>', why: '<reason>'}.

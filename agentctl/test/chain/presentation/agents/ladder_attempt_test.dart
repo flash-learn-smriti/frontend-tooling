@@ -223,6 +223,46 @@ void main() {
       expect(failures, isEmpty);
     },
   );
+  test('a test-side gate failure returns a testFailure result without adding a failure (#905)', () async {
+    launches(const AgentOutcome(sessionId: 's', subtype: 'success'));
+    gate(1, <String, Object?>{
+      'summary': 'red',
+      'failing_errors': <String>['MissingStubError: lookup'],
+    });
+
+    final LadderResult? result = await run();
+
+    expect(result?.passed, isFalse);
+    expect(result?.rung, 2);
+    expect(result?.testFailure?.failingErrors, <String>[
+      'MissingStubError: lookup',
+    ]);
+    expect(failures, isEmpty);
+    verify(
+      () => agents.runAgent(
+        any(),
+        key: any(named: 'key'),
+        rung: any(named: 'rung'),
+        attempt: any(named: 'attempt'),
+      ),
+    ).called(1);
+  });
+
+  test('a test-side failure on an overrun run returns the testFailure, not tooBig (#905)', () async {
+    launches(const AgentOutcome(sessionId: 's', subtype: 'budget_exceeded'));
+    gate(1, <String, Object?>{
+      'summary': 'red',
+      'failing_errors': <String>['MissingStubError: lookup'],
+    });
+    rows
+      ..add(row('budget_exceeded'))
+      ..add(row('budget_exceeded'));
+
+    final LadderResult? result = await run();
+
+    expect(result?.testFailure, isNotNull);
+    verifyNever(() => guard.tooBig(any(), any(), any(), any()));
+  });
 }
 
 AgentSpec _spec() => const AgentSpec(

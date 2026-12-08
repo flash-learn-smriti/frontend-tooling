@@ -224,6 +224,7 @@ Future<int> _runChain(
             ? null
             : BoardRepository(ws, config.board, retry: retry),
         supervisor: supervisor,
+        ledger: ledger,
       );
       pushChainRunScope(
         getIt,

@@ -1,7 +1,9 @@
+import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/protected_paths.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -107,6 +109,28 @@ class StepContext {
             c.path.endsWith('_test.dart') &&
             ws.exists(c.path))
           p.posix.relative(c.path, from: dir),
+    };
+    return out.toList()..sort();
+  }
+
+  Future<List<String>> testFiles(String dir) async {
+    final String tests = ws.abs('$dir/test');
+    final Set<String> out = <String>{
+      if (ws.files.type(tests) == EntryType.directory)
+        for (final FileEntry e
+            in ws.files.list(tests, recursive: true).orThrow())
+          if (e.type == EntryType.file &&
+              e.path.endsWith('.dart') &&
+              !isGenerated(e.path))
+            p.relative(e.path, from: ws.root).replaceAll(r'\', '/'),
+      for (final Change c in await changesSinceBase())
+        if (c.status != 'D' &&
+            c.isTest &&
+            c.isDart &&
+            c.path.startsWith('$dir/') &&
+            !isGenerated(c.path) &&
+            ws.exists(c.path))
+          c.path,
     };
     return out.toList()..sort();
   }

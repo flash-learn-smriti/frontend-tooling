@@ -8,7 +8,7 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 const Map<String, String> finderDenylist = <String, String>{
   'Skeletonizer':
       'find a widget inside the skeleton and assert its enabled ancestor '
-      'Skeletonizer, or the `findSkeletonizer` helper once test_support has it',
+      'Skeletonizer, or use `findSkeletonizer()` from test_support',
 };
 
 /// `smriti/finder-denylist`: no `find.byType(T)` for a type on

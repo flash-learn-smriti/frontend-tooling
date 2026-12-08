@@ -23,6 +23,12 @@ class GateOutcome {
   String get summary => '${json['summary'] ?? json['error'] ?? tail(raw, 5)}';
   String? get report => json['report'] as String?;
 
+  List<String> get failingErrors => <String>[
+    for (final Object? e
+        in (json['failing_errors'] as List<Object?>?) ?? const <Object?>[])
+      '$e',
+  ];
+
   static const Set<String> _volatileKeys = <String>{
     'report',
     'gate',

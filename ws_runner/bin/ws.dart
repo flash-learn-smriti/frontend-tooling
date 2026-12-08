@@ -29,7 +29,8 @@ Future<void> main(List<String> arguments) async {
         ..addMultiOption('file')
         ..addOption('base')
         ..addOption('step')
-        ..addFlag('changes-only', negatable: false),
+        ..addFlag('changes-only', negatable: false)
+        ..addFlag('fatal-warnings', negatable: false),
     );
   try {
     final ArgResults? command = parser.parse(arguments).command;
@@ -51,7 +52,13 @@ Future<void> main(List<String> arguments) async {
       final List<String> files = command['file'] as List<String>;
       if (files.isNotEmpty) {
         exit(
-          runLintFiles(Directory.current.path, files, out: stdout, err: stderr),
+          await runLintFiles(
+            Directory.current.path,
+            files,
+            out: stdout,
+            err: stderr,
+            fatalWarnings: command['fatal-warnings'] as bool,
+          ),
         );
       }
       exit(
@@ -62,6 +69,7 @@ Future<void> main(List<String> arguments) async {
           base: command['base'] as String?,
           step: command['step'] as String?,
           changesOnly: command['changes-only'] as bool,
+          fatalWarnings: command['fatal-warnings'] as bool,
         ),
       );
     }

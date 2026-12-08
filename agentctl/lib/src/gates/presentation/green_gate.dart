@@ -68,6 +68,9 @@ Future<GateResult> green(StepContext ctx) async {
   }
 
   final List<String> failing = <String>[];
+  final List<String> failingErrors = <String>[];
+  bool casesTestSide = true;
+  bool loadsTestSide = true;
   final List<String> verifyFailed = <String>[];
   try {
     for (final MapEntry<String, List<String>>(
@@ -79,9 +82,17 @@ Future<GateResult> green(StepContext ctx) async {
       if (!run.compiled) {
         problems.add('$dir: tests do not compile');
         details['$dir.load_errors'] = run.loadErrors;
+        failingErrors.addAll(run.loadErrors);
+        if (!run.loadErrors.every(isTestSideLoadError)) {
+          loadsTestSide = false;
+        }
       }
       for (final TestOutcome t in run.failing) {
         failing.add('${packageRelative(t.file, dir)}: ${t.name}');
+        failingErrors.addAll(t.errors);
+        if (!isTestSideCase(t)) {
+          casesTestSide = false;
+        }
       }
       if (!run.allPassed) {
         details['$dir.output'] = run.rawTail;
@@ -112,6 +123,14 @@ Future<GateResult> green(StepContext ctx) async {
     problems.add('verify failed: ${verifyFailed.join(' ; ')}');
   }
 
+  // ponytail: A run with problems in more than one package is never routed as
+  // test-side, even when each package's own failures are test-side.
+  final bool testSideOnly =
+      (failing.isNotEmpty || failingErrors.isNotEmpty) &&
+      problems.length == 1 &&
+      casesTestSide &&
+      loadsTestSide;
+
   return GateResult(
     'green',
     ok: problems.isEmpty,
@@ -123,6 +142,9 @@ Future<GateResult> green(StepContext ctx) async {
       'test_edits': testEdits,
       'stubs_left': stubs,
       'verify_failed': verifyFailed,
+      'failing_errors': testSideOnly
+          ? failingErrors.toSet().take(20).toList()
+          : <String>[],
     },
     details: details,
   );

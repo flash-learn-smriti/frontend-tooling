@@ -54,6 +54,7 @@ class RunUnit {
       root: root,
       board: board,
       supervisor: supervisor,
+      ledger: ledger,
       resolveDependencies: () async {},
       checkSdk: () async => <String>[],
     );

@@ -234,6 +234,12 @@ class MemoryFileStore implements FileStore {
   }
 
   @override
+  Either<Failure, Unit> link(String target, String path) {
+    _dirs.add(_n(path));
+    return const Right<Failure, Unit>(unit);
+  }
+
+  @override
   Either<Failure, String> resolveLinks(String path) =>
       Right<Failure, String>(_n(path));
 

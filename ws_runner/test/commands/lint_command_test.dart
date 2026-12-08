@@ -317,11 +317,14 @@ void main() {
       Directory(lib).createSync(recursive: true);
     });
 
-    int lintFiles(List<String> files, StringBuffer out, [StringBuffer? err]) =>
-        runLintFiles(root, files, out: out, err: err ?? StringBuffer());
+    Future<int> lintFiles(
+      List<String> files,
+      StringBuffer out, [
+      StringBuffer? err,
+    ]) => runLintFiles(root, files, out: out, err: err ?? StringBuffer());
 
     test('prints nothing and returns 0 for a clean file, a generated file '
-        'and a file outside the root', () {
+        'and a file outside the root', () async {
       File(p.join(lib, 'ok.dart')).writeAsStringSync('final a = 1;\n');
       File(p.join(lib, 'gen.freezed.dart'))
           .writeAsStringSync('final a = DateTime.now();\n');
@@ -333,7 +336,7 @@ void main() {
         ..writeAsStringSync('final a = DateTime.now();\n');
       final StringBuffer out = StringBuffer();
       expect(
-        lintFiles(<String>[
+        await lintFiles(<String>[
           p.join(lib, 'ok.dart'),
           p.join(lib, 'gen.freezed.dart'),
           outside.path,
@@ -344,13 +347,13 @@ void main() {
     });
 
     test("lists only the named files' violations with rule, line and guide, "
-        'and returns 1', () {
+        'and returns 1', () async {
       File(p.join(lib, 'x.dart'))
           .writeAsStringSync('\nfinal a = DateTime.now();\n');
       File(p.join(lib, 'y.dart'))
           .writeAsStringSync('final b = DateTime.now();\n');
       final StringBuffer out = StringBuffer();
-      expect(lintFiles(<String>[p.join(lib, 'x.dart')], out), 1);
+      expect(await lintFiles(<String>[p.join(lib, 'x.dart')], out), 1);
       expect(
         out.toString(),
         '1 custom lint violation(s); fix each as its guide says:\n'
@@ -360,7 +363,7 @@ void main() {
       );
     });
 
-    test('resolves a cross-file rule against the whole workspace', () {
+    test('resolves a cross-file rule against the whole workspace', () async {
       File(p.join(root, 'packages', 'b', 'lib', 'v.dart'))
         ..createSync(recursive: true)
         ..writeAsStringSync(
@@ -374,7 +377,7 @@ void main() {
         'class D extends V {}\n',
       );
       final StringBuffer out = StringBuffer();
-      expect(lintFiles(<String>[p.join(lib, 'c.dart')], out), 1);
+      expect(await lintFiles(<String>[p.join(lib, 'c.dart')], out), 1);
       expect(
         out.toString(),
         contains('packages/a/lib/c.dart:5 smriti/analytics-name: D needs'),
@@ -382,14 +385,14 @@ void main() {
       expect(out.toString(), isNot(contains('c.dart:1 ')));
     });
 
-    test('checks every hand-written Dart file under a directory', () {
+    test('checks every hand-written Dart file under a directory', () async {
       File(p.join(lib, 'src', 'x.dart'))
         ..createSync(recursive: true)
         ..writeAsStringSync('final a = DateTime.now();\n');
       File(p.join(lib, 'gen.freezed.dart'))
           .writeAsStringSync('final a = DateTime.now();\n');
       final StringBuffer out = StringBuffer();
-      expect(lintFiles(<String>[p.join(root, 'packages', 'a')], out), 1);
+      expect(await lintFiles(<String>[p.join(root, 'packages', 'a')], out), 1);
       expect(
         out.toString(),
         contains('packages/a/lib/src/x.dart:1 smriti/clock'),
@@ -397,10 +400,14 @@ void main() {
       expect(out.toString(), isNot(contains('gen.freezed.dart')));
     });
 
-    test('returns 64 for a missing file', () {
+    test('returns 64 for a missing file', () async {
       final StringBuffer err = StringBuffer();
       expect(
-        lintFiles(<String>[p.join(lib, 'gone.dart')], StringBuffer(), err),
+        await lintFiles(
+          <String>[p.join(lib, 'gone.dart')],
+          StringBuffer(),
+          err,
+        ),
         64,
       );
       expect(err.toString(), contains('no such file'));

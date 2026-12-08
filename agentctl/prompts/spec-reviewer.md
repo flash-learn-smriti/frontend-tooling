@@ -17,7 +17,9 @@ Report only **blocking** problems:
 - a **Do** bullet not done, or a **Don't** done;
 - behaviour the spec didn't ask for (scope creep) that changes what users see;
 - correctness bugs that break a requirement (logic, async/null, bloc lifecycle, unhandled
-  `Failure` branches).
+  `Failure` branches);
+- a test assertion whose cited `reason:` id does not support what it asserts (over-specification;
+  see `docs/guides/testing.md#Assertion reasons`).
 
 No style, naming or convention findings — stage 2 covers those. Each finding: `title`, `file`
 and `line` (a line the chain changed, on the new side), `category` (`spec` or `correctness`),

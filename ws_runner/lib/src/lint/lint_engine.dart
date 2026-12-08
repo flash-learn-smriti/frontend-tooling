@@ -23,6 +23,7 @@ import 'package:ws_runner/src/lint/end_of_test_teardown_rule.dart';
 import 'package:ws_runner/src/lint/enum_suffix_rule.dart';
 import 'package:ws_runner/src/lint/enum_switch_wildcard_rule.dart';
 import 'package:ws_runner/src/lint/expression_cast_rule.dart';
+import 'package:ws_runner/src/lint/fallback_coverage_rule.dart';
 import 'package:ws_runner/src/lint/fallback_values_rule.dart';
 import 'package:ws_runner/src/lint/feature_anatomy_rule.dart';
 import 'package:ws_runner/src/lint/file_class_match_rule.dart';
@@ -97,6 +98,7 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   EnumSuffixRule(),
   EnumSwitchWildcardRule(),
   ExpressionCastRule(),
+  FallbackCoverageRule(),
   FallbackValuesRule(),
   FeatureAnatomyRule(),
   FileClassMatchRule(),
@@ -168,6 +170,33 @@ class LintEngine {
   /// The violations in [targets] (root-relative path → source), sorted by
   /// path and line. A [LintRule.crossFile] rule is prepared with [workspace]
   /// (read only if such a rule applies to a target) overlaid by [targets].
+  /// Awaits [LintRule.resolve] of each [LintRule.crossFile] rule that applies
+  /// to a target, over [workspace] overlaid by [targets]; call before [run]
+  /// with the same arguments.
+  Future<void> resolve(
+    String root,
+    Map<String, String> targets, {
+    Map<String, String> Function()? workspace,
+  }) async {
+    final Set<LintRule> active = <LintRule>{
+      for (final String path in targets.keys)
+        for (final LintRule r in rules)
+          if (r.crossFile && r.appliesTo(path)) r,
+    };
+    if (active.isEmpty) {
+      return;
+    }
+    final Map<String, String> pool = <String, String>{
+      ...?workspace?.call(),
+      ...targets,
+    };
+    for (final LintRule r in rules) {
+      if (active.contains(r)) {
+        await r.resolve(root, targets.keys.toSet(), pool);
+      }
+    }
+  }
+
   List<LintViolation> run(
     Map<String, String> targets, {
     Map<String, String> Function()? workspace,

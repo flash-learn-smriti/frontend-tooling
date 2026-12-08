@@ -8,6 +8,8 @@ import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:yaml/yaml.dart';
 
+part 'flutter_tests_patterns.dart';
+
 class TestOutcome {
   TestOutcome(this.name, this.file);
 
@@ -147,60 +149,6 @@ class TestRun {
 
 enum FailureKind { stub, harness, assertion, unknown }
 
-final List<({RegExp pattern, String hint})>
-harnessErrorPatterns = <({String hint, RegExp pattern})>[
-  (
-    pattern: RegExp('registerFallbackValue|Bad state: A test tried to use'),
-    hint:
-        "register the fallback in the package's test/flutter_test_config.dart",
-  ),
-  (
-    pattern: RegExp(
-      "MissingStubError|No stub was found|type 'Null' is not a subtype",
-    ),
-    hint: 'stub the mocked call',
-  ),
-  (
-    pattern: RegExp('is not registered inside GetIt'),
-    hint: 'register it in setUp',
-  ),
-  (
-    pattern: RegExp('No (Material)?Localizations( widget)? found'),
-    hint: 'add the localization delegates',
-  ),
-  (
-    pattern: RegExp(
-      'No Material widget found|No Directionality widget|No MediaQuery',
-    ),
-    hint: 'wrap it in the app harness',
-  ),
-  (
-    pattern: RegExp(
-      r'ThemeExtension.*\bnull\b|Null check operator used on a null value',
-      dotAll: true,
-    ),
-    hint: 'add the theme extensions the widget reads',
-  ),
-  (
-    pattern: RegExp(
-      r'ProviderNotFoundException|BlocProvider\.of\(\) called with a context',
-    ),
-    hint: 'provide the bloc',
-  ),
-  (
-    pattern: RegExp('pumpAndSettle timed out|Test timed out|TimeoutException'),
-    hint: 'a timer or animation is still pending; pump a fixed duration',
-  ),
-  (
-    pattern: RegExp('A Timer is still pending'),
-    hint: 'cancel the timer or pump past it before the test ends',
-  ),
-  (
-    pattern: RegExp('LateInitializationError'),
-    hint: 'initialise the late field in setUp',
-  ),
-];
-
 final RegExp _assertion = RegExp(
   'Expected:|Actual:|Which:|No matching calls|was not called|TestFailure',
 );
@@ -216,6 +164,21 @@ FailureKind failureKind(String error) {
     return FailureKind.assertion;
   }
   return FailureKind.unknown;
+}
+
+bool isTestSide(String error) =>
+    failureKind(error) == FailureKind.harness &&
+    testSidePatterns.any((RegExp pattern) => pattern.hasMatch(error));
+
+bool isTestSideCase(TestOutcome t) =>
+    t.errors.isNotEmpty && t.errors.every(isTestSide);
+
+bool isTestSideLoadError(String loadError) {
+  final List<String> paths = <String>[
+    for (final RegExpMatch m in _analyzerDiagnostic.allMatches(loadError))
+      m.group(1)!,
+  ];
+  return paths.isNotEmpty && paths.every(_underTestDir.hasMatch);
 }
 
 String? harnessHint(String error) => harnessError(error)?.hint;

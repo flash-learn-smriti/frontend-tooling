@@ -28,10 +28,11 @@ class PumpAndSettleRule extends TestLintRule {
     final _Settles v = _Settles();
     unit!.accept(v);
     final String message = isIntegrationTestSource(path)
-        ? 'pumpAndSettle in a device flow; pump a bounded duration or wait '
-              'for a finder'
-        : 'pumpAndSettle hangs on looping animations; pump a bounded '
-              'duration, or add `// lint-allow: $id — <why it settles>`';
+        ? 'pumpAndSettle in a device flow; use `pumpFor(tester, duration)` or '
+              '`pumpUntilFound(tester, finder)` from test_support'
+        : 'pumpAndSettle hangs on looping animations; use `pumpFor` or '
+              '`pumpUntilFound` from test_support, or add `// lint-allow: '
+              '$id — <why it settles>`';
     return <LintViolation>[
       for (final AstNode n in v.found) at(path, unit, n, message),
     ];

@@ -30,6 +30,7 @@ abstract interface class FileStore {
   Either<Failure, Unit> setModified(String path, DateTime time);
   Either<Failure, Unit> rename(String from, String to);
   Either<Failure, Unit> copy(String from, String to);
+  Either<Failure, Unit> link(String target, String path);
   Either<Failure, String> resolveLinks(String path);
   Either<Failure, String> createTemp(String prefix);
   Either<Failure, LineSink> openAppend(String path);

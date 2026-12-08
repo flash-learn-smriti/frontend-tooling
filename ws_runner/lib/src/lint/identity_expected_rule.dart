@@ -49,7 +49,8 @@ class IdentityExpectedRule extends TestLintRule {
             call,
             '$wrapper(…) around a collection or record compares it by '
             'identity; unwrap the result (`getOrElse`/`fold`) and compare the '
-            'value',
+            'value, or match it with `isRightThat`/`isLeftThat`/`isSomeThat`/'
+            '`isNone` from test_support',
           ),
         );
       } else if (expected is RecordLiteral &&

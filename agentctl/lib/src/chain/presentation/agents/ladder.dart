@@ -178,6 +178,9 @@ class Ladder with RunAccess {
       if (halt != null) {
         throw halt;
       }
+      if (g.failingErrors.isNotEmpty) {
+        return LadderResult(rung: 0, testFailure: g);
+      }
       failures.add(g);
     }
     int from = lastRungOnly ? lastRung : firstRung;

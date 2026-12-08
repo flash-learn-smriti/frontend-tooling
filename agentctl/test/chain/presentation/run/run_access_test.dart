@@ -1,5 +1,6 @@
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:test/test.dart';
@@ -8,12 +9,13 @@ import '../../../support/plan_builders.dart';
 import '../../../support/run_unit.dart';
 
 class _Access with RunAccess {
-  _Access(this.ctx, this.store);
+  _Access(this.ctx, this.store, this.ledger);
 
   @override
   final RunContext ctx;
   @override
   final RunStateStore store;
+  final Ledger ledger;
 }
 
 void main() {
@@ -23,7 +25,7 @@ void main() {
     ]),
   );
 
-  _Access accessOf(RunUnit u) => _Access(u.ctx, u.store);
+  _Access accessOf(RunUnit u) => _Access(u.ctx, u.store, u.ledger);
 
   test('nextUnit of a step that declares version: with no deps commit is 01-01/deps (A17)', () {
     expect(accessOf(declaring()).nextUnit(), '01-01/deps');
@@ -55,5 +57,42 @@ void main() {
     expect(a.where, 'preflight');
     u.store.update((RunState s) => s.copyWith(currentKey: '01-01/red'));
     expect(a.where, '01-01/red');
+  });
+
+  RunUnit strictGreen() {
+    final RunUnit u = RunUnit(
+      plan: planOf(<List<Step>>[
+        <Step>[planStep(1, 1, 'demo', tdd: 'strict'), planStep(1, 2, 'demo')],
+      ]),
+    );
+    return u
+      ..commit('aaaaaaaa1', '01-01', 'red')
+      ..commit('aaaaaaaa2', '01-01', 'green');
+  }
+
+  test('nextUnit after green with no mutation row is 01-01/mutation', () {
+    expect(accessOf(strictGreen()).nextUnit(), '01-01/mutation');
+  });
+
+  test('nextUnit moves past 01-01/mutation once its ledger row exists', () {
+    final RunUnit u = strictGreen()
+      ..ledger.record(
+        const LedgerRow.mutation(
+          key: '01-01/mutation',
+          hunksTried: 3,
+          survivors: 0,
+          seconds: 1,
+        ),
+      );
+    expect(accessOf(u).nextUnit(), '01-01/polish');
+  });
+
+  test('nextUnit before green is still 01-01/green, not mutation', () {
+    final RunUnit u = RunUnit(
+      plan: planOf(<List<Step>>[
+        <Step>[planStep(1, 1, 'demo', tdd: 'strict')],
+      ]),
+    )..commit('aaaaaaaa1', '01-01', 'red');
+    expect(accessOf(u).nextUnit(), '01-01/green');
   });
 }

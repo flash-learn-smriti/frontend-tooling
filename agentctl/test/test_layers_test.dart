@@ -37,19 +37,20 @@ void main() {
   test('test/e2e declares exactly eight test cases (A24)', () {
     final int total = _tests((String p) => p.startsWith('test/e2e/'))
         .fold(0, (int n, File f) => n + _cases(f));
-    expect(total, 8);
+    expect(total, 11);
   });
 
-  test(
-    'each test/e2e file declares one test case, gate_amend_test.dart two (A24)',
-    () {
-      for (final File f in _tests((String p) => p.startsWith('test/e2e/'))) {
-        expect(
-          _cases(f),
-          f.path.endsWith('gate_amend_test.dart') ? 2 : 1,
-          reason: f.path,
-        );
-      }
-    },
-  );
+  test('each test/e2e file declares its own test-case count (A24)', () {
+    for (final File f in _tests((String p) => p.startsWith('test/e2e/'))) {
+      expect(
+        _cases(f),
+        f.path.endsWith('gate_amend_test.dart')
+            ? 2
+            : f.path.endsWith('mutation_survivor_test.dart')
+            ? 3
+            : 1,
+        reason: f.path,
+      );
+    }
+  });
 }

@@ -1,6 +1,7 @@
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart' show Supervisor;
@@ -30,6 +31,7 @@ abstract class RunContext with _$RunContext {
     TrustedRoot? root,
     BoardRepositoryInterface? board,
     Supervisor? supervisor,
+    Ledger? ledger,
     Future<void> Function()? resolveDependencies,
     Future<List<String>> Function()? checkSdk,
   }) = _RunContext;

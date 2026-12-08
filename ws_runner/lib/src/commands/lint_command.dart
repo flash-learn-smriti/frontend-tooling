@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/change_reader.dart';
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
@@ -41,6 +42,7 @@ Future<int> runLint(
   String? step,
   bool changesOnly = false,
   Map<String, String>? environment,
+  bool fatalWarnings = false,
 }) async {
   final List<ChangeRule> changed = changeRules();
   final String? resolvedBase = changed.isEmpty
@@ -81,15 +83,16 @@ Future<int> runLint(
   final LintEngine engine = LintEngine(
     rules?.call() ?? defaultLintRules(directiveCache: openDirectiveCache(root)),
   );
-  final Future<Map<String, List<LintViolation>>> violations =
-      Future<Map<String, List<LintViolation>>>(() {
-        final Map<String, List<LintViolation>> byRule =
-            <String, List<LintViolation>>{};
-        for (final LintViolation v in engine.run(readLintSources(root))) {
-          (byRule[v.rule] ??= <LintViolation>[]).add(v);
-        }
-        return byRule;
-      });
+  final Future<Map<String, List<LintViolation>>> violations = () async {
+    final Map<String, String> sources = readLintSources(root);
+    await engine.resolve(root, sources);
+    final Map<String, List<LintViolation>> byRule =
+        <String, List<LintViolation>>{};
+    for (final LintViolation v in engine.run(sources)) {
+      (byRule[v.rule] ??= <LintViolation>[]).add(v);
+    }
+    return byRule;
+  }();
   final List<Job> list = <Job>[
     for (final LintCheck c in <LintCheck>[analyze, ...checks])
       Job(
@@ -109,13 +112,24 @@ Future<int> runLint(
         run: () async {
           final List<LintViolation> v =
               (await violations)[id] ?? const <LintViolation>[];
-          return JobResult(ok: v.isEmpty, output: v.join('\n'));
+          return JobResult(
+            ok: !v.any((LintViolation x) => _fails(x, fatalWarnings)),
+            output: v.join('\n'),
+          );
         },
       ),
     ?changesJob,
   ];
-  return _report(list, out);
+  return _report(list, out, printWhenPassed: engine.ids.toSet());
 }
+
+Map<String, String> _workspaceSources(String root) =>
+    File(p.join(root, 'pubspec.yaml')).existsSync()
+    ? readLintSources(root)
+    : const <String, String>{};
+
+bool _fails(LintViolation v, bool fatalWarnings) =>
+    v.severity == LintSeverity.error || fatalWarnings;
 
 Future<String?> _resolveBase(
   String root,
@@ -139,7 +153,11 @@ Future<String?> _resolveBase(
   return r.exitCode == 0 ? 'origin/dev' : null;
 }
 
-Future<int> _report(List<Job> list, StringSink out) async {
+Future<int> _report(
+  List<Job> list,
+  StringSink out, {
+  Set<String> printWhenPassed = const <String>{},
+}) async {
   final List<String> failed = <String>[];
   final Map<String, String> logs = <String, String>{};
   await for (final JobOutcome o in Scheduler(
@@ -149,6 +167,17 @@ Future<int> _report(List<Job> list, StringSink out) async {
     if (o.status != JobStatus.passed) {
       failed.add(o.id);
     }
+  }
+  for (final String n in <String>[
+    ...printWhenPassed.where((String id) => !failed.contains(id)).toList()
+      ..sort(),
+  ]) {
+    if ((logs[n] ?? '').isEmpty) {
+      continue;
+    }
+    out
+      ..writeln('---------------- warnings: $n ----------------')
+      ..writeln(logs[n]);
   }
   if (failed.isEmpty) {
     out.writeln('LINT PASSED');
@@ -171,13 +200,14 @@ Future<int> _report(List<Job> list, StringSink out) async {
 /// [isLintSource] files), for hooks and the polish gate. Prints nothing and
 /// returns 0 when clean; generated Dart, other files and files outside [root]
 /// are skipped. Returns 64 for a missing file.
-int runLintFiles(
+Future<int> runLintFiles(
   String root,
   List<String> files, {
   required StringSink out,
   required StringSink err,
   List<LintRule> Function()? rules,
-}) {
+  bool fatalWarnings = false,
+}) async {
   final Map<String, String> targets = <String, String>{};
   for (final String f in files) {
     if (FileSystemEntity.isDirectorySync(f)) {
@@ -198,9 +228,17 @@ int runLintFiles(
   if (targets.isEmpty) {
     return 0;
   }
-  final List<LintViolation> v = LintEngine(
+  Map<String, String>? workspace;
+  Map<String, String> workspaceSources() =>
+      workspace ??= _workspaceSources(root);
+  final LintEngine engine = LintEngine(
     rules?.call() ?? defaultLintRules(directiveCache: openDirectiveCache(root)),
-  ).run(targets, workspace: () => readLintSources(root));
+  );
+  await engine.resolve(root, targets, workspace: workspaceSources);
+  final List<LintViolation> v = engine.run(
+    targets,
+    workspace: workspaceSources,
+  );
   if (v.isEmpty) {
     return 0;
   }
@@ -210,5 +248,5 @@ int runLintFiles(
   for (final LintViolation x in v) {
     out.writeln('- $x');
   }
-  return 1;
+  return v.any((LintViolation x) => _fails(x, fatalWarnings)) ? 1 : 0;
 }

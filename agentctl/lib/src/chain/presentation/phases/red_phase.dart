@@ -7,6 +7,7 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
+import 'package:agentctl/src/chain/presentation/phases/red_probe.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
@@ -43,6 +44,7 @@ class RedPhase with RunAccess implements Phase {
     required this.ladder,
     required this.committer,
     required this.disputes,
+    required this.probe,
   });
 
   @override
@@ -53,6 +55,7 @@ class RedPhase with RunAccess implements Phase {
   final Ladder ladder;
   final Committer committer;
   final GateDisputes disputes;
+  final RedProbe probe;
 
   @override
   int get order => 10;
@@ -69,6 +72,7 @@ class RedPhase with RunAccess implements Phase {
     String? ruling;
     int? startRung;
     bool first = gateFirst;
+    final List<GateOutcome> probeFailures = <GateOutcome>[];
     while (true) {
       final bool characterize = s.tdd == 'characterize';
       final StepBrief ctx = stepContext(
@@ -90,6 +94,7 @@ class RedPhase with RunAccess implements Phase {
         step: s.id,
         gateFirst: first,
         startRung: startRung,
+        prior: List<GateOutcome>.of(probeFailures),
         packages: dirsOf(ws, s).join(' '),
         haltIf: (GateOutcome g) =>
             displayHalt('${step.id}/red', step.id, g) ??
@@ -104,16 +109,16 @@ class RedPhase with RunAccess implements Phase {
           ),
           (
             'Your task',
-            characterize
-                ? 'Write exactly the test cases the step lists, in the files it '
-                      'names. They pin behaviour the code already has: write no '
-                      'stubs and change no `lib/` file. A failing case is a **finding**: '
-                      "don't change its generator, assertion or name to make it "
-                      'pass — finish `done` and list it in `notes`.'
-                : 'Write exactly the test cases the step lists, in the '
-                      'files it names, plus the stubs in `stubs:` throwing '
-                      "`UnimplementedError('tdd-stub')`, so the tests compile and "
-                      'fail for the right reason. Never implement behaviour.',
+            '${characterize ? 'Write exactly the test cases the step lists, in the files it '
+                          'names. They pin behaviour the code already has: write no '
+                          'stubs and change no `lib/` file. A failing case is a **finding**: '
+                          "don't change its generator, assertion or name to make it "
+                          'pass — finish `done` and list it in `notes`.' : 'Write exactly the test cases the step lists, in the '
+                          'files it names, plus the stubs in `stubs:` throwing '
+                          "`UnimplementedError('tdd-stub')`, so the tests compile and "
+                          'fail for the right reason. Never implement behaviour.'} '
+                'Each file in "Existing tests this step affects" is edited to match the '
+                'step, or its reason for staying as it is goes in `notes`.',
           ),
           (
             'Ground rules',
@@ -130,12 +135,28 @@ class RedPhase with RunAccess implements Phase {
         ]),
       );
       if (r.passed) {
-        await committer.commitPhase(
-          subject: 'test${scopeOf(s)}: ${s.id} pin ${lowerFirst(s.title)}',
-          trailers: trailersFor('red', step: s.id, rung: r.rung),
-          scope: CommitScope(allowed: inStep(ws, s), allowDeletes: false),
+        final List<Map<String, String>> wrong = characterize
+            ? const <Map<String, String>>[]
+            : await probe.run(s);
+        if (wrong.isEmpty) {
+          await committer.commitPhase(
+            subject: 'test${scopeOf(s)}: ${s.id} pin ${lowerFirst(s.title)}',
+            trailers: trailersFor('red', step: s.id, rung: r.rung),
+            scope: CommitScope(allowed: inStep(ws, s), allowDeletes: false),
+          );
+          return;
+        }
+        probeFailures.add(
+          GateOutcome(1, <String, Object?>{
+            'summary':
+                '${wrong.length} case(s) fail on test setup, not on the behaviour',
+            'wrong_reason': wrong,
+          }, ''),
         );
-        return;
+        first = false;
+        startRung = r.rung < 1 ? null : r.rung;
+        s = chain.steps.firstWhere((Step x) => x.id == s.id, orElse: () => s);
+        continue;
       }
       ruling = await disputes.settle(s, r, phase: 'red', gate: gate);
       first = ruling == null;

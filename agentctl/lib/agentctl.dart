@@ -5,9 +5,6 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/agents/data/claude_cli.dart' show ClaudeCli;
-import 'package:agentctl/src/agents/domain/agent_runner.dart'
-    show AgentRunnerFor;
 import 'package:agentctl/src/chain/domain/entities/budgets.dart' show Budgets;
 import 'package:agentctl/src/chain/presentation/chain_run.dart' show ChainRun;
 import 'package:agentctl/src/chain/presentation/run/run_config.dart';
@@ -21,11 +18,9 @@ import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
 import 'package:agentctl/src/github/data/repositories/board_repository.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/repositories/board_for.dart';
-import 'package:agentctl/src/workspace/data/io_process_control.dart';
 import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/data/xvfb_display.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
@@ -130,22 +125,6 @@ Future<int> run(List<String> argv) async {
     GetIt.instance.registerSingleton<RepoFor>(repoFor);
     GetIt.instance.registerSingleton<BoardFor>(
       (BoardConfig b) => BoardRepository(ws, b, retry: retry),
-    );
-    GetIt.instance.registerSingleton<AgentRunnerFor>(
-      ({
-        required String worktree,
-        required Map<String, String> baseEnv,
-        required String Function(String) transcriptPath,
-        void Function(String)? log,
-      }) => ClaudeCli(
-        worktree: worktree,
-        baseEnv: baseEnv,
-        transcriptPath: transcriptPath,
-        clock: clock,
-        control: const IoProcessControl(SystemClock()),
-        files: ws.files,
-        log: log,
-      ),
     );
     return await runner.dispatch(argv);
   } on RestartNeeded catch (e) {

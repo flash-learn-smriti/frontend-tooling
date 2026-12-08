@@ -129,6 +129,9 @@ class IoFileStore implements FileStore {
   Either<Failure, Unit> copy(String from, String to) => _copy(from, to);
 
   @override
+  Either<Failure, Unit> link(String target, String path) => _link(target, path);
+
+  @override
   Either<Failure, String> resolveLinks(String path) => _resolveLinks(path);
 
   @override

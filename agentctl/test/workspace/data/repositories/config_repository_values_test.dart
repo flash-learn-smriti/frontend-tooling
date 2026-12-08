@@ -438,6 +438,18 @@ ladder:
       }
     });
 
+    test(
+      'the prober is pinned to rung 1 by start_rung and max_rung (#904)',
+      () {
+        writeConfig(
+          '$_kYaml\nroles:\n  prober: {start_rung: 1, max_rung: 1}\n',
+        );
+        final LadderConfig l = _repo(ws.root).ladder().orThrow();
+        expect(l.startRung('prober'), 1);
+        expect(l.maxRung('prober'), 1);
+      },
+    );
+
     test('a role may not start or end beyond the configured rung list', () {
       writeConfig('$_kYaml\n${rungs}roles: {fixer: {max_rung: 4}}\n');
       expect(

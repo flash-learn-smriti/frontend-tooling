@@ -145,6 +145,13 @@ final Map<String, Role> roles = <String, Role>{
     tools: _writeTools,
     schema: _implementerResult,
   ),
+  'prober': Role(
+    'prober',
+    lessons: 'implementer',
+    writes: true,
+    tools: _writeTools,
+    schema: _implementerResult,
+  ),
   'lint-fixer': Role(
     'lint-fixer',
     lessons: 'implementer',

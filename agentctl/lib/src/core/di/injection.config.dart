@@ -48,10 +48,15 @@ import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart'
     as _i75;
 import 'package:agentctl/src/chain/presentation/phases/green_phase.dart'
     as _i524;
+import 'package:agentctl/src/chain/presentation/phases/mutation_phase.dart'
+    as _i197;
+import 'package:agentctl/src/chain/presentation/phases/mutation_survivors_impl.dart'
+    as _i893;
 import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart'
     as _i1055;
 import 'package:agentctl/src/chain/presentation/phases/red_phase.dart'
     as _i1058;
+import 'package:agentctl/src/chain/presentation/phases/red_probe.dart' as _i53;
 import 'package:agentctl/src/chain/presentation/phases/snap_phase.dart'
     as _i328;
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart'
@@ -75,6 +80,8 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart' as _i89;
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart' as _i81;
 import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart'
     as _i103;
+import 'package:agentctl/src/chain/presentation/run/mutation_notes.dart'
+    as _i255;
 import 'package:agentctl/src/chain/presentation/run/plan_checker.dart' as _i214;
 import 'package:agentctl/src/chain/presentation/run/preflight.dart' as _i685;
 import 'package:agentctl/src/chain/presentation/run/run_records.dart' as _i1024;
@@ -102,9 +109,11 @@ import 'package:agentctl/src/feature/presentation/commands/restack_command.dart'
 import 'package:agentctl/src/feature/presentation/commands/rollback_command.dart'
     as _i932;
 import 'package:agentctl/src/gates/data/archive_base_tests.dart' as _i980;
+import 'package:agentctl/src/gates/data/package_mutation_gate.dart' as _i90;
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart' as _i653;
 import 'package:agentctl/src/gates/domain/base_tests.dart' as _i500;
 import 'package:agentctl/src/gates/domain/gates.dart' as _i763;
+import 'package:agentctl/src/gates/domain/mutation_gate.dart' as _i825;
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart' as _i768;
 import 'package:agentctl/src/gates/presentation/commands/bench_command.dart'
     as _i476;
@@ -150,6 +159,7 @@ import 'package:agentctl/src/reporting/presentation/commands/estimates_command.d
     as _i493;
 import 'package:agentctl/src/reporting/presentation/commands/status_command.dart'
     as _i920;
+import 'package:agentctl/src/workspace/data/cp_tree_copier.dart' as _i132;
 import 'package:agentctl/src/workspace/data/io_file_store.dart' as _i824;
 import 'package:agentctl/src/workspace/data/io_host_environment.dart' as _i7;
 import 'package:agentctl/src/workspace/data/io_lock_store.dart' as _i88;
@@ -171,6 +181,7 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
     as _i811;
 import 'package:agentctl/src/workspace/domain/retry.dart' as _i149;
 import 'package:agentctl/src/workspace/domain/shell.dart' as _i342;
+import 'package:agentctl/src/workspace/domain/tree_copier.dart' as _i118;
 import 'package:agentctl/src/workspace/domain/workspace.dart' as _i521;
 import 'package:get_it/get_it.dart' as _i174;
 import 'package:injectable/injectable.dart' as _i526;
@@ -237,6 +248,9 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i134.AgentctlCommand>(() => _i318.CheckCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i920.StatusCommand());
     gh.factory<_i500.BaseTests>(() => _i980.ArchiveBaseTests());
+    gh.lazySingleton<_i118.TreeCopier>(
+      () => _i132.CpTreeCopier(gh<_i342.Shell>(), gh<_i117.FileStore>()),
+    );
     gh.lazySingleton<_i611.ProcessControl>(
       () => _i636.IoProcessControl(gh<_i1015.Clock>()),
     );
@@ -249,6 +263,7 @@ extension GetItInjectableX on _i174.GetIt {
       'run',
       dispose: dispose,
       init: (_i526.GetItHelper gh) {
+        final mutationGateModule = _$MutationGateModule();
         gh.lazySingleton<_i1024.RunRecords>(
           () => _i1024.RunRecords(
             ctx: gh<_i1027.RunContext>(),
@@ -256,6 +271,16 @@ extension GetItInjectableX on _i174.GetIt {
             ws: gh<_i521.Workspace>(),
             paths: gh<_i574.StatePaths>(),
             clock: gh<_i1015.Clock>(),
+          ),
+        );
+        gh.lazySingleton<_i197.ReviewerNotes>(
+          () => _i255.MutationNotes(gh<_i38.RunStateStore>()),
+        );
+        gh.lazySingleton<_i825.MutationGate>(
+          () => mutationGateModule.gate(
+            gh<_i521.Workspace>(),
+            gh<_i118.TreeCopier>(),
+            gh<_i117.FileStore>(),
           ),
         );
         gh.lazySingleton<_i589.BudgetGuard>(
@@ -277,6 +302,18 @@ extension GetItInjectableX on _i174.GetIt {
             infra: gh<_i149.InfraRetry>(),
             status: gh<_i323.StatusFile>(),
             clock: gh<_i1015.Clock>(),
+          ),
+        );
+        gh.lazySingleton<_i53.RedProbe>(
+          () => _i53.RedProbe(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i521.Workspace>(),
+            runnerFor: gh<_i286.AgentRunnerFor>(),
+            ledger: gh<_i496.Ledger>(),
+            git: gh<_i811.GitRepositoryInterface>(),
+            host: gh<_i979.HostEnvironment>(),
+            copier: gh<_i118.TreeCopier>(),
           ),
         );
         gh.lazySingleton<_i81.Dependencies>(
@@ -338,6 +375,12 @@ extension GetItInjectableX on _i174.GetIt {
             git: gh<_i811.GitRepositoryInterface>(),
             repo: gh<_i456.Repo>(),
             launcher: gh<_i768.SandboxLauncher>(),
+          ),
+        );
+        gh.lazySingleton<_i893.StepLibDiff>(
+          () => _i893.StepLibDiff.of(
+            gh<_i811.GitRepositoryInterface>(),
+            gh<_i1027.RunContext>(),
           ),
         );
         gh.lazySingleton<_i57.ReviewPoster>(
@@ -456,6 +499,12 @@ extension GetItInjectableX on _i174.GetIt {
             committer: gh<_i89.Committer>(),
           ),
         );
+        gh.lazySingleton<_i197.MutationSurvivors>(
+          () => _i893.GateMutationSurvivors(
+            diff: gh<_i893.StepLibDiff>(),
+            gate: gh<_i825.MutationGate>(),
+          ),
+        );
         gh.lazySingleton<_i904.Skeptic>(
           () => _i904.Skeptic(
             ctx: gh<_i1027.RunContext>(),
@@ -531,6 +580,18 @@ extension GetItInjectableX on _i174.GetIt {
             amender: gh<_i457.PlanAmender>(),
             issues: gh<_i50.SpecIssues>(),
             records: gh<_i1024.RunRecords>(),
+          ),
+        );
+        gh.lazySingleton<_i35.Phase>(
+          () => _i197.MutationPhase(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i521.Workspace>(),
+            ledger: gh<_i496.Ledger>(),
+            ladder: gh<_i321.Ladder>(),
+            committer: gh<_i89.Committer>(),
+            survivors: gh<_i197.MutationSurvivors>(),
+            notes: gh<_i197.ReviewerNotes>(),
           ),
         );
         gh.lazySingleton<_i1068.FindingFixer>(
@@ -619,6 +680,7 @@ extension GetItInjectableX on _i174.GetIt {
             ladder: gh<_i321.Ladder>(),
             committer: gh<_i89.Committer>(),
             disputes: gh<_i75.GateDisputes>(),
+            probe: gh<_i53.RedProbe>(),
           ),
         );
         gh.lazySingleton<_i875.ReviewPipeline>(
@@ -663,3 +725,5 @@ extension GetItInjectableX on _i174.GetIt {
     );
   }
 }
+
+class _$MutationGateModule extends _i90.MutationGateModule {}

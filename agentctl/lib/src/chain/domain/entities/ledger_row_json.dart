@@ -144,6 +144,23 @@ extension LedgerRowJson on LedgerRow {
         'packages_run': ?packagesRun,
         'packages_cached': ?packagesCached,
       },
+    MutationRow(
+      :final String key,
+      :final int hunksTried,
+      :final int survivors,
+      :final int seconds,
+      :final int skipped,
+      :final List<String> notes,
+    ) =>
+      <String, Object?>{
+        'kind': 'mutation',
+        'key': key,
+        'hunks_tried': hunksTried,
+        'survivors': survivors,
+        'seconds': seconds,
+        if (skipped > 0) 'skipped': skipped,
+        if (notes.isNotEmpty) 'notes': notes,
+      },
     HaltRow(
       :final String where,
       :final String reason,

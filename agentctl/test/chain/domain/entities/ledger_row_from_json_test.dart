@@ -165,6 +165,93 @@ void main() {
     expect(bare.packagesCached, isNull);
   });
 
+  test('a mutation row round-trips with hunks tried, survivors and seconds '
+      'under snake_case keys', () {
+    final LedgerRow row = LedgerRow.mutation(
+      ts: _kTs,
+      key: '01-02/mutation',
+      hunksTried: 7,
+      survivors: 2,
+      seconds: 95,
+    );
+    expect(_read(row), row);
+    expect(row.kind, 'mutation');
+    expect(row.toJson(), <String, Object?>{
+      'kind': 'mutation',
+      'key': '01-02/mutation',
+      'hunks_tried': 7,
+      'survivors': 2,
+      'seconds': 95,
+    });
+    expect(
+      LedgerRow.fromJson(<String, Object?>{'kind': 'mutation'}),
+      const LedgerRow.mutation(
+        key: '',
+        hunksTried: 0,
+        survivors: 0,
+        seconds: 0,
+      ),
+    );
+  });
+
+  test('a mutation row carries the skipped hunk count under skipped and '
+      'omits it at zero (S3)', () {
+    final LedgerRow row = LedgerRow.mutation(
+      ts: _kTs,
+      key: '01-02/mutation',
+      hunksTried: 3,
+      survivors: 1,
+      seconds: 40,
+      skipped: 2,
+    );
+    expect(_read(row), row);
+    expect(row.toJson()['skipped'], 2);
+    expect(
+      LedgerRow.fromJson(<String, Object?>{'kind': 'mutation', 'skipped': 4}),
+      const LedgerRow.mutation(
+        key: '',
+        hunksTried: 0,
+        survivors: 0,
+        seconds: 0,
+        skipped: 4,
+      ),
+    );
+  });
+
+  test('a mutation row round-trips its reviewer notes under notes', () {
+    final LedgerRow row = LedgerRow.mutation(
+      ts: _kTs,
+      key: '01-02/mutation',
+      hunksTried: 3,
+      survivors: 1,
+      seconds: 40,
+      notes: <String>['[01-02] first note', '[01-02] second\nmultiline'],
+    );
+    expect(row.toJson()['notes'], <String>[
+      '[01-02] first note',
+      '[01-02] second\nmultiline',
+    ]);
+    final MutationRow read = _read(row) as MutationRow;
+    expect(read.notes, <String>[
+      '[01-02] first note',
+      '[01-02] second\nmultiline',
+    ]);
+    expect(read, row);
+  });
+
+  test('an old mutation row without notes parses with empty notes and '
+      'omits notes when empty', () {
+    final MutationRow old = LedgerRow.fromJson(<String, Object?>{
+      'kind': 'mutation',
+      'key': '01-02/mutation',
+      'hunks_tried': 2,
+      'survivors': 0,
+      'seconds': 5,
+    }) as MutationRow;
+    expect(old.notes, isEmpty);
+    expect(old.toJson().containsKey('notes'), isFalse);
+  });
+
   test('halt, ruling, verdict, deferred, lesson_dropped, retry, reverted and '
       'redacted round-trip (A10)', () {
     final List<LedgerRow> rows = <LedgerRow>[

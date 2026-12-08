@@ -28,6 +28,7 @@ abstract class RunState with _$RunState {
     @Default(false) bool haltStale,
     @Default('') String currentKey,
     @Default(false) bool interruptRecorded,
+    @Default(<String>[]) List<String> mutationNotes,
   }) = _RunState;
 }
 

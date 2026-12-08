@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Budgets {
 
- int get runTokens; int get phaseTokens; int get maxTurns; int get attemptsPerRung; int get overruns; int get disputesPerStep; int get briefTokens; String get systemPrompt; int get agentIdleMinutes; int get agentMaxMinutes; int get stepGateMinutes; int get deviceFileMinutes; int get deviceGateMinutes; int get workspaceGateMinutes; int get infraRetryMinutes; int get resumeWithinMinutes; int get lessonsMax; int get stuckAfter; int get skepticBatch; int get reviewMaxRung;
+ int get runTokens; int get phaseTokens; int get maxTurns; int get attemptsPerRung; int get overruns; int get disputesPerStep; int get mutationHunksPerStep; int get briefTokens; String get systemPrompt; int get agentIdleMinutes; int get agentMaxMinutes; int get stepGateMinutes; int get deviceFileMinutes; int get deviceGateMinutes; int get workspaceGateMinutes; int get infraRetryMinutes; int get resumeWithinMinutes; int get lessonsMax; int get stuckAfter; int get skepticBatch; int get reviewMaxRung;
 /// Create a copy of Budgets
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $BudgetsCopyWith<Budgets> get copyWith => _$BudgetsCopyWithImpl<Budgets>(this as
 @override
 bool operator ==(Object other) {
   final _this = this as Budgets;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Budgets&&(identical(other.runTokens, _this.runTokens) || other.runTokens == _this.runTokens)&&(identical(other.phaseTokens, _this.phaseTokens) || other.phaseTokens == _this.phaseTokens)&&(identical(other.maxTurns, _this.maxTurns) || other.maxTurns == _this.maxTurns)&&(identical(other.attemptsPerRung, _this.attemptsPerRung) || other.attemptsPerRung == _this.attemptsPerRung)&&(identical(other.overruns, _this.overruns) || other.overruns == _this.overruns)&&(identical(other.disputesPerStep, _this.disputesPerStep) || other.disputesPerStep == _this.disputesPerStep)&&(identical(other.briefTokens, _this.briefTokens) || other.briefTokens == _this.briefTokens)&&(identical(other.systemPrompt, _this.systemPrompt) || other.systemPrompt == _this.systemPrompt)&&(identical(other.agentIdleMinutes, _this.agentIdleMinutes) || other.agentIdleMinutes == _this.agentIdleMinutes)&&(identical(other.agentMaxMinutes, _this.agentMaxMinutes) || other.agentMaxMinutes == _this.agentMaxMinutes)&&(identical(other.stepGateMinutes, _this.stepGateMinutes) || other.stepGateMinutes == _this.stepGateMinutes)&&(identical(other.deviceFileMinutes, _this.deviceFileMinutes) || other.deviceFileMinutes == _this.deviceFileMinutes)&&(identical(other.deviceGateMinutes, _this.deviceGateMinutes) || other.deviceGateMinutes == _this.deviceGateMinutes)&&(identical(other.workspaceGateMinutes, _this.workspaceGateMinutes) || other.workspaceGateMinutes == _this.workspaceGateMinutes)&&(identical(other.infraRetryMinutes, _this.infraRetryMinutes) || other.infraRetryMinutes == _this.infraRetryMinutes)&&(identical(other.resumeWithinMinutes, _this.resumeWithinMinutes) || other.resumeWithinMinutes == _this.resumeWithinMinutes)&&(identical(other.lessonsMax, _this.lessonsMax) || other.lessonsMax == _this.lessonsMax)&&(identical(other.stuckAfter, _this.stuckAfter) || other.stuckAfter == _this.stuckAfter)&&(identical(other.skepticBatch, _this.skepticBatch) || other.skepticBatch == _this.skepticBatch)&&(identical(other.reviewMaxRung, _this.reviewMaxRung) || other.reviewMaxRung == _this.reviewMaxRung));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Budgets&&(identical(other.runTokens, _this.runTokens) || other.runTokens == _this.runTokens)&&(identical(other.phaseTokens, _this.phaseTokens) || other.phaseTokens == _this.phaseTokens)&&(identical(other.maxTurns, _this.maxTurns) || other.maxTurns == _this.maxTurns)&&(identical(other.attemptsPerRung, _this.attemptsPerRung) || other.attemptsPerRung == _this.attemptsPerRung)&&(identical(other.overruns, _this.overruns) || other.overruns == _this.overruns)&&(identical(other.disputesPerStep, _this.disputesPerStep) || other.disputesPerStep == _this.disputesPerStep)&&(identical(other.mutationHunksPerStep, _this.mutationHunksPerStep) || other.mutationHunksPerStep == _this.mutationHunksPerStep)&&(identical(other.briefTokens, _this.briefTokens) || other.briefTokens == _this.briefTokens)&&(identical(other.systemPrompt, _this.systemPrompt) || other.systemPrompt == _this.systemPrompt)&&(identical(other.agentIdleMinutes, _this.agentIdleMinutes) || other.agentIdleMinutes == _this.agentIdleMinutes)&&(identical(other.agentMaxMinutes, _this.agentMaxMinutes) || other.agentMaxMinutes == _this.agentMaxMinutes)&&(identical(other.stepGateMinutes, _this.stepGateMinutes) || other.stepGateMinutes == _this.stepGateMinutes)&&(identical(other.deviceFileMinutes, _this.deviceFileMinutes) || other.deviceFileMinutes == _this.deviceFileMinutes)&&(identical(other.deviceGateMinutes, _this.deviceGateMinutes) || other.deviceGateMinutes == _this.deviceGateMinutes)&&(identical(other.workspaceGateMinutes, _this.workspaceGateMinutes) || other.workspaceGateMinutes == _this.workspaceGateMinutes)&&(identical(other.infraRetryMinutes, _this.infraRetryMinutes) || other.infraRetryMinutes == _this.infraRetryMinutes)&&(identical(other.resumeWithinMinutes, _this.resumeWithinMinutes) || other.resumeWithinMinutes == _this.resumeWithinMinutes)&&(identical(other.lessonsMax, _this.lessonsMax) || other.lessonsMax == _this.lessonsMax)&&(identical(other.stuckAfter, _this.stuckAfter) || other.stuckAfter == _this.stuckAfter)&&(identical(other.skepticBatch, _this.skepticBatch) || other.skepticBatch == _this.skepticBatch)&&(identical(other.reviewMaxRung, _this.reviewMaxRung) || other.reviewMaxRung == _this.reviewMaxRung));
 }
 
 
 @override
 int get hashCode {
   final _this = this as Budgets;
-  return Object.hashAll([runtimeType,_this.runTokens,_this.phaseTokens,_this.maxTurns,_this.attemptsPerRung,_this.overruns,_this.disputesPerStep,_this.briefTokens,_this.systemPrompt,_this.agentIdleMinutes,_this.agentMaxMinutes,_this.stepGateMinutes,_this.deviceFileMinutes,_this.deviceGateMinutes,_this.workspaceGateMinutes,_this.infraRetryMinutes,_this.resumeWithinMinutes,_this.lessonsMax,_this.stuckAfter,_this.skepticBatch,_this.reviewMaxRung]);
+  return Object.hashAll([runtimeType,_this.runTokens,_this.phaseTokens,_this.maxTurns,_this.attemptsPerRung,_this.overruns,_this.disputesPerStep,_this.mutationHunksPerStep,_this.briefTokens,_this.systemPrompt,_this.agentIdleMinutes,_this.agentMaxMinutes,_this.stepGateMinutes,_this.deviceFileMinutes,_this.deviceGateMinutes,_this.workspaceGateMinutes,_this.infraRetryMinutes,_this.resumeWithinMinutes,_this.lessonsMax,_this.stuckAfter,_this.skepticBatch,_this.reviewMaxRung]);
 }
 
 @override
 String toString() {
   final _this = this as Budgets;
-  return 'Budgets(runTokens: ${_this.runTokens}, phaseTokens: ${_this.phaseTokens}, maxTurns: ${_this.maxTurns}, attemptsPerRung: ${_this.attemptsPerRung}, overruns: ${_this.overruns}, disputesPerStep: ${_this.disputesPerStep}, briefTokens: ${_this.briefTokens}, systemPrompt: ${_this.systemPrompt}, agentIdleMinutes: ${_this.agentIdleMinutes}, agentMaxMinutes: ${_this.agentMaxMinutes}, stepGateMinutes: ${_this.stepGateMinutes}, deviceFileMinutes: ${_this.deviceFileMinutes}, deviceGateMinutes: ${_this.deviceGateMinutes}, workspaceGateMinutes: ${_this.workspaceGateMinutes}, infraRetryMinutes: ${_this.infraRetryMinutes}, resumeWithinMinutes: ${_this.resumeWithinMinutes}, lessonsMax: ${_this.lessonsMax}, stuckAfter: ${_this.stuckAfter}, skepticBatch: ${_this.skepticBatch}, reviewMaxRung: ${_this.reviewMaxRung})';
+  return 'Budgets(runTokens: ${_this.runTokens}, phaseTokens: ${_this.phaseTokens}, maxTurns: ${_this.maxTurns}, attemptsPerRung: ${_this.attemptsPerRung}, overruns: ${_this.overruns}, disputesPerStep: ${_this.disputesPerStep}, mutationHunksPerStep: ${_this.mutationHunksPerStep}, briefTokens: ${_this.briefTokens}, systemPrompt: ${_this.systemPrompt}, agentIdleMinutes: ${_this.agentIdleMinutes}, agentMaxMinutes: ${_this.agentMaxMinutes}, stepGateMinutes: ${_this.stepGateMinutes}, deviceFileMinutes: ${_this.deviceFileMinutes}, deviceGateMinutes: ${_this.deviceGateMinutes}, workspaceGateMinutes: ${_this.workspaceGateMinutes}, infraRetryMinutes: ${_this.infraRetryMinutes}, resumeWithinMinutes: ${_this.resumeWithinMinutes}, lessonsMax: ${_this.lessonsMax}, stuckAfter: ${_this.stuckAfter}, skepticBatch: ${_this.skepticBatch}, reviewMaxRung: ${_this.reviewMaxRung})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $BudgetsCopyWith<$Res>  {
   factory $BudgetsCopyWith(Budgets value, $Res Function(Budgets) _then) = _$BudgetsCopyWithImpl;
 @useResult
 $Res call({
- int runTokens, int phaseTokens, int maxTurns, int attemptsPerRung, int overruns, int disputesPerStep, int briefTokens, String systemPrompt, int agentIdleMinutes, int agentMaxMinutes, int stepGateMinutes, int deviceFileMinutes, int deviceGateMinutes, int workspaceGateMinutes, int infraRetryMinutes, int resumeWithinMinutes, int lessonsMax, int stuckAfter, int skepticBatch, int reviewMaxRung
+ int runTokens, int phaseTokens, int maxTurns, int attemptsPerRung, int overruns, int disputesPerStep, int mutationHunksPerStep, int briefTokens, String systemPrompt, int agentIdleMinutes, int agentMaxMinutes, int stepGateMinutes, int deviceFileMinutes, int deviceGateMinutes, int workspaceGateMinutes, int infraRetryMinutes, int resumeWithinMinutes, int lessonsMax, int stuckAfter, int skepticBatch, int reviewMaxRung
 });
 
 
@@ -68,7 +68,7 @@ class _$BudgetsCopyWithImpl<$Res>
 
 /// Create a copy of Budgets
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? runTokens = null,Object? phaseTokens = null,Object? maxTurns = null,Object? attemptsPerRung = null,Object? overruns = null,Object? disputesPerStep = null,Object? briefTokens = null,Object? systemPrompt = null,Object? agentIdleMinutes = null,Object? agentMaxMinutes = null,Object? stepGateMinutes = null,Object? deviceFileMinutes = null,Object? deviceGateMinutes = null,Object? workspaceGateMinutes = null,Object? infraRetryMinutes = null,Object? resumeWithinMinutes = null,Object? lessonsMax = null,Object? stuckAfter = null,Object? skepticBatch = null,Object? reviewMaxRung = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? runTokens = null,Object? phaseTokens = null,Object? maxTurns = null,Object? attemptsPerRung = null,Object? overruns = null,Object? disputesPerStep = null,Object? mutationHunksPerStep = null,Object? briefTokens = null,Object? systemPrompt = null,Object? agentIdleMinutes = null,Object? agentMaxMinutes = null,Object? stepGateMinutes = null,Object? deviceFileMinutes = null,Object? deviceGateMinutes = null,Object? workspaceGateMinutes = null,Object? infraRetryMinutes = null,Object? resumeWithinMinutes = null,Object? lessonsMax = null,Object? stuckAfter = null,Object? skepticBatch = null,Object? reviewMaxRung = null,}) {
   return _then(Budgets(
 runTokens: null == runTokens ? _self.runTokens : runTokens // ignore: cast_nullable_to_non_nullable
 as int,phaseTokens: null == phaseTokens ? _self.phaseTokens : phaseTokens // ignore: cast_nullable_to_non_nullable
@@ -76,6 +76,7 @@ as int,maxTurns: null == maxTurns ? _self.maxTurns : maxTurns // ignore: cast_nu
 as int,attemptsPerRung: null == attemptsPerRung ? _self.attemptsPerRung : attemptsPerRung // ignore: cast_nullable_to_non_nullable
 as int,overruns: null == overruns ? _self.overruns : overruns // ignore: cast_nullable_to_non_nullable
 as int,disputesPerStep: null == disputesPerStep ? _self.disputesPerStep : disputesPerStep // ignore: cast_nullable_to_non_nullable
+as int,mutationHunksPerStep: null == mutationHunksPerStep ? _self.mutationHunksPerStep : mutationHunksPerStep // ignore: cast_nullable_to_non_nullable
 as int,briefTokens: null == briefTokens ? _self.briefTokens : briefTokens // ignore: cast_nullable_to_non_nullable
 as int,systemPrompt: null == systemPrompt ? _self.systemPrompt : systemPrompt // ignore: cast_nullable_to_non_nullable
 as String,agentIdleMinutes: null == agentIdleMinutes ? _self.agentIdleMinutes : agentIdleMinutes // ignore: cast_nullable_to_non_nullable
@@ -175,10 +176,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int runTokens,  int phaseTokens,  int maxTurns,  int attemptsPerRung,  int overruns,  int disputesPerStep,  int briefTokens,  String systemPrompt,  int agentIdleMinutes,  int agentMaxMinutes,  int stepGateMinutes,  int deviceFileMinutes,  int deviceGateMinutes,  int workspaceGateMinutes,  int infraRetryMinutes,  int resumeWithinMinutes,  int lessonsMax,  int stuckAfter,  int skepticBatch,  int reviewMaxRung)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( int runTokens,  int phaseTokens,  int maxTurns,  int attemptsPerRung,  int overruns,  int disputesPerStep,  int mutationHunksPerStep,  int briefTokens,  String systemPrompt,  int agentIdleMinutes,  int agentMaxMinutes,  int stepGateMinutes,  int deviceFileMinutes,  int deviceGateMinutes,  int workspaceGateMinutes,  int infraRetryMinutes,  int resumeWithinMinutes,  int lessonsMax,  int stuckAfter,  int skepticBatch,  int reviewMaxRung)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Budgets() when $default != null:
-return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsPerRung,_that.overruns,_that.disputesPerStep,_that.briefTokens,_that.systemPrompt,_that.agentIdleMinutes,_that.agentMaxMinutes,_that.stepGateMinutes,_that.deviceFileMinutes,_that.deviceGateMinutes,_that.workspaceGateMinutes,_that.infraRetryMinutes,_that.resumeWithinMinutes,_that.lessonsMax,_that.stuckAfter,_that.skepticBatch,_that.reviewMaxRung);case _:
+return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsPerRung,_that.overruns,_that.disputesPerStep,_that.mutationHunksPerStep,_that.briefTokens,_that.systemPrompt,_that.agentIdleMinutes,_that.agentMaxMinutes,_that.stepGateMinutes,_that.deviceFileMinutes,_that.deviceGateMinutes,_that.workspaceGateMinutes,_that.infraRetryMinutes,_that.resumeWithinMinutes,_that.lessonsMax,_that.stuckAfter,_that.skepticBatch,_that.reviewMaxRung);case _:
   return orElse();
 
 }
@@ -196,10 +197,10 @@ return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsP
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int runTokens,  int phaseTokens,  int maxTurns,  int attemptsPerRung,  int overruns,  int disputesPerStep,  int briefTokens,  String systemPrompt,  int agentIdleMinutes,  int agentMaxMinutes,  int stepGateMinutes,  int deviceFileMinutes,  int deviceGateMinutes,  int workspaceGateMinutes,  int infraRetryMinutes,  int resumeWithinMinutes,  int lessonsMax,  int stuckAfter,  int skepticBatch,  int reviewMaxRung)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( int runTokens,  int phaseTokens,  int maxTurns,  int attemptsPerRung,  int overruns,  int disputesPerStep,  int mutationHunksPerStep,  int briefTokens,  String systemPrompt,  int agentIdleMinutes,  int agentMaxMinutes,  int stepGateMinutes,  int deviceFileMinutes,  int deviceGateMinutes,  int workspaceGateMinutes,  int infraRetryMinutes,  int resumeWithinMinutes,  int lessonsMax,  int stuckAfter,  int skepticBatch,  int reviewMaxRung)  $default,) {final _that = this;
 switch (_that) {
 case _Budgets():
-return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsPerRung,_that.overruns,_that.disputesPerStep,_that.briefTokens,_that.systemPrompt,_that.agentIdleMinutes,_that.agentMaxMinutes,_that.stepGateMinutes,_that.deviceFileMinutes,_that.deviceGateMinutes,_that.workspaceGateMinutes,_that.infraRetryMinutes,_that.resumeWithinMinutes,_that.lessonsMax,_that.stuckAfter,_that.skepticBatch,_that.reviewMaxRung);case _:
+return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsPerRung,_that.overruns,_that.disputesPerStep,_that.mutationHunksPerStep,_that.briefTokens,_that.systemPrompt,_that.agentIdleMinutes,_that.agentMaxMinutes,_that.stepGateMinutes,_that.deviceFileMinutes,_that.deviceGateMinutes,_that.workspaceGateMinutes,_that.infraRetryMinutes,_that.resumeWithinMinutes,_that.lessonsMax,_that.stuckAfter,_that.skepticBatch,_that.reviewMaxRung);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -216,10 +217,10 @@ return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsP
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int runTokens,  int phaseTokens,  int maxTurns,  int attemptsPerRung,  int overruns,  int disputesPerStep,  int briefTokens,  String systemPrompt,  int agentIdleMinutes,  int agentMaxMinutes,  int stepGateMinutes,  int deviceFileMinutes,  int deviceGateMinutes,  int workspaceGateMinutes,  int infraRetryMinutes,  int resumeWithinMinutes,  int lessonsMax,  int stuckAfter,  int skepticBatch,  int reviewMaxRung)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( int runTokens,  int phaseTokens,  int maxTurns,  int attemptsPerRung,  int overruns,  int disputesPerStep,  int mutationHunksPerStep,  int briefTokens,  String systemPrompt,  int agentIdleMinutes,  int agentMaxMinutes,  int stepGateMinutes,  int deviceFileMinutes,  int deviceGateMinutes,  int workspaceGateMinutes,  int infraRetryMinutes,  int resumeWithinMinutes,  int lessonsMax,  int stuckAfter,  int skepticBatch,  int reviewMaxRung)?  $default,) {final _that = this;
 switch (_that) {
 case _Budgets() when $default != null:
-return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsPerRung,_that.overruns,_that.disputesPerStep,_that.briefTokens,_that.systemPrompt,_that.agentIdleMinutes,_that.agentMaxMinutes,_that.stepGateMinutes,_that.deviceFileMinutes,_that.deviceGateMinutes,_that.workspaceGateMinutes,_that.infraRetryMinutes,_that.resumeWithinMinutes,_that.lessonsMax,_that.stuckAfter,_that.skepticBatch,_that.reviewMaxRung);case _:
+return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsPerRung,_that.overruns,_that.disputesPerStep,_that.mutationHunksPerStep,_that.briefTokens,_that.systemPrompt,_that.agentIdleMinutes,_that.agentMaxMinutes,_that.stepGateMinutes,_that.deviceFileMinutes,_that.deviceGateMinutes,_that.workspaceGateMinutes,_that.infraRetryMinutes,_that.resumeWithinMinutes,_that.lessonsMax,_that.stuckAfter,_that.skepticBatch,_that.reviewMaxRung);case _:
   return null;
 
 }
@@ -231,7 +232,7 @@ return $default(_that.runTokens,_that.phaseTokens,_that.maxTurns,_that.attemptsP
 
 
 class _Budgets extends Budgets {
-  const _Budgets({this.runTokens = 500000, this.phaseTokens = 1500000, this.maxTurns = 30, this.attemptsPerRung = 2, this.overruns = 2, this.disputesPerStep = 2, this.briefTokens = 15000, this.systemPrompt = 'append', this.agentIdleMinutes = 15, this.agentMaxMinutes = 45, this.stepGateMinutes = 15, this.deviceFileMinutes = 30, this.deviceGateMinutes = 75, this.workspaceGateMinutes = 45, this.infraRetryMinutes = 30, this.resumeWithinMinutes = 5, this.lessonsMax = 8, this.stuckAfter = 3, this.skepticBatch = 8, this.reviewMaxRung = 2}): super._();
+  const _Budgets({this.runTokens = 500000, this.phaseTokens = 1500000, this.maxTurns = 30, this.attemptsPerRung = 2, this.overruns = 2, this.disputesPerStep = 2, this.mutationHunksPerStep = 3, this.briefTokens = 15000, this.systemPrompt = 'append', this.agentIdleMinutes = 15, this.agentMaxMinutes = 45, this.stepGateMinutes = 15, this.deviceFileMinutes = 30, this.deviceGateMinutes = 75, this.workspaceGateMinutes = 45, this.infraRetryMinutes = 30, this.resumeWithinMinutes = 5, this.lessonsMax = 8, this.stuckAfter = 3, this.skepticBatch = 8, this.reviewMaxRung = 2}): super._();
   
 
 @override@JsonKey() final  int runTokens;
@@ -240,6 +241,7 @@ class _Budgets extends Budgets {
 @override@JsonKey() final  int attemptsPerRung;
 @override@JsonKey() final  int overruns;
 @override@JsonKey() final  int disputesPerStep;
+@override@JsonKey() final  int mutationHunksPerStep;
 @override@JsonKey() final  int briefTokens;
 @override@JsonKey() final  String systemPrompt;
 @override@JsonKey() final  int agentIdleMinutes;
@@ -265,18 +267,18 @@ _$BudgetsCopyWith<_Budgets> get copyWith => __$BudgetsCopyWithImpl<_Budgets>(thi
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Budgets&&(identical(other.runTokens, runTokens) || other.runTokens == runTokens)&&(identical(other.phaseTokens, phaseTokens) || other.phaseTokens == phaseTokens)&&(identical(other.maxTurns, maxTurns) || other.maxTurns == maxTurns)&&(identical(other.attemptsPerRung, attemptsPerRung) || other.attemptsPerRung == attemptsPerRung)&&(identical(other.overruns, overruns) || other.overruns == overruns)&&(identical(other.disputesPerStep, disputesPerStep) || other.disputesPerStep == disputesPerStep)&&(identical(other.briefTokens, briefTokens) || other.briefTokens == briefTokens)&&(identical(other.systemPrompt, systemPrompt) || other.systemPrompt == systemPrompt)&&(identical(other.agentIdleMinutes, agentIdleMinutes) || other.agentIdleMinutes == agentIdleMinutes)&&(identical(other.agentMaxMinutes, agentMaxMinutes) || other.agentMaxMinutes == agentMaxMinutes)&&(identical(other.stepGateMinutes, stepGateMinutes) || other.stepGateMinutes == stepGateMinutes)&&(identical(other.deviceFileMinutes, deviceFileMinutes) || other.deviceFileMinutes == deviceFileMinutes)&&(identical(other.deviceGateMinutes, deviceGateMinutes) || other.deviceGateMinutes == deviceGateMinutes)&&(identical(other.workspaceGateMinutes, workspaceGateMinutes) || other.workspaceGateMinutes == workspaceGateMinutes)&&(identical(other.infraRetryMinutes, infraRetryMinutes) || other.infraRetryMinutes == infraRetryMinutes)&&(identical(other.resumeWithinMinutes, resumeWithinMinutes) || other.resumeWithinMinutes == resumeWithinMinutes)&&(identical(other.lessonsMax, lessonsMax) || other.lessonsMax == lessonsMax)&&(identical(other.stuckAfter, stuckAfter) || other.stuckAfter == stuckAfter)&&(identical(other.skepticBatch, skepticBatch) || other.skepticBatch == skepticBatch)&&(identical(other.reviewMaxRung, reviewMaxRung) || other.reviewMaxRung == reviewMaxRung));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Budgets&&(identical(other.runTokens, runTokens) || other.runTokens == runTokens)&&(identical(other.phaseTokens, phaseTokens) || other.phaseTokens == phaseTokens)&&(identical(other.maxTurns, maxTurns) || other.maxTurns == maxTurns)&&(identical(other.attemptsPerRung, attemptsPerRung) || other.attemptsPerRung == attemptsPerRung)&&(identical(other.overruns, overruns) || other.overruns == overruns)&&(identical(other.disputesPerStep, disputesPerStep) || other.disputesPerStep == disputesPerStep)&&(identical(other.mutationHunksPerStep, mutationHunksPerStep) || other.mutationHunksPerStep == mutationHunksPerStep)&&(identical(other.briefTokens, briefTokens) || other.briefTokens == briefTokens)&&(identical(other.systemPrompt, systemPrompt) || other.systemPrompt == systemPrompt)&&(identical(other.agentIdleMinutes, agentIdleMinutes) || other.agentIdleMinutes == agentIdleMinutes)&&(identical(other.agentMaxMinutes, agentMaxMinutes) || other.agentMaxMinutes == agentMaxMinutes)&&(identical(other.stepGateMinutes, stepGateMinutes) || other.stepGateMinutes == stepGateMinutes)&&(identical(other.deviceFileMinutes, deviceFileMinutes) || other.deviceFileMinutes == deviceFileMinutes)&&(identical(other.deviceGateMinutes, deviceGateMinutes) || other.deviceGateMinutes == deviceGateMinutes)&&(identical(other.workspaceGateMinutes, workspaceGateMinutes) || other.workspaceGateMinutes == workspaceGateMinutes)&&(identical(other.infraRetryMinutes, infraRetryMinutes) || other.infraRetryMinutes == infraRetryMinutes)&&(identical(other.resumeWithinMinutes, resumeWithinMinutes) || other.resumeWithinMinutes == resumeWithinMinutes)&&(identical(other.lessonsMax, lessonsMax) || other.lessonsMax == lessonsMax)&&(identical(other.stuckAfter, stuckAfter) || other.stuckAfter == stuckAfter)&&(identical(other.skepticBatch, skepticBatch) || other.skepticBatch == skepticBatch)&&(identical(other.reviewMaxRung, reviewMaxRung) || other.reviewMaxRung == reviewMaxRung));
 }
 
 
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,runTokens,phaseTokens,maxTurns,attemptsPerRung,overruns,disputesPerStep,briefTokens,systemPrompt,agentIdleMinutes,agentMaxMinutes,stepGateMinutes,deviceFileMinutes,deviceGateMinutes,workspaceGateMinutes,infraRetryMinutes,resumeWithinMinutes,lessonsMax,stuckAfter,skepticBatch,reviewMaxRung]);
+    return Object.hashAll([runtimeType,runTokens,phaseTokens,maxTurns,attemptsPerRung,overruns,disputesPerStep,mutationHunksPerStep,briefTokens,systemPrompt,agentIdleMinutes,agentMaxMinutes,stepGateMinutes,deviceFileMinutes,deviceGateMinutes,workspaceGateMinutes,infraRetryMinutes,resumeWithinMinutes,lessonsMax,stuckAfter,skepticBatch,reviewMaxRung]);
 }
 
 @override
 String toString() {
-    return 'Budgets(runTokens: $runTokens, phaseTokens: $phaseTokens, maxTurns: $maxTurns, attemptsPerRung: $attemptsPerRung, overruns: $overruns, disputesPerStep: $disputesPerStep, briefTokens: $briefTokens, systemPrompt: $systemPrompt, agentIdleMinutes: $agentIdleMinutes, agentMaxMinutes: $agentMaxMinutes, stepGateMinutes: $stepGateMinutes, deviceFileMinutes: $deviceFileMinutes, deviceGateMinutes: $deviceGateMinutes, workspaceGateMinutes: $workspaceGateMinutes, infraRetryMinutes: $infraRetryMinutes, resumeWithinMinutes: $resumeWithinMinutes, lessonsMax: $lessonsMax, stuckAfter: $stuckAfter, skepticBatch: $skepticBatch, reviewMaxRung: $reviewMaxRung)';
+    return 'Budgets(runTokens: $runTokens, phaseTokens: $phaseTokens, maxTurns: $maxTurns, attemptsPerRung: $attemptsPerRung, overruns: $overruns, disputesPerStep: $disputesPerStep, mutationHunksPerStep: $mutationHunksPerStep, briefTokens: $briefTokens, systemPrompt: $systemPrompt, agentIdleMinutes: $agentIdleMinutes, agentMaxMinutes: $agentMaxMinutes, stepGateMinutes: $stepGateMinutes, deviceFileMinutes: $deviceFileMinutes, deviceGateMinutes: $deviceGateMinutes, workspaceGateMinutes: $workspaceGateMinutes, infraRetryMinutes: $infraRetryMinutes, resumeWithinMinutes: $resumeWithinMinutes, lessonsMax: $lessonsMax, stuckAfter: $stuckAfter, skepticBatch: $skepticBatch, reviewMaxRung: $reviewMaxRung)';
 }
 
 
@@ -287,7 +289,7 @@ abstract mixin class _$BudgetsCopyWith<$Res> implements $BudgetsCopyWith<$Res> {
   factory _$BudgetsCopyWith(_Budgets value, $Res Function(_Budgets) _then) = __$BudgetsCopyWithImpl;
 @override @useResult
 $Res call({
- int runTokens, int phaseTokens, int maxTurns, int attemptsPerRung, int overruns, int disputesPerStep, int briefTokens, String systemPrompt, int agentIdleMinutes, int agentMaxMinutes, int stepGateMinutes, int deviceFileMinutes, int deviceGateMinutes, int workspaceGateMinutes, int infraRetryMinutes, int resumeWithinMinutes, int lessonsMax, int stuckAfter, int skepticBatch, int reviewMaxRung
+ int runTokens, int phaseTokens, int maxTurns, int attemptsPerRung, int overruns, int disputesPerStep, int mutationHunksPerStep, int briefTokens, String systemPrompt, int agentIdleMinutes, int agentMaxMinutes, int stepGateMinutes, int deviceFileMinutes, int deviceGateMinutes, int workspaceGateMinutes, int infraRetryMinutes, int resumeWithinMinutes, int lessonsMax, int stuckAfter, int skepticBatch, int reviewMaxRung
 });
 
 
@@ -304,7 +306,7 @@ class __$BudgetsCopyWithImpl<$Res>
 
 /// Create a copy of Budgets
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? runTokens = null,Object? phaseTokens = null,Object? maxTurns = null,Object? attemptsPerRung = null,Object? overruns = null,Object? disputesPerStep = null,Object? briefTokens = null,Object? systemPrompt = null,Object? agentIdleMinutes = null,Object? agentMaxMinutes = null,Object? stepGateMinutes = null,Object? deviceFileMinutes = null,Object? deviceGateMinutes = null,Object? workspaceGateMinutes = null,Object? infraRetryMinutes = null,Object? resumeWithinMinutes = null,Object? lessonsMax = null,Object? stuckAfter = null,Object? skepticBatch = null,Object? reviewMaxRung = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? runTokens = null,Object? phaseTokens = null,Object? maxTurns = null,Object? attemptsPerRung = null,Object? overruns = null,Object? disputesPerStep = null,Object? mutationHunksPerStep = null,Object? briefTokens = null,Object? systemPrompt = null,Object? agentIdleMinutes = null,Object? agentMaxMinutes = null,Object? stepGateMinutes = null,Object? deviceFileMinutes = null,Object? deviceGateMinutes = null,Object? workspaceGateMinutes = null,Object? infraRetryMinutes = null,Object? resumeWithinMinutes = null,Object? lessonsMax = null,Object? stuckAfter = null,Object? skepticBatch = null,Object? reviewMaxRung = null,}) {
   return _then(_Budgets(
 runTokens: null == runTokens ? _self.runTokens : runTokens // ignore: cast_nullable_to_non_nullable
 as int,phaseTokens: null == phaseTokens ? _self.phaseTokens : phaseTokens // ignore: cast_nullable_to_non_nullable
@@ -312,6 +314,7 @@ as int,maxTurns: null == maxTurns ? _self.maxTurns : maxTurns // ignore: cast_nu
 as int,attemptsPerRung: null == attemptsPerRung ? _self.attemptsPerRung : attemptsPerRung // ignore: cast_nullable_to_non_nullable
 as int,overruns: null == overruns ? _self.overruns : overruns // ignore: cast_nullable_to_non_nullable
 as int,disputesPerStep: null == disputesPerStep ? _self.disputesPerStep : disputesPerStep // ignore: cast_nullable_to_non_nullable
+as int,mutationHunksPerStep: null == mutationHunksPerStep ? _self.mutationHunksPerStep : mutationHunksPerStep // ignore: cast_nullable_to_non_nullable
 as int,briefTokens: null == briefTokens ? _self.briefTokens : briefTokens // ignore: cast_nullable_to_non_nullable
 as int,systemPrompt: null == systemPrompt ? _self.systemPrompt : systemPrompt // ignore: cast_nullable_to_non_nullable
 as String,agentIdleMinutes: null == agentIdleMinutes ? _self.agentIdleMinutes : agentIdleMinutes // ignore: cast_nullable_to_non_nullable

@@ -7,6 +7,7 @@ import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/review_batches.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
@@ -203,6 +204,7 @@ class ReviewPipeline with RunAccess {
               ),
               ('The diff', await diffs.diffOf(base, part)),
               ('Ground rules', groundRules(worktree: ws.root, writes: false)),
+              ('Untested hunks', _untestedHunks()),
               ('Lessons from earlier chains', lessons.forRole(reviewer)),
             ]),
           );
@@ -257,6 +259,19 @@ class ReviewPipeline with RunAccess {
     }
     book.markComplete();
     save(book.state);
+  }
+
+  String _untestedHunks() {
+    final List<String> notes = <String>[
+      ...store.value.mutationNotes,
+      for (final MutationRow r in Ledger(
+        paths.ledger(tag),
+        files: ws.files,
+        clock: records.clock,
+      ).rows().whereType<MutationRow>())
+        ...r.notes.where((String n) => !store.value.mutationNotes.contains(n)),
+    ];
+    return notes.isEmpty ? 'None' : notes.join('\n\n');
   }
 
   Future<AgentOutcome> _reviewStep(

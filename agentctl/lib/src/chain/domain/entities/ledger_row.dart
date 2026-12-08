@@ -94,6 +94,15 @@ sealed class LedgerRow with _$LedgerRow {
     int? packagesRun,
     int? packagesCached,
   }) = GateRow;
+  const factory LedgerRow.mutation({
+    required String key,
+    required int hunksTried,
+    required int survivors,
+    required int seconds,
+    DateTime? ts,
+    @Default(0) int skipped,
+    @Default(<String>[]) List<String> notes,
+  }) = MutationRow;
   const factory LedgerRow.halt({
     required String where,
     required String reason,
@@ -159,6 +168,7 @@ sealed class LedgerRow with _$LedgerRow {
     NoProgressRow() => 'no_progress',
     AgentRow() => 'agent',
     GateRow() => 'gate',
+    MutationRow() => 'mutation',
     HaltRow() => 'halt',
     RulingRow() => 'ruling',
     VerdictRow() => 'verdict',
