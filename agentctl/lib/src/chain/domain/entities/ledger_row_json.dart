@@ -184,6 +184,10 @@ extension LedgerRowJson on LedgerRow {
       :final String id,
       :final bool refuted,
       :final String source,
+      :final String category,
+      :final String title,
+      :final String file,
+      :final String rule,
     ) =>
       <String, Object?>{
         'kind': 'verdict',
@@ -191,6 +195,10 @@ extension LedgerRowJson on LedgerRow {
         'id': id,
         'refuted': refuted,
         'source': source,
+        if (category.isNotEmpty) 'category': category,
+        if (title.isNotEmpty) 'title': title,
+        if (file.isNotEmpty) 'file': file,
+        if (rule.isNotEmpty) 'rule': rule,
       },
     DeferredRow(:final String stage, :final String id, :final String reason) =>
       <String, Object?>{

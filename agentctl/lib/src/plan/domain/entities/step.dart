@@ -95,6 +95,33 @@ abstract class Step with _$Step {
 
   List<String> get removesFiles => _removes('files');
 
+  List<String> get deletes => _strings('deletes');
+
+  Map<String, String> get moves {
+    final Object? v = fields['moves'];
+    if (v is! Map) {
+      return const <String, String>{};
+    }
+    return <String, String>{
+      for (final MapEntry<dynamic, dynamic> e in v.entries)
+        '${e.key}': '${e.value}',
+    };
+  }
+
+  Map<String, List<String>> get exports {
+    final Object? v = fields['exports'];
+    if (v is! Map) {
+      return const <String, List<String>>{};
+    }
+    return <String, List<String>>{
+      for (final MapEntry<dynamic, dynamic> e in v.entries)
+        if (e.value is List)
+          '${e.key}': <String>[
+            for (final Object? s in e.value! as List<Object?>) '$s',
+          ],
+    };
+  }
+
   Map<String, String> get versions {
     final Object? v = fields['version'];
     if (v is Map) {

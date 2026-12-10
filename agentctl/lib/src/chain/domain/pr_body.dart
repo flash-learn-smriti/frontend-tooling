@@ -69,7 +69,7 @@ String renderChainPr({
       : <String>[
           for (final MapEntry<String, ReviewState> e
               in reviews.entries) ...<String>[
-            '**${e.key == 'spec' ? 'Spec compliance' : 'Code quality'}:** ${e.value.confirmed.length} confirmed, ${e.value.findings.length - e.value.confirmed.length} refuted.',
+            '**${_stageTitle(e.key)}:** ${e.value.confirmed.length} confirmed, ${e.value.findings.length - e.value.confirmed.length} refuted.',
             for (final Finding f in e.value.findings)
               '- ${f.refuted ? '~~' : ''}${f.id} ${f.category}: ${f.title}${f.refuted ? '~~ (refuted)' : ''}${f.deferred ? ' (deferred)' : ''}',
           ],
@@ -146,6 +146,12 @@ String renderChainPr({
     'feature_branch': featureBranch,
   });
 }
+
+String _stageTitle(String stage) => switch (stage) {
+  'spec' => 'Spec compliance',
+  'clone' => 'Clone check',
+  _ => 'Code quality',
+};
 
 String _cell(String text) => text.replaceAll('\n', ' ').replaceAll('|', r'\|');
 

@@ -1422,10 +1422,124 @@ void main() {
       final GateResult r = await redFor(
         caseFile("expect(answer(), 42, reason: 'D1');"),
       );
-      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
-      expect(r.summary, isNot(contains('other_test.dart')));
+      expect(r.ok, isFalse, reason: '${r.summary} ${r.data}');
+      expect(r.summary, contains('other_test.dart changed outside tests:'));
       expect(r.summary, isNot(contains('assertion_reason')));
     });
+
+    test(
+      'red does not count a test file that only a human commit changed',
+      () async {
+        f.write('packages/demo/test/other_test.dart', 'void main() {}\n');
+        await f.git(<String>['add', 'packages/demo/test/other_test.dart']);
+        await f.git(<String>[
+          'commit',
+          '-qm',
+          'hand fix\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: human',
+        ]);
+        final GateResult r = await redFor(
+          caseFile("expect(answer(), 42, reason: 'D1');"),
+        );
+        expect(r.summary, isNot(contains('changed outside tests:')));
+      },
+    );
+
+    test('a test file sent outside tests is returned as a wrong reason of '
+        'kind outside_tests', () async {
+      f.write(
+        'packages/demo/test/other_test.dart',
+        'void main() {\n  expect(1, 1);\n}\n',
+      );
+      final GateResult r = await redFor(
+        caseFile("expect(answer(), 42, reason: 'D1');"),
+      );
+      expect(
+        r.data['wrong_reason'],
+        contains(
+          allOf(
+            containsPair('kind', 'outside_tests'),
+            containsPair('case', 'packages/demo/test/other_test.dart'),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('a test file the step deletes or moves is not outside tests', () {
+    const String planned = 'packages/demo/test/answer_01_01_test.dart';
+    const String old = 'packages/demo/test/old_test.dart';
+    const String moved = 'packages/demo/test/moved_test.dart';
+    const String legacy = "void main() {\n  test('legacy', () {});\n}\n";
+
+    Future<GateResult> redWith({
+      required String extra,
+      required void Function() arrange,
+    }) async {
+      f
+        ..write(old, legacy)
+        ..write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(
+            fields: <String, String>{
+              'stubs': '',
+              'tests':
+                  '\n  - file: $planned'
+                  '\n    cases: ["answers 42"]',
+            },
+          ).replaceFirst('\n---\n', '\n$extra---\n'),
+        );
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-qm', 'plan']);
+      arrange();
+      final Workspace ws = Workspace(
+        f.dir.path,
+        FlutterShell(
+          <String>['answers 42'],
+          failing: true,
+          errors: <String, String>{
+            'answers 42': 'UnimplementedError: tdd-stub',
+          },
+        ),
+        files: const IoFileStore(),
+      );
+      return red(await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)));
+    }
+
+    test('a test file deleted through deletes: is not reported', () async {
+      final GateResult r = await redWith(
+        extra: 'deletes: [$old]\n',
+        arrange: () => f.delete(old),
+      );
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.summary, isNot(contains('changed outside tests:')));
+      expect(r.data['wrong_reason'], isEmpty);
+    });
+
+    test('a test file moved through moves: is not reported', () async {
+      final GateResult r = await redWith(
+        extra: 'moves:\n  $old: $moved\n',
+        arrange: () {
+          f
+            ..delete(old)
+            ..write(moved, legacy);
+        },
+      );
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.summary, isNot(contains('changed outside tests:')));
+      expect(r.data['wrong_reason'], isEmpty);
+    });
+
+    test(
+      'a test file deleted without deletes: or moves: is still reported',
+      () async {
+        final GateResult r = await redWith(
+          extra: '',
+          arrange: () => f.delete(old),
+        );
+        expect(r.ok, isFalse, reason: '${r.summary} ${r.data}');
+        expect(r.summary, contains('$old changed outside tests:'));
+      },
+    );
   });
 }
 

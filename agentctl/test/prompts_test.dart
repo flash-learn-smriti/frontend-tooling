@@ -17,6 +17,12 @@ void main() {
       expect(text, isNot(contains('version bump')));
     });
 
+    test('the implementer prompt runs precheck before finishing', () {
+      final String text = _prompt('implementer');
+
+      expect(text, contains('agentctl.dart precheck <topic> <step>'));
+    });
+
     test('the test-writer prompt asks for no pubspec change and disputes a '
         'missing fuzz_support (A19)', () {
       final String text = _prompt('test-writer');
@@ -100,6 +106,24 @@ void main() {
       expect(text, contains('outside_files'));
       expect(text, contains('test_dispute'));
     });
+
+    test('the fixer prompt names stub_drift and postconditions (A31)', () {
+      final String text = _prompt('fixer');
+
+      expect(text, contains('stub_drift'));
+      expect(text, contains('postconditions'));
+    });
+
+    for (final String name in <String>['quality-reviewer', 'spec-reviewer']) {
+      test('the $name prompt asks for a rule per finding (#920)', () {
+        final String text = _prompt(name).replaceAll(RegExp(r'\s+'), ' ');
+
+        expect(text, contains('`rule`'));
+        expect(text, contains('`judgment`'));
+        expect(text, contains('smriti/<id>'));
+        expect(text, contains('A shipped id here means that rule has a bug.'));
+      });
+    }
 
     test('the test-writer prompt disputes cases an earlier step already made '
         'pass (A19)', () {

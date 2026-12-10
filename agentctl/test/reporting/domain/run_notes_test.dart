@@ -114,6 +114,88 @@ Map<String, Object?> _mutation(
   'seconds': seconds,
 };
 
+Map<String, Object?> _verdict(
+  String id,
+  String rule, {
+  String stage = 'quality',
+  bool refuted = false,
+  String category = 'tests',
+  String title = 'T',
+  String file = 'a.dart',
+}) => <String, Object?>{
+  'kind': 'verdict',
+  'stage': stage,
+  'id': id,
+  'refuted': refuted,
+  'source': 'B1',
+  'category': category,
+  'title': title,
+  'file': file,
+  'rule': rule,
+};
+
+Ledger _findingsLedger(Directory dir) =>
+    _ledgerOf(dir, <(num, Map<String, Object?>)>[
+      (0, _verdict('S1', 'judgment', stage: 'spec', title: 'Title one')),
+      (
+        1,
+        _verdict(
+          'Q1',
+          'judgment',
+          category: 'correctness',
+          title: 'Title two',
+          file: 'b.dart',
+        ),
+      ),
+      (
+        2,
+        _verdict(
+          'Q2',
+          'smriti/clock',
+          category: 'clock',
+          title: 'Wall clock',
+          file: 'c.dart',
+        ),
+      ),
+      (
+        3,
+        _verdict(
+          'Q3',
+          'smriti/not-yet-a-rule',
+          category: 'naming',
+          title: 'Proposed rule',
+          file: 'd.dart',
+        ),
+      ),
+      (
+        4,
+        _verdict(
+          'Q4',
+          'judgment',
+          refuted: true,
+          title: 'Refuted one',
+          file: 'e.dart',
+        ),
+      ),
+    ]);
+
+VerdictRow _row(
+  String id,
+  String rule, {
+  String category = 'tests',
+  String title = 'T',
+  String file = 'a.dart',
+}) => VerdictRow(
+  stage: 'quality',
+  id: id,
+  refuted: false,
+  source: 'B1',
+  category: category,
+  title: title,
+  file: file,
+  rule: rule,
+);
+
 void main() {
   group('survivors', () {
     test('the table lists hunks tried, survivors and minutes per step', () {
@@ -374,6 +456,10 @@ void main() {
       'slept_minutes': 0.0,
       'gate_minutes': 0.0,
       'deferred_findings': 0,
+      'findings_confirmed': 0,
+      'findings_judgment': 0,
+      'findings_rule_tagged': 0,
+      'findings_rule_bugs': 0,
       'overrides': 0,
       'mutation_survivors': 0,
     });
@@ -780,6 +866,244 @@ void main() {
       expect(report, contains('| 05-01 | probe | prober | 1 |'));
       expect(report, contains(r'test-writer 0.1k ($0.10)'));
       expect(report, contains(r'prober 0.1k ($0.10)'));
+    });
+  });
+
+  group('findings by rule (#920)', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('run_notes_'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('frontmatter counts findings by confirmation and rule', () {
+      final Map<Object?, Object?> fm = _frontmatter(
+        _noteOf(_findingsLedger(dir)),
+      );
+      expect(fm['findings_confirmed'], 4);
+      expect(fm['findings_judgment'], 2);
+      expect(fm['findings_rule_tagged'], 2);
+      expect(fm['findings_rule_bugs'], 1);
+    });
+
+    test('the findings table groups confirmed findings by rule, judgment '
+        'first, and leaves out refuted ones', () {
+      final String note = _noteOf(_findingsLedger(dir));
+      expect(
+        note,
+        contains(
+          '| judgment | 2 | S1 tests: Title one (a.dart); Q1 correctness: Title two (b.dart) |',
+        ),
+      );
+      expect(
+        note,
+        contains('| smriti/clock | 1 | Q2 clock: Wall clock (c.dart) |'),
+      );
+      expect(
+        note,
+        contains(
+          '| smriti/not-yet-a-rule | 1 | Q3 naming: Proposed rule (d.dart) |',
+        ),
+      );
+      final int judgment = note.indexOf('| judgment | 2 |');
+      expect(judgment, lessThan(note.indexOf('| smriti/clock | 1 |')));
+      expect(judgment, lessThan(note.indexOf('| smriti/not-yet-a-rule | 1 |')));
+      expect(note, isNot(contains('Refuted one')));
+      expect(note, isNot(contains('e.dart')));
+    });
+
+    test('the rule bugs table lists only findings with a shipped rule', () {
+      final String note = _noteOf(_findingsLedger(dir));
+      final int bugs = note.indexOf('## Rule bugs');
+      final int disputes = note.indexOf('## Disputes');
+      final String section = note.substring(bugs, disputes);
+      expect(section, contains('| smriti/clock | Q2 | c.dart | Wall clock |'));
+      expect(section, isNot(contains('smriti/not-yet-a-rule')));
+    });
+
+    test('the findings sections sit between review and disputes', () {
+      final String note = _noteOf(_findingsLedger(dir));
+      final int review = note.indexOf('## Review');
+      final int byRule = note.indexOf('## Findings by rule');
+      final int bugs = note.indexOf('## Rule bugs');
+      final int disputes = note.indexOf('## Disputes');
+      expect(review, isNonNegative);
+      expect(byRule, greaterThan(review));
+      expect(bugs, greaterThan(byRule));
+      expect(disputes, greaterThan(bugs));
+      expect(
+        note,
+        contains(
+          'Across features: [[costs.base]], [[failures.base]] and [[findings.base]].',
+        ),
+      );
+    });
+
+    test('a repeated stage and id counts by its last record', () {
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, _verdict('Q1', 'judgment', title: 'Duplicate title')),
+        (
+          1,
+          _verdict('Q1', 'judgment', refuted: true, title: 'Duplicate title'),
+        ),
+      ]);
+      final String note = _noteOf(ledger);
+      expect(_frontmatter(note)['findings_confirmed'], 0);
+      expect(note, contains('_No confirmed finding._'));
+      expect(note, isNot(contains('Duplicate title')));
+    });
+
+    test('an old verdict row without rule metadata lists under (none)', () {
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (
+          0,
+          <String, Object?>{
+            'kind': 'verdict',
+            'stage': 'quality',
+            'id': 'Q1',
+            'refuted': false,
+            'source': 'B1',
+          },
+        ),
+      ]);
+      final String note = _noteOf(ledger);
+      final Map<Object?, Object?> fm = _frontmatter(note);
+      expect(fm['findings_confirmed'], 1);
+      expect(fm['findings_judgment'], 0);
+      expect(fm['findings_rule_tagged'], 0);
+      expect(fm['findings_rule_bugs'], 0);
+      expect(note, contains('| (none) | 1 |'));
+      expect(note, contains('_No confirmed finding names a shipped rule._'));
+    });
+
+    test('a chain without verdict rows shows the empty lines', () {
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (0, <String, Object?>{'kind': 'run_start'}),
+      ]);
+      final String note = _noteOf(ledger);
+      final Map<Object?, Object?> fm = _frontmatter(note);
+      expect(fm['findings_confirmed'], 0);
+      expect(fm['findings_judgment'], 0);
+      expect(fm['findings_rule_tagged'], 0);
+      expect(fm['findings_rule_bugs'], 0);
+      expect(note, contains('_No confirmed finding._'));
+      expect(note, contains('_No confirmed finding names a shipped rule._'));
+    });
+
+    test('the findings table renders the empty and the grouped cases', () {
+      expect(
+        findingsByRuleTable(const <VerdictRow>[]),
+        '_No confirmed finding._',
+      );
+      expect(
+        findingsByRuleTable(<VerdictRow>[_row('Q1', 'judgment', title: 'a|b')]),
+        '| Rule | Count | Findings |\n'
+        '| --- | ---: | --- |\n'
+        r'| judgment | 1 | Q1 tests: a\|b (a.dart) |',
+      );
+    });
+
+    test('the findings table shows a finding with no rule under (none) and '
+        'orders rows by count then label', () {
+      expect(
+        findingsByRuleTable(<VerdictRow>[
+          _row('Q1', 'smriti/clock'),
+          _row('Q2', ''),
+          _row('Q3', 'smriti/clock'),
+        ]).split('\n'),
+        <String>[
+          '| Rule | Count | Findings |',
+          '| --- | ---: | --- |',
+          '| smriti/clock | 2 | Q1 tests: T (a.dart); Q3 tests: T (a.dart) |',
+          '| (none) | 1 | Q2 tests: T (a.dart) |',
+        ],
+      );
+    });
+
+    test('a rule key with a pipe is escaped in the rule cells', () {
+      expect(
+        findingsByRuleTable(<VerdictRow>[_row('Q1', 'a|b')]).split('\n').last,
+        startsWith(r'| a\|b | 1 |'),
+      );
+      expect(
+        ruleBugsTable(<VerdictRow>[_row('Q1', 'smriti/clock')])
+            .split('\n')
+            .last,
+        startsWith('| smriti/clock | Q1 |'),
+      );
+    });
+
+    test('the rule bugs table renders the empty and shipped cases', () {
+      expect(
+        ruleBugsTable(const <VerdictRow>[]),
+        '_No confirmed finding names a shipped rule._',
+      );
+      expect(
+        ruleBugsTable(<VerdictRow>[
+          _row('Q1', 'judgment'),
+          _row('Q2', 'smriti/clock', file: 'c.dart', title: 'a|b'),
+          _row('Q3', 'smriti/not-yet-a-rule'),
+        ]).split('\n'),
+        <String>[
+          '| Rule | Finding | File | Title |',
+          '| --- | --- | --- | --- |',
+          r'| smriti/clock | Q2 | c.dart | a\|b |',
+        ],
+      );
+    });
+  });
+
+  group('findings base across chains (#920)', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('findings_base_'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    YamlMap base() =>
+        loadYaml(File('../../docs/bases/findings.base').readAsStringSync())
+            as YamlMap;
+
+    List<YamlMap> views() =>
+        (base()['views'] as YamlList).cast<YamlMap>().toList();
+
+    test('filters to chain run notes in the specs folder', () {
+      final YamlMap filters = base()['filters'] as YamlMap;
+      expect(filters['and'] as YamlList, <String>[
+        'file.inFolder("specs")',
+        'file.hasTag("chain-run")',
+      ]);
+    });
+
+    test('the first view is the last 20 chains, newest first', () {
+      final YamlMap view = views().first;
+      expect(view['name'], 'Last 20 chains');
+      expect(view['limit'], 20);
+      final YamlMap firstSort = (view['sort'] as YamlList).first as YamlMap;
+      expect(firstSort['property'], 'finished');
+      expect(firstSort['direction'], 'DESC');
+      expect(view['order'] as YamlList, <String>[
+        'topic',
+        'chain',
+        'finished',
+        'findings_confirmed',
+        'findings_judgment',
+        'findings_rule_tagged',
+        'findings_rule_bugs',
+      ]);
+    });
+
+    test('every findings column in a view is a frontmatter key of a chain '
+        'note', () {
+      final Map<Object?, Object?> fm = _frontmatter(
+        _noteOf(_findingsLedger(dir)),
+      );
+      final List<String> columns = <String>[
+        for (final YamlMap view in views())
+          for (final String column
+              in (view['order'] as YamlList).cast<String>())
+            if (column.startsWith('findings_')) column,
+      ];
+      expect(columns, isNotEmpty);
+      for (final String column in columns) {
+        expect(fm.containsKey(column), isTrue, reason: column);
+      }
     });
   });
 }

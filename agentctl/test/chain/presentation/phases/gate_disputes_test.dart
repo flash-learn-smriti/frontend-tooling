@@ -5,6 +5,7 @@ import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -172,6 +173,68 @@ void main() {
       ),
     ).called(1);
   });
+
+  LadderResult greenDispute() => LadderResult(
+    rung: 2,
+    lastFailure: GateOutcome(1, <String, Object?>{
+      'summary': 'lib/ files outside files: M packages/demo/lib/x.dart',
+      'outside_files': <String>['M packages/demo/lib/x.dart'],
+    }, ''),
+    dispute: const AgentOutcome(
+      sessionId: 's',
+      structured: <String, Object?>{
+        'status': 'test_dispute',
+        'summary': 'S',
+        'notes': 'N',
+        'dispute': <String, String>{'claim': 'C'},
+      },
+    ),
+  );
+
+  test('a green dispute after a static failure saves the earlier gate result with the claim (A33)', () async {
+    build();
+    rule('implementer_wrong');
+
+    await disputes.settle(
+      u.step('01-01'),
+      greenDispute(),
+      phase: 'green',
+      gate: gate,
+    );
+
+    final Map<String, Object?> saved =
+        (records.disputes()['01-01']! as List<Object?>).single!
+            as Map<String, Object?>;
+    final Map<String, Object?> saidDispute =
+        saved['dispute']! as Map<String, Object?>;
+    expect(
+      saidDispute['earlier_gate_result'],
+      'lib/ files outside files: M packages/demo/lib/x.dart',
+    );
+    expect(saidDispute['claim'], contains('C'));
+  });
+
+  test(
+    'a check dispute with a static failure saves no earlier gate result (A33)',
+    () async {
+      build();
+      rule('implementer_wrong');
+
+      await disputes.settle(
+        u.step('01-01'),
+        greenDispute(),
+        phase: 'check',
+        gate: gate,
+      );
+
+      final Map<String, Object?> saved =
+          (records.disputes()['01-01']! as List<Object?>).single!
+              as Map<String, Object?>;
+      final Map<String, Object?> saidDispute =
+          saved['dispute']! as Map<String, Object?>;
+      expect(saidDispute.containsKey('earlier_gate_result'), isFalse);
+    },
+  );
 
   test('any other ruling settles to its ruling text (A31)', () async {
     build();

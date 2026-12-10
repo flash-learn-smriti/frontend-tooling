@@ -142,6 +142,10 @@ class Skeptic with RunAccess {
         id: f.id,
         refuted: refuted,
         source: f.source,
+        category: '${f.data['category'] ?? ''}',
+        title: '${f.data['title'] ?? ''}',
+        file: '${f.data['file'] ?? ''}',
+        rule: f.rule,
       ),
     );
   }

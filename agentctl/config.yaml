@@ -35,6 +35,10 @@ budgets:
   skeptic_batch: 8
   # The last rung a review fix may climb to; a finding still unfixed is deferred to the reviewer (W70).
   review_max_rung: 3
+  # Added lines that repeat this many lines of their package are reported as a clone.
+  clone_min_lines: 8
+  # Top-level folders whose packages are scanned for clones.
+  clone_packages: [apps, packages]
 
 # The escalation ladder, rung 1 first (W13, W77). model: haiku|sonnet|opus; effort: low|medium|high.
 ladder:

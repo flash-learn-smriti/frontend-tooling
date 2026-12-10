@@ -2,6 +2,7 @@ library;
 
 import 'package:agentctl/src/agents/domain/lessons_file.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/shared_support.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/plan/domain/breaking_symbols.dart';
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
@@ -143,6 +144,8 @@ StepBrief stepContext(
     ),
     if (role.name == 'test-writer')
       ('Existing tests this step affects', existingTestsSection(ws, step)),
+    if (role.name == 'test-writer')
+      ('Import these, never redeclare', sharedSupportSection(ws, step)),
     (
       "What `read:` names (inlined; don't open these again)",
       <String>[

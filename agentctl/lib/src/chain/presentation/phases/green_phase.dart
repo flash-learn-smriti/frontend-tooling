@@ -8,8 +8,11 @@ import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
+import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
+import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/red_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
@@ -26,6 +29,7 @@ import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
+import 'package:path/path.dart' as p;
 
 @LazySingleton(as: Phase, scope: 'run')
 class GreenPhase with RunAccess implements Phase {
@@ -39,6 +43,9 @@ class GreenPhase with RunAccess implements Phase {
     required this.committer,
     required this.records,
     required this.specDisputes,
+    required this.gateDisputes,
+    required this.gateRunner,
+    required this.paths,
   });
 
   @override
@@ -52,6 +59,9 @@ class GreenPhase with RunAccess implements Phase {
   final Committer committer;
   final RunRecords records;
   final SpecDisputes specDisputes;
+  final GateDisputes gateDisputes;
+  final GateRunner gateRunner;
+  final StatePaths paths;
 
   @override
   int get order => 20;
@@ -103,11 +113,16 @@ class GreenPhase with RunAccess implements Phase {
         role('implementer'),
         budgets: budgets,
       );
+      final List<String> gate = GateCall.green(
+        topic,
+        s.id,
+        config: selfHosting ? p.join(paths.binDir, 'config.yaml') : null,
+      ).toArgs();
       final LadderResult r = await ladder.climb(
         key: '${s.id}/green',
         role: role('implementer'),
         inlined: ctx.inlined,
-        gate: GateCall.green(topic, s.id).toArgs(),
+        gate: gate,
         arbitrated: true,
         phase: 'green',
         step: s.id,
@@ -199,6 +214,13 @@ class GreenPhase with RunAccess implements Phase {
         first = false;
         continue;
       }
+      if (await _disputesDiff(s, r, gate)) {
+        ruling = await gateDisputes.settle(s, r, phase: 'green', gate: gate);
+        first = ruling == null;
+        startRung = r.rung < 1 ? null : r.rung;
+        s = chain.steps.firstWhere((Step x) => x.id == s.id, orElse: () => s);
+        continue;
+      }
       final Map<String, Object?> disputes = records.disputes();
       final int count = ((disputes[s.id] as List<Object?>?)?.length ?? 0) + 1;
       final Map<String, Object?> dispute =
@@ -252,6 +274,24 @@ class GreenPhase with RunAccess implements Phase {
       startRung = r.rung < 1 ? null : r.rung;
       first = false;
     }
+  }
+
+  // ponytail: green names a diff verdict only once tests, stubs and verify pass, so a dispute
+  // raised before that with no such earlier attempt (a forced edit never made, reverted, or
+  // left unfinished) takes the test-dispute path, whose arbiter can still rule spec_wrong.
+  Future<bool> _disputesDiff(Step s, LadderResult r, List<String> gate) async {
+    if (r.lastFailure?.failedOnDiff ?? false) {
+      return true;
+    }
+    final GateOutcome now = await gateRunner.runGate(
+      gate,
+      key: '${s.id}/green/dispute',
+    );
+    final Halt? halt = displayHalt('${s.id}/green', s.id, now);
+    if (halt != null) {
+      throw halt;
+    }
+    return now.failedOnDiff;
   }
 
   String _testSideRuling(List<String> errors) =>

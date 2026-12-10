@@ -121,9 +121,22 @@ final Map<String, Object?> _finding = _object(
     'package': _str,
     'body': _str,
     'spec_ref': _str,
+    'rule': <String, Object>{
+      'type': 'string',
+      'pattern': r'^(judgment|smriti/[a-z0-9-]+)$',
+    },
     'remove_tests': <String, Object>{'type': 'array', 'items': _str},
   },
-  <String>['title', 'file', 'line', 'category', 'package', 'body', 'spec_ref'],
+  <String>[
+    'title',
+    'file',
+    'line',
+    'category',
+    'package',
+    'body',
+    'spec_ref',
+    'rule',
+  ],
 );
 
 final Map<String, Object?> _reviewResult = _object(<String, Object?>{

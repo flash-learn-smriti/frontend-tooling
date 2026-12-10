@@ -19,6 +19,7 @@ import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/check_gate.dart' show check;
+import 'package:agentctl/src/gates/presentation/green_gate.dart' show green;
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
@@ -101,6 +102,27 @@ class CheckGates extends FakeGates {
       selfHosting: true,
     );
     checks.add(r);
+    return GateOutcome(r.ok ? 0 : 1, <String, Object?>{...r.toJson()}, '');
+  }
+}
+
+class GreenGates extends CheckGates {
+  GreenGates(super.ws, super.config);
+
+  final List<GateResult> greens = <GateResult>[];
+
+  @override
+  Future<GateOutcome> run(List<String> args, {bool device = false}) async {
+    if (args.first != 'green') {
+      return super.run(args, device: device);
+    }
+    calls.add(args.join(' '));
+    devices.add(device);
+    final GateResult r = await green(
+      await StepContext.load(ws, args[1], args[2], git: gitFor(ws)),
+      configFiles: IoConfigFiles(ws.files),
+    );
+    greens.add(r);
     return GateOutcome(r.ok ? 0 : 1, <String, Object?>{...r.toJson()}, '');
   }
 }

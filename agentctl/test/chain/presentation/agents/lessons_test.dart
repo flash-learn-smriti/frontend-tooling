@@ -1,6 +1,8 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
@@ -512,5 +514,177 @@ void main() {
 
       expect(u.ws.read(lessonsPath('reviewer')), contains('**Rule:** Do X.'));
     });
+  });
+
+  group('proposed rule findings open lint candidates', () {
+    const String candidateTitle =
+        'Lint candidate: smriti/new-check (proposed rule)';
+
+    Finding finding(
+      String id, {
+      String category = 'tests',
+      String title = 'T',
+      String file = 'a.dart',
+      String body = 'B',
+      String? rule = 'smriti/new-check',
+      bool refuted = false,
+    }) => Finding(
+      id: id,
+      refuted: refuted,
+      challenged: true,
+      data: <String, Object?>{
+        'title': title,
+        'file': file,
+        'category': category,
+        'body': body,
+        'rule': ?rule,
+      },
+    );
+
+    void seedReview(String stage, List<Finding> findings) {
+      when(() => records.reviewState(stage))
+          .thenReturn(ReviewState(findings: findings));
+    }
+
+    test('one confirmed quality finding with a proposed rule creates a '
+        'lint-candidate issue', () async {
+      seedReview('quality', <Finding>[finding('Q1')]);
+
+      await lessons.appendLessons();
+
+      final List<dynamic> created = verify(
+        () => github.createIssue(
+          title: captureAny(named: 'title'),
+          body: captureAny(named: 'body'),
+          labels: captureAny(named: 'labels'),
+          assignMe: any(named: 'assignMe'),
+        ),
+      ).captured;
+      expect(created[0], candidateTitle);
+      expect(created[2], <String>['lint-candidate']);
+      final String body = created[1] as String;
+      expect(body, contains('Q1 tests: T (a.dart) — B'));
+      expect(body, contains('Topic: ${u.ctx.topic}'));
+      expect(body, contains('Chain: ${u.ctx.tag}'));
+      verify(() => github.findIssue(candidateTitle)).called(1);
+      verify(() => reporter.ensureLabel('lint-candidate')).called(1);
+    });
+
+    test(
+      'a proposed rule with an existing issue comments on it instead',
+      () async {
+        when(() => github.findIssue(any())).thenAnswer(
+          (_) async => right(const Issue(77, 'https://issue/77', 'OPEN')),
+        );
+        seedReview('quality', <Finding>[finding('Q1')]);
+
+        await lessons.appendLessons();
+
+        final String body =
+            verify(() => github.commentIssue(77, captureAny())).captured.single
+                as String;
+        expect(body, contains('Q1 tests: T (a.dart) — B'));
+        verifyNever(
+          () => github.createIssue(
+            title: any(named: 'title'),
+            body: any(named: 'body'),
+            labels: any(named: 'labels'),
+            assignMe: any(named: 'assignMe'),
+          ),
+        );
+        verifyNever(() => reporter.ensureLabel(any()));
+      },
+    );
+
+    test('two findings with the same proposed rule open one issue listing '
+        'both', () async {
+      seedReview('spec', <Finding>[
+        finding(
+          'S1',
+          category: 'correctness',
+          title: 'S',
+          file: 'b.dart',
+          body: 'SB',
+        ),
+      ]);
+      seedReview('quality', <Finding>[finding('Q1')]);
+
+      await lessons.appendLessons();
+
+      final List<dynamic> created = verify(
+        () => github.createIssue(
+          title: captureAny(named: 'title'),
+          body: captureAny(named: 'body'),
+          labels: any(named: 'labels'),
+          assignMe: any(named: 'assignMe'),
+        ),
+      ).captured;
+      expect(created, hasLength(2));
+      expect(created[0], candidateTitle);
+      final String body = created[1] as String;
+      expect(body, contains('S1 correctness: S (b.dart) — SB'));
+      expect(body, contains('Q1 tests: T (a.dart) — B'));
+    });
+
+    test('a proposed rule that prefixes an existing candidate title opens '
+        'its own issue', () async {
+      const String longer =
+          'Lint candidate: smriti/no-null-assert (proposed rule)';
+      when(() => github.findIssue(any())).thenAnswer((Invocation inv) async {
+        final String query = inv.positionalArguments.single as String;
+        return right(
+          longer.startsWith(query) ? const Issue(9, 'u', 'OPEN') : null,
+        );
+      });
+      seedReview('quality', <Finding>[finding('Q1', rule: 'smriti/no-null')]);
+
+      await lessons.appendLessons();
+
+      verifyNever(() => github.commentIssue(any(), any()));
+      final List<dynamic> created = verify(
+        () => github.createIssue(
+          title: captureAny(named: 'title'),
+          body: any(named: 'body'),
+          labels: any(named: 'labels'),
+          assignMe: any(named: 'assignMe'),
+        ),
+      ).captured;
+      expect(created.single, 'Lint candidate: smriti/no-null (proposed rule)');
+    });
+
+    test('shipped, judgment and empty rules make no GitHub calls', () async {
+      seedReview('quality', <Finding>[
+        finding('Q1', rule: 'smriti/clock'),
+        finding('Q2', rule: 'judgment'),
+        finding('Q3', rule: null),
+      ]);
+
+      await lessons.appendLessons();
+
+      verifyZeroInteractions(github);
+      verifyZeroInteractions(reporter);
+    });
+
+    test(
+      'a refuted finding with a proposed rule makes no GitHub calls',
+      () async {
+        seedReview('quality', <Finding>[finding('Q1', refuted: true)]);
+
+        await lessons.appendLessons();
+
+        verifyZeroInteractions(github);
+        verifyZeroInteractions(reporter);
+      },
+    );
+
+    test(
+      'a thrown findIssue error is logged and appendLessons completes',
+      () async {
+        when(() => github.findIssue(any())).thenThrow(Exception('net down'));
+        seedReview('quality', <Finding>[finding('Q1')]);
+
+        await expectLater(lessons.appendLessons(), completes);
+      },
+    );
   });
 }

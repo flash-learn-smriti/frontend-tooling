@@ -7,6 +7,9 @@ import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/domain/subject_double.dart';
 import 'package:agentctl/src/gates/domain/tautology_forms.dart';
+import 'package:agentctl/src/gates/presentation/polish_gate.dart'
+    show customLintViolations;
+import 'package:agentctl/src/gates/presentation/scope_verdicts.dart';
 import 'package:agentctl/src/gates/presentation/subject_checks.dart';
 import 'package:agentctl/src/plan/domain/breaking_symbols.dart';
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
@@ -17,6 +20,8 @@ import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:yaml/yaml.dart';
+
+part 'red_checks.dart';
 
 final RegExp _diagnostic = RegExp(
   r'^\s*(?:error|warning|info) - (\S+?):(\d+):\d+ - .* - (\S+)\s*$',
@@ -223,7 +228,23 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
     libChanges.add(c.path);
     stubs += stubCount(ctx.ws.read(c.path));
   }
+  final List<String> outsideTests = await outsideTestsVerdict(
+    ctx,
+    await ctx.agentChanges(),
+  );
+  for (final String file in outsideTests) {
+    wrongReason.add(<String, String>{
+      'case': file,
+      'kind': 'outside_tests',
+      'error': "test file changed outside the step's tests:",
+      'hint': 'keep test edits to tests: files, or move a case only when moves: lists it',
+    });
+  }
+  problems.addAll(<String>[
+    for (final String file in outsideTests) '$file changed outside tests:',
+  ]);
   final List<String> analyzer = await _analyzeTests(ctx);
+  final List<String> duplicates = await _duplicateDoubles(ctx);
   problems
     ..addAll(analyzerProblems(analyzer))
     ..addAll(await _fallbackProblems(ctx));
@@ -236,7 +257,8 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final List<String> casesMissing = casesMissingSubject(ctx);
   problems
     ..addAll(casesMissing)
-    ..addAll(_assertionReasonFindings(ctx));
+    ..addAll(_assertionReasonFindings(ctx))
+    ..addAll(duplicates);
   if (problems.isEmpty) {
     problems.addAll(
       redProblems(
@@ -281,91 +303,11 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
       ],
       'stubs': stubs,
       'golden_setup': goldenSetup,
+      'duplicate_doubles': duplicates,
       if (step.tdd == 'characterize') 'characterize_failing': failing,
     },
     details: details,
   );
-}
-
-void _classify(
-  String name,
-  Iterable<TestOutcome> hits,
-  List<Map<String, String>> wrongReason,
-  List<Map<String, String>> unclassified, {
-  required String? body,
-  required Set<String> subjects,
-}) {
-  final String error =
-      <String>[
-        for (final TestOutcome t in hits)
-          if (t.errors.isNotEmpty) t.errors.first,
-      ].firstOrNull ??
-      '';
-  final String line = _headline(error);
-  final FailureKind kind = failureKind(error);
-  if (kind == FailureKind.harness) {
-    final ({String hint, String line}) cause = harnessError(error)!;
-    wrongReason.add(<String, String>{
-      'case': name,
-      'kind': FailureKind.harness.name,
-      'error': cause.line.trim(),
-      'hint': cause.hint,
-    });
-    return;
-  }
-  final String? form = body == null ? null : tautologyForm(body, subjects);
-  if (form == 'self-comparison' ||
-      (form == 'no-subject' && kind == FailureKind.assertion)) {
-    wrongReason.add(<String, String>{
-      'case': name,
-      'kind': 'tautology',
-      'error': line,
-      'hint':
-          'the case ${form == 'self-comparison' ? 'compares two calls of the subject' : 'asserts without reaching the subject'}; see $tautologyDocs',
-    });
-    return;
-  }
-  if (kind == FailureKind.unknown) {
-    unclassified.add(<String, String>{'case': name, 'error': line});
-  }
-}
-
-String _headline(String error) {
-  final List<String> lines = <String>[
-    for (final String l in error.split('\n'))
-      if (l.trim().isNotEmpty && !l.startsWith('══')) l.trim(),
-  ];
-  if (lines.isEmpty) {
-    return '';
-  }
-  final bool leadIn = lines.first.startsWith('The following ');
-  return leadIn && lines.length > 1 ? lines[1] : lines.first;
-}
-
-List<String> _goldenSetupProblems(StepContext ctx) {
-  final Set<String> dirs = <String>{
-    for (final String g in ctx.step.goldens)
-      for (final String d in ctx.packageDirs)
-        if (g.startsWith('$d/')) d,
-  };
-  return <String>[
-    for (final String dir in dirs)
-      if (!_declaresGoldenTag(ctx, '$dir/dart_test.yaml'))
-        '$dir/dart_test.yaml does not declare the golden tag',
-  ];
-}
-
-bool _declaresGoldenTag(StepContext ctx, String file) {
-  if (!ctx.ws.exists(file)) {
-    return false;
-  }
-  try {
-    final Object? doc = loadYaml(ctx.ws.read(file));
-    final Object? tags = doc is YamlMap ? doc['tags'] : null;
-    return tags is YamlMap && tags.containsKey('golden');
-  } on YamlException {
-    return false;
-  }
 }
 
 List<String> redProblems({

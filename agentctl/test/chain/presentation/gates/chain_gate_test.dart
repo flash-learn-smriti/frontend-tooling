@@ -19,6 +19,7 @@ void main() {
   late MockCommitter committer;
   late MockRunSupport support;
   late MockLessons lessons;
+  late MockCloneStage clones;
   late ChainGate gate;
 
   setUpAll(() {
@@ -37,6 +38,8 @@ void main() {
     committer = MockCommitter();
     support = MockRunSupport();
     lessons = MockLessons();
+    clones = MockCloneStage();
+    when(() => clones.run()).thenAnswer((_) async {});
     when(() => support.clock).thenReturn(u.clock);
     when(() => git.head())
         .thenAnswer((_) async => const Right<Failure, String>('abc'));
@@ -61,6 +64,7 @@ void main() {
       committer: committer,
       support: support,
       lessons: lessons,
+      clones: clones,
     );
   });
 
@@ -129,6 +133,31 @@ void main() {
         body: any(named: 'body'),
       ),
     );
+  });
+
+  test(
+    'the chain gate runs the clone stage once, before the workspace gate',
+    () async {
+      final List<String> order = <String>[];
+      when(() => clones.run()).thenAnswer((_) async => order.add('clones'));
+      when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+          .thenAnswer((_) async {
+            order.add('gate');
+            return GateOutcome(0, <String, Object?>{}, '');
+          });
+
+      await gate.runChainGate();
+
+      expect(order, <String>['clones', 'gate']);
+    },
+  );
+
+  test('(guard) a committed chain gate does not run the clone stage', () async {
+    u.commit('abcdef123', '', 'chain-gate');
+
+    await gate.runChainGate();
+
+    verifyNever(() => clones.run());
   });
 
   test('a chain gate red only in tests climbs a fixer per failing package, then re-runs and commits (A14)', () async {

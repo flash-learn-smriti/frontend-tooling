@@ -212,7 +212,8 @@ class FindingFixer with RunAccess {
           .replyToFinding(
             pr.number,
             f.id,
-            '**Not fixed by the agent** — ${f.deferReason}. Left for the reviewer.',
+            '**Not fixed by the agent** — ${f.deferReason}. Left for the reviewer.'
+            '\n\n${f.id}: ${f.title} (`${f.file}:${f.line}`)',
           )
           .orThrow();
     } on InfraFailure {

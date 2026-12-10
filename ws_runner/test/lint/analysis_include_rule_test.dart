@@ -77,6 +77,6 @@ void main() {
     expect(isLintSource('packages/foo/lib/a.g.dart'), isFalse);
     expect(isLintSource('packages/foo/lib/a.dart'), isTrue);
     expect(isLintSource('packages/foo/pubspec.yaml'), isTrue);
-    expect(isLintSource('packages/foo/README.md'), isFalse);
+    expect(isLintSource('packages/foo/README.md'), isTrue);
   });
 }

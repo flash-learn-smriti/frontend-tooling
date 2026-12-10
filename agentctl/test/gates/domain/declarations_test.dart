@@ -1,0 +1,488 @@
+import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/gates/domain/declarations.dart';
+import 'package:agentctl/src/gates/domain/postcondition_checks.dart';
+import 'package:test/test.dart';
+
+void main() {
+  group('declarations and stub drift', () {
+    String? headerOf(String src, String name) =>
+        declarationsIn(src)
+            .where((Declaration d) => d.name == name)
+            .firstOrNull
+            ?.header;
+
+    List<String> drift(String stubs, String red, String green) =>
+        stubDriftFindings(
+          stubKeys(stubs),
+          headerIndex(<String, String>{'lib/a.dart': red}),
+          headerIndex(<String, String>{'lib/a.dart': green}),
+        );
+
+    test('an abstract interface class header keeps its kind and modifiers', () {
+      expect(
+        headerOf('abstract interface class W {\n  void run();\n}\n', 'W'),
+        'abstract interface class W',
+      );
+    });
+
+    test('a mixin header differs from an abstract interface class header', () {
+      expect(
+        drift(
+          'abstract interface class W {}',
+          'abstract interface class W {}',
+          'mixin W {}',
+        ),
+        equals(<String>[
+          'W: declared as "abstract interface class W", now "mixin W"',
+        ]),
+      );
+    });
+
+    test('annotations and type parameters are part of the header', () {
+      expect(
+        headerOf('@freezed\nclass Out<T> with _\$Out<T> {\n}\n', 'Out'),
+        r'@freezed class Out<T> with _$Out<T>',
+      );
+    });
+
+    test('an unchanged header gives no drift', () {
+      expect(
+        drift(
+          'abstract interface class W {}',
+          'abstract interface class W {}',
+          'abstract interface class W {}',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a stub declared at red and missing at green is drift', () {
+      expect(
+        drift(
+          'abstract interface class W {}',
+          'abstract interface class W {}',
+          'int x() => 1;',
+        ),
+        equals(<String>[
+          'W: declared as "abstract interface class W", now "missing"',
+        ]),
+      );
+    });
+
+    test('adding async at green is not drift', () {
+      expect(headerOf('Future<int> f() async {\n}\n', 'f'), 'Future<int> f()');
+      expect(headerOf('Future<int> f() => throw 1;\n', 'f'), 'Future<int> f()');
+    });
+
+    test('a call site is not a declaration', () {
+      expect(headerOf('void g() {\n  await f();\n  f();\n}\n', 'f'), isNull);
+    });
+
+    test('a return type with a space is read', () {
+      expect(
+        headerOf('Map<String, int> f(int a) {}\n', 'f'),
+        'Map<String, int> f(int a)',
+      );
+    });
+
+    test('a method stub is keyed by its class, not by a same-named method in '
+        'another class', () {
+      expect(
+        stubDriftFindings(
+          stubKeys('class B {\n  Future<void> close();\n}\n'),
+          headerIndex(<String, String>{
+            'lib/b.dart': 'class B {\n  Future<void> close();\n}\n',
+          }),
+          headerIndex(<String, String>{
+            'lib/a.dart': 'class A {\n  void close() {}\n}\n',
+            'lib/b.dart': 'class B {\n  Future<void> close();\n}\n',
+          }),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a method whose header changes in its own class is drift', () {
+      expect(
+        drift(
+          'class B {\n  Future<void> close();\n}\n',
+          'class B {\n  Future<void> close();\n}\n',
+          'class B {\n  void close() {}\n}\n',
+        ),
+        equals(<String>[
+          'B.close: declared as "Future<void> close()", now "void close()"',
+        ]),
+      );
+    });
+
+    test(
+      'a multi-line formatted signature with a trailing comma is not drift',
+      () {
+        expect(
+          drift(
+            'Future<int> f(int a, int b) => throw 1;\n',
+            'Future<int> f(int a, int b) => throw 1;\n',
+            'Future<int> f(\n  int a,\n  int b,\n) async {\n  return 1;\n}\n',
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    test('a named parameter default is kept in the header', () {
+      expect(headerOf('void f({int a = 1}) {}\n', 'f'), 'void f({int a = 1})');
+    });
+
+    test('a top-level const and getter are declarations', () {
+      expect(headerOf('const kFoo = 1;\n', 'kFoo'), 'const kFoo');
+      expect(headerOf('int get kBar => 2;\n', 'kBar'), 'int get kBar');
+    });
+
+    test('a function-typed field is declared under its own name', () {
+      const String src =
+          'class C {\n  final void Function() onTap;\n'
+          '  void Function(int) onChanged;\n}\n';
+      expect(declares(src, 'onTap'), isTrue);
+      expect(declares(src, 'onChanged'), isTrue);
+      expect(declares(src, 'Function'), isFalse);
+      expect(headerOf(src, 'onTap'), 'final void Function() onTap');
+      expect(headerOf(src, 'onChanged'), 'void Function(int) onChanged');
+    });
+
+    test('two function-typed fields in one class get separate keys', () {
+      expect(
+        stubKeys(
+          'class C {\n  void Function() onTap;\n'
+          '  void Function(int) onChanged;\n}\n',
+        ),
+        equals(<DeclKey>[(null, 'C'), ('C', 'onTap'), ('C', 'onChanged')]),
+      );
+    });
+
+    test('a nullable function-typed field with nested parameters is '
+        'declared', () {
+      expect(
+        headerOf(
+          'class C {\n  void Function(void Function() cb)? onDone;\n}\n',
+          'onDone',
+        ),
+        'void Function(void Function() cb)? onDone',
+      );
+    });
+
+    test('a function-typed getter is declared under its own name', () {
+      expect(
+        headerOf('void Function() get cb => () {};\n', 'cb'),
+        'void Function() get cb',
+      );
+    });
+
+    test('a changed callback signature is drift for that field', () {
+      expect(
+        drift(
+          'class C {\n  final void Function() onTap;\n}\n',
+          'class C {\n  final void Function() onTap;\n}\n',
+          'class C {\n  final void Function(int) onTap;\n}\n',
+        ),
+        equals(<String>[
+          'C.onTap: declared as "final void Function() onTap", now "final void Function(int) onTap"',
+        ]),
+      );
+    });
+
+    test('a record return type is a declaration', () {
+      expect(
+        headerOf('(int, int) pair() => (1, 2);\n', 'pair'),
+        '(int, int) pair()',
+      );
+    });
+
+    test('a record inside a generic is a declared field', () {
+      expect(
+        declares('class C {\n  List<(int, int)> xs = [];\n}\n', 'xs'),
+        isTrue,
+      );
+    });
+
+    test('stubKeys returns classes and their members with the owner', () {
+      expect(
+        stubKeys(
+          'mixin M {}\nenum E { a }\ntypedef F = void Function();\n'
+          '@freezed\nabstract class C {\n  int run();\n}\n',
+        ),
+        equals(<DeclKey>[
+          (null, 'M'),
+          (null, 'E'),
+          (null, 'F'),
+          (null, 'C'),
+          ('C', 'run'),
+        ]),
+      );
+    });
+  });
+
+  group('declaration parser shapes from feature_deck', () {
+    List<String> namesIn(String src) => <String>[
+      for (final Declaration d in declarationsIn(src)) d.name,
+    ];
+
+    test(
+      'continuation lines of a wrapped class header are not declarations',
+      () {
+        const String src =
+            'class Bloc1<T> extends Base<T>\n'
+            '    implements Named {\n'
+            '  void run() {}\n'
+            '}\n'
+            'class Other<T>\n'
+            '    extends Base<T> {\n'
+            '  void go() {}\n'
+            '}\n'
+            'class Mixed\n'
+            '    with Named {\n'
+            '}\n'
+            'mixin M2\n'
+            '    on Base {\n'
+            '}\n';
+        expect(
+          namesIn(src),
+          equals(<String>['Bloc1', 'run', 'Other', 'go', 'Mixed', 'M2']),
+        );
+      },
+    );
+
+    test('unnamed extensions on a type get unique owners and record their '
+        'members', () {
+      const String src =
+          'extension on String {\n'
+          '  bool get isBlank => trim().isEmpty;\n'
+          '  String shout() => toUpperCase();\n'
+          '}\n'
+          'extension<T> on List<T> {\n'
+          '  T get second => this[1];\n'
+          '}\n';
+      final List<Declaration> ds = declarationsIn(src);
+      final Declaration isBlank = ds.firstWhere(
+        (Declaration d) => d.name == 'isBlank',
+      );
+      final Declaration shout = ds.firstWhere(
+        (Declaration d) => d.name == 'shout',
+      );
+      final Declaration second = ds.firstWhere(
+        (Declaration d) => d.name == 'second',
+      );
+      expect(declares(src, 'on'), isFalse);
+      expect(shout.owner, isNotNull);
+      expect(isBlank.owner, shout.owner);
+      expect(second.owner, isNotNull);
+      expect(second.owner, isNot(shout.owner));
+    });
+
+    test('operator declarations are recorded under their operator name', () {
+      const String src =
+          'class Money {\n'
+          '  bool operator ==(Object o) => o is Money;\n'
+          '  Money operator +(Money o) => this;\n'
+          '}\n';
+      expect(
+        declarationsIn(src)
+            .where((Declaration d) => d.owner == 'Money')
+            .map((Declaration d) => d.name)
+            .toList(),
+        equals(<String>['operator ==', 'operator +']),
+      );
+    });
+
+    test('every name of a multi-declarator field is declared', () {
+      const String src = 'class Pair {\n  final int a,\n      b;\n}\n';
+      expect(namesIn(src), equals(<String>['Pair', 'a', 'b']));
+    });
+
+    test('every name of a multi-declarator field with initializers is '
+        'declared', () {
+      const String src = 'class Pair {\n  final int c = 1,\n      d = 2;\n}\n';
+      expect(namesIn(src), equals(<String>['Pair', 'c', 'd']));
+    });
+
+    test('a multi-line record typedef declares no members and keeps its header '
+        'short', () {
+      const String src =
+          'typedef Pair = ({\n'
+          '  int a,\n'
+          '  int b,\n'
+          '});\n'
+          'class Next {\n'
+          '  void run() {}\n'
+          '}\n';
+      final List<Declaration> ds = declarationsIn(src);
+      expect(<String>[
+        for (final Declaration d in ds) '${d.owner}.${d.name}',
+      ], equals(<String>['null.Pair', 'null.Next', 'Next.run']));
+      expect(
+        ds.firstWhere((Declaration d) => d.name == 'Pair').header,
+        'typedef Pair',
+      );
+      expect(
+        ds.firstWhere((Declaration d) => d.name == 'Next').header,
+        'class Next',
+      );
+      expect(declaresKey(src, ('Pair', 'a')), isFalse);
+      expect(declaresKey(src, ('Pair', 'b')), isFalse);
+    });
+
+    test('a record typedef with a nested brace type declares no members', () {
+      const String src =
+          'typedef Opts = ({\n'
+          '  Map<String, int> counts,\n'
+          '  bool flag,\n'
+          '});\n'
+          'final int after = 1;\n';
+      final List<Declaration> ds = declarationsIn(src);
+      expect(<String>[
+        for (final Declaration d in ds) '${d.owner}.${d.name}',
+      ], equals(<String>['null.Opts', 'null.after']));
+      expect(
+        ds.firstWhere((Declaration d) => d.name == 'after').header,
+        'final int after',
+      );
+    });
+
+    test('a record typedef keeps the header of a later declaration in the '
+        'same file', () {
+      const String before =
+          'typedef Pair = ({\n'
+          '  int a,\n'
+          '  int b,\n'
+          '});\n'
+          'class Cubit {\n'
+          '  Cubit();\n'
+          '}\n';
+      const String after =
+          'typedef Pair = ({\n'
+          '  int a,\n'
+          '  int b,\n'
+          '});\n'
+          'class Cubit {\n'
+          '  Cubit(int x);\n'
+          '}\n';
+      final Map<DeclKey, String> was = headerIndex(<String, String>{
+        'lib/a.dart': before,
+      });
+      final Map<DeclKey, String> now = headerIndex(<String, String>{
+        'lib/a.dart': after,
+      });
+      expect(was[(null, 'Pair')], 'typedef Pair');
+      expect(was.keys.any((DeclKey k) => k.$1 == 'Pair'), isFalse);
+      expect(now[(null, 'Cubit')], 'class Cubit');
+      expect(was[(null, 'Cubit')], now[(null, 'Cubit')]);
+    });
+
+    test('same-line annotations do not hide the declaration', () {
+      const String src =
+          '@immutable class Same {\n'
+          '  @override void f() {}\n'
+          "  @Deprecated('use h(x)') void g() {}\n"
+          '}\n';
+      expect(namesIn(src), equals(<String>['Same', 'f', 'g']));
+    });
+
+    test('a getter and a setter of the same name keep both headers', () {
+      const String src =
+          'class Box {\n  int get size => 1;\n  set size(int v) {}\n}\n';
+      final List<Declaration> ds = declarationsIn(src)
+          .where((Declaration d) => d.header.contains('size'))
+          .toList();
+      expect(ds, hasLength(2));
+      expect(ds.map((Declaration d) => d.header).toSet(), hasLength(2));
+    });
+
+    test('literal contents blanked by maskedCode are invisible to headers', () {
+      String headerOfF(String src) =>
+          declarationsIn(src)
+              .firstWhere((Declaration d) => d.name == 'f')
+              .header;
+      expect(
+        headerOfF("void f({String s = 'a{b'}) {}\n"),
+        equals(headerOfF("void f({String s = 'zzz'}) {}\n")),
+      );
+    });
+  });
+
+  group('maskedCode', () {
+    test('raw string contents are blanked and a backslash does not escape '
+        'the closing quote', () {
+      const String src =
+          "const a = r'class Fake {}';\nfinal b = r'\\';\nclass Real {}\n";
+      final String out = maskedCode(src);
+      expect(out.length, src.length);
+      expect(out, isNot(contains('Fake')));
+      expect(out, isNot(contains(String.fromCharCode(0x5c))));
+      expect(out, contains('class Real {}'));
+    });
+
+    test('triple-quoted strings are blanked and their newlines are kept', () {
+      const String src =
+          "const s = '''\nclass Fake {}\n''';\n"
+          'const t = """\nclass Fake2 {}\n""";\n'
+          'class Real {}\n';
+      final String out = maskedCode(src);
+      expect(out.length, src.length);
+      expect(out.split('\n').length, src.split('\n').length);
+      expect(out, isNot(contains('Fake')));
+      expect(out, contains('class Real {}'));
+    });
+
+    test('a single quote inside a triple-quoted string does not close it', () {
+      const String src =
+          "const u = '''it's\nclass Fake3 {}''';\nclass Real2 {}\n";
+      final String out = maskedCode(src);
+      expect(out, isNot(contains('Fake3')));
+      expect(out, contains('class Real2 {}'));
+    });
+
+    test('a dollar-brace interpolation is blanked as part of its string', () {
+      const String src =
+          "final a = '\${b}';\n"
+          "final c = '\${ {1: 2}.length }';\n"
+          "final d = '\${\"class Fake {}\"}';\n"
+          'class Real {}\n';
+      final String out = maskedCode(src);
+      expect(out.length, src.length);
+      expect(out, startsWith('final a = '));
+      expect(out, isNot(contains('Fake')));
+      expect(out, contains('class Real {}'));
+    });
+  });
+
+  group('enum constants', () {
+    test('each constant header stops at its own comma', () {
+      final Map<DeclKey, String> h = headerIndex(<String, String>{
+        'lib/a.dart': 'enum E {\n  a,\n  b(1),\n  c;\n  void f() {}\n}\n',
+      });
+      expect(h[('E', 'a')], equals('a'));
+      expect(h[('E', 'b')], equals('b(1)'));
+    });
+
+    test('adding a later constant does not drift an earlier one', () {
+      expect(
+        stubDriftFindings(
+          const <DeclKey>[('E', 'a')],
+          headerIndex(<String, String>{
+            'lib/a.dart': 'enum E {\n  a,\n  b,\n}\n',
+          }),
+          headerIndex(<String, String>{
+            'lib/a.dart': 'enum E {\n  a,\n  b,\n  c,\n}\n',
+          }),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a generic method after the constants keeps its full header', () {
+      final Map<DeclKey, String> h = headerIndex(<String, String>{
+        'lib/a.dart': 'enum E {\n  a;\n  Map<int, String> f() => {};\n}\n',
+      });
+      expect(h[('E', 'f')], equals('Map<int, String> f()'));
+    });
+  });
+}

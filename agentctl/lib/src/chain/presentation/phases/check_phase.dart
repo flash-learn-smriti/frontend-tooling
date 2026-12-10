@@ -66,6 +66,7 @@ class CheckPhase with RunAccess implements Phase {
     'outside_packages',
     'undeclared_images',
     'lost_cases',
+    'outside_tests',
     'weakened_tests',
     'pubspec_edits',
   ];
@@ -158,6 +159,8 @@ class CheckPhase with RunAccess implements Phase {
                   '- `missing_cases`: add each listed case, named exactly as planned, as one plain string literal.',
                 '- `failing_cases` (a `tdd: refactor` step): a test the refactor could have broken fails. Make the code pass it; never change an assertion.',
                 "- `outside_files`: a hand-written file the step's `files:` does not list changed. Undo that change, unless the step's **Do** forces it: then return `test_dispute` naming the file and the **Do** bullet.",
+                '- `postconditions`: a `deletes:`, `moves:` or `exports:` of the step does not hold. Delete, move or export exactly what it names.',
+                "- `stub_drift`: a declaration `stubs:` names changed its header since the red commit. Restore the red header, unless the step's **Do** forces the change: then return `test_dispute` naming the symbol and the **Do** bullet.",
                 "Never delete a test, weaken an assertion or add `// ignore:`. Keep the step's tests passing.",
               ].join('\n'),
             ),

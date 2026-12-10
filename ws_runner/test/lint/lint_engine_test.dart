@@ -137,7 +137,7 @@ void main() {
     () {
       final List<LintRule> rules = defaultLintRules();
       expect(rules.map((LintRule r) => r.id), <String>[
-        'smriti/agents-deps',
+        'smriti/agents-symbols',
         'smriti/analysis-include',
         'smriti/analytics-name',
         'smriti/arb-bn-script',
@@ -154,6 +154,7 @@ void main() {
         'smriti/clock',
         'smriti/comments',
         'smriti/domain-pure',
+        'smriti/duplicate-test-double',
         'smriti/emit-after-await',
         'smriti/end-of-test-teardown',
         'smriti/enum-suffix',
@@ -184,6 +185,7 @@ void main() {
         'smriti/one-public-type',
         'smriti/page-structure',
         'smriti/page-view-suffix',
+        'smriti/ponytail-known-gaps',
         'smriti/pump-and-settle',
         'smriti/pure-entry',
         'smriti/random-bound',

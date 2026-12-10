@@ -281,6 +281,77 @@ void main() {
       },
     );
 
+    int callIndex(bool Function(List<String>) matches) =>
+        shell.calls.indexWhere(
+          ((String, List<dynamic>) c) =>
+              c.$1 == 'dart' && matches(c.$2.cast<String>()),
+        );
+
+    test('polish runs agents-sync before the custom lint', () async {
+      await polish(ctx, thenVerify: true);
+
+      final int sync = callIndex(
+        (List<String> a) =>
+            a.join(' ') == 'run tool/ws_runner/bin/ws.dart agents-sync',
+      );
+      final int lint = callIndex(
+        (List<String> a) =>
+            a.take(3).join(' ') == 'run tool/ws_runner/bin/ws.dart lint',
+      );
+      expect(sync, isNonNegative);
+      expect(lint, greaterThan(sync));
+    });
+
+    test('a failing agents-sync fails polish and its output joins the custom '
+        'lint list, with no verify run', () async {
+      shell.on(
+        (String e, List<String> a) =>
+            e == 'dart' &&
+            a.join(' ') == 'run tool/ws_runner/bin/ws.dart agents-sync',
+        const ProcResult(
+          1,
+          'packages/demo/AGENTS.md: missing generated:deps block',
+          '',
+        ),
+      );
+
+      final GateResult r = await polish(ctx, thenVerify: true);
+
+      expect(r.gate, 'polish');
+      expect(r.ok, isFalse);
+      expect(
+        r.data['custom_lint'],
+        contains('packages/demo/AGENTS.md: missing generated:deps block'),
+      );
+      expect(calls('flutter', 'test'), isEmpty);
+    });
+
+    test(
+      'polish --verify reports agents-sync drift like polish does',
+      () async {
+        await polish(ctx);
+        shell.on(
+          (String e, List<String> a) =>
+              e == 'dart' &&
+              a.join(' ') == 'run tool/ws_runner/bin/ws.dart agents-sync',
+          const ProcResult(
+            1,
+            'packages/demo/AGENTS.md: missing generated:deps block',
+            '',
+          ),
+        );
+
+        final GateResult r = await polishVerify(ctx);
+
+        expect(r.gate, 'polish-verify');
+        expect(r.ok, isFalse);
+        expect(
+          r.data['custom_lint'],
+          contains('packages/demo/AGENTS.md: missing generated:deps block'),
+        );
+      },
+    );
+
     test('without the flag polish stops after its own verdict', () async {
       final GateResult r = await polish(ctx);
 
@@ -293,7 +364,7 @@ void main() {
       shell.on(
         (String e, List<String> a) =>
             e == 'dart' &&
-            a.take(2).join(' ') == 'run tool/ws_runner/bin/ws.dart',
+            a.take(3).join(' ') == 'run tool/ws_runner/bin/ws.dart lint',
         const ProcResult(
           1,
           '1 custom lint violation(s); fix each as its guide says:\n'
@@ -304,10 +375,7 @@ void main() {
 
       final GateResult r = await polish(ctx, thenVerify: true);
 
-      expect(
-        calls('dart', 'run').single,
-        endsWith('lint --file packages/demo'),
-      );
+      expect(calls('dart', 'run').last, endsWith('lint --file packages/demo'));
       expect(r.gate, 'polish');
       expect(r.ok, isFalse);
       expect(r.summary, '1 custom lint violation(s)');

@@ -14,14 +14,35 @@ class LintResult {
   bool get clean => diagnostics.isEmpty && boundaries.isEmpty && custom.isEmpty;
 }
 
-Future<LintResult> _lint(StepContext ctx) async => LintResult(
+Future<List<String>> agentsSyncViolations(Workspace ws) async {
+  final ProcResult r = await ws.run('dart', <String>[
+    'run',
+    'tool/ws_runner/bin/ws.dart',
+    'agents-sync',
+  ]);
+  if (r.ok) {
+    return const <String>[];
+  }
+  final List<String> found = <String>[
+    for (final String line in const LineSplitter().convert(r.output))
+      if (line.trim().isNotEmpty) line.trim(),
+  ];
+  return found.isNotEmpty ? found : <String>['agents-sync failed'];
+}
+
+Future<LintResult> _lint(
+  StepContext ctx, {
+  List<String> sync = const <String>[],
+}) async => LintResult(
   await analyze(ctx.ws, ctx.packageDirs),
   ctx.packageDirs.isEmpty
       ? const <String>[]
       : await importBoundaryViolations(ctx.ws, ctx.packageDirs),
-  ctx.packageDirs.isEmpty
-      ? const <String>[]
-      : await customLintViolations(ctx.ws, ctx.packageDirs),
+  <String>[
+    ...sync,
+    if (ctx.packageDirs.isNotEmpty)
+      ...await customLintViolations(ctx.ws, ctx.packageDirs),
+  ],
 );
 
 GateResult _lintVerdict(String gate, List<String> prior, LintResult lint) {

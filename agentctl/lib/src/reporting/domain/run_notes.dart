@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/reporting/domain/run_stats.dart';
 
@@ -88,6 +89,7 @@ String chainRunNote({
   DateTime? now,
 }) {
   final List<LedgerRow> rows = ledger.rows();
+  final List<VerdictRow> confirmed = confirmedFindingsIn(rows);
   final List<Launch> launches = launchesIn(rows);
   final List<GateStat> gates = gateStatsIn(rows);
   final RunTimes times = runTimes(rows, now: now);
@@ -124,12 +126,16 @@ String chainRunNote({
     'slept_minutes: ${_minutes(times.slept)}',
     'gate_minutes: ${_minutes(gateTime(gates))}',
     'deferred_findings: ${rows.whereType<DeferredRow>().length}',
+    'findings_confirmed: ${confirmed.length}',
+    'findings_judgment: ${confirmed.where((VerdictRow r) => r.rule == 'judgment').length}',
+    'findings_rule_tagged: ${confirmed.where((VerdictRow r) => isRuleTag(r.rule)).length}',
+    'findings_rule_bugs: ${confirmed.where((VerdictRow r) => isShippedRule(r.rule)).length}',
     'overrides: ${rows.whereType<OverrideRow>().length}',
     'mutation_survivors: ${rows.whereType<MutationRow>().fold(0, (int s, MutationRow r) => s + r.survivors)}',
     '---',
     '# Chain $chain run',
     '',
-    'Written by the chain wrap-up from the ledger. Across features: [[costs.base]] and [[failures.base]].',
+    'Written by the chain wrap-up from the ledger. Across features: [[costs.base]], [[failures.base]] and [[findings.base]].',
     '',
     '## Cost',
     '',
@@ -146,6 +152,14 @@ String chainRunNote({
     '## Review',
     '',
     reviewTable(review),
+    '',
+    '## Findings by rule',
+    '',
+    findingsByRuleTable(confirmed),
+    '',
+    '## Rule bugs',
+    '',
+    ruleBugsTable(confirmed),
     '',
     '## Disputes',
     '',
@@ -194,6 +208,62 @@ String reviewTable(Map<String, ReviewTally> review) => review.isEmpty
         for (final MapEntry<String, ReviewTally> e in review.entries)
           '| ${e.key} | ${e.value.raised} | ${e.value.refuted} | ${e.value.fixed} | ${e.value.deferred} |',
       ].join('\n');
+
+List<VerdictRow> confirmedFindingsIn(List<LedgerRow> rows) {
+  final Map<(String, String), VerdictRow> latest =
+      <(String, String), VerdictRow>{};
+  for (final VerdictRow r in rows.whereType<VerdictRow>()) {
+    latest[(r.stage, r.id)] = r;
+  }
+  return <VerdictRow>[
+    for (final VerdictRow r in latest.values)
+      if (!r.refuted) r,
+  ];
+}
+
+String findingsByRuleTable(List<VerdictRow> confirmed) {
+  if (confirmed.isEmpty) {
+    return '_No confirmed finding._';
+  }
+  final Map<String, List<VerdictRow>> byRule = <String, List<VerdictRow>>{};
+  for (final VerdictRow r in confirmed) {
+    byRule
+        .putIfAbsent(r.rule.isEmpty ? '(none)' : r.rule, () => <VerdictRow>[])
+        .add(r);
+  }
+  final List<MapEntry<String, List<VerdictRow>>> groups =
+      byRule.entries.toList()..sort((
+        MapEntry<String, List<VerdictRow>> a,
+        MapEntry<String, List<VerdictRow>> b,
+      ) {
+        final int byCount = b.value.length.compareTo(a.value.length);
+        return byCount != 0 ? byCount : a.key.compareTo(b.key);
+      });
+  return <String>[
+    '| Rule | Count | Findings |',
+    '| --- | ---: | --- |',
+    for (final MapEntry<String, List<VerdictRow>> g in groups)
+      '| ${_cell(g.key)} | ${g.value.length} | ${_cell(g.value.map(_findingLabel).join('; '))} |',
+  ].join('\n');
+}
+
+String ruleBugsTable(List<VerdictRow> confirmed) {
+  final List<VerdictRow> bugs = <VerdictRow>[
+    for (final VerdictRow r in confirmed)
+      if (isShippedRule(r.rule)) r,
+  ];
+  return bugs.isEmpty
+      ? '_No confirmed finding names a shipped rule._'
+      : <String>[
+          '| Rule | Finding | File | Title |',
+          '| --- | --- | --- | --- |',
+          for (final VerdictRow r in bugs)
+            '| ${_cell(r.rule)} | ${r.id} | ${_cell(r.file)} | ${_cell(r.title)} |',
+        ].join('\n');
+}
+
+String _findingLabel(VerdictRow r) =>
+    '${r.id} ${r.category}: ${r.title} (${r.file})';
 
 String disputesTable(List<Ruling> rulings) => rulings.isEmpty
     ? '_No test was disputed._'

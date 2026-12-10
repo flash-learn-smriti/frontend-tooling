@@ -174,7 +174,7 @@ Designing a step:
   acceptance examples (rows, queries, builds, states), never times; optional `bench:` files
   add report-only timings.
 - **Do** is exhaustive: exports, DI registration, route entries, both `.arb` files. **Don't** names the specific wrong
-  turns an implementer would otherwise take.
+  turns an implementer would otherwise take. Deletions, moves and barrel exports are not Do bullets: write them as `deletes:`, `moves:` and `exports:`, which the check and green gates verify.
 - **`verify:`** runnable commands scoped to the step: `flutter test` of the step's test files
   (never a whole package or folder), `dart analyze`. For an `integration_test/` file the form is `cd <pkg> && flutter test --no-pub -d linux integration_test/<file>_test.dart`, in a package with `linux/`, and its cases pass `timeout: const Timeout(Duration(minutes: 5))`. No codegen.
 - **`forbid:`** turns the checkable part of **Don't** into regexes no line added to the step's

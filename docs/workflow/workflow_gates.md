@@ -20,7 +20,7 @@ A red verdict goes to the fixer of its phase on the ladder, with the verdict and
 
 ## red
 
-`agentctl red` (the test-writer's gate) checks that the step's planned tests compile and that every planned case exists. Each case must fail, except the ones the step names in `passes_at_red:`, and fail for the right reason: a stub or an assertion, not the test's setup. The stubs must be present, and for `goldens:` the package's `dart_test.yaml` must declare the `golden` tag.
+`agentctl red` (the test-writer's gate) checks that the step's planned tests compile and that every planned case exists. Each case must fail, except the ones the step names in `passes_at_red:`, and fail for the right reason: a stub or an assertion, not the test's setup. The stubs must be present, and for `goldens:` the package's `dart_test.yaml` must declare the `golden` tag. The touched test files are also linted for `smriti/duplicate-test-double` ([[testing#Lint rules]]).
 
 Verdict keys:
 
@@ -29,6 +29,7 @@ Verdict keys:
 - Subject doubles fail the red gate: a test file that mocks, fakes or implements a subject type named in the step's `stubs:` is reported with the type and line, and so is a case that never constructs or calls a real subject.
 - `unclassified` lists a failure no pattern knows. It is accepted and reported.
 - `golden_setup` lists a golden whose package does not declare the `golden` tag.
+- `duplicate_doubles` lists each redeclared shared test double.
 
 An integration file runs alone on a virtual display, each top-level case in a process of its own ([[workflow_enforcement#Device tests]]); a failed `expect` there counts as a failing case like any other. When the display can't start, the verdict carries `display_unavailable` (the reason) and the run halts with no fixer: a human fixes the machine (`mise run doctor`) and re-runs.
 
@@ -36,7 +37,7 @@ An integration file runs alone on a virtual display, each top-level case in a pr
 
 ## green
 
-`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` or `human` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass. A `-d linux` verify command and an integration file run on the same virtual display, and green may run a device file twice (once as a planned test, once as `verify`). Both fail with `display_unavailable` and halt without a fixer when the display can't start.
+`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` or `human` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass. Once everything else passes, green also fails on `outside_files`, `forbidden`, `stub_drift` and `outside_tests` (and always checks `postconditions`), so the implementer fixes them on its ladder. `agentctl precheck <topic> <step>` runs these five diff-only verdicts without tests. Under self hosting green takes the trusted config through `--config`. A `-d linux` verify command and an integration file run on the same virtual display, and green may run a device file twice (once as a planned test, once as `verify`). Both fail with `display_unavailable` and halt without a fixer when the display can't start.
 
 ## snap
 
@@ -56,15 +57,18 @@ An integration file runs alone on a virtual display, each top-level case in a pr
 - no pubspec was edited (`pubspec_edits`);
 - the step's `forbid:` and `forbid_global:` patterns are absent from the added `lib/` lines (`forbidden`; `forbid_tests:` covers `test/` too);
 - only the declared goldens' images changed (`undeclared_images`);
-- the tests are unchanged since red, or since a later `red-fix` or `human` commit (`test_drift`).
+- the tests are unchanged since red, or since a later `red-fix` or `human` commit (`test_drift`);
+- `postconditions`, `stub_drift` and `outside_tests` also hold (see the `planning` guide).
 
-A `tdd: refactor` step is instead judged on `lost_cases`, `weakened_tests` and `failing_cases`.
+`check` runs every verdict again, so a skipped or overridden green is still caught. A `tdd: refactor` step is instead judged on `lost_cases`, `weakened_tests` and `failing_cases`.
 
 **Halts without a fixer:** `outside_packages`, `undeclared_images`, `lost_cases`, `weakened_tests` and `pubspec_edits`, because a fix would commit outside the step, touch a golden, or let an agent decide that a case or an assertion can go. Everything else goes to the `fixer`: `forbidden`, `missing_cases`, `test_drift`, and also `failing_cases` (a refactor broke a test) and `outside_files` (undo the change, or dispute it if the step forces it). The fixer's dispute is arbitrated. A green check commits the step as done.
 
 ## chain gate
 
 `agentctl chain-gate` is the only workspace gate, run after the last step ([[workflow_decisions#W57: Format 1 and the old workflow are retired|W57]]). It checks that every package's tests pass, `just lint` and the format check are clean, the docs check passes, and the diff coverage of the chain's changed non-generated `lib/` lines is at least 90 %. Under self hosting it runs more: [[workflow_self_hosting#Chain gate]].
+
+Before the workspace gate, each added block of at least `clone_min_lines` normalised lines (identifiers kept; whitespace, comments and directives dropped) that repeats a block in the same package (scope `clone_packages`, both in `tool/agentctl/config.yaml`) goes to a `fixer` as a `convention` finding under the review stage `clone`. An unfixed one is deferred ([[workflow_review#Deferral]]), never a halt.
 
 Each package is tested once, and the packages the chain touched are covered in the same run. The first run of a chain tests every package (`--no-cache`). A re-run (after a fixer, a review fix or a halt) skips a package whose inputs are what they were when it last passed: its files, those of the workspace packages it depends on, the lockfile, the lint config, the app fonts and agentctl's config ([[workflow_decisions#W71: The chain gate tests each package once and skips a package whose inputs did not change|W71]]). Only passes are cached, per chain, in the state dir. Lint, format and docs always run.
 

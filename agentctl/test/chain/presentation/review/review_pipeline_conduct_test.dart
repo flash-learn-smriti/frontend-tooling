@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
@@ -217,6 +218,30 @@ void main() {
     expect(brief, contains('01-02 Step 01-02 (`$_kDir/01-02-first.md`)'));
     expect(brief, contains('01-03 Step 01-03 (`$_kDir/01-03-first.md`)'));
     expect(brief, isNot(contains('01-01 Step 01-01 (`')));
+  });
+
+  test('a spec-reviewer brief lists the shipped rule ids (A15)', () async {
+    commitBoth();
+
+    await conduct('spec');
+
+    final String brief = launched().first.$2;
+    expect(brief, contains('Shipped rule ids'));
+    expect(brief, contains(shippedRuleList()));
+  });
+
+  test('a spec-reviewer brief lists the shipped rule ids before the ground '
+      'rules (A15)', () async {
+    commitBoth();
+
+    await conduct('spec');
+
+    final String brief = launched().first.$2;
+    expect(brief.indexOf('Shipped rule ids'), isNonNegative);
+    expect(
+      brief.indexOf('Shipped rule ids'),
+      lessThan(brief.indexOf('Ground rules')),
+    );
   });
 
   test('a saved state with 01-01 reviewed launches only 01-02 and saves each '

@@ -164,4 +164,89 @@ void main() {
     expect(last.firstWhere((Finding f) => f.id == 'S1').skeptic, 'first');
     expect(last.firstWhere((Finding f) => f.id == 'S2').challenged, isFalse);
   });
+
+  test(
+    'a verdict row carries the finding category, title, file and rule (#920)',
+    () async {
+      final _Setup s =
+          _Setup(<Finding>[
+            const Finding(
+              id: 'S1',
+              source: '01-01',
+              data: <String, Object?>{
+                'title': 'T',
+                'file': 'packages/demo/lib/a.dart',
+                'category': 'tests',
+                'rule': 'smriti/clock',
+              },
+            ),
+          ])..answer(<Object>[
+            _outcome(<Map<String, Object?>>[_verdict('S1', false)]),
+          ]);
+
+      await s.challenge();
+
+      expect(
+        s.rows.map(
+          (VerdictRow r) => (r.category, r.title, r.file, r.rule, r.refuted),
+        ),
+        <(String, String, String, String, bool)>[
+          ('tests', 'T', 'packages/demo/lib/a.dart', 'smriti/clock', false),
+        ],
+      );
+    },
+  );
+
+  test('a finding without category, title, file or rule records empty strings, never null (#920)', () async {
+    final _Setup s =
+        _Setup(<Finding>[
+          const Finding(id: 'S1', source: '01-01', data: <String, Object?>{}),
+        ])..answer(<Object>[
+          _outcome(<Map<String, Object?>>[_verdict('S1', false)]),
+        ]);
+
+    await s.challenge();
+
+    expect(
+      s.rows.map((VerdictRow r) => (r.category, r.title, r.file, r.rule)),
+      <(String, String, String, String)>[('', '', '', '')],
+    );
+  });
+
+  test('the no-verdict fallback row still carries the finding category, title, file and rule (#920)', () async {
+    final _Setup s =
+        _Setup(<Finding>[
+          const Finding(
+            id: 'S1',
+            source: '01-01',
+            data: <String, Object?>{
+              'title': 'Missing',
+              'file': 'packages/demo/lib/b.dart',
+              'category': 'correctness',
+              'rule': 'smriti/no_null',
+            },
+          ),
+        ])..answer(<Object>[
+          _outcome(<Map<String, Object?>>[]),
+          _outcome(<Map<String, Object?>>[]),
+        ]);
+
+    await s.challenge();
+
+    expect(s.found('S1').skeptic, 'no verdict returned');
+    expect(
+      s.rows.map(
+        (VerdictRow r) => (r.category, r.title, r.file, r.rule, r.refuted),
+      ),
+      <(String, String, String, String, bool)>[
+        (
+          'correctness',
+          'Missing',
+          'packages/demo/lib/b.dart',
+          'smriti/no_null',
+          false,
+        ),
+      ],
+    );
+  });
 }

@@ -32,6 +32,7 @@ const List<String> _kCommands = <String>[
   'plan-check',
   'red',
   'green',
+  'precheck',
   'snap',
   'bench',
   'polish',

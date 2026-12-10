@@ -54,7 +54,7 @@ flowchart TD
 
 ## Gate disputes
 
-The test-writer at red and the fixer at check are arbitrated too (`GateDisputes.settle`, `Arbiter.arbitrateGate`, `arbitrated: true`). The arbiter rules from the gate's own result. `spec_wrong` goes through the [[workflow_amendment|amendment]] with no red-fix (typically the forgotten cases in `passes_at_red:` or the forgotten file in `files:`), and the gate runs again on the amended step before any agent; any other verdict goes back to the ladder as the next rung's brief. A gate dispute past `disputes_per_step` halts, and a human may [[workflow_resumability|override the gate]].
+The test-writer at red and the fixer at check are arbitrated too (`GateDisputes.settle`, `Arbiter.arbitrateGate`, `arbitrated: true`). The implementer at green is a gate dispute when its last failed attempt failed on a diff verdict (`outside_files`, `forbidden`, `postconditions`, `stub_drift`, `outside_tests`), or when a fresh green run at dispute time does; otherwise the dispute is a test dispute, whatever file it names. Green gate disputes get no red-fix. The arbiter rules from the gate's own result. `spec_wrong` goes through the [[workflow_amendment|amendment]] with no red-fix (typically the forgotten cases in `passes_at_red:` or the forgotten file in `files:`), and the gate runs again on the amended step before any agent; any other verdict goes back to the ladder as the next rung's brief. A gate dispute past `disputes_per_step` halts, and a human may [[workflow_resumability|override the gate]].
 
 ## Other disputes
 
@@ -68,7 +68,7 @@ Only the lint-fixer, the chain-gate fixers, the review fixers and red-fix are no
 
 ## In the code
 
-- `Arbiter` in `chain/presentation/agents/arbiter.dart`: `arbitrateGate` rules on red and check disputes.
+- `Arbiter` in `chain/presentation/agents/arbiter.dart`: `arbitrateGate` rules on red, check and green diff disputes.
 - `GateDisputes.settle` counts, rules and records a red or check dispute; `SpecDisputes.amend` acts on `spec_wrong`.
 - `Ladder.disputeKey` carries a non-arbitrated dispute on the failed gate result; `disputes_per_step` is a `budgets:` key.
 

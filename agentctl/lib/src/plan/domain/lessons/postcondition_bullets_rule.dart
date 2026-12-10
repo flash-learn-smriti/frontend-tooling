@@ -5,7 +5,7 @@ final RegExp _postcondition = RegExp(r'^- (Delete|Move|Export)\b');
 
 const String _advice =
     'is a postcondition no gate checks: state it as deletes:, moves: or '
-    'exports: once #918 lands, and as an acceptance check until then';
+    'exports:, which the check and green gates verify';
 
 List<String> postconditionBulletWarnings(Step step) {
   final String section = markdownSection(step.body, 'Do') ?? '';

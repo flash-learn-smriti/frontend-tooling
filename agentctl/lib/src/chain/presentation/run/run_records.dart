@@ -59,7 +59,7 @@ class RunRecords with RunAccess {
   }
 
   Map<String, ReviewTally> reviewTallies() => <String, ReviewTally>{
-    for (final String stage in <String>['spec', 'quality'])
+    for (final String stage in reviewStateStages)
       if (reviewState(stage) case final ReviewState r?)
         stage: ReviewTally(
           raised: r.findings.length,

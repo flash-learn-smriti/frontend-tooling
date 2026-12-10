@@ -29,8 +29,9 @@ planned behaviour cannot be built without it (the plan-amender adds it to the st
 
 ## Gate disputes
 
-The disputing agent is the test-writer (red gate) or the fixer (check gate), and it says the
-step's plan, not its own work, keeps the gate from passing. The brief holds the gate's result from
+The disputing agent is the test-writer (red gate), the implementer (green gate, when the gate fails on its diff, not on its
+tests) or the fixer (check gate), and it says the step's plan, not its own work, keeps the gate
+from passing. The brief holds the gate's result from
 the orchestrator's own run: rule on that, never on a guess.
 
 - `spec_wrong` only when the step must name more: cases that honestly pass because an earlier

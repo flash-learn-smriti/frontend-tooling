@@ -53,6 +53,17 @@ class StepContext {
         'Phase': 'red|red-fix',
       }).orThrow();
 
+  Future<String?> firstRedCommit() async {
+    final List<String> commits = await gitRepository.trailerCommits(
+      <String, String>{
+        'Topic': RegExp.escape(topic),
+        'Step': RegExp.escape(step.id),
+        'Phase': 'red',
+      },
+    ).orThrow();
+    return commits.isEmpty ? null : commits.last;
+  }
+
   Future<String?> testsFrozenAt() =>
       gitRepository.findTrailerCommit(<String, String>{
         'Topic': RegExp.escape(topic),

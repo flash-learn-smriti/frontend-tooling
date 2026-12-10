@@ -3,6 +3,8 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'review_state.freezed.dart';
 
+const List<String> reviewStateStages = <String>['spec', 'quality', 'clone'];
+
 @Freezed(fromJson: false, toJson: false)
 abstract class ReviewState with _$ReviewState {
   const factory ReviewState({

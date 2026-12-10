@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/plan/domain/postcondition_rules.dart';
 import 'package:agentctl/src/plan/domain/removes_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart' show markdownSection;
@@ -56,6 +57,7 @@ List<String> stepIssues(
       packageDirs.add(dir);
     }
   }
+  postconditionIssues(step, packageDirs).forEach(add);
 
   for (final String d in plan.format < 4 ? step.decisions : const <String>[]) {
     if (!plan.decisions.contains(d)) {

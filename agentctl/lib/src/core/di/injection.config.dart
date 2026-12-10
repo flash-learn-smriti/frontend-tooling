@@ -38,6 +38,8 @@ import 'package:agentctl/src/chain/presentation/commands/run_chain_command.dart'
 import 'package:agentctl/src/chain/presentation/commands/step_deps_command.dart'
     as _i788;
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart' as _i283;
+import 'package:agentctl/src/chain/presentation/gates/clone_stage.dart'
+    as _i637;
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart'
     as _i343;
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart'
@@ -135,6 +137,8 @@ import 'package:agentctl/src/gates/presentation/commands/motion_check_command.da
     as _i930;
 import 'package:agentctl/src/gates/presentation/commands/polish_command.dart'
     as _i962;
+import 'package:agentctl/src/gates/presentation/commands/precheck_command.dart'
+    as _i845;
 import 'package:agentctl/src/gates/presentation/commands/quick_command.dart'
     as _i1005;
 import 'package:agentctl/src/gates/presentation/commands/red_command.dart'
@@ -213,6 +217,7 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i134.AgentctlCommand>(() => _i788.StepDepsCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i942.NewSpecCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i1041.PublishPlanCommand());
+    gh.factory<_i134.AgentctlCommand>(() => _i845.PrecheckCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i102.PublishMilestoneCommand());
     gh.lazySingleton<_i979.HostEnvironment>(
       () => const _i7.IoHostEnvironment(),
@@ -630,6 +635,9 @@ extension GetItInjectableX on _i174.GetIt {
             committer: gh<_i89.Committer>(),
             records: gh<_i1024.RunRecords>(),
             specDisputes: gh<_i377.SpecDisputes>(),
+            gateDisputes: gh<_i75.GateDisputes>(),
+            gateRunner: gh<_i343.GateRunner>(),
+            paths: gh<_i574.StatePaths>(),
           ),
         );
         gh.lazySingleton<_i35.Phase>(
@@ -644,20 +652,6 @@ extension GetItInjectableX on _i174.GetIt {
             gateRunner: gh<_i343.GateRunner>(),
           ),
         );
-        gh.lazySingleton<_i283.ChainGate>(
-          () => _i283.ChainGate(
-            ctx: gh<_i1027.RunContext>(),
-            store: gh<_i38.RunStateStore>(),
-            ws: gh<_i521.Workspace>(),
-            paths: gh<_i574.StatePaths>(),
-            git: gh<_i811.GitRepositoryInterface>(),
-            ladder: gh<_i321.Ladder>(),
-            gateRunner: gh<_i343.GateRunner>(),
-            committer: gh<_i89.Committer>(),
-            support: gh<_i265.RunSupport>(),
-            lessons: gh<_i62.Lessons>(),
-          ),
-        );
         gh.lazySingleton<_i35.Phase>(
           () => _i230.CheckPhase(
             ctx: gh<_i1027.RunContext>(),
@@ -670,6 +664,33 @@ extension GetItInjectableX on _i174.GetIt {
             support: gh<_i265.RunSupport>(),
             reporter: gh<_i803.GitHubReporter>(),
             disputes: gh<_i75.GateDisputes>(),
+          ),
+        );
+        gh.lazySingleton<_i637.CloneStage>(
+          () => _i637.CloneStage(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i521.Workspace>(),
+            paths: gh<_i574.StatePaths>(),
+            git: gh<_i811.GitRepositoryInterface>(),
+            committer: gh<_i89.Committer>(),
+            fixer: gh<_i1068.FindingFixer>(),
+            records: gh<_i1024.RunRecords>(),
+          ),
+        );
+        gh.lazySingleton<_i283.ChainGate>(
+          () => _i283.ChainGate(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i521.Workspace>(),
+            paths: gh<_i574.StatePaths>(),
+            git: gh<_i811.GitRepositoryInterface>(),
+            ladder: gh<_i321.Ladder>(),
+            gateRunner: gh<_i343.GateRunner>(),
+            committer: gh<_i89.Committer>(),
+            support: gh<_i265.RunSupport>(),
+            lessons: gh<_i62.Lessons>(),
+            clones: gh<_i637.CloneStage>(),
           ),
         );
         gh.lazySingleton<_i35.Phase>(

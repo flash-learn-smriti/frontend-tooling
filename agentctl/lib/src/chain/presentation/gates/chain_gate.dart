@@ -10,6 +10,7 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
+import 'package:agentctl/src/chain/presentation/gates/clone_stage.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
@@ -38,6 +39,7 @@ class ChainGate with RunAccess {
     required this.committer,
     required this.support,
     required this.lessons,
+    required this.clones,
   });
 
   @override
@@ -52,11 +54,13 @@ class ChainGate with RunAccess {
   final Committer committer;
   final RunSupport support;
   final Lessons lessons;
+  final CloneStage clones;
 
   Future<void> runChainGate() async {
     if (has('chain-gate')) {
       return;
     }
+    await clones.run();
     log('▶ chain gate  whole chain diff');
     final List<String> gate = GateCall.chainGate(
       topic,

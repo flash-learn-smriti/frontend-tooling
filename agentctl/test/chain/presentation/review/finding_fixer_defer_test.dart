@@ -196,6 +196,7 @@ void main() {
     expect(id, 'S1');
     expect(body, contains('**Not fixed by the agent**'));
     expect(body, contains(_kReason));
+    expect(body, contains('S1: off by one (`packages/demo/lib/demo.dart:3`)'));
     expect(saves, hasLength(2));
     final Finding first = saves.first.findings.single;
     expect(first.deferred, isTrue);

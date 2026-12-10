@@ -1,4 +1,5 @@
 import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/plan/domain/postcondition_rules.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 
 enum BreakingOrigin { stubs, doBullet, removes }
@@ -40,6 +41,11 @@ List<BreakingSymbol> breakingSymbols(Step step) {
     final RegExpMatch? m = _doBullet.firstMatch(line);
     if (m != null) {
       add(m[1]!, BreakingOrigin.doBullet);
+    }
+  }
+  for (final String entry in step.deletes) {
+    if (isSymbolEntry(entry)) {
+      add(entry.split('.').last, BreakingOrigin.doBullet);
     }
   }
   for (final String line in step.stubs.split('\n')) {

@@ -223,6 +223,50 @@ void main() {
       expect(failures, isEmpty);
     },
   );
+  Future<LadderResult?> runArbitrated() => sut().attempt(
+    _spec(),
+    key: _kKey,
+    rung: const Rung(2, 'sonnet', 'high'),
+    attempt: 1,
+    gate: const <String>['gate'],
+    step: '01-01',
+    failures: failures,
+    arbitrated: true,
+  );
+
+  test(
+    'an arbitrated dispute returns the last failure as its lastFailure (A33)',
+    () async {
+      launches(
+        const AgentOutcome(
+          sessionId: 's',
+          structured: <String, Object?>{'status': 'test_dispute'},
+        ),
+      );
+      failures.add(GateOutcome(1, <String, Object?>{'summary': 'earlier'}, ''));
+
+      final LadderResult? result = await runArbitrated();
+
+      expect(result?.dispute, isNotNull);
+      expect(result?.lastFailure, same(failures.last));
+      verifyNever(() => gateRunner.runGate(any(), key: any(named: 'key')));
+    },
+  );
+
+  test('an arbitrated dispute with no earlier failure has a null lastFailure (A33)', () async {
+    launches(
+      const AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{'status': 'test_dispute'},
+      ),
+    );
+
+    final LadderResult? result = await runArbitrated();
+
+    expect(result?.dispute, isNotNull);
+    expect(result?.lastFailure, isNull);
+  });
+
   test('a test-side gate failure returns a testFailure result without adding a failure (#905)', () async {
     launches(const AgentOutcome(sessionId: 's', subtype: 'success'));
     gate(1, <String, Object?>{

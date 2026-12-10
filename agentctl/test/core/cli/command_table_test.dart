@@ -20,7 +20,8 @@ _Row _row({
 
 final Map<String, _Row> _kRows = <String, _Row>{
   'red': _row(flags: <String>{'fix'}),
-  'green': _kNone,
+  'green': _row(options: <String>{'config'}),
+  'precheck': _row(options: <String>{'config'}),
   'snap': _kNone,
   'polish': _row(flags: <String>{'verify', 'then-verify'}),
   'check': _row(options: <String>{'config'}),
@@ -101,7 +102,7 @@ void main() {
     }
   }
 
-  test('the container registers exactly the 34 commands of the CLI', () {
+  test('the container registers exactly the 35 commands of the CLI', () {
     expect(commands.keys.toSet(), <String>{
       'red',
       'green',
@@ -137,8 +138,9 @@ void main() {
       'env-check',
       'dev-env',
       'migrate-notes',
+      'precheck',
     });
-    expect(commands, hasLength(34));
+    expect(commands, hasLength(35));
   });
 
   test('migrate-notes is registered and declares only --force (A8)', () {
@@ -146,7 +148,14 @@ void main() {
   });
 
   test("the step gates declare today's flags and options (A5)", () {
-    expectOptions(<String>['red', 'green', 'snap', 'polish', 'check']);
+    expectOptions(<String>[
+      'red',
+      'green',
+      'snap',
+      'polish',
+      'check',
+      'precheck',
+    ]);
   });
 
   test("the remaining gates declare today's flags and options (A5)", () {

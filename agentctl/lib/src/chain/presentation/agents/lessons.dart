@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/lessons_file.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
@@ -132,7 +133,7 @@ class Lessons with RunAccess {
       added.writeln('- $audience: ${e['rule']}');
       if (checkable) {
         candidates.add((
-          '${e['rule']}',
+          _lessonCandidateTitle('${e['rule']}'),
           '$line\n\nAudience: `$audience`\nTopic: $topic\n'
               'Chain: $tag\nPR: ${pr?.url ?? ''}',
         ));
@@ -155,16 +156,46 @@ class Lessons with RunAccess {
     for (final (String, String) c in candidates) {
       await _openCandidate(c.$1, c.$2);
     }
+    final Map<String, List<Finding>> proposed = <String, List<Finding>>{};
+    for (final String stage in <String>['spec', 'quality']) {
+      for (final Finding f
+          in records.reviewState(stage)?.confirmed ?? const <Finding>[]) {
+        if (isProposedRule(f.rule)) {
+          proposed.putIfAbsent(f.rule, () => <Finding>[]).add(f);
+        }
+      }
+    }
+    for (final MapEntry<String, List<Finding>> p in proposed.entries) {
+      await _openCandidate(
+        _proposedCandidateTitle(p.key),
+        <String>[
+          'Proposed rule `${p.key}`, named by confirmed review findings.',
+          '',
+          for (final Finding f in p.value)
+            '- ${f.id} ${f.category}: ${f.title} (${f.file}) — ${f.data['body']}',
+          '',
+          'Topic: $topic',
+          'Chain: $tag',
+          'PR: ${pr?.url ?? ''}',
+        ].join('\n'),
+      );
+    }
     return added.toString().trim();
   }
 
-  Future<void> _openCandidate(String rule, String body) async {
+  static String _lessonCandidateTitle(String rule) {
+    final String sentence = rule.split(RegExp(r'(?<=[.!?])\s')).first.trim();
+    final String clipped = sentence.length > 80
+        ? sentence.substring(0, 80)
+        : sentence;
+    return 'Lint candidate: $clipped';
+  }
+
+  static String _proposedCandidateTitle(String rule) =>
+      'Lint candidate: $rule (proposed rule)';
+
+  Future<void> _openCandidate(String title, String body) async {
     try {
-      final String sentence = rule.split(RegExp(r'(?<=[.!?])\s')).first.trim();
-      final String clipped = sentence.length > 80
-          ? sentence.substring(0, 80)
-          : sentence;
-      final String title = 'Lint candidate: $clipped';
       final Issue? existing = await github.findIssue(title).orThrow();
       if (existing != null) {
         await github.commentIssue(existing.number, body).orThrow();

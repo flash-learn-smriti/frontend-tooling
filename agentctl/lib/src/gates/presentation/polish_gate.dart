@@ -208,7 +208,8 @@ Future<GateResult> polish(StepContext ctx, {bool thenVerify = false}) async {
     await ctx.ws.run('dart', <String>['fix', '--apply'], cwd: dir);
   }
   await ctx.ws.run('dart', <String>['format', ...dirs]);
-  final LintResult lint = await _lint(ctx);
+  final List<String> sync = await agentsSyncViolations(ctx.ws);
+  final LintResult lint = await _lint(ctx, sync: sync);
   if (thenVerify && lint.clean) {
     return polishVerify(ctx, lint: lint);
   }
@@ -291,7 +292,7 @@ Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
   final GateResult result = _lintVerdict(
     'polish-verify',
     problems,
-    lint ?? await _lint(ctx),
+    lint ?? await _lint(ctx, sync: await agentsSyncViolations(ctx.ws)),
   );
   return result.copyWith(
     data: <String, Object?>{

@@ -22,6 +22,7 @@ const Set<String> _structureFiles = <String>{
   'analysis_options.yaml',
   'pubspec.yaml',
   'AGENTS.md',
+  'README.md',
   '.gitkeep',
   'dart_test.yaml',
   'l10n.yaml',
@@ -29,7 +30,8 @@ const Set<String> _structureFiles = <String>{
 
 /// Whether a rule may see the root-relative [path]: hand-written Dart, an
 /// ARB file, or a file the structure rules read (`analysis_options.yaml`,
-/// `pubspec.yaml`, `AGENTS.md`, `.gitkeep`, `dart_test.yaml`, `l10n.yaml`).
+/// `pubspec.yaml`, `AGENTS.md`, `README.md`, `.gitkeep`, `dart_test.yaml`,
+/// `l10n.yaml`).
 bool isLintSource(String path) =>
     (path.endsWith('.dart') && !isGeneratedDart(path)) ||
     path.endsWith('.arb') ||

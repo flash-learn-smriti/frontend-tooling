@@ -93,5 +93,26 @@ void main() {
       expect(item?['required'], contains('checkable'));
       expect(checkable?['enum'], orderedEquals(<dynamic>['yes', 'no']));
     });
+
+    for (final String name in <String>['spec-reviewer', 'quality-reviewer']) {
+      test('the $name finding schema has a string rule that is required '
+          '(#920)', () {
+        final Map<String, Object?>? schema = roles[name]?.schema;
+        final Map<String, Object?>? item =
+            (_properties(schema)['findings'] as Map<String, Object?>?)?['items']
+                as Map<String, Object?>?;
+
+        expect(
+          _properties(item).containsKey('title'),
+          isTrue,
+          reason: 'the title property is the comparison point',
+        );
+        expect(_properties(item)['rule'], <String, Object?>{
+          'type': 'string',
+          'pattern': r'^(judgment|smriti/[a-z0-9-]+)$',
+        });
+        expect(item?['required'], contains('rule'));
+      });
+    }
   });
 }

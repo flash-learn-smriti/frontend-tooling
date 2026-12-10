@@ -31,7 +31,7 @@ Anything else refuses the amendment.
 
 ## Gate disputes
 
-A dispute from the red or the check gate is settled by naming what the step forgot: the
+A dispute from the red, green or check gate is settled by naming what the step forgot: the
 already-passing cases an earlier step built go into `passes_at_red:`, a file the **Do** list
 forces to change goes into `files:`.
 

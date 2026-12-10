@@ -121,6 +121,10 @@ sealed class LedgerRow with _$LedgerRow {
     required bool refuted,
     required String source,
     DateTime? ts,
+    @Default('') String category,
+    @Default('') String title,
+    @Default('') String file,
+    @Default('') String rule,
   }) = VerdictRow;
   const factory LedgerRow.deferred({
     required String stage,

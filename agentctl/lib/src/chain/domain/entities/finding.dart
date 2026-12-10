@@ -38,6 +38,7 @@ abstract class Finding with _$Finding {
   String get file => '${data['file']}';
   int get line => (data['line'] as num?)?.toInt() ?? 1;
   String get category => '${data['category']}';
+  String get rule => '${data['rule'] ?? ''}'.trim();
   String get package => '${data['package'] ?? ''}';
   bool get isCorrectness => category == 'correctness' || category == 'spec';
 

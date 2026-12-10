@@ -47,6 +47,8 @@ void main() {
   late MockCommitter committer;
   late GreenPhase phase;
   late MockSpecDisputes specDisputes;
+  late MockGateDisputes gateDisputes;
+  late MockGateRunner gateRunner;
   late Step step;
   late List<_Climb> climbs;
   late List<String> events;
@@ -62,17 +64,28 @@ void main() {
     registerFallbackValue(RunUnit().step('01-01'));
   });
 
-  LadderResult dispute(int rung) => LadderResult(
+  LadderResult dispute(
+    int rung, {
+    String testFile = 't.dart',
+    GateOutcome? lastFailure,
+  }) => LadderResult(
     rung: rung,
-    dispute: const AgentOutcome(
+    lastFailure: lastFailure,
+    dispute: AgentOutcome(
       sessionId: 's',
       structured: <String, Object?>{
         'dispute': <String, String>{
           'claim': 'the case is wrong',
-          'test_file': 't.dart',
+          'test_file': testFile,
         },
       },
     ),
+  );
+
+  GateOutcome staticFailure(String key, List<String> values) => GateOutcome(
+    1,
+    <String, Object?>{'summary': '$key violation', key: values},
+    '',
   );
 
   Map<String, Object?> ruling(String verdict) => <String, Object?>{
@@ -87,8 +100,10 @@ void main() {
     String tdd = 'strict',
     Budgets budgets = const Budgets(),
     List<Map<String, Object?>> rulings = const <Map<String, Object?>>[],
+    bool selfHosting = false,
+    GateOutcome? atDispute,
   }) {
-    final RunUnit base = RunUnit();
+    final RunUnit base = RunUnit(selfHosting: selfHosting);
     final String? text = tdd == 'strict'
         ? null
         : stepFile(id: '01-01', tdd: tdd, stubs: '');
@@ -100,10 +115,15 @@ void main() {
         <Step>[step, base.step('01-02')],
       ]),
       budgets: budgets,
+      selfHosting: selfHosting,
     )..seed(step, text);
     ladder = MockLadder();
     arbiter = MockArbiter();
     committer = MockCommitter();
+    gateRunner = MockGateRunner();
+    when(() => gateRunner.runGate(any(), key: any(named: 'key'))).thenAnswer(
+      (_) async => atDispute ?? GateOutcome(0, <String, Object?>{}, ''),
+    );
     climbs = <_Climb>[];
     events = <String>[];
     scopes = <CommitScope>[];
@@ -159,6 +179,7 @@ void main() {
       return 'abcdef123456';
     });
     specDisputes = MockSpecDisputes();
+    gateDisputes = MockGateDisputes();
     phase = GreenPhase(
       ctx: u.ctx,
       store: u.store,
@@ -175,6 +196,9 @@ void main() {
         clock: u.clock,
       ),
       specDisputes: specDisputes,
+      gateDisputes: gateDisputes,
+      gateRunner: gateRunner,
+      paths: u.paths,
     );
   }
 
@@ -234,6 +258,24 @@ void main() {
     expect(trailers.single, containsPair('Rung', '2'));
     verifyNever(() => arbiter.arbitrate(any(), any()));
   });
+
+  test(
+    'under self hosting the green gate gets the trusted --config flag (A13)',
+    () async {
+      build(
+        results: <LadderResult>[const LadderResult(rung: 1)],
+        selfHosting: true,
+      );
+      await phase.run(step);
+
+      expect(climbs.single.gate, <String>[
+        'green',
+        'topic',
+        '01-01',
+        '--config=/state/bin/config.yaml',
+      ]);
+    },
+  );
 
   test('a test_wrong ruling runs a test-writer red-fix, commits the test fix, then climbs green (A13)', () async {
     build(
@@ -579,6 +621,240 @@ void main() {
     expect(text, contains('you may move and split code and test files'));
     expect(text, contains('Every test case keeps its exact name'));
     expect(text, contains('never change, weaken or delete an assertion'));
+  });
+
+  void stubSettle() {
+    when(
+      () => gateDisputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer((_) async {
+      events.add('settle');
+      return 'undo the change to lib/x.dart';
+    });
+  }
+
+  test(
+    'a dispute after an earlier static failure settles as a gate dispute (A33)',
+    () async {
+      build(
+        results: <LadderResult>[
+          dispute(
+            2,
+            lastFailure: staticFailure('outside_files', <String>[
+              'M packages/demo/lib/x.dart',
+            ]),
+          ),
+          const LadderResult(rung: 2),
+        ],
+      );
+      stubSettle();
+      await phase.run(step);
+
+      verify(
+        () => gateDisputes.settle(
+          step,
+          any(),
+          phase: 'green',
+          gate: any(named: 'gate', that: isNotEmpty),
+        ),
+      ).called(1);
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+      verifyNever(() => gateRunner.runGate(any(), key: any(named: 'key')));
+      expect(climbs.map((_Climb c) => c.role), <String>[
+        'implementer',
+        'implementer',
+      ]);
+      expect(climbs.map((_Climb c) => c.gateFirst), <bool>[false, false]);
+      expect(climbs.map((_Climb c) => c.startRung), <int?>[null, 2]);
+      expect(
+        climbs[1].brief(1, <GateOutcome>[], null),
+        contains('undo the change to lib/x.dart'),
+      );
+    },
+  );
+
+  for (final String key in <String>[
+    'outside_files',
+    'forbidden',
+    'postconditions',
+    'stub_drift',
+    'outside_tests',
+  ]) {
+    test(
+      'a dispute on a test file settles as a gate dispute on a fresh $key (A33)',
+      () async {
+        build(
+          results: <LadderResult>[
+            dispute(2, testFile: 'packages/demo/test/x_test.dart'),
+            const LadderResult(rung: 2),
+          ],
+          atDispute: staticFailure(key, <String>['packages/demo/lib/x.dart']),
+        );
+        stubSettle();
+        await phase.run(step);
+
+        verify(() => gateRunner.runGate(any(), key: '01-01/green/dispute'))
+            .called(1);
+        verify(
+          () => gateDisputes.settle(
+            step,
+            any(),
+            phase: 'green',
+            gate: any(named: 'gate', that: isNotEmpty),
+          ),
+        ).called(1);
+        verifyNever(() => arbiter.arbitrate(any(), any()));
+        expect(climbs.where((_Climb c) => c.role == 'test-writer'), isEmpty);
+      },
+    );
+  }
+
+  test(
+    'a lib file dispute on failing tests takes the arbiter path (A33)',
+    () async {
+      build(
+        results: <LadderResult>[
+          dispute(2, testFile: 'packages/demo/lib/x.dart'),
+          const LadderResult(rung: 2),
+        ],
+        rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+        atDispute: GateOutcome(1, <String, Object?>{
+          'summary': '1 planned test(s) fail',
+          'failing_tests': <String>['a'],
+        }, ''),
+      );
+      stubSettle();
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'arbitrate',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      verifyNever(
+        () => gateDisputes.settle(
+          any(),
+          any(),
+          phase: any(named: 'phase'),
+          gate: any(named: 'gate'),
+        ),
+      );
+    },
+  );
+
+  test('a dispute after an earlier attempt that failed on tests takes the arbiter path (A33)', () async {
+    final GateOutcome testsFailed = GateOutcome(1, <String, Object?>{
+      'summary': '1 planned test(s) fail',
+      'failing_tests': <String>['a'],
+    }, '');
+    build(
+      results: <LadderResult>[
+        dispute(2, lastFailure: testsFailed),
+        const LadderResult(rung: 2),
+      ],
+      rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+      atDispute: testsFailed,
+    );
+    stubSettle();
+    await phase.run(step);
+
+    expect(events, <String>[
+      'climb 01-01/green',
+      'arbitrate',
+      'climb 01-01/green',
+      'commit feat(demo): 01-01 green',
+    ]);
+    verifyNever(
+      () => gateDisputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    );
+  });
+
+  test(
+    'a test dispute with a stray static violation stays on the arbiter (A33)',
+    () async {
+      build(
+        results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],
+        rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+        atDispute: GateOutcome(1, <String, Object?>{
+          'summary': '1 planned test(s) fail',
+          'failing_tests': <String>['a'],
+        }, ''),
+      );
+      stubSettle();
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'arbitrate',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      verifyNever(
+        () => gateDisputes.settle(
+          any(),
+          any(),
+          phase: any(named: 'phase'),
+          gate: any(named: 'gate'),
+        ),
+      );
+    },
+  );
+
+  test('a diff verdict key that is present but empty does not route a dispute to the gate (A33)', () async {
+    build(
+      results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],
+      rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+      atDispute: GateOutcome(1, <String, Object?>{
+        'summary': 'verify failed',
+        'outside_files': <String>[],
+        'forbidden': <String>[],
+        'postconditions': <String>[],
+        'stub_drift': <String>[],
+        'outside_tests': <String>[],
+      }, ''),
+    );
+    stubSettle();
+    await phase.run(step);
+
+    expect(events, <String>[
+      'climb 01-01/green',
+      'arbitrate',
+      'climb 01-01/green',
+      'commit feat(demo): 01-01 green',
+    ]);
+  });
+
+  test('a display-unavailable fresh gate run at dispute halts before the arbiter or a gate settle (A33)', () async {
+    build(
+      results: <LadderResult>[dispute(2)],
+      atDispute: GateOutcome(1, <String, Object?>{
+        'summary': 'display unavailable: x',
+        'display_unavailable': <String>['x'],
+      }, ''),
+    );
+    stubSettle();
+
+    await expectLater(phase.run(step), throwsA(isA<Halt>()));
+
+    verifyNever(() => arbiter.arbitrate(any(), any()));
+    verifyNever(
+      () => gateDisputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    );
   });
 
   test('a spec_wrong ruling hands the dispute to SpecDisputes for the green phase (A1)', () async {

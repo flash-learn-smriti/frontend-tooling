@@ -204,4 +204,39 @@ void main() {
       '{"kind":"redacted","where":"brief","names":["TOKEN","KEY"]}',
     );
   });
+
+  test('a verdict writes category, title, file and rule after source when set '
+      '(#920)', () {
+    expect(
+      _json(
+        const LedgerRow.verdict(
+          stage: 'quality',
+          id: 'Q1',
+          refuted: false,
+          source: 'B1',
+          category: 'tests',
+          title: 'T',
+          file: 'a.dart',
+          rule: 'judgment',
+        ),
+      ),
+      '{"kind":"verdict","stage":"quality","id":"Q1","refuted":false,'
+      '"source":"B1","category":"tests","title":"T","file":"a.dart",'
+      '"rule":"judgment"}',
+    );
+  });
+
+  test('a verdict without the four finding fields omits category, title, file '
+      'and rule (#920)', () {
+    final Map<String, Object?> json = const LedgerRow.verdict(
+      stage: 'quality',
+      id: 'Q1',
+      refuted: false,
+      source: 'reviewer',
+    ).toJson();
+    expect(json.containsKey('category'), isFalse);
+    expect(json.containsKey('title'), isFalse);
+    expect(json.containsKey('file'), isFalse);
+    expect(json.containsKey('rule'), isFalse);
+  });
 }

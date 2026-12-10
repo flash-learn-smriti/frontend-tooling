@@ -4,6 +4,7 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/green_gate.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
@@ -44,8 +45,10 @@ void main() {
       ..write('packages/demo/pubspec.yaml', 'name: demo\n');
   }
 
-  Future<GateResult> runGreen() async =>
-      green(await StepContext.load(ws, 'topic', '01-01', git: git));
+  Future<GateResult> runGreen() async => green(
+    await StepContext.load(ws, 'topic', '01-01', git: git),
+    configFiles: IoConfigFiles(ws.files),
+  );
 
   void changes(String path) {
     when(() => git.changesSince(any()))
@@ -56,6 +59,21 @@ void main() {
     git = MockGitRepositoryInterface();
     when(() => git.findTrailerCommit(any()))
         .thenAnswer((_) async => right('redsha'));
+    when(() => git.changesSince(any()))
+        .thenAnswer((_) async => right(<Change>[]));
+    when(() => git.trailerCommits(any()))
+        .thenAnswer((_) async => right(<String>[]));
+    when(() => git.trackedChanges()).thenAnswer((_) async => right(<Change>[]));
+    when(() => git.untracked()).thenAnswer((_) async => right(<Change>[]));
+    when(() => git.head()).thenAnswer((_) async => right('headsha'));
+    when(() => git.out(any())).thenAnswer((_) async => right('basesha'));
+    when(
+      () => git.addedLines(
+        any(),
+        dirs: any(named: 'dirs'),
+        where: any(named: 'where'),
+      ),
+    ).thenAnswer((_) async => right(<String>[]));
   });
 
   group('the green gate of a strict step', () {
@@ -106,6 +124,111 @@ void main() {
     expect(r.ok, isTrue, reason: r.summary);
     expect(r.data['test_edits'], isEmpty);
   });
+
+  test('the green gate reports a postcondition that does not hold', () async {
+    seed(<String, String>{'deletes': '[lib/src/shell.dart]'});
+    ws.write('packages/demo/lib/src/shell.dart', 'class Shell {}\n');
+    changes('packages/demo/lib/demo.dart');
+    expect(
+      (await runGreen()).summary,
+      contains('postconditions: deletes: lib/src/shell.dart still exists'),
+    );
+  });
+
+  test('the green gate reports postconditions in data when they are the only failure', () async {
+    seed(<String, String>{'deletes': '[lib/src/shell.dart]'});
+    ws.write('packages/demo/lib/src/shell.dart', 'class Shell {}\n');
+    changes('packages/demo/lib/demo.dart');
+    final GateResult r = await runGreen();
+    expect(r.data['postconditions'], isNotEmpty);
+  });
+
+  test('postconditions beside a leftover stub are named in the summary but not in data (A33)', () async {
+    seed(<String, String>{'deletes': '[lib/src/shell.dart]'});
+    ws
+      ..write('packages/demo/lib/src/shell.dart', 'class Shell {}\n')
+      ..write(
+        'packages/demo/lib/stub.dart',
+        "int answer() => throw UnimplementedError('tdd-stub');\n",
+      );
+    changes('packages/demo/lib/demo.dart');
+    final GateResult r = await runGreen();
+    expect(r.summary, contains('postconditions: deletes: lib/src/shell.dart'));
+    expect(r.summary, contains('stubs left'));
+    expect(r.data.containsKey('postconditions'), isFalse);
+  });
+
+  test(
+    'an outside file beside a leftover stub is not reported in data (A33)',
+    () async {
+      seed(<String, String>{});
+      ws.write(
+        'packages/demo/lib/stub.dart',
+        "int answer() => throw UnimplementedError('tdd-stub');\n",
+      );
+      when(() => git.trackedChanges()).thenAnswer(
+        (_) async =>
+            right(<Change>[const Change('M', 'packages/demo/lib/extra.dart')]),
+      );
+      final GateResult r = await runGreen();
+      expect(r.summary, contains('stubs left'));
+      expect(r.data.containsKey('outside_files'), isFalse);
+    },
+  );
+
+  test(
+    'the green gate fails on a lib file changed outside the step files',
+    () async {
+      seed(<String, String>{});
+      when(() => git.trackedChanges()).thenAnswer(
+        (_) async =>
+            right(<Change>[const Change('M', 'packages/demo/lib/extra.dart')]),
+      );
+      final GateResult r = await runGreen();
+      expect(r.ok, isFalse);
+      expect(r.data['outside_files'], <String>[
+        'M packages/demo/lib/extra.dart',
+      ]);
+      expect(
+        r.summary,
+        'lib/ files outside files: M packages/demo/lib/extra.dart',
+      );
+    },
+  );
+
+  test(
+    'the green gate fails on a forbidden pattern added by the implementer',
+    () async {
+      seed(<String, String>{'forbid': r'["print\\("]'});
+      when(
+        () => git.addedLines(
+          any(),
+          dirs: any(named: 'dirs'),
+          where: any(named: 'where'),
+        ),
+      ).thenAnswer((_) async => right(<String>['print(1);']));
+      final GateResult r = await runGreen();
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('1 forbid pattern(s) matched'));
+    },
+  );
+
+  test(
+    'the green gate fails on a test file added outside the planned tests',
+    () async {
+      seed(<String, String>{});
+      when(() => git.trackedChanges()).thenAnswer(
+        (_) async => right(<Change>[
+          const Change('A', 'packages/demo/test/stray_test.dart'),
+        ]),
+      );
+      final GateResult r = await runGreen();
+      expect(r.ok, isFalse);
+      expect(r.data['outside_tests'], <String>[
+        'packages/demo/test/stray_test.dart',
+      ]);
+    },
+  );
 
   group('the verify commands of a green gate', () {
     late RecordingShell shell;
@@ -370,6 +493,22 @@ void main() {
         ]);
       },
     );
+
+    test('a failing test-side case is routed even when a lib file changed '
+        'outside the step files', () async {
+      when(() => git.trackedChanges()).thenAnswer(
+        (_) async =>
+            right(<Change>[const Change('M', 'packages/demo/lib/extra.dart')]),
+      );
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'answers 42'),
+        error(1, testSide),
+        done(1, 'failure'),
+      ]);
+      expect(r.data['failing_errors'], <String>[testSide]);
+      expect(r.data.containsKey('outside_files'), isFalse);
+    });
 
     test('a load error in lib/ is not routed', () async {
       final GateResult r = await runWith(<Map<String, Object>>[

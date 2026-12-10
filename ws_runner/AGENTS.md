@@ -9,11 +9,14 @@ Barrel `lib/ws_runner.dart`; sources under `lib/src/`, tests under `test/` mirro
 `workspace/` (the member model from the root `pubspec.yaml`), `scheduler/` (job pool, budget),
 `timings/` (`TimingStore`, shards), `coverage/` (lcov merge), `process/` (`ProcessRunner`, the only
 seam to processes), `lint/` (the `LintRule` interface, `LintEngine` with `lint-allow`, one
-`<name>_rule.dart` per rule), `commands/` (one file per subcommand).
+`<name>_rule.dart` per rule), `commands/` (one file per subcommand), `agents/` (the package AGENTS.md generated blocks:
+barrel, deps, map, and the design widget index).
 
 ## Commands
 
 `just test` (`J=`, `SHARDS=`/`SHARD=`, `COVERAGE=1`, `VERBOSE=1`), `just test-timings`, `just lint`,
+`ws agents-sync [--check] [--file <dir>]` (rewrites the generated blocks; `--check` fails on drift;
+`just agents-sync`, which `polish` runs),
 `ws lint --file <path|dir>` (custom rules only; what the hooks and `polish` run),
 `ws lint --changes-only --base <ref> [--step <file>]` (change rules only; agentctl's `check`).
 

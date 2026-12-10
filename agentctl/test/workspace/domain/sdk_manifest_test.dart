@@ -18,7 +18,7 @@ void main() {
 
   setUp(() {
     sdk = Directory.systemTemp.createTempSync('agentctl_sdk_');
-    manifest = p.join(sdk.path, '..', '${p.basename(sdk.path)}.json');
+    manifest = p.join(sdk.parent.path, '${p.basename(sdk.path)}.json');
     write('bin/flutter', '#!/bin/sh\n');
     write('bin/dart', '#!/bin/sh\n');
     write('bin/internal/shared.sh', 'echo shared\n');

@@ -231,4 +231,35 @@ void main() {
       ),
     );
   });
+
+  test('parseBudgets reads clone_min_lines and clone_packages', () {
+    expect(
+      parseBudgets(
+        _budgets(
+          'budgets:\n  clone_min_lines: 12\n  clone_packages: [packages]\n',
+        ),
+      ),
+      const Right<Failure, Budgets>(
+        Budgets(cloneMinLines: 12, clonePackages: <String>['packages']),
+      ),
+    );
+  });
+
+  test('a clone_min_lines of 0 is rejected as a non-positive int', () {
+    expect(
+      _failure(parseBudgets(_budgets('budgets:\n  clone_min_lines: 0\n')))
+          ?.message,
+      'tool/agentctl/config.yaml: budgets.clone_min_lines must be a positive '
+      'int',
+    );
+  });
+
+  test('a clone_packages that is not a list of strings is rejected', () {
+    expect(
+      _failure(parseBudgets(_budgets('budgets:\n  clone_packages: nope\n')))
+          ?.message,
+      'tool/agentctl/config.yaml: budgets.clone_packages must be a list of '
+      'strings',
+    );
+  });
 }

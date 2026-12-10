@@ -3,6 +3,7 @@ import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/green_gate.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -112,6 +113,7 @@ void main() {
     final Workspace ws = workspace();
     final GateResult r = await green(
       await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      configFiles: IoConfigFiles(ws.files),
     );
     expect(r.data['test_edits'], <String>['M $_kIntegrationHelper']);
   });

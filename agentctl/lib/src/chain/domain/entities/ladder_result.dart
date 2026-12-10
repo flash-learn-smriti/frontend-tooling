@@ -10,6 +10,7 @@ abstract class LadderResult with _$LadderResult {
     required int rung,
     AgentOutcome? dispute,
     GateOutcome? testFailure,
+    GateOutcome? lastFailure,
   }) = _LadderResult;
 
   const LadderResult._();

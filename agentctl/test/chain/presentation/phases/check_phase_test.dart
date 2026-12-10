@@ -322,6 +322,28 @@ void main() {
     },
   );
 
+  test(
+    'the fixer brief names stub_drift, postconditions and test_dispute (A31)',
+    () async {
+      final CheckPhase phase = build(red('stub_drift'));
+
+      await phase.run(u.step('01-01'));
+
+      final String text = recorded.single.brief;
+      expect(text, contains('`stub_drift`'));
+      expect(text, contains('`postconditions`'));
+      expect(text, contains('test_dispute'));
+    },
+  );
+
+  test('outside_tests halts before any fixer (A29)', () async {
+    final CheckPhase phase = build(red('outside_tests'));
+
+    await expectLater(phase.run(u.step('01-01')), throwsA(isA<Halt>()));
+
+    noClimbNoCommit();
+  });
+
   test('outside_packages still halts before any fixer (A29)', () async {
     final CheckPhase phase = build(red('outside_packages'));
 

@@ -1,21 +1,17 @@
 import 'package:agentctl/src/core/dart_source.dart';
-import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/gates/domain/entities/forbid_rule.dart';
-import 'package:agentctl/src/gates/domain/files_scope.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/golden_images.dart';
-import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/polish_gate.dart';
 import 'package:agentctl/src/gates/presentation/refactor_verdict.dart';
+import 'package:agentctl/src/gates/presentation/static_verdicts.dart';
 import 'package:agentctl/src/gates/presentation/test_snapshots.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
-import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
 
 bool alwaysAllowed(String path) =>
@@ -58,72 +54,6 @@ Future<GateResult> check(
       'pubspec files changed by agents: '
       '${<String>[for (final String c in pubspecEdits) c.substring(2)].join(', ')}',
     );
-  }
-
-  final List<String> outsideFiles = step.files.isEmpty
-      ? const <String>[]
-      : <String>[
-          for (final Change c in changes)
-            if (_handWritten(ctx, c.path) &&
-                !coveredByFiles(step.files, c.path) &&
-                !(step.tdd == 'refactor' && await _importsOnly(ctx, base, c)) &&
-                !await _partLibraryImportsOnly(ctx, base, c, step.files))
-              c.toString(),
-        ];
-  if (outsideFiles.isNotEmpty) {
-    problems.add('lib/ files outside files: ${outsideFiles.join(', ')}');
-  }
-
-  final List<String> forbidden = <String>[];
-  final List<String> inLib = await _addedIn(ctx, base, 'lib');
-  final List<String> inTests = step.forbidTests.isEmpty
-      ? const <String>[]
-      : <String>[
-          ...await _addedIn(ctx, base, 'test'),
-          ...await _addedIn(ctx, base, 'integration_test'),
-        ];
-  for (final (List<String> patterns, List<String> lines)
-      in <(List<String>, List<String>)>[
-        (step.forbid, inLib),
-        (step.forbidTests, <String>[...inLib, ...inTests]),
-      ]) {
-    for (final String pattern in patterns) {
-      final RegExp re = RegExp(pattern);
-      for (final String line in lines) {
-        if (re.hasMatch(line)) {
-          forbidden.add('/$pattern/ matches: ${line.trim()}');
-          break;
-        }
-      }
-    }
-  }
-  final bool noConfig = configPath == null || !ctx.ws.files.exists(configPath);
-  final List<ForbidRule> globalRules;
-  if (selfHosting && noConfig) {
-    problems.add(
-      'forbid_global unreadable: the trusted config.yaml '
-      '(${configPath ?? 'no --config'}) is missing',
-    );
-    globalRules = const <ForbidRule>[];
-  } else {
-    globalRules = configFiles
-        .at(configPath ?? ctx.ws.abs('tool/agentctl/config.yaml'))
-        .forbidGlobal()
-        .orThrow();
-  }
-  for (final ForbidRule rule in globalRules) {
-    final RegExp re = rule.regExp;
-    for (final String line in inLib) {
-      if (re.hasMatch(line)) {
-        forbidden.add(
-          '/${rule.pattern}/ matches: ${line.trim()} — ${rule.why}',
-        );
-        break;
-      }
-    }
-  }
-  if (forbidden.isNotEmpty) {
-    problems.add('${forbidden.length} forbid pattern(s) matched');
   }
 
   final Set<String> allowedImages = <String>{
@@ -171,6 +101,15 @@ Future<GateResult> check(
     }
   }
 
+  final StaticVerdicts statics = await staticVerdicts(
+    ctx,
+    configFiles: configFiles,
+    configPath: configPath,
+    selfHosting: selfHosting,
+    changes: changes,
+  );
+  problems.addAll(statics.problems);
+
   final ProcResult changeLint = await ctx.ws.run('dart', <String>[
     'run',
     'tool/ws_runner/bin/ws.dart',
@@ -198,96 +137,15 @@ Future<GateResult> check(
     data: <String, Object?>{
       'missing_cases': missing,
       'outside_packages': outside,
-      'outside_files': outsideFiles,
       'pubspec_edits': pubspecEdits,
-      'forbidden': forbidden,
       'undeclared_images': images,
       'test_drift': drift,
       'lost_cases': refactor.lost,
       'weakened_tests': refactor.weakened,
       'failing_cases': refactor.failing,
+      ...statics.data,
     },
   );
-}
-
-bool _agentctlSource(String dir, String path) {
-  if (!path.startsWith('$dir/') || isGenerated(path)) {
-    return false;
-  }
-  final String rel = path.substring(dir.length + 1);
-  return !rel.startsWith('test/') &&
-      !rel.startsWith('.dart_tool/') &&
-      !rel.startsWith('build/') &&
-      rel != 'pubspec.yaml' &&
-      rel != 'pubspec_overrides.yaml';
-}
-
-Future<List<String>> _addedIn(StepContext ctx, String base, String dir) => ctx
-    .gitRepository
-    .addedLines(
-      base,
-      where: (String path) => ctx.packageDirs.any(
-        (String d) => d == agentctlDir && dir == 'lib'
-            ? _agentctlSource(d, path)
-            : path.startsWith('$d/$dir/'),
-      ),
-    )
-    .orThrow();
-
-Future<bool> _importsOnly(StepContext ctx, String base, Change c) async {
-  if (c.status != 'M' || !c.isDart || !ctx.ws.exists(c.path)) {
-    return false;
-  }
-  final Either<Failure, String> before = await ctx.gitRepository.out(<String>[
-    'show',
-    '$base:${c.path}',
-  ]);
-  return before.fold(
-    (_) => false,
-    (String src) =>
-        withoutDirectives(src) == withoutDirectives(ctx.ws.read(c.path)),
-  );
-}
-
-Future<bool> _partLibraryImportsOnly(
-  StepContext ctx,
-  String base,
-  Change c,
-  List<String> files,
-) async {
-  if (c.status != 'M' || !c.isDart || !ctx.ws.exists(c.path)) {
-    return false;
-  }
-  final String now = ctx.ws.read(c.path);
-  if (!partsOf(c.path, now).any(files.contains)) {
-    return false;
-  }
-  final Either<Failure, String> before = await ctx.gitRepository.out(<String>[
-    'show',
-    '$base:${c.path}',
-  ]);
-  return before.fold(
-    (_) => false,
-    (String src) =>
-        withoutDirectives(withoutListedParts(c.path, src, files)) ==
-        withoutDirectives(withoutListedParts(c.path, now, files)),
-  );
-}
-
-bool _handWritten(StepContext ctx, String path) {
-  for (final String dir in ctx.packageDirs) {
-    if (dir == agentctlDir) {
-      if (!path.startsWith('$dir/')) {
-        continue;
-      }
-      return _agentctlSource(dir, path);
-    }
-    if (!path.startsWith('$dir/lib/') || !path.endsWith('.dart')) {
-      continue;
-    }
-    return !isGenerated(path) && path != '$dir/lib/${p.basename(dir)}.dart';
-  }
-  return false;
 }
 
 /// ponytail: The static scan of planned cases misses interpolated or

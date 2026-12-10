@@ -143,6 +143,9 @@ void main() {
       clock: u.clock,
     ),
     specDisputes: MockSpecDisputes(),
+    gateDisputes: MockGateDisputes(),
+    gateRunner: MockGateRunner(),
+    paths: u.paths,
   );
 
   final GateOutcome unavailable = _outcome(<String, Object?>{

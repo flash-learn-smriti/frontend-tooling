@@ -9,6 +9,10 @@ The brief holds the step file and the step's diff. Start from them; open surroun
 cited Decisions and examples only where a hunk needs it. Don't re-read the diff with `git`. A
 gap a later step of the chain fills (the brief lists them) is not a finding.
 
+The gates already verify the step's postconditions (`deletes:`, `moves:`, `exports:`), that each
+`stubs:` declaration still matches its red header, and that test edits stay in the step's test
+scope (`tests:`, `removes:`, `goldens:`). Don't report those again.
+
 Report only **blocking** problems:
 
 - a Decision the code contradicts;
@@ -24,6 +28,9 @@ Report only **blocking** problems:
 No style, naming or convention findings — stage 2 covers those. Each finding: `title`, `file`
 and `line` (a line the chain changed, on the new side), `category` (`spec` or `correctness`),
 `package` (e.g. `packages/feature_deck`), `body` (the claim, the evidence quoted from the code,
-and the fix) and `spec_ref` (the Decision, example or step line). Fill `remove_tests` only when
+and the fix) and `spec_ref` (the Decision, example or step line), `rule`: the `smriti/<id>` of the lint or gate that would
+have caught the finding, existing or proposed (propose a new kebab-case id when none of the
+shipped ids in the brief fits and a deterministic check could catch it), or `judgment` when only
+a reader could. A shipped id here means that rule has a bug. Fill `remove_tests` only when
 the fix is to delete or rename those tests (their names as declared, or their file paths);
 otherwise leave it empty. An empty list is a valid answer; don't hunt for gaps.

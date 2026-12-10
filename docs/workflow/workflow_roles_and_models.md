@@ -68,7 +68,7 @@ Opus, medium effort, refused every edit. After the arbiter rules the spec wrong 
 
 ## spec-reviewer
 
-Read-only. Review stage 1: one per step, with the step's diff in its brief ([[workflow_chain_run]]). Result: `findings`, each with `title`, `file`, `line`, `category` (`correctness`, `spec`, `convention` or `tests`), `package`, `body`, `spec_ref` and optionally `remove_tests`.
+Read-only. Review stage 1: one per step, with the step's diff in its brief ([[workflow_chain_run]]). Result: `findings`, each with `title`, `file`, `line`, `category` (`correctness`, `spec`, `convention` or `tests`), `package`, `body`, `spec_ref`, `rule` (a `smriti/<id>` or `judgment`) and optionally `remove_tests`.
 
 ## quality-reviewer
 

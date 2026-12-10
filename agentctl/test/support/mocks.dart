@@ -8,6 +8,7 @@ import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
 import 'package:agentctl/src/chain/presentation/agents/plan_amender.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
+import 'package:agentctl/src/chain/presentation/gates/clone_stage.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/phases/gate_disputes.dart';
 import 'package:agentctl/src/chain/presentation/phases/red_probe.dart';
@@ -104,6 +105,8 @@ class MockFindingFixer extends Mock implements FindingFixer {}
 class MockSandboxLauncher extends Mock implements SandboxLauncher {}
 
 class MockChainGate extends Mock implements ChainGate {}
+
+class MockCloneStage extends Mock implements CloneStage {}
 
 class MockPreflight extends Mock implements Preflight {}
 

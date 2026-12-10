@@ -20,5 +20,29 @@ void main() {
       ).toJson()..remove('source');
       expect(Finding.fromJson(j).source, '');
     });
+
+    test('expose the rule the reviewer tagged them with', () {
+      const Finding f = Finding(
+        id: 'S1',
+        data: <String, Object?>{'rule': 'smriti/clock'},
+      );
+
+      expect(f.rule, 'smriti/clock');
+    });
+
+    test('without a rule have an empty one', () {
+      const Finding f = Finding(id: 'S1', data: <String, Object?>{});
+
+      expect(f.rule, '');
+    });
+
+    test('keep the rule across a json round trip', () {
+      const Finding f = Finding(
+        id: 'S1',
+        data: <String, Object?>{'rule': 'judgment'},
+      );
+
+      expect(Finding.fromJson(f.toJson()).rule, f.rule);
+    });
   });
 }

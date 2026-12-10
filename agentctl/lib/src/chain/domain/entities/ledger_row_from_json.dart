@@ -164,6 +164,10 @@ LedgerRow _rowFromJson(Map<String, Object?> j) {
       id: _s(j, 'id'),
       refuted: _b(j, 'refuted'),
       source: _s(j, 'source'),
+      category: _s(j, 'category'),
+      title: _s(j, 'title'),
+      file: _s(j, 'file'),
+      rule: _s(j, 'rule'),
     ),
     'deferred' => LedgerRow.deferred(
       ts: ts,

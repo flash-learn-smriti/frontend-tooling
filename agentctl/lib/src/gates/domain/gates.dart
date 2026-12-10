@@ -17,6 +17,14 @@ class GateOutcome {
 
   bool get ok => exitCode == 0;
 
+  bool get failedOnDiff => const <String>[
+    'outside_files',
+    'forbidden',
+    'postconditions',
+    'stub_drift',
+    'outside_tests',
+  ].any((String k) => (json[k] as List<Object?>?)?.isNotEmpty ?? false);
+
   bool get timedOut => exitCode == ProcResult.timedOutCode;
 
   bool get broken => exitCode != 0 && exitCode != 1;

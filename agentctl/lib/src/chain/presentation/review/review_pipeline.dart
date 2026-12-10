@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
@@ -203,6 +204,7 @@ class ReviewPipeline with RunAccess {
                     'Plan: `${plan.dir}/plan.md`.',
               ),
               ('The diff', await diffs.diffOf(base, part)),
+              ('Shipped rule ids', shippedRuleList()),
               ('Ground rules', groundRules(worktree: ws.root, writes: false)),
               ('Untested hunks', _untestedHunks()),
               ('Lessons from earlier chains', lessons.forRole(reviewer)),
@@ -310,6 +312,7 @@ class ReviewPipeline with RunAccess {
               "Later steps of this chain do what their files say; don't report a gap one of them fills: ${<String>[for (final Step o in later) '${o.id} ${o.title} (`${o.path}`)'].join('; ')}.",
           ].join('\n\n'),
         ),
+        ('Shipped rule ids', shippedRuleList()),
         ('Ground rules', groundRules(worktree: ws.root, writes: false)),
         ('Lessons from earlier chains', lessons.forRole(reviewer)),
       ]),

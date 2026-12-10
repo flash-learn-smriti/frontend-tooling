@@ -65,7 +65,7 @@ class GitHubReporter with RunAccess {
         ledger: ledger,
         disputes: records.disputes(),
         reviews: <String, ReviewState>{
-          for (final String stage in <String>['spec', 'quality'])
+          for (final String stage in reviewStateStages)
             stage: ?records.reviewState(stage),
         },
         chainIssue: chainIssue?.number,
@@ -98,8 +98,7 @@ class GitHubReporter with RunAccess {
         commits.any((TrailerCommit c) => c.trailers.containsKey('Override')) ||
         ledger.rows().any((LedgerRow r) => r is OverrideRow);
     final bool deferred = <ReviewState>[
-      for (final String stage in <String>['spec', 'quality'])
-        ?records.reviewState(stage),
+      for (final String stage in reviewStateStages) ?records.reviewState(stage),
     ].any((ReviewState r) => r.deferred.isNotEmpty);
     final bool shown = await support.display(
       'the PR',

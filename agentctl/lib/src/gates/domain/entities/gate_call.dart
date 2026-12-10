@@ -12,7 +12,8 @@ sealed class GateCall with _$GateCall {
     @Default(false) bool fix,
   }) = RedCall;
 
-  const factory GateCall.green(String topic, String step) = GreenCall;
+  const factory GateCall.green(String topic, String step, {String? config}) =
+      GreenCall;
 
   const factory GateCall.snap(String topic, String step) = SnapCall;
 
@@ -46,11 +47,8 @@ sealed class GateCall with _$GateCall {
   List<String> toArgs() => switch (this) {
     RedCall(:final String topic, :final String step, :final bool fix) =>
       <String>['red', topic, step, if (fix) '--fix'],
-    GreenCall(:final String topic, :final String step) => <String>[
-      'green',
-      topic,
-      step,
-    ],
+    GreenCall(:final String topic, :final String step, :final String? config) =>
+      <String>['green', topic, step, if (config != null) '--config=$config'],
     SnapCall(:final String topic, :final String step) => <String>[
       'snap',
       topic,

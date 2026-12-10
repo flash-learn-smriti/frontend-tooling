@@ -1,0 +1,4 @@
+# ponytail: Every spawn costs as much as the test VM is large and spawns
+# queue, so more suites at once is slower; matches ws_runner on 12 cores.
+concurrency: 2
+timeout: 2x

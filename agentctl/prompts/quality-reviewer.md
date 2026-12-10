@@ -22,5 +22,8 @@ Look for **real defects** only:
 Only report what you can point at; don't hunt for gaps and don't restate the spec review. Each
 finding: `title`, `file`, `line` (changed by the chain, new side), `category` (`convention`,
 `tests` or `correctness`), `package`, `body` (claim, quoted evidence, fix), `spec_ref` (the doc
-or rule, or empty). Fill `remove_tests` only when the fix is to delete or rename those tests (their names
+or rule, or empty), `rule`: the `smriti/<id>` of the lint or gate that would have caught the
+finding, existing or proposed (propose a new kebab-case id when none of the shipped ids in the
+brief fits and a deterministic check could catch it), or `judgment` when only a reader could. A
+shipped id here means that rule has a bug. Fill `remove_tests` only when the fix is to delete or rename those tests (their names
 as declared, or their file paths); otherwise leave it empty. An empty list is a valid answer.

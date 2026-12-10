@@ -133,3 +133,12 @@ String withoutDirectives(String src) => src
     .split('\n')
     .where((String line) => line.trim().isNotEmpty)
     .join('\n');
+
+/// ponytail: Blanks comments and string literals to spaces, keeping offsets and newlines.
+String maskedCode(String src) {
+  final List<bool> code = _codeMask(src);
+  return String.fromCharCodes(<int>[
+    for (int i = 0; i < src.length; i++)
+      if (code[i] || src.codeUnitAt(i) == 10) src.codeUnitAt(i) else 32,
+  ]);
+}

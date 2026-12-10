@@ -1,5 +1,6 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
@@ -89,6 +90,26 @@ void main() {
     expect(briefs, hasLength(1));
     return briefs.single;
   }
+
+  test('the quality brief lists the shipped rule ids', () async {
+    final String brief = await qualityBrief();
+
+    expect(brief, contains('Shipped rule ids'));
+    expect(brief, contains(shippedRuleList()));
+  });
+
+  test(
+    'the quality brief lists the shipped rule ids before the ground rules',
+    () async {
+      final String brief = await qualityBrief();
+
+      expect(brief.indexOf('Shipped rule ids'), isNonNegative);
+      expect(
+        brief.indexOf('Shipped rule ids'),
+        lessThan(brief.indexOf('Ground rules')),
+      );
+    },
+  );
 
   test(
     'a note added by the mutation phase is in the quality brief verbatim',

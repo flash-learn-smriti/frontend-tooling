@@ -136,11 +136,12 @@ void main() {
     );
   }
 
-  void saveReview(List<Finding> findings) => writeAtomic(
-    u.paths.review('01', 'quality'),
-    jsonEncode(ReviewState(findings: findings).toJson()),
-    files: u.files,
-  );
+  void saveReview(List<Finding> findings, {String stage = 'quality'}) =>
+      writeAtomic(
+        u.paths.review('01', stage),
+        jsonEncode(ReviewState(findings: findings).toJson()),
+        files: u.files,
+      );
 
   setUp(build);
 
@@ -173,6 +174,20 @@ void main() {
       orderedEquals(<String>['agent:halted', 'agent:running']),
     );
   });
+
+  test(
+    'a deferred clone finding gets the label and is in the PR body',
+    () async {
+      saveReview(<Finding>[_finding('C1', deferred: true)], stage: 'clone');
+
+      await reporter.syncGitHub('ready for review');
+      final String body = await reporter.renderBody('ready for review');
+
+      expect(github.added, contains('agent:deferred'));
+      expect(body, contains('**Clone check:** 1 confirmed'));
+      expect(body.split('Deferred findings').last, contains('title C1'));
+    },
+  );
 
   test('renderBody lists a deferred finding under Deferred findings, not fixed ones (A16)', () async {
     saveReview(<Finding>[_finding('F1', deferred: true), _finding('F2')]);

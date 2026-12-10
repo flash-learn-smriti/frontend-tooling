@@ -46,10 +46,13 @@ class GateDisputes with RunAccess {
     final Iterable<String> parts = <Object?>[
       structured?['summary'],
       structured?['notes'],
+      (structured?['dispute'] as Map<Object?, Object?>?)?['claim'],
     ].whereType<String>().where((String t) => t.isNotEmpty);
     final Map<String, Object?> dispute = <String, Object?>{
       'gate': gate.first,
       'claim': structured == null ? out.text : parts.join('\n\n'),
+      if (phase == 'green' && (r.lastFailure?.failedOnDiff ?? false))
+        'earlier_gate_result': r.lastFailure!.summary,
     };
     final Map<String, Object?> disputes = records.disputes();
     final int count = ((disputes[s.id] as List<Object?>?)?.length ?? 0) + 1;

@@ -32,6 +32,8 @@ abstract class Budgets with _$Budgets {
     @Default(3) int stuckAfter,
     @Default(8) int skepticBatch,
     @Default(2) int reviewMaxRung,
+    @Default(8) int cloneMinLines,
+    @Default(<String>['apps', 'packages']) List<String> clonePackages,
   }) = _Budgets;
   const Budgets._();
 
@@ -74,6 +76,21 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
     return v;
   }
 
+  List<String> strings(String key, List<String> fallback) {
+    final Object? v = node[key];
+    if (v == null) {
+      return fallback;
+    }
+    if (v is! List || v.any((Object? e) => e is! String)) {
+      bad ??= Failure.parse(
+        _configPath,
+        'budgets.$key must be a list of strings',
+      );
+      return fallback;
+    }
+    return List<String>.from(v);
+  }
+
   final Budgets budgets = Budgets(
     runTokens: at('run_tokens', d.runTokens),
     phaseTokens: at('phase_tokens', d.phaseTokens),
@@ -95,6 +112,8 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
     stuckAfter: at('stuck_after', d.stuckAfter),
     skepticBatch: at('skeptic_batch', d.skepticBatch),
     reviewMaxRung: at('review_max_rung', d.reviewMaxRung),
+    cloneMinLines: at('clone_min_lines', d.cloneMinLines),
+    clonePackages: strings('clone_packages', d.clonePackages),
     systemPrompt: switch (node['system_prompt']) {
       null => d.systemPrompt,
       final String v when v == 'append' || v == 'replace' => v,

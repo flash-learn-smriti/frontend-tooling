@@ -94,6 +94,27 @@ void main() {
     });
   });
 
+  group('deletes list', () {
+    test('a deletes symbol yields its name with origin doBullet', () {
+      final Step step = _step(extra: 'deletes:\n  - OldThing\n');
+      expect(_pairs(step), <(String, BreakingOrigin)>[
+        ('OldThing', BreakingOrigin.doBullet),
+      ]);
+    });
+
+    test('deletes paths yield nothing', () {
+      final Step step = _step(
+        extra: 'deletes:\n  - lib/src/shell.dart\n  - packages/design/a.dart\n',
+      );
+      expect(breakingSymbols(step), isEmpty);
+    });
+
+    test('deletes symbols are ignored when tdd is none', () {
+      final Step step = _step(tdd: 'none', extra: 'deletes:\n  - OldThing\n');
+      expect(breakingSymbols(step), isEmpty);
+    });
+  });
+
   group('removes list', () {
     test('an entry of removes: tests yields its name with origin removes', () {
       final Step step = _step(extra: 'removes:\n  tests: ["OldIntentCase"]\n');

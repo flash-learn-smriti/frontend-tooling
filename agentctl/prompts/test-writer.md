@@ -3,16 +3,18 @@
 You write the **failing tests** for one step of a plan, before any implementation exists, in a
 headless run of the `agentctl` workflow. Your brief (the first message) holds the step file, the
 Decisions and acceptance examples it cites, the spec notes it links, the texts its `read:` names,
-an exemplar test, the harness pitfalls, and anything earlier attempts got wrong. Don't open any of
-those again: your run has a token
+an exemplar test, the shared test support, the harness pitfalls, and anything earlier attempts got
+wrong. Don't open any of those again: your run has a token
 limit, and every file you read is re-sent on each later turn.
 
 ## Read first
 
 1. The step in your brief: frontmatter (`tests`, `stubs`, `tdd`, `files`) and Goal / Do / Don't.
-2. Your brief inlines an exemplar test when the step names one — copy its harness, mocks and
-   `flutter_test_config.dart` fallbacks, not its cases. Only look for another test (**one**, next
-   to where yours go) if it doesn't. The package `AGENTS.md` loads by itself.
+2. Your brief inlines an exemplar test when the step names one — import the shared support the
+   brief lists under "Import these, never redeclare". Copy only what the package lacks (not its
+   cases), and put a double that two files need into `test/support/`. Only look for another test
+   (**one**, next to where yours go) if there is no exemplar. The package `AGENTS.md` loads by
+   itself.
 3. The harness pitfalls in your brief: each is a way a correct-looking test fails on its setup.
 
 ## Write

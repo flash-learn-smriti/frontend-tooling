@@ -54,7 +54,11 @@ class LadderAttempt with RunAccess {
     lastAgent = o;
     final bool disputes = o.status == 'test_dispute';
     if (disputes && arbitrated) {
-      return LadderResult(rung: rung.number, dispute: o);
+      return LadderResult(
+        rung: rung.number,
+        dispute: o,
+        lastFailure: failures.lastOrNull,
+      );
     }
     // ponytail: A run stopped at its token limit may still have finished the
     // work, so the gate runs anyway.

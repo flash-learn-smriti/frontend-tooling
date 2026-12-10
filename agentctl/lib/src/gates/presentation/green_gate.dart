@@ -5,14 +5,22 @@ import 'package:agentctl/src/gates/domain/device_tests.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/agent_tools.dart';
+import 'package:agentctl/src/gates/presentation/scope_verdicts.dart';
+import 'package:agentctl/src/gates/presentation/static_verdicts.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:path/path.dart' as p;
 
-Future<GateResult> green(StepContext ctx) async {
+Future<GateResult> green(
+  StepContext ctx, {
+  required ConfigFiles configFiles,
+  String? configPath,
+  bool selfHosting = false,
+}) async {
   final Step step = ctx.step;
   final List<String> problems = <String>[];
   final Map<String, Object?> details = <String, Object?>{};
@@ -46,7 +54,6 @@ Future<GateResult> green(StepContext ctx) async {
   if (testEdits.isNotEmpty) {
     problems.add('test files changed after red: ${testEdits.join(', ')}');
   }
-
   final List<String> stubs = <String>[];
   for (final String dir in ctx.packageDirs) {
     final String lib = ctx.ws.abs('$dir/lib');
@@ -123,6 +130,22 @@ Future<GateResult> green(StepContext ctx) async {
     problems.add('verify failed: ${verifyFailed.join(' ; ')}');
   }
 
+  final StaticVerdicts? statics = problems.isEmpty
+      ? await staticVerdicts(
+          ctx,
+          configFiles: configFiles,
+          configPath: configPath,
+          selfHosting: selfHosting,
+        )
+      : null;
+  if (statics == null) {
+    final List<String> postconditions = postconditionVerdict(ctx);
+    if (postconditions.isNotEmpty) {
+      problems.add('postconditions: ${postconditions.join('; ')}');
+    }
+  }
+  problems.addAll(statics?.problems ?? const <String>[]);
+
   // ponytail: A run with problems in more than one package is never routed as
   // test-side, even when each package's own failures are test-side.
   final bool testSideOnly =
@@ -142,6 +165,7 @@ Future<GateResult> green(StepContext ctx) async {
       'test_edits': testEdits,
       'stubs_left': stubs,
       'verify_failed': verifyFailed,
+      ...?statics?.data,
       'failing_errors': testSideOnly
           ? failingErrors.toSet().take(20).toList()
           : <String>[],

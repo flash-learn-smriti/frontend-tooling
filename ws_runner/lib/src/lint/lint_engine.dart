@@ -1,6 +1,6 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:ws_runner/src/lint/agents_deps_rule.dart';
+import 'package:ws_runner/src/lint/agents_symbols_rule.dart';
 import 'package:ws_runner/src/lint/analysis_include_rule.dart';
 import 'package:ws_runner/src/lint/analytics_name_rule.dart';
 import 'package:ws_runner/src/lint/arb_bn_script_rule.dart';
@@ -18,6 +18,7 @@ import 'package:ws_runner/src/lint/clock_rule.dart';
 import 'package:ws_runner/src/lint/comments_rule.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
 import 'package:ws_runner/src/lint/domain_pure_rule.dart';
+import 'package:ws_runner/src/lint/duplicate_test_double_rule.dart';
 import 'package:ws_runner/src/lint/emit_after_await_rule.dart';
 import 'package:ws_runner/src/lint/end_of_test_teardown_rule.dart';
 import 'package:ws_runner/src/lint/enum_suffix_rule.dart';
@@ -49,6 +50,7 @@ import 'package:ws_runner/src/lint/notification_bypass_rule.dart';
 import 'package:ws_runner/src/lint/one_public_type_rule.dart';
 import 'package:ws_runner/src/lint/page_structure_rule.dart';
 import 'package:ws_runner/src/lint/page_view_suffix_rule.dart';
+import 'package:ws_runner/src/lint/ponytail_known_gaps_rule.dart';
 import 'package:ws_runner/src/lint/pump_and_settle_rule.dart';
 import 'package:ws_runner/src/lint/pure_entry_rule.dart';
 import 'package:ws_runner/src/lint/random_bound_rule.dart';
@@ -76,7 +78,7 @@ const String lintAllowGuide = 'docs/guides/code_style.md#Custom lint rules';
 /// Every custom rule, fresh: a [LintRule.crossFile] rule keeps state between
 /// [LintRule.prepare] and [LintRule.check].
 List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
-  AgentsDepsRule(),
+  AgentsSymbolsRule(),
   AnalysisIncludeRule(),
   AnalyticsNameRule(),
   ArbBnScriptRule(),
@@ -93,6 +95,7 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   ClockRule(),
   CommentsRule(),
   DomainPureRule(),
+  DuplicateTestDoubleRule(),
   EmitAfterAwaitRule(),
   EndOfTestTeardownRule(),
   EnumSuffixRule(),
@@ -123,6 +126,7 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   OnePublicTypeRule(),
   PageStructureRule(),
   PageViewSuffixRule(),
+  PonytailKnownGapsRule(),
   PumpAndSettleRule(),
   PureEntryRule(cache: directiveCache),
   RandomBoundRule(),

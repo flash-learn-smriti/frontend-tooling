@@ -384,4 +384,56 @@ void main() {
       const LedgerRow.reverted(paths: <String>[]),
     );
   });
+
+  test('a verdict line without the finding fields reads them as empty strings '
+      '(#920)', () {
+    final LedgerRow row = LedgerRow.fromJson(<String, Object?>{
+      'kind': 'verdict',
+      'stage': 'spec',
+      'id': 'S1',
+      'refuted': true,
+      'source': '01-01',
+    });
+    expect(
+      row,
+      const LedgerRow.verdict(
+        stage: 'spec',
+        id: 'S1',
+        refuted: true,
+        source: '01-01',
+      ),
+    );
+    expect(
+      row,
+      isA<VerdictRow>()
+          .having((VerdictRow r) => r.category, 'category', '')
+          .having((VerdictRow r) => r.title, 'title', '')
+          .having((VerdictRow r) => r.file, 'file', '')
+          .having((VerdictRow r) => r.rule, 'rule', ''),
+    );
+  });
+
+  test(
+    'a verdict with category, title, file and rule round-trips equal (#920)',
+    () {
+      final LedgerRow row = LedgerRow.verdict(
+        ts: _kTs,
+        stage: 'quality',
+        id: 'Q1',
+        refuted: false,
+        source: 'B1',
+        category: 'tests',
+        title: 'T',
+        file: 'a.dart',
+        rule: 'judgment',
+      );
+      expect(_read(row), row, reason: _line(row));
+      expect(
+        _read(row),
+        isA<VerdictRow>()
+            .having((VerdictRow r) => r.category, 'category', 'tests')
+            .having((VerdictRow r) => r.rule, 'rule', 'judgment'),
+      );
+    },
+  );
 }

@@ -24,6 +24,12 @@ Future<void> main(List<String> arguments) async {
     )
     ..addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'))
     ..addCommand(
+      'agents-sync',
+      ArgParser()
+        ..addFlag('check', negatable: false)
+        ..addMultiOption('file'),
+    )
+    ..addCommand(
       'lint',
       ArgParser()
         ..addMultiOption('file')
@@ -36,7 +42,8 @@ Future<void> main(List<String> arguments) async {
     final ArgResults? command = parser.parse(arguments).command;
     if (command == null) {
       throw const FormatException(
-        'usage: ws <test|codegen|l10n|lint [--file <path|dir>]…> [options]',
+        'usage: ws <test|codegen|l10n|agents-sync|lint [--file <path|dir>]…> '
+        '[options]',
       );
     }
     int? intOf(String name) {
@@ -70,6 +77,17 @@ Future<void> main(List<String> arguments) async {
           step: command['step'] as String?,
           changesOnly: command['changes-only'] as bool,
           fatalWarnings: command['fatal-warnings'] as bool,
+        ),
+      );
+    }
+
+    if (command.name == 'agents-sync') {
+      exit(
+        await runAgentsSync(
+          Directory.current.path,
+          out: stdout,
+          check: command['check'] as bool,
+          files: command['file'] as List<String>,
         ),
       );
     }
