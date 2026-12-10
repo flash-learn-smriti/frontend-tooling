@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/workspace/load_workspace.dart';
@@ -55,27 +56,35 @@ String? rootRelative(String root, String path) {
 /// Skips `build/`, `.dart_tool/` and hidden directories.
 Map<String, String> readDartSources(String root, String dir) {
   final Map<String, String> out = <String, String>{};
-  void walk(Directory d) {
-    for (final FileSystemEntity e in d.listSync(followLinks: false)) {
-      final String name = p.basename(e.path);
+  final Directory start = Directory(dir);
+  final String? prefix = p.equals(p.absolute(root), p.absolute(dir))
+      ? ''
+      : rootRelative(root, dir);
+  if (prefix == null || !start.existsSync()) {
+    return out;
+  }
+  final String separator = Platform.pathSeparator;
+  void walk(String path, String rel) {
+    for (final FileSystemEntity e in Directory(
+      path,
+    ).listSync(followLinks: false)) {
+      final String full = e.path;
+      final String name = full.substring(full.lastIndexOf(separator) + 1);
       if (e is Directory) {
         if (name == 'build' || name.startsWith('.')) {
           continue;
         }
-        walk(e);
+        walk(full, rel.isEmpty ? name : '$rel/$name');
       } else if (e is File) {
-        final String? rel = rootRelative(root, e.path);
-        if (rel != null && isLintSource(rel)) {
-          out[rel] = e.readAsStringSync();
+        final String entry = rel.isEmpty ? name : '$rel/$name';
+        if (isLintSource(entry)) {
+          out[entry] = e.readAsStringSync();
         }
       }
     }
   }
 
-  final Directory d = Directory(dir);
-  if (d.existsSync()) {
-    walk(d);
-  }
+  walk(start.path, prefix);
   return out;
 }
 
@@ -85,3 +94,20 @@ Map<String, String> readLintSources(String root) => <String, String>{
   for (final WorkspaceMember m in loadWorkspace(root))
     ...readDartSources(root, p.join(root, m.dir)),
 };
+
+/// [readLintSources] with each member read in its own isolate; the same keys,
+/// values and order.
+Future<Map<String, String>> readLintSourcesParallel(String root) async {
+  final List<String> dirs = <String>[
+    for (final WorkspaceMember m in loadWorkspace(root)) p.join(root, m.dir),
+  ];
+  final List<Map<String, String>> parts = await Future.wait(
+    <Future<Map<String, String>>>[
+      for (final String dir in dirs)
+        Isolate.run(() => readDartSources(root, dir)),
+    ],
+  );
+  return <String, String>{
+    for (final Map<String, String> part in parts) ...part,
+  };
+}

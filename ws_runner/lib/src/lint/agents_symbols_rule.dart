@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/word_scan.dart';
 import 'package:yaml/yaml.dart';
 
 final RegExp _docPath = RegExp(r'^packages/[^/]+/(?:AGENTS|README)\.md$');
@@ -17,7 +18,6 @@ final RegExp _fileExtension = RegExp(
 );
 final RegExp _lower = RegExp('[a-z]');
 final RegExp _upper = RegExp('[A-Z]');
-final RegExp _word = RegExp(r'[A-Za-z_]\w*');
 final RegExp _pathSkip = RegExp(r'[*<>…\s]');
 final RegExp _braceGroup = RegExp(r'\{([^{}]*)\}');
 
@@ -31,9 +31,9 @@ final RegExp _braceGroup = RegExp(r'\{([^{}]*)\}');
 /// and strings, block comments and `apps/*` all count as visible.
 class AgentsSymbolsRule extends LintRule {
   Map<String, String> _sources = const <String, String>{};
-  Map<String, Set<String>> _deps = const <String, Set<String>>{};
-  final Map<String, Set<String>> _words = <String, Set<String>>{};
-  final Map<String, Set<String>> _pools = <String, Set<String>>{};
+  Map<String, Set<String>>? _depsIndex;
+  final Map<String, Set<String>> _present = <String, Set<String>>{};
+  final Map<String, Set<String>> _absent = <String, Set<String>>{};
   final Map<String, Set<String>> _visibleDirs = <String, Set<String>>{};
   String? _root;
 
@@ -75,11 +75,13 @@ class AgentsSymbolsRule extends LintRule {
   @override
   void prepare(Map<String, String> sources) {
     _sources = sources;
-    _words.clear();
-    _pools.clear();
+    _present.clear();
+    _absent.clear();
     _visibleDirs.clear();
-    _indexPackages(sources);
+    _depsIndex = null;
   }
+
+  Map<String, Set<String>> get _deps => _depsIndex ??= _indexPackages(_sources);
 
   @override
   List<LintViolation> check(
@@ -88,7 +90,8 @@ class AgentsSymbolsRule extends LintRule {
     CompilationUnit? unit,
   ]) {
     final String dir = p.posix.dirname(path);
-    final List<LintViolation> out = <LintViolation>[];
+    final List<(int, String?, LintViolation?)> items =
+        <(int, String?, LintViolation?)>[];
     bool fenced = false;
     bool generated = false;
     final List<String> lines = source.split('\n');
@@ -105,31 +108,86 @@ class AgentsSymbolsRule extends LintRule {
         generated = false;
       } else if (generated) {
         if (line.contains('TODO describe')) {
-          out.add(
+          items.add((
+            i + 1,
+            null,
             violation(
               path,
               i + 1,
               'TODO describe left in a generated block: describe the file',
             ),
-          );
+          ));
         }
       } else {
         for (final RegExpMatch m in _backticked.allMatches(line)) {
-          final LintViolation? v = _checkToken(path, dir, i + 1, m.group(1)!);
-          if (v != null) {
-            out.add(v);
-          }
+          items.add((i + 1, m.group(1)!, null));
         }
+      }
+    }
+    final Set<String> needed = <String>{
+      for (final (int, String?, LintViolation?) item in items)
+        if (item.$2 case final String token) ...?_segmentsOf(token),
+    };
+    final Set<String> present = needed.isEmpty
+        ? const <String>{}
+        : _presence(dir, needed);
+    final List<LintViolation> out = <LintViolation>[];
+    for (final (int, String?, LintViolation?) item in items) {
+      final LintViolation? ready = item.$3;
+      if (ready != null) {
+        out.add(ready);
+        continue;
+      }
+      final String token = item.$2!;
+      final LintViolation? v = token.startsWith('lib/')
+          ? _checkPath(path, dir, item.$1, token)
+          : _checkIdentifier(path, dir, item.$1, token, present);
+      if (v != null) {
+        out.add(v);
       }
     }
     return out;
   }
 
-  LintViolation? _checkToken(String path, String dir, int line, String token) {
+  List<String>? _segmentsOf(String token) {
     if (token.startsWith('lib/')) {
-      return _checkPath(path, dir, line, token);
+      return null;
     }
-    return _checkIdentifier(path, dir, line, token);
+    final bool call = token.endsWith('()');
+    final String name = call ? token.substring(0, token.length - 2) : token;
+    if (!_identifier.hasMatch(name) || _fileExtension.hasMatch(name)) {
+      return null;
+    }
+    final List<String> segments = name.split('.');
+    if (!call && !segments.any(_isCamel)) {
+      return null;
+    }
+    return segments;
+  }
+
+  Set<String> _presence(String dir, Set<String> needed) {
+    final Set<String> present = _present.putIfAbsent(dir, () => <String>{});
+    final Set<String> absent = _absent.putIfAbsent(dir, () => <String>{});
+    final Set<String> unknown = <String>{
+      for (final String w in needed)
+        if (!present.contains(w) && !absent.contains(w)) w,
+    };
+    if (unknown.isNotEmpty) {
+      final Set<String> found = findWords(_poolSources(dir), unknown);
+      present.addAll(found);
+      absent.addAll(unknown.difference(found));
+    }
+    return present;
+  }
+
+  Iterable<String> _poolSources(String dir) sync* {
+    for (final String d in _visible(dir)) {
+      for (final String key in _sources.keys) {
+        if (key.startsWith('$d/') && _isPoolSource(key)) {
+          yield _sources[key]!;
+        }
+      }
+    }
   }
 
   LintViolation? _checkPath(String path, String dir, int line, String token) {
@@ -154,19 +212,14 @@ class AgentsSymbolsRule extends LintRule {
     String dir,
     int line,
     String token,
+    Set<String> present,
   ) {
-    final bool call = token.endsWith('()');
-    final String name = call ? token.substring(0, token.length - 2) : token;
-    if (!_identifier.hasMatch(name) || _fileExtension.hasMatch(name)) {
+    final List<String>? segments = _segmentsOf(token);
+    if (segments == null) {
       return null;
     }
-    final List<String> segments = name.split('.');
-    if (!call && !segments.any(_isCamel)) {
-      return null;
-    }
-    final Set<String> pool = _pool(dir);
     for (final String segment in segments) {
-      if (!pool.contains(segment)) {
+      if (!present.contains(segment)) {
         return violation(
           path,
           line,
@@ -222,37 +275,12 @@ class AgentsSymbolsRule extends LintRule {
     return out;
   });
 
-  Set<String> _pool(String dir) => _pools.putIfAbsent(dir, () {
-    final Set<String> out = <String>{};
-    for (final String d in _visible(dir)) {
-      for (final String key in _sources.keys) {
-        if (key.startsWith('$d/') && _isPoolSource(key)) {
-          out.addAll(_wordsOf(key));
-        }
-      }
-    }
-    return out;
-  });
-
-  Set<String> _wordsOf(String path) => _words.putIfAbsent(path, () {
-    final Set<String> out = <String>{};
-    for (final String line in _sources[path]!.split('\n')) {
-      if (line.trimLeft().startsWith('//')) {
-        continue;
-      }
-      for (final RegExpMatch m in _word.allMatches(line)) {
-        out.add(m.group(0)!);
-      }
-    }
-    return out;
-  });
-
   bool _isPoolSource(String path) =>
       path.endsWith('.dart') ||
       path.endsWith('.arb') ||
       p.posix.basename(path) == 'pubspec.yaml';
 
-  void _indexPackages(Map<String, String> sources) {
+  Map<String, Set<String>> _indexPackages(Map<String, String> sources) {
     final Map<String, String> dirByName = <String, String>{};
     final Map<String, Set<String>> declared = <String, Set<String>>{};
     for (final MapEntry<String, String> e in sources.entries) {
@@ -270,7 +298,7 @@ class AgentsSymbolsRule extends LintRule {
         ..._keysOf(doc?['dev_dependencies']),
       };
     }
-    _deps = <String, Set<String>>{
+    return <String, Set<String>>{
       for (final MapEntry<String, Set<String>> e in declared.entries)
         e.key: <String>{
           for (final String n in e.value)

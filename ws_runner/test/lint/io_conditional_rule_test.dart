@@ -20,6 +20,20 @@ void main() {
     );
   });
 
+  test('a conditional import in another package file reaches the target', () {
+    expect(
+      LintEngine(<LintRule>[IoConditionalRule()]).run(
+        <String, String>{'packages/a/lib/src/p_io.dart': "import 'dart:io';\n"},
+        workspace: () => <String, String>{
+          'packages/b/lib/b.dart': "export 'x.dart' if (dart.library.io) 'package:a/src/p_io.dart';\n",
+          'packages/b/lib/c.dart':
+              "export 'x.dart' if (dart.library.io) 'c.dart';\n",
+        },
+      ),
+      isEmpty,
+    );
+  });
+
   test('flags dart:io outside an _io.dart file and an unreached _io.dart', () {
     expect(
       run(<String, String>{

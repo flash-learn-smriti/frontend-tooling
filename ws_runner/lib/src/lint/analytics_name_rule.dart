@@ -6,11 +6,50 @@ final RegExp _classHeader = RegExp(
   r'^[ \t]*(abstract\s+)?(?:(?:base|final|sealed|interface)\s+)*class\s+(\w+)([^{;]*)\{',
   multiLine: true,
 );
+final RegExp _mentionsExtends = RegExp('extends');
 final RegExp _extends = RegExp(r'\bextends\s+(\w+)');
 final RegExp _implements = RegExp(r'\bimplements\s+([^{]*)');
 final RegExp _analyticsNamed = RegExp(r'\bAnalyticsNamed\b');
 final RegExp _appLib = RegExp(r'^(apps|packages)/[^/]+/lib/.+\.dart$');
 const Set<String> _roots = <String>{'Bloc', 'Cubit', 'BlocBase'};
+
+bool _canOpenHeader(int c) =>
+    c == 0x61 || c == 0x62 || c == 0x63 || c == 0x66 || c == 0x69 || c == 0x73;
+
+bool _isLineBreak(int c) =>
+    c == 0x0A || c == 0x0D || c == 0x2028 || c == 0x2029;
+
+/// The matches of the class-header pattern in [src], found by trying it only
+/// at the line starts whose first non-blank character can open a header.
+List<RegExpMatch> classHeaderMatches(String src) {
+  final List<RegExpMatch> found = <RegExpMatch>[];
+  final int length = src.length;
+  int from = 0;
+  int i = 0;
+  while (i < length) {
+    int j = i;
+    while (j < length) {
+      final int c = src.codeUnitAt(j);
+      if (c != 0x20 && c != 0x09) {
+        break;
+      }
+      j++;
+    }
+    if (i >= from && j < length && _canOpenHeader(src.codeUnitAt(j))) {
+      final RegExpMatch? m = _classHeader.matchAsPrefix(src, i) as RegExpMatch?;
+      if (m != null) {
+        found.add(m);
+        from = m.end;
+        j = m.end;
+      }
+    }
+    while (j < length && !_isLineBreak(src.codeUnitAt(j))) {
+      j++;
+    }
+    i = j + 1;
+  }
+  return found;
+}
 
 class _Decl {
   _Decl(
@@ -18,7 +57,7 @@ class _Decl {
     this.name,
     this.isAbstract,
     this.header,
-    this.line,
+    this.start,
     this.source,
     this.bodyStart,
     this.bodyEnd,
@@ -27,10 +66,12 @@ class _Decl {
   final String name;
   final bool isAbstract;
   final String header;
-  final int line;
+  final int start;
   final String source;
   final int bodyStart;
   final int bodyEnd;
+
+  late final int line = _lineAt(source, start);
 
   String get body => source.substring(bodyStart, bodyEnd);
 
@@ -92,33 +133,36 @@ class AnalyticsNameRule extends LintRule {
   ]) => _byPath[path] ?? const <LintViolation>[];
 }
 
+int _lineAt(String source, int offset) {
+  int line = 1;
+  int at = source.indexOf('\n');
+  while (at >= 0 && at < offset) {
+    line++;
+    at = source.indexOf('\n', at + 1);
+  }
+  return line;
+}
+
 List<_Decl> _unnamed(Map<String, String> sourcesByPath) {
   final List<_Decl> decls = <_Decl>[];
   for (final MapEntry<String, String> e in sourcesByPath.entries) {
     final String src = e.value;
-    if (!src.contains('extends')) {
+    if (!_mentionsExtends.hasMatch(src)) {
       continue;
     }
-    final List<RegExpMatch> matches = _classHeader.allMatches(src).toList();
-    int line = 1;
-    int counted = 0;
+    final List<RegExpMatch> matches = classHeaderMatches(src);
     for (int i = 0; i < matches.length; i++) {
       final RegExpMatch m = matches[i];
       final int end = i + 1 < matches.length
           ? matches[i + 1].start
           : src.length;
-      for (; counted < m.start; counted++) {
-        if (src.codeUnitAt(counted) == 0x0A) {
-          line++;
-        }
-      }
       decls.add(
         _Decl(
           e.key,
           m.group(2)!,
           m.group(1) != null,
           m.group(3)!,
-          line,
+          m.start,
           src,
           m.end,
           end,

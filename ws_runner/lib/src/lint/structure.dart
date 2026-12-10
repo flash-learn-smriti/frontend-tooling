@@ -4,7 +4,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-final RegExp _member = RegExp('^((?:apps|packages|tool)/[^/]+)/');
+const List<String> _memberRoots = <String>['apps/', 'packages/', 'tool/'];
 
 /// The guide section the layer and package-structure rules enforce.
 const String architectureLintGuide = 'docs/guides/architecture.md#Lint rules';
@@ -14,7 +14,20 @@ const String stateLintGuide = 'docs/guides/state_management.md#Lint rules';
 
 /// The workspace member directory holding the root-relative [path], such as
 /// `packages/core`, or `null`.
-String? memberDir(String path) => _member.firstMatch(path)?.group(1);
+String? memberDir(String path) {
+  for (final String root in _memberRoots) {
+    if (path.startsWith(root)) {
+      final int slash = path.indexOf('/', root.length);
+      return slash > root.length ? path.substring(0, slash) : null;
+    }
+  }
+  return null;
+}
+
+/// Whether the posix [path] names a file called `pubspec.yaml`.
+bool isPubspecPath(String path) =>
+    path.endsWith('pubspec.yaml') &&
+    (path.length == 12 || path.codeUnitAt(path.length - 13) == 0x2F);
 
 /// The root-relative file a directive [uri] in [fromPath] names, or `null`
 /// for a `dart:` or an unknown package. A `package:<name>/` uri resolves to
@@ -41,15 +54,29 @@ String? resolveUri(
     }
     return '$dir/lib/${rest.substring(slash + 1)}';
   }
+  if (_isPlainRelative(uri) && _isPlainRelative(fromPath)) {
+    final int slash = fromPath.lastIndexOf('/');
+    return slash < 0 ? uri : '${fromPath.substring(0, slash)}/$uri';
+  }
   return p.posix.normalize(p.posix.join(p.posix.dirname(fromPath), uri));
 }
+
+bool _isPlainRelative(String uri) =>
+    uri.isNotEmpty &&
+    !uri.startsWith('/') &&
+    !uri.endsWith('/') &&
+    !uri.endsWith('.') &&
+    !uri.contains('//') &&
+    !uri.contains('./') &&
+    !uri.contains(r'\');
 
 /// Package name → member directory for every `pubspec.yaml` in [sources].
 Map<String, String> packageDirsOf(Map<String, String> sources) =>
     <String, String>{
       for (final String path in sources.keys)
-        if (p.posix.basename(path) == 'pubspec.yaml' && memberDir(path) != null)
-          p.posix.basename(memberDir(path)!): memberDir(path)!,
+        if (isPubspecPath(path))
+          if (memberDir(path) case final String dir)
+            dir.substring(dir.lastIndexOf('/') + 1): dir,
     };
 
 /// Package name → member directory, guessed from the member directories
@@ -57,8 +84,8 @@ Map<String, String> packageDirsOf(Map<String, String> sources) =>
 Map<String, String> packageDirsByConvention(Iterable<String> paths) =>
     <String, String>{
       for (final String path in paths)
-        if (memberDir(path) != null)
-          p.posix.basename(memberDir(path)!): memberDir(path)!,
+        if (memberDir(path) case final String dir)
+          dir.substring(dir.lastIndexOf('/') + 1): dir,
     };
 
 /// One import, export or part directive of a unit.

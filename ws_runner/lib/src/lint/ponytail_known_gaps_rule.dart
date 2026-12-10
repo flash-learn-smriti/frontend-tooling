@@ -3,6 +3,7 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
 const String _marker = 'ponytail:';
+final RegExp _markerPattern = RegExp(_marker);
 final RegExp _readme = RegExp(r'^(packages/[^/]+)/README\.md$');
 final RegExp _libSource = RegExp(r'^(packages/[^/]+)/lib/.+\.dart$');
 final RegExp _knownHeading = RegExp(r'^(#{1,6})\s+Known\s+(?:gaps|limits)\b');
@@ -14,7 +15,8 @@ final RegExp _word = RegExp('[A-Za-z0-9]+');
 /// `smriti/ponytail-known-gaps`: every `ponytail:` in a package's `lib/` is
 /// listed under its README's known gaps section, and every listed gap has one.
 class PonytailKnownGapsRule extends LintRule {
-  Map<String, List<_Site>> _sites = const <String, List<_Site>>{};
+  Map<String, String> _sources = const <String, String>{};
+  Map<String, List<_Site>> _sites = <String, List<_Site>>{};
 
   @override
   String get id => 'smriti/ponytail-known-gaps';
@@ -37,17 +39,22 @@ class PonytailKnownGapsRule extends LintRule {
 
   @override
   void prepare(Map<String, String> sources) {
+    _sources = sources;
     _sites = <String, List<_Site>>{};
-    for (final MapEntry<String, String> e in sources.entries) {
-      final RegExpMatch? m = _libSource.firstMatch(e.key);
-      if (m == null) {
-        continue;
-      }
-      final String pkg = m.group(1)!;
-      final String file = e.key.substring(pkg.length + 1);
-      _sites.putIfAbsent(pkg, () => <_Site>[]).addAll(_sitesIn(file, e.value));
-    }
   }
+
+  List<_Site> _sitesOf(String pkg) => _sites.putIfAbsent(pkg, () {
+    final List<_Site> out = <_Site>[];
+    final String prefix = '$pkg/lib/';
+    for (final MapEntry<String, String> e in _sources.entries) {
+      if (e.key.startsWith(prefix) &&
+          _libSource.hasMatch(e.key) &&
+          _markerPattern.hasMatch(e.value)) {
+        out.addAll(_sitesIn(e.key.substring(pkg.length + 1), e.value));
+      }
+    }
+    return out;
+  });
 
   @override
   List<LintViolation> check(
@@ -64,7 +71,7 @@ class PonytailKnownGapsRule extends LintRule {
     if (heading == null) {
       return const <LintViolation>[];
     }
-    final List<_Site> sites = _sites[m.group(1)!] ?? const <_Site>[];
+    final List<_Site> sites = _sitesOf(m.group(1)!);
     return <LintViolation>[
       for (final _Site site in sites)
         if (!known.gaps.any((_Gap gap) => gap.names(site)))

@@ -53,6 +53,75 @@ void main() {
   });
 
   group('pins', () {
+    test('a later same-named intent takes over and keeps first position', () {
+      expect(
+        run(<String, String>{
+          '$dir/a.dart':
+              'class AIntent extends Intent {}\nclass BIntent extends Intent {}\n'
+              'class CIntent extends Intent {}\n',
+          '$dir/b.dart': 'class ZIntent extends Intent {}\nclass AIntent extends Intent {}\n',
+          '$dir/c.dart': 'class CAction extends Action<CIntent> {}\n',
+        }),
+        <Matcher>[
+          startsWith('$dir/a.dart:2 no Action binds BIntent'),
+          startsWith('$dir/b.dart:1 no Action binds ZIntent'),
+          startsWith('$dir/b.dart:2 no Action binds AIntent'),
+        ],
+      );
+    });
+
+    test(
+      'violations of one file keep action issues before unbound intents',
+      () {
+        expect(
+          run(<String, String>{
+            'apps/smriti/lib/x.dart':
+                'class OneIntent extends Intent {}\n'
+                'class Y extends Action<OneIntent> {}\n'
+                'class TwoIntent extends Intent {}\n'
+                'class W extends ContextAction<TwoIntent> {}\n'
+                'class ThreeIntent extends Intent {}\n',
+          }),
+          <Matcher>[
+            startsWith('apps/smriti/lib/x.dart:2 Y is an Action; name it'),
+            startsWith('apps/smriti/lib/x.dart:2 Y is an Action; move it'),
+            startsWith('apps/smriti/lib/x.dart:4 W is an Action; name it'),
+            startsWith('apps/smriti/lib/x.dart:4 W is an Action; move it'),
+            startsWith('apps/smriti/lib/x.dart:5 no Action binds ThreeIntent'),
+          ],
+        );
+      },
+    );
+
+    test(
+      'a parent written with a prefix, comments or newlines still counts',
+      () {
+        expect(
+          run(<String, String>{
+            '$dir/a.dart':
+                'class AIntent extends /* x */ w.Intent {}\n'
+                'class BIntent extends\n  // c\n  Intent {}\n'
+                'class CIntent extends w . Intent {}\n'
+                'class DAction extends p.Action<AIntent> {}\n',
+          }),
+          <Matcher>[
+            startsWith('$dir/a.dart:2 no Action binds BIntent'),
+            startsWith('$dir/a.dart:5 no Action binds CIntent'),
+          ],
+        );
+      },
+    );
+
+    test('an action in another file binds, a mention in text does not', () {
+      expect(
+        run(<String, String>{
+          '$dir/a.dart': 'class AIntent extends Intent {}\n',
+          '$dir/b.dart': '// class XAction extends Action<AIntent> {}\n',
+        }),
+        <Matcher>[startsWith('$dir/a.dart:1 no Action binds AIntent')],
+      );
+    });
+
     test('an unbound intent in a file with only an Intent is flagged', () {
       expect(
         run(<String, String>{

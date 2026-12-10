@@ -119,6 +119,23 @@ void main() {
     );
   });
 
+  test('resolves ./, ../ and doubled-slash export uris like a path join', () {
+    expect(
+      run(<String, String>{
+        barrel:
+            "export './src/a.dart';\n"
+            "export 'src/sub/../b.dart';\n"
+            "export 'src//c.dart';\n"
+            "export '../bar/lib/d.dart';\n",
+        src: '/// A.\nclass A {}\n',
+        'packages/foo/lib/src/b.dart': '/// B.\nclass B {}\n',
+        'packages/foo/lib/src/c.dart': '/// C.\nclass C {}\n',
+        'packages/bar/lib/d.dart': '/// D.\nclass D {}\n',
+      }),
+      isEmpty,
+    );
+  });
+
   test('resolves a part file through its library and treats di/ as public', () {
     expect(
       run(<String, String>{

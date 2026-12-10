@@ -90,4 +90,98 @@ void main() {
       'tool/ws_runner/bin/ws.dart': 'w',
     });
   });
+
+  Map<String, String> referenceRead(String rootPath, String dir) {
+    final Map<String, String> out = <String, String>{};
+    void walk(Directory d) {
+      for (final FileSystemEntity e in d.listSync(followLinks: false)) {
+        final String name = p.basename(e.path);
+        if (e is Directory) {
+          if (name == 'build' || name.startsWith('.')) {
+            continue;
+          }
+          walk(e);
+        } else if (e is File) {
+          final String? rel = rootRelative(rootPath, e.path);
+          if (rel != null && isLintSource(rel)) {
+            out[rel] = e.readAsStringSync();
+          }
+        }
+      }
+    }
+
+    final Directory d = Directory(dir);
+    if (d.existsSync()) {
+      walk(d);
+    }
+    return out;
+  }
+
+  test('readLintSources matches the reference walk, order included', () async {
+    write(
+      'pubspec.yaml',
+      'name: root\nworkspace:\n  - packages/a\n  - packages/b\n  - apps/smriti\n',
+    );
+    for (final String m in <String>[
+      'packages/a',
+      'packages/b',
+      'apps/smriti',
+    ]) {
+      write('$m/pubspec.yaml', 'name: ${p.basename(m)}\n');
+      write('$m/AGENTS.md', 'g');
+      write('$m/README.md', 'r');
+      write('$m/analysis_options.yaml', 'o');
+      write('$m/dart_test.yaml', 'd');
+      write('$m/lib/l10n/en.arb', 'e');
+      write('$m/lib/src/deep/er/est/x.dart');
+      write('$m/lib/src/deep/er/est/x.g.dart', 'g');
+      write('$m/lib/src/deep/er/y.freezed.dart', 'g');
+      write('$m/lib/src/.gitkeep', '');
+      write('$m/lib/.hidden/h.dart', 'h');
+      write('$m/build/b.dart', 'b');
+      write('$m/lib/build/nested.dart', 'b');
+      write('$m/.dart_tool/t.dart', 't');
+      write('$m/test/drift/app/generated/schema_v1.dart', 's');
+      write('$m/test/a_test.dart', 't');
+      write('$m/lib/notes.txt', 'n');
+      for (int i = 0; i < 12; i++) {
+        write('$m/lib/f$i.dart', '$i');
+        write('$m/lib/d$i/g$i.dart', '$i');
+      }
+    }
+    final Map<String, String> expected = <String, String>{
+      for (final String m in <String>[
+        'packages/a',
+        'packages/b',
+        'apps/smriti',
+      ])
+        ...referenceRead(root.path, p.join(root.path, m)),
+    };
+    final Map<String, String> actual = readLintSources(root.path);
+    expect(<String>[...actual.keys], <String>[...expected.keys]);
+    expect(actual, expected);
+    expect(actual, isNotEmpty);
+    final Directory outside = Directory.systemTemp.createTempSync('outside');
+    addTearDown(() => outside.deleteSync(recursive: true));
+    File(p.join(outside.path, 'o.dart')).writeAsStringSync('o');
+    for (final String dir in <String>[
+      root.path,
+      '${root.path}/',
+      '${root.path}/packages/../packages/a',
+      '${root.path}/packages/a/',
+      '${root.path}/apps/./smriti',
+      p.join(root.path, 'nope'),
+      outside.path,
+    ]) {
+      final Map<String, String> want = referenceRead(root.path, dir);
+      final Map<String, String> got = readDartSources(root.path, dir);
+      expect(<String>[...got.keys], <String>[...want.keys], reason: dir);
+      expect(got, want, reason: dir);
+    }
+    final Map<String, String> parallel = await readLintSourcesParallel(
+      root.path,
+    );
+    expect(<String>[...parallel.keys], <String>[...expected.keys]);
+    expect(parallel, expected);
+  });
 }

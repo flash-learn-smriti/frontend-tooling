@@ -1,7 +1,78 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+final RegExp _kHeaderPattern = RegExp(
+  r'^[ \t]*(abstract\s+)?(?:(?:base|final|sealed|interface)\s+)*class\s+(\w+)([^{;]*)\{',
+  multiLine: true,
+);
+
+List<String> _actualShape(Iterable<RegExpMatch> ms) => <String>[
+  for (final RegExpMatch m in ms)
+    '${m.start}-${m.end}|${m.group(1)}|${m.group(2)}|${m.group(3)}',
+];
+
+List<String> _expectedShape(Iterable<RegExpMatch> ms) => <String>[
+  for (final RegExpMatch m in ms)
+    <Object?>[
+      m.start,
+      '-',
+      m.end,
+      '|',
+      m.group(1),
+      '|',
+      m.group(2),
+      '|',
+      m.group(3),
+    ].join(),
+];
+
 void main() {
+  group('classHeaderMatches', () {
+    const List<String> samples = <String>[
+      '',
+      'class A {}',
+      '  \tclass A extends B {}\nclass C {}',
+      'abstract\nclass A {}',
+      'abstract  base\n\n  final\n class A {}\n',
+      'sealed class A {}\r\nfinal class B extends A {}\r\n',
+      'class A\rclass B {}\rinterface class C {}',
+      'x class A {}\nsubclass B {}\nclass_ C {}',
+      'class A extends B<class C {}> {}\nclass D {}',
+      'class A; class B {}\nclass C {}',
+      'class A\nextends B\n{}\nclass E extends A { class F {} }\nclass G {}',
+      'mixin class A {}\nbase mixin class B {}\nenum E { a }\nclass H {}',
+      '\u2028class A {}\u2029class B {}',
+      'class A extends B { // class C {}\n}\n  class D {}',
+      'abstract interface class A {}\nabstract final class B {}',
+      'class A {} class B {}',
+      'class',
+      'abstract',
+      '  ',
+    ];
+
+    test('finds exactly what the multiline pattern finds', () {
+      for (final String s in samples) {
+        expect(
+          _actualShape(classHeaderMatches(s)),
+          _expectedShape(_kHeaderPattern.allMatches(s)),
+          reason: s,
+        );
+      }
+    });
+
+    test('agrees on every prefix and suffix of a tricky source', () {
+      final String s = samples.join('\n');
+      for (int i = 0; i < s.length; i += 3) {
+        for (final String t in <String>[s.substring(i), s.substring(0, i)]) {
+          expect(
+            _actualShape(classHeaderMatches(t)),
+            _expectedShape(_kHeaderPattern.allMatches(t)),
+          );
+        }
+      }
+    });
+  });
+
   const String path = 'packages/a/lib/a.dart';
   List<String> run(String src) => <String>[
     for (final LintViolation v in LintEngine(<LintRule>[

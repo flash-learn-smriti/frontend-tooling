@@ -1,12 +1,23 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/lint/structure.dart';
 
 int _tempCounter = 0;
+
+String _contentKey(String source) {
+  int a = 0x1cbf29ce484222;
+  int b = 0x19e3779b97f4a7;
+  for (int i = 0; i < source.length; i++) {
+    final int c = source.codeUnitAt(i);
+    a = (a ^ c) * 0x100000001b3;
+    b = (b + c) * 0x1545f4914f6cdd;
+    b ^= b >>> 29;
+  }
+  return '${source.length}:${a.toRadixString(16)}:${b.toRadixString(16)}';
+}
 
 DirectiveCache? openDirectiveCache(String root) {
   final String hash = Platform.environment['WS_BUILD_HASH'] ?? '';
@@ -44,9 +55,9 @@ class DirectiveCache {
           if (value is! Map<String, dynamic>) {
             continue;
           }
-          final Object? sha = value['sha1'];
+          final Object? key = value['hash'];
           final Object? list = value['directives'];
-          if (sha is! String || list is! List<dynamic>) {
+          if (key is! String || list is! List<dynamic>) {
             continue;
           }
           final List<(String, int)> directives = <(String, int)>[];
@@ -63,7 +74,7 @@ class DirectiveCache {
             }
           }
           if (ok) {
-            entries[e.key] = (sha, directives);
+            entries[e.key] = (key, directives);
           }
         }
       }
@@ -95,16 +106,16 @@ class DirectiveCache {
   }
 
   List<(String, int)> directivesFor(String path, String source) {
-    final String sha = sha1.convert(utf8.encode(source)).toString();
+    final String key = _contentKey(source);
     final (String, List<(String, int)>)? hit = _entries[path];
-    if (hit != null && hit.$1 == sha) {
+    if (hit != null && hit.$1 == key) {
       return hit.$2;
     }
     final List<(String, int)> directives = <(String, int)>[
       for (final UriDirective d in directivesOf(parseDart(path, source)))
         (d.uri, d.line),
     ];
-    _entries[path] = (sha, directives);
+    _entries[path] = (key, directives);
     _dirty = true;
     return directives;
   }
@@ -131,7 +142,7 @@ class DirectiveCache {
               for (final MapEntry<String, (String, List<(String, int)>)> e
                   in _entries.entries)
                 e.key: <String, Object>{
-                  'sha1': e.value.$1,
+                  'hash': e.value.$1,
                   'directives': <List<Object>>[
                     for (final (String, int) d in e.value.$2)
                       <Object>[d.$1, d.$2],

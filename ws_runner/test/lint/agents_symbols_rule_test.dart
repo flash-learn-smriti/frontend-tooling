@@ -193,6 +193,112 @@ void main() {
     });
   });
 
+  group('word matching pins', () {
+    List<int> lines(String doc, String lib) =>
+        _lines(_ws(doc, extra: <String, String>{'packages/a/lib/w.dart': lib}));
+
+    test(
+      'a word on a whole-line comment is not visible, a trailing one is',
+      () {
+        expect(
+          lines(
+            '`OnlyComment` `Trailing` `OnlyIndented` `OnlyTab`\n',
+            '// OnlyComment\nint x; // Trailing\n   // OnlyIndented\n\t// OnlyTab\n',
+          ),
+          <int>[1, 1, 1],
+        );
+      },
+    );
+
+    test('unicode leading space before // still marks a comment', () {
+      expect(
+        lines('`UniSpace` `NoBreak`\n', ' // UniSpace\n　// NoBreak\n'),
+        <int>[1, 1],
+      );
+    });
+
+    test('a digit run before a word does not hide it, an inner one joins', () {
+      expect(
+        lines(
+          '`Abc` `Joined1` `Joined`\n',
+          'var x = 3Abc; var y = Joined1x;\n',
+        ),
+        <int>[1, 1],
+      );
+    });
+
+    test('words split at dollar, dot and other punctuation', () {
+      expect(
+        lines('`Left` `Right` `Mid`\n', "var s = 'Left\\\$Right'; Mid.go();\n"),
+        <int>[],
+      );
+    });
+
+    test('a word is whole: a longer or shorter run does not count', () {
+      expect(
+        lines('`Whole` `Wholesale` `WholeX`\n', 'class Wholesale {}\n'),
+        <int>[1, 1],
+      );
+    });
+
+    test('words in arb and pubspec count, CRLF lines are split', () {
+      expect(
+        _lines(
+          _ws(
+            '`ArbKey` `a_pubKey` `CrLfWord`\n',
+            extra: <String, String>{
+              'packages/a/lib/l10n/a_en.arb': '{"ArbKey": "x"}\n',
+              'packages/b/pubspec.yaml': 'name: b\na_pubKey: 1\n',
+              'packages/a/lib/crlf.dart': 'int a;\r\nclass CrLfWord {}\r\n',
+            },
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('segments of a dotted name must each be present', () {
+      expect(
+        lines(
+          '`LocalThing.go` `LocalThing.nope` `go2.LocalThing`\n',
+          'void go() {}\nvoid go2() {}\n',
+        ),
+        <int>[1],
+      );
+    });
+
+    test('an underscore-led name counts and a doc is not a word source', () {
+      expect(
+        _lines(
+          _ws(
+            '`_priv` `OnlyInDoc`\n',
+            extra: <String, String>{
+              'packages/a/lib/p.dart': 'int _priv;\n',
+              'packages/a/NOTES.md': 'OnlyInDoc\n',
+            },
+          ),
+        ),
+        <int>[1],
+      );
+    });
+
+    test('two docs of one package are each checked in turn', () {
+      final Map<String, String> both = _ws(
+        '`Gone` `LocalThing`\n',
+        extra: <String, String>{
+          'packages/a/README.md': '`LocalThing` `Other`\n',
+        },
+      );
+      expect(
+        <String>[
+          for (final LintViolation v in _violations(both))
+            '${v.path}:${v.line}',
+        ],
+        <String>['packages/a/AGENTS.md:1', 'packages/a/README.md:1'],
+      );
+    });
+  });
+
   group('sources', () {
     test('reportsOn is true only for a package AGENTS.md or README.md', () {
       final AgentsSymbolsRule r = AgentsSymbolsRule();

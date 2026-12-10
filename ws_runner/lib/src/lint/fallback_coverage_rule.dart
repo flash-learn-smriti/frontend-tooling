@@ -16,6 +16,8 @@ typedef FallbackFindings = ({
 
 final RegExp _packageTests = RegExp('^((?:apps|packages)/[^/]+)/test/');
 
+final RegExp _matcherMention = RegExp(r'\b(any|captureAny)\b');
+
 const FallbackFindings _none = (
   missing: <FallbackHit>[],
   dead: <FallbackHit>[],
@@ -49,6 +51,10 @@ class FallbackCoverageRule extends TestLintRule {
   bool get crossFile => true;
 
   @override
+  bool mayReport(String path, String source) =>
+      _isConfig(path) || _matcherMention.hasMatch(source);
+
+  @override
   Future<void> resolve(
     String root,
     Set<String> targets,
@@ -57,18 +63,40 @@ class FallbackCoverageRule extends TestLintRule {
     if (analyze != null) {
       return;
     }
-    final Set<String> packages = <String>{
+    final Set<String> configs = <String>{
       for (final String t in targets)
-        if (_packageOf(t) case final String pkg) pkg,
+        if (_isConfig(t)) _packageOf(t)!,
     };
+    final Map<String, List<String>> byPackage = <String, List<String>>{};
+    for (final String t in targets) {
+      if (_packageOf(t) case final String pkg
+          when mayReport(t, sources[t] ?? '')) {
+        byPackage.putIfAbsent(pkg, () => <String>[]);
+      }
+    }
+    for (final String pkg in byPackage.keys) {
+      final Iterable<String> candidates = configs.contains(pkg)
+          ? sources.keys
+          : targets;
+      byPackage[pkg] = <String>[
+        for (final String path in candidates)
+          if (_packageOf(path) == pkg &&
+              _matcherMention.hasMatch(sources[path] ?? ''))
+            path,
+      ];
+    }
     final List<FallbackHit> missing = <FallbackHit>[];
     final List<FallbackHit> dead = <FallbackHit>[];
-    for (final String pkg in packages) {
+    for (final MapEntry<String, List<String>>(
+          key: String pkg,
+          value: List<String> files,
+        )
+        in byPackage.entries) {
       final FallbackCoverage c = await checkFallbackCoverage(
+        cacheRoot: root,
         packageRoot: p.join(root, pkg),
         testFiles: <String>[
-          for (final String path in sources.keys)
-            if (_packageOf(path) == pkg) p.join(root, path),
+          for (final String path in files) p.join(root, path),
         ],
       );
       for (final FallbackViolation v in c.violations) {
@@ -122,3 +150,8 @@ class FallbackCoverageRule extends TestLintRule {
 }
 
 String? _packageOf(String path) => _packageTests.firstMatch(path)?.group(1);
+
+bool _isConfig(String path) {
+  final String? pkg = _packageOf(path);
+  return pkg != null && path == '$pkg/$fallbackConfigPath';
+}

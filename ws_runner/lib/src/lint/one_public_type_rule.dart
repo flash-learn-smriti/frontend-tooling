@@ -7,6 +7,16 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 
 const List<String> _keywords = <String>['class', 'mixin', 'enum', 'extension'];
 
+final RegExp _mentionsClosedFamily = RegExp('sealed|reezed');
+
+Map<String, List<String>> _groupByMember(Iterable<String> paths) {
+  final Map<String, List<String>> byMember = <String, List<String>>{};
+  for (final String path in paths) {
+    (byMember[memberDir(path) ?? ''] ??= <String>[]).add(path);
+  }
+  return byMember;
+}
+
 /// `smriti/one-public-type`: a file under an app's or a package's `lib/`
 /// declares at most one public class, mixin, enum or extension type, besides
 /// the public subtypes of a `sealed` or `@freezed` class of its package.
@@ -15,6 +25,8 @@ const List<String> _keywords = <String>['class', 'mixin', 'enum', 'extension'];
 /// A form bloc's `inputs.dart` holds all its formz inputs.
 /// Split the rest into their own files or `part` files, or make them private.
 class OnePublicTypeRule extends StructureRule {
+  Map<String, String> _sources = const <String, String>{};
+  Map<String, List<String>>? _members;
   Map<String, Set<String>> _families = const <String, Set<String>>{};
 
   @override
@@ -57,22 +69,34 @@ class OnePublicTypeRule extends StructureRule {
 
   @override
   void prepare(Map<String, String> sources) {
+    _sources = sources;
+    _members = null;
     _families = <String, Set<String>>{};
-    for (final MapEntry<String, String> e in sources.entries) {
-      if (!e.value.contains('sealed') && !e.value.contains('reezed')) {
+  }
+
+  Set<String> _familiesOf(String member) =>
+      _families[member] ??= _indexMember(member);
+
+  Set<String> _indexMember(String member) {
+    final Map<String, List<String>> members = _members ??= _groupByMember(
+      _sources.keys,
+    );
+    final Set<String> names = <String>{};
+    for (final String path in members[member] ?? const <String>[]) {
+      final String source = _sources[path]!;
+      if (!_mentionsClosedFamily.hasMatch(source)) {
         continue;
       }
-      final Set<String> names = _families[memberDir(e.key) ?? ''] ??=
-          <String>{};
       for (final CompilationUnitMember d in parseDart(
-        e.key,
-        e.value,
+        path,
+        source,
       ).declarations) {
         if (isClosedFamily(d)) {
           names.add(typeNameOf(d)!);
         }
       }
     }
+    return names;
   }
 
   @override
@@ -82,7 +106,7 @@ class OnePublicTypeRule extends StructureRule {
     CompilationUnit? unit,
   ]) {
     final Set<String> families = <String>{
-      ...?_families[memberDir(path) ?? ''],
+      ..._familiesOf(memberDir(path) ?? ''),
       for (final CompilationUnitMember d in unit!.declarations)
         if (isClosedFamily(d)) typeNameOf(d)!,
     };

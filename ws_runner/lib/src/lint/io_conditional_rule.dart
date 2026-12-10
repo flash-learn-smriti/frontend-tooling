@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 
+final RegExp _dartLibrary = RegExp(r'dart\.library');
 final RegExp _packageLib = RegExp(r'^packages/([^/]+)/lib/.+\.dart$');
 
 /// The packages that only build for native platforms, where `dart:io` may
@@ -15,7 +16,8 @@ const Set<String> nativeOnlyPackages = <String>{'test_support'};
 /// (`if (dart.library.io) '…_io.dart'`) reaches, unless the package is in
 /// [nativeOnlyPackages].
 class IoConditionalRule extends StructureRule {
-  Set<String> _conditional = const <String>{};
+  Map<String, String> _sources = const <String, String>{};
+  Set<String>? _conditional;
 
   @override
   String get id => 'smriti/io-conditional';
@@ -44,11 +46,16 @@ class IoConditionalRule extends StructureRule {
 
   @override
   void prepare(Map<String, String> sources) {
-    final Map<String, String> packages = packageDirsByConvention(sources.keys);
-    _conditional = <String>{};
+    _sources = sources;
+    _conditional = null;
+  }
+
+  Set<String> _conditionalTargets() {
+    final Map<String, String> packages = packageDirsByConvention(_sources.keys);
+    final Set<String> targets = <String>{};
     for (final MapEntry<String, String>(key: String path, value: String src)
-        in sources.entries) {
-      if (!src.contains('dart.library')) {
+        in _sources.entries) {
+      if (!_dartLibrary.hasMatch(src)) {
         continue;
       }
       for (final NamespaceDirective d in parseDart(
@@ -61,11 +68,12 @@ class IoConditionalRule extends StructureRule {
               ? null
               : resolveUri(path, uri, packageDirs: packages);
           if (target != null) {
-            _conditional.add(target);
+            targets.add(target);
           }
         }
       }
     }
+    return targets;
   }
 
   @override
@@ -89,7 +97,7 @@ class IoConditionalRule extends StructureRule {
               "`import 'dart:io'` outside a `*_io.dart` file; move the IO "
               'into `<name>_io.dart` behind a conditional import',
             )
-          else if (!_conditional.contains(path))
+          else if (!(_conditional ??= _conditionalTargets()).contains(path))
             violation(
               path,
               d.line,

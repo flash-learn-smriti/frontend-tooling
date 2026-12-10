@@ -88,6 +88,19 @@ class _Spy extends LintRule {
   }
 }
 
+class _Resolving extends _Spy {
+  _Resolving() : super('smriti/res', crossFile: true);
+
+  int resolved = 0;
+
+  @override
+  Future<void> resolve(
+    String root,
+    Set<String> targets,
+    Map<String, String> sources,
+  ) async => resolved++;
+}
+
 void main() {
   const String path = 'packages/a/lib/a.dart';
 
@@ -596,6 +609,28 @@ void main() {
           .run(<String, String>{path: 'x'});
       order.addAll(v.map((LintViolation x) => x.rule));
       expect(order, <String>['smriti/a', 'smriti/c']);
+    });
+  });
+
+  group('resolve gating', () {
+    test(
+      'a crossFile rule that cannot report on any target is not resolved',
+      () async {
+        final _Resolving r = _Resolving()
+          ..mayReportFn = (String _, String source) => source.contains('any');
+        await LintEngine(<LintRule>[r])
+            .resolve('/', <String, String>{path: 'x'});
+        expect(r.resolved, 0);
+        await LintEngine(<LintRule>[r])
+            .resolve('/', <String, String>{path: 'any'});
+        expect(r.resolved, 1);
+      },
+    );
+
+    test('a crossFile rule whose reportsOn is false is not resolved', () async {
+      final _Resolving r = _Resolving()..reportsOnFn = (_) => false;
+      await LintEngine(<LintRule>[r]).resolve('/', <String, String>{path: 'x'});
+      expect(r.resolved, 0);
     });
   });
 }

@@ -49,7 +49,9 @@ class BlocBarrelImportRule extends StructureRule {
   void prepare(Map<String, String> sources) {
     _blocDirs = <String>{
       for (final String path in sources.keys)
-        if (_lib.hasMatch(path) && _owners.contains(p.posix.basename(path)))
+        if ((path.endsWith('/bloc.dart') || path.endsWith('/cubit.dart')) &&
+            _lib.hasMatch(path) &&
+            _owners.contains(p.posix.basename(path)))
           p.posix.dirname(path),
     };
     _packages = packageDirsByConvention(_blocDirs);

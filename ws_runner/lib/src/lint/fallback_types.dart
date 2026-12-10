@@ -12,6 +12,7 @@ import 'package:analyzer/dart/element/type_provider.dart';
 import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/lint/analyzer_cache.dart';
 
 typedef MatcherFallbackType = (String, String, int);
 
@@ -24,12 +25,6 @@ const Set<String> _matcherNames = <String>{'any', 'captureAny'};
 const String _mocktailRegisterUri = 'package:mocktail/src/mocktail.dart';
 
 const String _mocktailCallbackName = '_fallbackCallback';
-
-AnalysisContextCollection analysisCollection(String packageRoot) =>
-    AnalysisContextCollection(
-      includedPaths: <String>[p.absolute(packageRoot)],
-      sdkPath: dartSdkPath(),
-    );
 
 Future<List<MatcherFallbackType>> matcherFallbackTypes({
   required String packageRoot,
@@ -76,6 +71,9 @@ Future<List<MatcherLookup>> matcherLookups({
       result.lineInfo,
     );
     result.unit.accept(collector);
+    if (collector.found.isEmpty) {
+      continue;
+    }
     final MocktailDefaults defaults = await mocktailDefaults(session);
     found.addAll(<MatcherLookup>[
       for (final MatcherLookup m in collector.found)
@@ -124,36 +122,6 @@ bool _coveredByDefault(DartType parameter, MocktailDefaults defaults) => <bool>[
   for (final DartType value in defaults.types)
     defaults.typeSystem.isSubtypeOf(value, parameter),
 ].any((bool covered) => covered);
-
-String? dartSdkPath() {
-  final String? fromEnv = Platform.environment['DART_SDK'];
-  final List<String> candidates = <String>[
-    if (fromEnv != null && fromEnv.isNotEmpty) fromEnv,
-    for (final String dir in (Platform.environment['PATH'] ?? '').split(
-      Platform.isWindows ? ';' : ':',
-    ))
-      if (dir.isNotEmpty) ...<String>[
-        p.join(dir, 'cache', 'dart-sdk'),
-        p.join(dir, '..'),
-      ],
-  ];
-  for (final String candidate in candidates) {
-    final String normalized = p.normalize(p.absolute(candidate));
-    if (File(
-      p.join(
-        normalized,
-        'lib',
-        '_internal',
-        'sdk_library_metadata',
-        'lib',
-        'libraries.dart',
-      ),
-    ).existsSync()) {
-      return normalized;
-    }
-  }
-  return null;
-}
 
 class _MatcherCollector extends RecursiveAstVisitor<void> {
   _MatcherCollector(this._file, this._lineInfo);

@@ -35,7 +35,11 @@ class _Filter {
 /// package exports through a public library: `lib/*.dart`, `lib/di/` or
 /// `lib/l10n/`, following `export … show/hide`.
 class CommentsRule extends LintRule {
-  Map<String, List<List<_Filter>>> _exports = <String, List<List<_Filter>>>{};
+  Map<String, String> _sources = const <String, String>{};
+  Map<String, List<List<_Filter>>>? _exportIndex;
+
+  Map<String, List<List<_Filter>>> get _exports =>
+      _exportIndex ??= _indexExports(_sources);
 
   @override
   String get id => 'smriti/comments';
@@ -65,7 +69,13 @@ class CommentsRule extends LintRule {
 
   @override
   void prepare(Map<String, String> sources) {
-    _exports = <String, List<List<_Filter>>>{};
+    _sources = sources;
+    _exportIndex = null;
+  }
+
+  Map<String, List<List<_Filter>>> _indexExports(Map<String, String> sources) {
+    final Map<String, List<List<_Filter>>> exports =
+        <String, List<List<_Filter>>>{};
     final List<(String, List<_Filter>)> queue = <(String, List<_Filter>)>[
       for (final String path in sources.keys)
         if (_libraryRoot.hasMatch(path)) (path, <_Filter>[]),
@@ -74,7 +84,7 @@ class CommentsRule extends LintRule {
         <String, List<(_Filter, List<String>)>>{};
     while (queue.isNotEmpty) {
       final (String path, List<_Filter> chain) = queue.removeLast();
-      final List<List<_Filter>> chains = _exports[path] ??= <List<_Filter>>[];
+      final List<List<_Filter>> chains = exports[path] ??= <List<_Filter>>[];
       if (chains.length >= _maxChains ||
           chains.any((List<_Filter> c) => c.isEmpty)) {
         continue;
@@ -95,6 +105,7 @@ class CommentsRule extends LintRule {
         }
       }
     }
+    return exports;
   }
 
   @override
@@ -110,7 +121,8 @@ class CommentsRule extends LintRule {
     if (comments.isEmpty) {
       return const <LintViolation>[];
     }
-    final Set<int> api = _apiDocOffsets(path, unit);
+    Set<int>? apiOffsets;
+    Set<int> api() => apiOffsets ??= _apiDocOffsets(path, unit);
     final List<LintViolation> out = <LintViolation>[];
     bool? ponytailDoc;
     int ponytailLine = -1;
@@ -139,7 +151,7 @@ class CommentsRule extends LintRule {
         continue;
       }
       ponytailDoc = null;
-      if (c.isDoc && api.contains(c.offset)) {
+      if (c.isDoc && api().contains(c.offset)) {
         continue;
       }
       out.add(
@@ -176,6 +188,10 @@ class CommentsRule extends LintRule {
       }
       return p.posix.join(lib, rest.substring(slash + 1));
     }
+    if (_isPlainRelative(uri)) {
+      final int slash = from.lastIndexOf('/');
+      return slash < 0 ? uri : '${from.substring(0, slash)}/$uri';
+    }
     return p.posix.normalize(p.posix.join(p.posix.dirname(from), uri));
   }
 
@@ -205,6 +221,15 @@ class CommentsRule extends LintRule {
     return v.offsets;
   }
 }
+
+bool _isPlainRelative(String uri) =>
+    uri.isNotEmpty &&
+    !uri.startsWith('/') &&
+    !uri.endsWith('/') &&
+    !uri.endsWith('.') &&
+    !uri.contains('//') &&
+    !uri.contains('./') &&
+    !uri.contains(r'\');
 
 List<(_Filter, List<String>)> _exportsOf(String path, String source) {
   final CompilationUnit unit = parseString(

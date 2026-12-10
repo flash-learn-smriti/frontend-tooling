@@ -68,6 +68,32 @@ void main() {
       );
     });
 
+    test('same-length sources differing in one char do not collide', () {
+      final DirectiveCache cache = DirectiveCache.open(file)!;
+      for (final String a in <String>['a', 'b', 'c', 'x', 'y']) {
+        for (final String b in <String>['a', 'b', 'c', 'x', 'y']) {
+          final String src = "import '$a.dart';\nimport '$b.dart';\n";
+          expect(cache.directivesFor('lib/p.dart', src), <(String, int)>[
+            ('$a.dart', 1),
+            ('$b.dart', 2),
+          ]);
+        }
+      }
+    });
+
+    test('an entry written under the legacy sha1 key is not trusted', () {
+      File(file)
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '{"lib/a.dart": {"sha1": "abc", "directives": [["z.dart", 9]]}}',
+        );
+      expect(
+        DirectiveCache.open(file)!
+            .directivesFor('lib/a.dart', "import 'x.dart';\n"),
+        <(String, int)>[('x.dart', 1)],
+      );
+    });
+
     test('a corrupt, truncated or misshapen file opens as empty', () {
       for (final String content in <String>[
         '{"lib/a.dart": ',

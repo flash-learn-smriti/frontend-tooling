@@ -183,9 +183,17 @@ class LintEngine {
     Map<String, String> Function()? workspace,
   }) async {
     final Set<LintRule> active = <LintRule>{
-      for (final String path in targets.keys)
+      for (final MapEntry<String, String>(
+            key: String path,
+            value: String source,
+          )
+          in targets.entries)
         for (final LintRule r in rules)
-          if (r.crossFile && r.appliesTo(path)) r,
+          if (r.crossFile &&
+              r.appliesTo(path) &&
+              r.reportsOn(path) &&
+              r.mayReport(path, source))
+            r,
     };
     if (active.isEmpty) {
       return;

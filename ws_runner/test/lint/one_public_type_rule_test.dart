@@ -50,6 +50,37 @@ void main() {
     expect(v, isEmpty);
   });
 
+  test('a sealed class of another member does not open a family', () {
+    final List<LintViolation> v = LintEngine(<LintRule>[OnePublicTypeRule()])
+        .run(
+          <String, String>{
+            'packages/a/lib/src/p.dart':
+                'class G extends F {}\nclass H extends F {}\n',
+          },
+          workspace: () => <String, String>{
+            'packages/b/lib/src/f.dart': 'sealed class F {}\n',
+            'packages/a/lib/src/q.dart': '@freezed\nclass K {}\n',
+          },
+        );
+    expect(v.map((LintViolation x) => '${x.path}:${x.line}'), <String>[
+      'packages/a/lib/src/p.dart:2',
+    ]);
+  });
+
+  test('a freezed class of the same member opens a family', () {
+    final List<LintViolation> v = LintEngine(<LintRule>[OnePublicTypeRule()])
+        .run(
+          <String, String>{
+            'packages/a/lib/src/p.dart':
+                'class G extends K {}\nclass H extends K {}\n',
+          },
+          workspace: () => <String, String>{
+            'packages/a/lib/src/q.dart': '@Freezed()\nclass K {}\n',
+          },
+        );
+    expect(v, isEmpty);
+  });
+
   test('skips a form bloc inputs.dart', () {
     expect(
       OnePublicTypeRule().appliesTo('packages/a/lib/src/b/x_bloc/inputs.dart'),

@@ -9,7 +9,7 @@ const String _kStubDart = r'''#!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$1" in
   --version)
-    echo "Dart SDK version: stub"
+    echo "Dart SDK version: stub $(cat "$(dirname "$0")/../version" 2>/dev/null)"
     ;;
   compile)
     out=""
@@ -70,6 +70,14 @@ List<String> _dartCalls() {
   return f.existsSync() ? f.readAsLinesSync() : <String>[];
 }
 
+int _versionCalls() =>
+    _dartCalls().where((String l) => l == '--version').length;
+
+const Map<String, String> _kMemo = <String, String>{
+  'WS_AOT_BUILD': '0',
+  'WS_KEY_MEMO_SETTLE': '0',
+};
+
 int _compiles() =>
     _dartCalls().where((String l) => l.startsWith('compile')).length;
 
@@ -108,6 +116,7 @@ void main() {
         .copySync('$_root/tool/ws_runner/ws.sh');
     Process.runSync('chmod', <String>['+x', '$_root/tool/ws_runner/ws.sh']);
     Directory('${_tmp.path}/stubbin').createSync();
+    File('${_tmp.path}/version').writeAsStringSync('1.0.0\n');
     File('${_tmp.path}/stubbin/dart').writeAsStringSync(_kStubDart);
     Process.runSync('chmod', <String>['+x', '${_tmp.path}/stubbin/dart']);
   });
@@ -264,6 +273,108 @@ void main() {
         env: <String, String>{'WS_AOT_BUILD': '0'},
       );
       expect(r.exitCode, 4);
+    });
+  });
+
+  group('key memo', () {
+    void build() => _ws(
+      <String>['lint'],
+      env: <String, String>{..._kMemo, 'WS_AOT_BUILD': 'sync'},
+    );
+
+    test('an unchanged tree computes the content key once', () {
+      build();
+      final int afterBuild = _versionCalls();
+      _ws(<String>['lint'], env: _kMemo);
+      final ProcessResult r = _ws(<String>['lint'], env: _kMemo);
+      expect(r.exitCode, 3);
+      expect(_versionCalls(), afterBuild);
+      expect(_compiles(), 1);
+    });
+
+    test('the memoised key is the content key the exe was built under', () {
+      build();
+      final String built = _exes().single.substring(3);
+      _ws(<String>['lint'], env: _kMemo);
+      _ws(<String>['lint'], env: _kMemo);
+      expect(File(_hashFile).readAsStringSync().trim(), built);
+    });
+
+    test('files younger than the settle window are never memoised', () {
+      final Map<String, String> env = <String, String>{
+        'WS_AOT_BUILD': '0',
+        'WS_KEY_MEMO_SETTLE': '3600',
+      };
+      _ws(<String>['lint'], env: env);
+      _ws(<String>['lint'], env: env);
+      expect(_versionCalls(), 2);
+    });
+
+    test('a same-size edit with the old mtime restored is caught', () {
+      build();
+      final File a = File('$_root/tool/ws_runner/lib/a.dart');
+      final DateTime old = a.lastModifiedSync();
+      a
+        ..writeAsStringSync('var a = 2;\n')
+        ..setLastModifiedSync(old);
+      final ProcessResult r = _ws(<String>['lint'], env: _kMemo);
+      expect(r.exitCode, 4, reason: 'stale exe must never run');
+    });
+
+    test('an added or a deleted source file is caught', () {
+      build();
+      final File b = File('$_root/tool/ws_runner/lib/b.dart')
+        ..writeAsStringSync('var b = 1;\n');
+      expect(_ws(<String>['lint'], env: _kMemo).exitCode, 4);
+      build();
+      b.deleteSync();
+      expect(_ws(<String>['lint'], env: _kMemo).exitCode, 4);
+    });
+
+    test('a pubspec.lock or package_config change is caught', () {
+      build();
+      File('$_root/pubspec.lock').writeAsStringSync('packages: {b: 1}\n');
+      expect(_ws(<String>['lint'], env: _kMemo).exitCode, 4);
+      build();
+      File('$_root/.dart_tool/package_config.json').writeAsStringSync('{ }\n');
+      expect(_ws(<String>['lint'], env: _kMemo).exitCode, 4);
+    });
+
+    test('an SDK version change is caught', () {
+      build();
+      _ws(<String>['lint'], env: _kMemo);
+      File('${_tmp.path}/version').writeAsStringSync('2.0.0\n');
+      expect(_ws(<String>['lint'], env: _kMemo).exitCode, 4);
+    });
+
+    test('a different dart on PATH is caught', () {
+      build();
+      _ws(<String>['lint'], env: _kMemo);
+      Directory('${_tmp.path}/other').createSync();
+      File('${_tmp.path}/other/dart')
+          .writeAsStringSync(_kStubDart.replaceAll('stub', 'other'));
+      Process.runSync('chmod', <String>['+x', '${_tmp.path}/other/dart']);
+      final ProcessResult r = _ws(
+        <String>['lint'],
+        env: <String, String>{
+          ..._kMemo,
+          'PATH': '${_tmp.path}/other:${Platform.environment['PATH']}',
+        },
+      );
+      expect(r.exitCode, 4);
+    });
+
+    test('a dart without a version file skips the memo', () {
+      File('${_tmp.path}/version').deleteSync();
+      _ws(<String>['lint'], env: _kMemo);
+      _ws(<String>['lint'], env: _kMemo);
+      expect(_versionCalls(), 2);
+    });
+
+    test('a corrupt memo is ignored', () {
+      build();
+      File('$_root/.dart_tool/ws_runner/key-memo').writeAsStringSync('junk\n');
+      expect(_ws(<String>['lint'], env: _kMemo).exitCode, 3);
     });
   });
 

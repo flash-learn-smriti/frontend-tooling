@@ -44,8 +44,7 @@ class PureEntryRule extends LintRule {
   bool get crossFile => true;
 
   @override
-  bool appliesTo(String path) =>
-      _dart.hasMatch(path) || p.posix.basename(path) == 'pubspec.yaml';
+  bool appliesTo(String path) => _dart.hasMatch(path) || isPubspecPath(path);
 
   @override
   void prepare(Map<String, String> sources) {
@@ -56,8 +55,7 @@ class PureEntryRule extends LintRule {
     };
     final Set<String> flutterMembers = <String>{
       for (final MapEntry<String, String> e in sources.entries)
-        if (p.posix.basename(e.key) == 'pubspec.yaml' &&
-            _flutterSdk.hasMatch(e.value))
+        if (isPubspecPath(e.key) && _flutterSdk.hasMatch(e.value))
           p.posix.dirname(e.key),
     };
     final Map<String, List<(String, int)>> edges =

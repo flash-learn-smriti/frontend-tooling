@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:ws_runner/src/lint/arb_source.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/word_scan.dart';
 
 /// `smriti/arb-unused`: Every message key of an `en` ARB is referenced from hand-written `lib/`
 /// Dart.
@@ -9,21 +10,11 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 /// access, so a same-named member of an unrelated type hides an unused key.
 class ArbUnusedRule extends LintRule {
   static final RegExp _wordKey = RegExp(r'^[A-Za-z0-9_]+$');
-  static final RegExp _memberRun = RegExp(r'\.([A-Za-z0-9_]+)');
 
   List<String> _libSources = const <String>[];
-  Set<String>? _memberIndex;
   String? _joinedSources;
 
-  Set<String> get _members => _memberIndex ??= _indexMembers();
-
   String get _joined => _joinedSources ??= _libSources.join('\n');
-
-  Set<String> _indexMembers() => <String>{
-    for (final String source in _libSources)
-      for (final RegExpMatch match in _memberRun.allMatches(source))
-        match.group(1)!,
-  };
 
   @override
   String get id => 'smriti/arb-unused';
@@ -49,7 +40,6 @@ class ArbUnusedRule extends LintRule {
 
   @override
   void prepare(Map<String, String> sources) {
-    _memberIndex = null;
     _joinedSources = null;
     _libSources = <String>[
       for (final MapEntry<String, String> entry in sources.entries)
@@ -71,9 +61,13 @@ class ArbUnusedRule extends LintRule {
     if (arb == null) {
       return const <LintViolation>[];
     }
+    final Set<String> used = findMemberNames(_libSources, <String>{
+      for (final String key in arb.keys)
+        if (_wordKey.hasMatch(key)) key,
+    });
     return <LintViolation>[
       for (final String key in arb.keys)
-        if (!_isUsed(key))
+        if (!_isUsed(key, used))
           violation(
             path,
             arb.lineOf(key),
@@ -82,7 +76,7 @@ class ArbUnusedRule extends LintRule {
     ];
   }
 
-  bool _isUsed(String key) => _wordKey.hasMatch(key)
-      ? _members.contains(key)
+  bool _isUsed(String key, Set<String> used) => _wordKey.hasMatch(key)
+      ? used.contains(key)
       : RegExp('\\.${RegExp.escape(key)}\\b').hasMatch(_joined);
 }

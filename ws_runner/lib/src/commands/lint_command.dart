@@ -228,12 +228,26 @@ Future<int> runLintFiles(
   if (targets.isEmpty) {
     return 0;
   }
+  final List<LintRule> ruleList =
+      rules?.call() ??
+      defaultLintRules(directiveCache: openDirectiveCache(root));
+  final LintEngine engine = LintEngine(ruleList);
   Map<String, String>? workspace;
+  if (File(p.join(root, 'pubspec.yaml')).existsSync() &&
+      ruleList.any(
+        (LintRule r) =>
+            r.crossFile &&
+            targets.entries.any(
+              (MapEntry<String, String> e) =>
+                  r.appliesTo(e.key) &&
+                  r.reportsOn(e.key) &&
+                  r.mayReport(e.key, e.value),
+            ),
+      )) {
+    workspace = await readLintSourcesParallel(root);
+  }
   Map<String, String> workspaceSources() =>
       workspace ??= _workspaceSources(root);
-  final LintEngine engine = LintEngine(
-    rules?.call() ?? defaultLintRules(directiveCache: openDirectiveCache(root)),
-  );
   await engine.resolve(root, targets, workspace: workspaceSources);
   final List<LintViolation> v = engine.run(
     targets,

@@ -14,8 +14,7 @@ const Map<String, List<String>> _siblings = <String, List<String>>{
 /// holds `barrel.dart` and `states.dart`. `inputs.dart` sits only beside a
 /// form bloc's `states.dart`, one that mixes in `FormzMixin`.
 class BlocLayoutRule extends LintRule {
-  Map<String, List<LintViolation>> _byPath =
-      const <String, List<LintViolation>>{};
+  Map<String, String> _sources = const <String, String>{};
 
   @override
   String get id => 'smriti/bloc-layout';
@@ -37,37 +36,7 @@ class BlocLayoutRule extends LintRule {
 
   @override
   void prepare(Map<String, String> sources) {
-    _byPath = <String, List<LintViolation>>{};
-    void add(String path, String message) =>
-        (_byPath[path] ??= <LintViolation>[]).add(violation(path, 1, message));
-
-    for (final String path in sources.keys) {
-      final String dir = p.posix.dirname(path);
-      final String name = p.posix.basename(path);
-      final List<String>? need = _siblings[name];
-      if (need != null) {
-        final List<String> missing = <String>[
-          for (final String s in need)
-            if (!sources.containsKey('$dir/$s')) s,
-        ];
-        if (missing.isNotEmpty) {
-          add(
-            path,
-            '${p.posix.basename(dir)}/ needs ${missing.map((String m) => '`$m`').join(', ')} beside `$name`',
-          );
-        }
-      }
-      if (name == 'inputs.dart') {
-        final String? states = sources['$dir/states.dart'];
-        if (states == null || !states.contains('FormzMixin')) {
-          add(
-            path,
-            '`inputs.dart` only sits beside a form bloc: a `states.dart` '
-            'whose state mixes in `FormzMixin`',
-          );
-        }
-      }
-    }
+    _sources = sources;
   }
 
   @override
@@ -75,5 +44,42 @@ class BlocLayoutRule extends LintRule {
     String path,
     String source, [
     CompilationUnit? unit,
-  ]) => _byPath[path] ?? const <LintViolation>[];
+  ]) {
+    if (!_sources.containsKey(path)) {
+      return const <LintViolation>[];
+    }
+    final String name = p.posix.basename(path);
+    final List<String>? need = _siblings[name];
+    final String dir = p.posix.dirname(path);
+    final List<LintViolation> out = <LintViolation>[];
+    if (need != null) {
+      final List<String> missing = <String>[
+        for (final String s in need)
+          if (!_sources.containsKey('$dir/$s')) s,
+      ];
+      if (missing.isNotEmpty) {
+        out.add(
+          violation(
+            path,
+            1,
+            '${p.posix.basename(dir)}/ needs ${missing.map((String m) => '`$m`').join(', ')} beside `$name`',
+          ),
+        );
+      }
+    }
+    if (name == 'inputs.dart') {
+      final String? states = _sources['$dir/states.dart'];
+      if (states == null || !states.contains('FormzMixin')) {
+        out.add(
+          violation(
+            path,
+            1,
+            '`inputs.dart` only sits beside a form bloc: a `states.dart` '
+            'whose state mixes in `FormzMixin`',
+          ),
+        );
+      }
+    }
+    return out;
+  }
 }

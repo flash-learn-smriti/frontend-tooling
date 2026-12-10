@@ -150,6 +150,35 @@ void main() {
       );
     });
 
+    test('matches whole runs after any dot, with digits and underscores', () {
+      expect(
+        _run(<String, String>{
+          _kArb:
+              '{\n  "a1": "T",\n  "b_c": "T",\n  "pre": "T",\n  "end": "T",\n'
+              '  "gone": "T",\n  "x.y": "T"\n}\n',
+          'packages/a/lib/x.dart':
+              'var q = l10n..a1; var r = o.b_c(); var s = o.prefix;\n'
+              'var t = o.end',
+        }),
+        <String>[
+          '$_kArb:4 ${_msg('pre')}',
+          '$_kArb:6 ${_msg('gone')}',
+          '$_kArb:7 ${_msg('x.y')}',
+        ],
+      );
+    });
+
+    test('a key used only in a second file is found', () {
+      expect(
+        _run(<String, String>{
+          _kArb: '{\n  "one": "T",\n  "two": "T"\n}\n',
+          'packages/a/lib/x.dart': 'var a = l.one;\n',
+          'packages/b/lib/y.dart': 'var b = l.two;\n',
+        }),
+        isEmpty,
+      );
+    });
+
     test('does not treat a bare identifier without a dot as a use', () {
       expect(
         _run(<String, String>{

@@ -9,6 +9,7 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/lint/analyzer_cache.dart';
 import 'package:ws_runner/src/lint/fallback_types.dart';
 
 typedef FallbackViolation = ({
@@ -31,8 +32,12 @@ const String fallbackConfigPath = 'test/flutter_test_config.dart';
 Future<FallbackCoverage> checkFallbackCoverage({
   required String packageRoot,
   required List<String> testFiles,
+  String? cacheRoot,
 }) async {
-  final AnalysisContextCollection collection = analysisCollection(packageRoot);
+  final AnalysisContextCollection collection = analysisCollection(
+    packageRoot,
+    cacheRoot: cacheRoot,
+  );
   try {
     final List<MatcherLookup> matched = await matcherLookups(
       collection: collection,

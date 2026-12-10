@@ -161,25 +161,17 @@ class UnusedDependencyRule extends LintRule {
       _toolOnly.contains(name) ||
       _toolSuffixes.any(name.endsWith);
 
-  Map<String, Set<String>> _buildIndex() {
-    final Map<String, Set<String>> index = <String, Set<String>>{};
-    for (final MapEntry<String, String> e in _sources.entries) {
-      if (!e.key.endsWith('.dart')) {
-        continue;
+  Set<String> _namesUnder(String prefix) {
+    final Map<String, Set<String>> index = _index ??= <String, Set<String>>{};
+    return index.putIfAbsent(prefix, () {
+      final Set<String> names = <String>{};
+      for (final MapEntry<String, String> e in _sources.entries) {
+        if (e.key.endsWith('.dart') && e.key.startsWith(prefix)) {
+          names.addAll(_packageNames(e.value));
+        }
       }
-      final Set<String> names = _packageNames(e.value);
-      if (names.isEmpty) {
-        continue;
-      }
-      int slash = e.key.indexOf('/');
-      while (slash >= 0) {
-        index
-            .putIfAbsent(e.key.substring(0, slash + 1), () => <String>{})
-            .addAll(names);
-        slash = e.key.indexOf('/', slash + 1);
-      }
-    }
-    return index;
+      return names;
+    });
   }
 
   Set<String> _packageNames(String text) {
@@ -202,8 +194,7 @@ class UnusedDependencyRule extends LintRule {
     if (name.contains('/') || name.length > _maxIndexedName) {
       return _scanImported(dir, name, dirs);
     }
-    final Map<String, Set<String>> index = _index ??= _buildIndex();
-    return dirs.any((String d) => index['$dir/$d/']?.contains(name) ?? false);
+    return dirs.any((String d) => _namesUnder('$dir/$d/').contains(name));
   }
 
   bool _scanImported(String dir, String name, List<String> dirs) {
