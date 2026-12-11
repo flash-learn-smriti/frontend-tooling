@@ -244,6 +244,69 @@ void main() {
     });
   });
 
+  group('StepScopeRule refactor steps', () {
+    test('an edited test that is not listed is allowed', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kTest, added: <ChangedLine>[_line(9)]),
+        ], step: const StepAllowances(refactor: true)),
+        isEmpty,
+      );
+    });
+
+    test('an edited integration test that is not listed is allowed', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kIntegration, added: <ChangedLine>[_line(3)]),
+        ], step: const StepAllowances(refactor: true)),
+        isEmpty,
+      );
+    });
+
+    test('an edited test listed for another file is allowed', () {
+      expect(
+        _check(
+          <FileChange>[
+            FileChange(path: kTest, removed: <ChangedLine>[_line(2)]),
+          ],
+          step: const StepAllowances(
+            refactor: true,
+            testFiles: <String>['packages/foo/test/b_test.dart'],
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test("a lib file under a Don't path is still flagged", () {
+      expect(
+        _check(
+          <FileChange>[const FileChange(path: kLib)],
+          step: const StepAllowances(refactor: true, dontPaths: <String>[kLib]),
+        ),
+        <String>['$kLib:1 ${_dontMessage(kLib)}'],
+      );
+    });
+
+    test(
+      "an existing test under a Don't path is flagged only for the Don't list",
+      () {
+        expect(
+          _check(
+            <FileChange>[
+              FileChange(path: kTest, added: <ChangedLine>[_line(5)]),
+            ],
+            step: const StepAllowances(
+              refactor: true,
+              dontPaths: <String>[kTest],
+            ),
+          ),
+          <String>['$kTest:1 ${_dontMessage(kTest)}'],
+        );
+      },
+    );
+  });
+
   group('StepScopeRule violation shape', () {
     test('carries the rule id, guide, path and line', () {
       final List<LintViolation> v = _run(<FileChange>[

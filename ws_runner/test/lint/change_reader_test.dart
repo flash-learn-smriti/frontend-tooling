@@ -500,5 +500,63 @@ void main() {
       expect(c.step!.tests, isEmpty);
       expect(c.step!.ponytails, isEmpty);
     });
+
+    test('reads refactor true from a tdd: refactor step file', () async {
+      final File step = File(p.join(root, 'refactor.md'))
+        ..writeAsStringSync('---\ntdd: refactor\n---\n');
+      final ChangeSet c = await readChangeSet(
+        root,
+        'main',
+        runner: GitRunner(),
+        stepPath: step.path,
+      );
+      expect(c.step, isNotNull);
+      expect(c.step!.refactor, isTrue);
+    });
+  });
+
+  group('stepAllowances refactor flag', () {
+    test('is true for tdd: refactor', () {
+      expect(
+        stepAllowances('---\ntdd: refactor\n---\nbody\n').refactor,
+        isTrue,
+      );
+    });
+
+    test('is false for other tdd modes', () {
+      for (final String mode in <String>['none', 'red', 'characterize']) {
+        expect(
+          stepAllowances('---\ntdd: $mode\n---\nbody\n').refactor,
+          isFalse,
+          reason: 'tdd: $mode',
+        );
+      }
+    });
+
+    test('is false without a tdd key', () {
+      expect(stepAllowances('---\ntitle: step\n---\nbody\n').refactor, isFalse);
+    });
+
+    test('is false without frontmatter', () {
+      expect(stepAllowances('tdd: refactor\n').refactor, isFalse);
+    });
+
+    test('is false for unterminated frontmatter', () {
+      expect(stepAllowances('---\ntdd: refactor\nbody\n').refactor, isFalse);
+    });
+
+    test('is false for invalid YAML', () {
+      expect(
+        stepAllowances('---\ntdd: [refactor\n---\nbody\n').refactor,
+        isFalse,
+      );
+    });
+
+    test('is false when tdd: refactor appears only in the body', () {
+      expect(
+        stepAllowances('---\ntitle: step\n---\ntdd: refactor\n').refactor,
+        isFalse,
+      );
+    });
   });
 }
