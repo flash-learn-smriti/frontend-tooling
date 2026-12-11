@@ -3,7 +3,8 @@ import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
 /// `smriti/step-scope`: a step edits no existing test it doesn't list, and
-/// nothing its `Don't` list forbids.
+/// nothing its `Don't` list forbids. A `tdd: refactor` step is exempt from the
+/// existing-test part only.
 class StepScopeRule extends ChangeRule {
   @override
   String get id => 'smriti/step-scope';
@@ -30,7 +31,8 @@ class StepScopeRule extends ChangeRule {
     };
     return <LintViolation>[
       for (final FileChange file in change.files) ...<LintViolation>[
-        if (!file.created &&
+        if (!step.refactor &&
+            !file.created &&
             !file.deleted &&
             _isTest(file.path) &&
             !listed.contains(file.path))

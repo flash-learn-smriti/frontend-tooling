@@ -34,6 +34,7 @@ StepAllowances stepAllowances(String stepFileContent) {
   final Object? tests = doc['tests'];
   final List<String> body = lines.sublist(end + 1);
   return StepAllowances(
+    refactor: doc['tdd'] == 'refactor',
     tests: _strings(removed['tests']),
     ponytails: _strings(removed['ponytails']),
     files: _strings(doc['files']),

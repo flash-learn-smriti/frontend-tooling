@@ -58,7 +58,11 @@ class StepAllowances {
     this.goldens = const <String>[],
     this.doDeletes = const <String>[],
     this.dontPaths = const <String>[],
+    this.refactor = false,
   });
+
+  /// Whether the step's frontmatter sets `tdd: refactor`.
+  final bool refactor;
 
   /// Exact test or group names the step deletes on purpose.
   final List<String> tests;
