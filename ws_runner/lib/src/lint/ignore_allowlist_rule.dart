@@ -16,6 +16,7 @@ const Set<String> ignoreAllowlist = <String>{
   'avoid_print',
   'avoid_redundant_argument_values',
   'avoid_setters_without_getters',
+  'avoid_unused_constructor_parameters',
   'cascade_invocations',
   'close_sinks',
   'deprecated_member_use',
