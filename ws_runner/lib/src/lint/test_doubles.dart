@@ -11,18 +11,21 @@ const Set<String> _entryPoints = <String>{'main', 'testExecutable'};
 final RegExp _spaces = RegExp(r'\s');
 
 /// A top-level mock or fake class: its [name], the types it [doubles] as
-/// written, its 1-based [line] and whether it [hasMembers] of its own.
+/// written, its 1-based first [line] and [endLine], and whether it
+/// [hasMembers] of its own.
 class TestDouble {
   const TestDouble({
     required this.name,
     required this.doubles,
     required this.line,
+    required this.endLine,
     required this.hasMembers,
   });
 
   final String name;
   final String doubles;
   final int line;
+  final int endLine;
   final bool hasMembers;
 }
 
@@ -39,6 +42,7 @@ List<TestDouble> testDoubles(CompilationUnit unit) => <TestDouble>[
               .map((NamedType t) => t.toSource().replaceAll(_spaces, ''))
               .join(','),
           line: unit.lineInfo.getLocation(c.offset).lineNumber,
+          endLine: unit.lineInfo.getLocation(c.end).lineNumber,
           hasMembers: c.body.members.isNotEmpty,
         ),
 ];

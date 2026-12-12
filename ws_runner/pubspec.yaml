@@ -1,5 +1,5 @@
 name: ws_runner
-version: 0.20.0
+version: 0.20.1
 publish_to: none
 resolution: workspace
 environment:

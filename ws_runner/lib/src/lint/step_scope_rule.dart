@@ -1,10 +1,12 @@
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
+import 'package:ws_runner/src/lint/double_swap.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
 /// `smriti/step-scope`: a step edits no existing test it doesn't list, and
 /// nothing its `Don't` list forbids. A `tdd: refactor` step is exempt from the
-/// existing-test part only.
+/// existing-test part only, and so is an edit that only swaps a test double
+/// for an import of the shared one ([isDoubleSwap]).
 class StepScopeRule extends ChangeRule {
   @override
   String get id => 'smriti/step-scope';
@@ -35,7 +37,8 @@ class StepScopeRule extends ChangeRule {
             !file.created &&
             !file.deleted &&
             _isTest(file.path) &&
-            !listed.contains(file.path))
+            !listed.contains(file.path) &&
+            !isDoubleSwap(file))
           violation(
             file.path,
             _firstLine(file),
