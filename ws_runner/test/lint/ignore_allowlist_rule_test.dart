@@ -34,6 +34,34 @@ void main() {
     );
   });
 
+  test('the shipped allowlist accepts avoid_unused_constructor_parameters', () {
+    List<String> shipped(String source) => <String>[
+      for (final LintViolation v in LintEngine(<LintRule>[
+        IgnoreAllowlistRule(),
+      ]).run(<String, String>{path: source}))
+        '${v.line} ${v.message}',
+    ];
+
+    expect(
+      shipped(
+        'class A {\n'
+        '  // ignore: avoid_unused_constructor_parameters\n'
+        '  A(int x);\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+    expect(
+      shipped(
+        '// ignore_for_file: avoid_unused_constructor_parameters\n'
+        'class A {\n'
+        '  A(int x);\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
+
   test('the shipped allowlist never silences every lint at once', () {
     expect(ignoreAllowlist, isNot(contains('type=lint')));
   });

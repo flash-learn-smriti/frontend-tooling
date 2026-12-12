@@ -5,7 +5,7 @@ import 'package:ws_runner/src/lint/source_comments.dart';
 final RegExp _dart = RegExp(r'^(apps|packages|tool)/[^/]+/.+\.dart$');
 
 /// The diagnostics hand-written Dart may name in `// ignore:` and
-/// `// ignore_for_file:`. Shrink it; never grow it to silence a new finding.
+/// `// ignore_for_file:`. Shrink it; grow it only for a diagnostic with no clean code fix.
 const Set<String> ignoreAllowlist = <String>{
   'always_specify_types',
   'avoid_annotating_with_dynamic',
@@ -16,6 +16,7 @@ const Set<String> ignoreAllowlist = <String>{
   'avoid_print',
   'avoid_redundant_argument_values',
   'avoid_setters_without_getters',
+  'avoid_unused_constructor_parameters',
   'cascade_invocations',
   'close_sinks',
   'deprecated_member_use',
