@@ -307,6 +307,60 @@ void main() {
     );
   });
 
+  group('StepScopeRule double swaps', () {
+    const String base = '''
+import 'package:bloc_test/bloc_test.dart';
+
+class MockFooBloc extends MockBloc<FooEvent, FooState>
+    implements FooBloc {}
+
+void main() {}
+''';
+
+    test('an unlisted test that only swaps a double for an import passes', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: kTest,
+            baseSource: base,
+            removed: <ChangedLine>[
+              _line(1, "import 'package:bloc_test/bloc_test.dart';"),
+              _line(
+                3,
+                'class MockFooBloc extends MockBloc<FooEvent, FooState>',
+              ),
+              _line(4, '    implements FooBloc {}'),
+            ],
+            added: <ChangedLine>[
+              _line(1, "import '../support/mock_foo_bloc.dart';"),
+            ],
+          ),
+        ], step: const StepAllowances()),
+        isEmpty,
+      );
+    });
+
+    test('an unlisted test that also edits a test body is flagged', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: kTest,
+            baseSource: base,
+            removed: <ChangedLine>[
+              _line(
+                3,
+                'class MockFooBloc extends MockBloc<FooEvent, FooState>',
+              ),
+              _line(4, '    implements FooBloc {}'),
+              _line(6, 'void main() {}'),
+            ],
+          ),
+        ], step: const StepAllowances()),
+        <String>['$kTest:3 ${_editMessage(kTest)}'],
+      );
+    });
+  });
+
   group('StepScopeRule violation shape', () {
     test('carries the rule id, guide, path and line', () {
       final List<LintViolation> v = _run(<FileChange>[

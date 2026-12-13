@@ -34,6 +34,7 @@ export 'src/lint/comments_rule.dart';
 export 'src/lint/deleted_tests_rule.dart';
 export 'src/lint/do_deletions_rule.dart';
 export 'src/lint/domain_pure_rule.dart';
+export 'src/lint/double_swap.dart';
 export 'src/lint/duplicate_test_double_rule.dart';
 export 'src/lint/emit_after_await_rule.dart';
 export 'src/lint/end_of_test_teardown_rule.dart';
