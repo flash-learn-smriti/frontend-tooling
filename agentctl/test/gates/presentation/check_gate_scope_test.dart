@@ -180,6 +180,36 @@ void main() {
       },
     );
 
+    test('a test file outside tests: that only swaps a double for the shared '
+        'one is not outside_tests', () async {
+      const String other = 'packages/demo/test/other_test.dart';
+      f.write(
+        other,
+        "import 'package:mocktail/mocktail.dart';\n\n"
+        'class MockFoo extends Mock implements Foo {}\n\n'
+        'void main() {}\n',
+      );
+      await stepWith();
+      await commitRed();
+      f
+        ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
+        ..write(
+          other,
+          "import 'package:mocktail/mocktail.dart';\n"
+          "import 'support/mock_foo.dart';\n\n"
+          'void main() {}\n',
+        );
+      final GateResult r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      expect(
+        r.data['outside_tests'],
+        isEmpty,
+        reason: '${r.summary} ${r.data}',
+      );
+    });
+
     test('check reports a case moved from a removed file into a tests: file '
         'without moves:', () async {
       const String old = 'packages/demo/test/old_test.dart';

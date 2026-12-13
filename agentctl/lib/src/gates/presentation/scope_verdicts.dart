@@ -1,6 +1,7 @@
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/domain/declarations.dart';
+import 'package:agentctl/src/gates/domain/double_swap_check.dart';
 import 'package:agentctl/src/gates/domain/postcondition_checks.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/plan/domain/postcondition_rules.dart';
@@ -95,6 +96,19 @@ Set<String> _pathsOf(StepContext ctx, Iterable<String> raw) => <String>{
   ],
 };
 
+Future<String> _diffOf(StepContext ctx, String base, String path) =>
+    ctx.gitRepository.out(<String>[
+      'diff',
+      '--no-color',
+      '--no-ext-diff',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
+      '--unified=0',
+      base,
+      '--',
+      path,
+    ]).orThrow();
+
 List<String>? _resolved(String? path) => path == null ? null : <String>[path];
 
 Future<List<String>> outsideTestsVerdict(
@@ -133,7 +147,8 @@ Future<List<String>> outsideTestsVerdict(
     ...ctx.step.deletes.where((String d) => d.contains('/')),
   ]);
   for (final Change c in testChanges) {
-    if (onlyRemovesCases(before[c.path], after[c.path], removed)) {
+    if (onlyRemovesCases(before[c.path], after[c.path], removed) ||
+        onlySwapsDoubles(await _diffOf(ctx, base, c.path), before[c.path])) {
       allowed.add(c.path);
     }
   }
