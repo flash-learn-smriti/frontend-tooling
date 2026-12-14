@@ -71,7 +71,7 @@ void main() {
     expect(ladder.rungs.first.model, 'haiku');
     expect(ladder.rungs.last.model, 'opus');
     expect(ladder.rungs.last.effort, 'high');
-    expect(ladder.startRung('test-writer'), 3);
+    expect(ladder.startRung('test-writer'), 1);
     expect(ladder.startRung('implementer'), 1);
 
     expect(

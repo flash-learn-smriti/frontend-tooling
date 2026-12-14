@@ -212,7 +212,7 @@ void main() {
     expect(bounds('lint-fixer'), '1-4');
     expect(bounds('implementer'), '1-6');
     expect(bounds('fixer'), '2-4');
-    expect(bounds('test-writer'), '3-4');
+    expect(bounds('test-writer'), '1-4');
     final defs.Rung review =
         ladder.rungs[repo.budgets().orThrow().reviewMaxRung - 1];
     expect('${review.model} ${review.effort}', 'sonnet medium');

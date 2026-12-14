@@ -54,7 +54,7 @@ roles:
   lint-fixer: {start_rung: 1, max_rung: 4}
   implementer: {start_rung: 1}  # Haiku trial (W77); start_rung 2 is the Sonnet-low default
   fixer: {start_rung: 2, max_rung: 4}
-  test-writer: {start_rung: 3, max_rung: 4}
+  test-writer: {start_rung: 1, max_rung: 4}
   prober: {start_rung: 1, max_rung: 1}  # satisfiability probe (#904): stays on sonnet low
 
 # Regexes no lib/ line of any step may add (reported by `check`). Turn a lesson recorded a third
