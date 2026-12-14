@@ -29,12 +29,14 @@ bool _isUiFile(String path) {
   return _kUiSuffixes.any(path.endsWith) || _kUiDirs.any(path.contains);
 }
 
+bool isGoldensNoneWithReason(Object? goldens) =>
+    goldens is String && _kNoneWithReason.hasMatch(goldens.trim());
+
 List<String> goldensDeclaredIssues(Workspace ws, Step step) {
   final Object? goldens = step.fields['goldens'];
   final bool declared = switch (goldens) {
     final List<Object?> list => list.isNotEmpty,
-    final String text => _kNoneWithReason.hasMatch(text.trim()),
-    _ => false,
+    _ => isGoldensNoneWithReason(goldens),
   };
   if (declared) {
     return const <String>[];

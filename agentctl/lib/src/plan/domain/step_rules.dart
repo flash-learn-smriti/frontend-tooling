@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/plan/domain/carries_rules.dart';
+import 'package:agentctl/src/plan/domain/lessons/goldens_declared_rule.dart'
+    show isGoldensNoneWithReason;
 import 'package:agentctl/src/plan/domain/postcondition_rules.dart';
 import 'package:agentctl/src/plan/domain/removes_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
@@ -175,7 +177,10 @@ List<String> stepIssues(
     ('goldens', step.goldens),
     ('bench', step.bench),
   ]) {
-    if (step.fields[key] != null && step.fields[key] is! List) {
+    final Object? value = step.fields[key];
+    if (value != null &&
+        value is! List &&
+        !(key == 'goldens' && isGoldensNoneWithReason(value))) {
       add('$key must be a list of files');
     }
     for (final String file in files) {

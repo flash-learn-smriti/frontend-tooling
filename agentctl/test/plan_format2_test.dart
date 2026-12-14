@@ -349,6 +349,24 @@ void main() {
       }
     });
 
+    test('a refactor step may declare goldens: none with a reason', () {
+      expect(
+        issuesFor(
+          refactor(<String, String>{
+            'goldens': '"none — values move verbatim, no pixel changes"',
+          }),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('goldens: none without a reason is still not a list of files', () {
+      expect(
+        issuesFor(refactor(<String, String>{'goldens': 'none'})).join('\n'),
+        contains('goldens must be a list of files'),
+      );
+    });
+
     test('a refactor step with four files is rejected (A23)', () {
       final List<String> four = List<String>.generate(
         4,
