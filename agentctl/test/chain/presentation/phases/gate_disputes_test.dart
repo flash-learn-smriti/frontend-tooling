@@ -104,9 +104,69 @@ void main() {
     ]);
   });
 
+  test(
+    'implementer_wrong rulings do not count toward disputes_per_step (E3)',
+    () async {
+      build(budgets: const Budgets(disputesPerStep: 2));
+      rule('test_wrong');
+      records.saveDisputes(<String, Object?>{
+        '01-01': <Map<String, Map<String, Object?>>>[
+          for (int i = 0; i < 4; i++)
+            <String, Map<String, Object?>>{
+              'dispute': <String, String>{'claim': 'c$i'},
+              'ruling': ruling('implementer_wrong'),
+            },
+          <String, Map<String, Object?>>{
+            'dispute': <String, String>{'claim': 'x'},
+            'ruling': ruling('test_wrong'),
+          },
+        ],
+      });
+
+      await settle(phase: 'red');
+
+      verify(
+        () => arbiter.arbitrateGate(any(), any(), phase: 'red', gate: gate),
+      ).called(1);
+    },
+  );
+
+  test('other rulings still count toward disputes_per_step beside '
+      'implementer_wrong ones (E3)', () async {
+    build(budgets: const Budgets(disputesPerStep: 2));
+    rule('test_wrong');
+    records.saveDisputes(<String, Object?>{
+      '01-01': <Map<String, Map<String, Object?>>>[
+        <String, Map<String, Object?>>{
+          'dispute': <String, String>{'claim': 'a'},
+          'ruling': ruling('implementer_wrong'),
+        },
+        <String, Map<String, Object?>>{
+          'dispute': <String, String>{'claim': 'b'},
+          'ruling': ruling('test_wrong'),
+        },
+        <String, Map<String, Object?>>{
+          'dispute': <String, String>{'claim': 'c'},
+          'ruling': ruling('spec_wrong'),
+        },
+      ],
+    });
+
+    await expectLater(
+      settle(phase: 'red'),
+      throwsA(
+        isA<Halt>().having(
+          (Halt h) => h.reason,
+          'reason',
+          contains('gate dispute 3'),
+        ),
+      ),
+    );
+  });
+
   test("a dispute past disputes_per_step halts before the arbiter, green's "
       'disputes counting too (A29)', () async {
-    build(budgets: const Budgets(disputesPerStep: 3));
+    build();
     rule('test_wrong');
     records.saveDisputes(<String, Object?>{
       '01-01': <Map<String, Map<String, Object?>>>[

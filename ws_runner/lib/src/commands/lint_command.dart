@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/change_reader.dart';
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
+import 'package:ws_runner/src/lint/claude_symlink_check.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_engine.dart';
@@ -118,6 +119,13 @@ Future<int> runLint(
           );
         },
       ),
+    Job(
+      id: claudeSymlinkRuleId,
+      run: () async {
+        final List<LintViolation> v = claudeSymlinkViolations(root);
+        return JobResult(ok: v.isEmpty, output: v.join('\n'));
+      },
+    ),
     ?changesJob,
   ];
   return _report(list, out, printWhenPassed: engine.ids.toSet());

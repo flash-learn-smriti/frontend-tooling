@@ -184,9 +184,14 @@ void main() {
     });
 
     test('disputes_per_step defaults to 2 and is configurable', () {
-      expect(const Budgets().disputesPerStep, 2);
-      writeConfig('$_kYaml\nbudgets:\n  disputes_per_step: 3\n');
-      expect(_repo(ws.root).budgets().orThrow().disputesPerStep, 3);
+      writeConfig('$_kYaml\nbudgets:\n  disputes_per_step: 2\n');
+      expect(_repo(ws.root).budgets().orThrow().disputesPerStep, 2);
+    });
+
+    test('disputes_per_step defaults to 3 and is configurable', () {
+      expect(const Budgets().disputesPerStep, 3);
+      writeConfig('$_kYaml\nbudgets:\n  disputes_per_step: 4\n');
+      expect(_repo(ws.root).budgets().orThrow().disputesPerStep, 4);
       for (final String bad in <String>['0', '-1', 'many']) {
         writeConfig('$_kYaml\nbudgets:\n  disputes_per_step: $bad\n');
         expect(

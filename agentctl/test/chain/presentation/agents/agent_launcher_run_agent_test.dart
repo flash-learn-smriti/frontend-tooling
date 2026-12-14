@@ -209,6 +209,25 @@ void main() {
     spend(600);
     outcomes.add(killed);
     await expectLater(
+      l.runFixed(key: _kKey, role: roles['implementer']!, brief: 'BRIEF'),
+      throwsA(same(tooBig)),
+    );
+  });
+
+  test('a review run killed at the review budget halts as too big, not as '
+      'missing result (A24)', () async {
+    launcher(
+      budgets: const Budgets(
+        runTokens: 5000,
+        phaseTokens: 1000,
+        reviewTokens: 1000,
+      ),
+    );
+    final Halt tooBig = Halt(_kKey, 'step too big: spent');
+    when(() => guard.tooBig(any(), any(), any())).thenReturn(tooBig);
+    spend(600);
+    outcomes.add(killed);
+    await expectLater(
       l.runFixed(key: _kKey, role: roles['spec-reviewer']!, brief: 'BRIEF'),
       throwsA(same(tooBig)),
     );

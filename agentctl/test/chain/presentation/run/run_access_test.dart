@@ -95,4 +95,20 @@ void main() {
     )..commit('aaaaaaaa1', '01-01', 'red');
     expect(accessOf(u).nextUnit(), '01-01/green');
   });
+
+  test('has matches every finding id of a batched review-fix commit', () {
+    final RunUnit u = declaring()
+      ..commit(
+        'cccccccc1',
+        '',
+        'review-fix',
+        review: 'clone',
+        finding: 'C-1, C-2',
+      );
+    final _Access a = accessOf(u);
+
+    expect(a.has('review-fix', review: 'clone', finding: 'C-1'), isTrue);
+    expect(a.has('review-fix', review: 'clone', finding: 'C-2'), isTrue);
+    expect(a.has('review-fix', review: 'clone', finding: 'C-3'), isFalse);
+  });
 }

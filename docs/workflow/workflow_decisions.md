@@ -713,7 +713,7 @@ real runs. Before the arbiter launches, `ChainRun.arbitrate` runs `t` on the dis
 when the dispute names none, or names a file the step does not own) and puts the verdict in the brief: the arbiter
 cannot run tests, and was ruling on failures it could not see.
 
-A step may have `disputes_per_step` (default 2, `budgets:` in `config.yaml`) arbitrated disputes; the next one halts.
+A step may have `disputes_per_step` (default 3, `budgets:` in `config.yaml`) arbitrated disputes, not counting `implementer_wrong` rulings; the next one halts.
 Three halts came from a second, different flaw in the same step's tests, each needing only another red-fix.
 
 **Why:** a false rejection burns a ladder and a false acceptance costs what it costs today, so an unrecognised error is

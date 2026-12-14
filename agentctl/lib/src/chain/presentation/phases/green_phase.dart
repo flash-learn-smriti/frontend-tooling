@@ -222,7 +222,7 @@ class GreenPhase with RunAccess implements Phase {
         continue;
       }
       final Map<String, Object?> disputes = records.disputes();
-      final int count = ((disputes[s.id] as List<Object?>?)?.length ?? 0) + 1;
+      final int count = records.countedDisputes(s.id) + 1;
       final Map<String, Object?> dispute =
           (r.dispute!.structured?['dispute'] as Map<Object?, Object?>?)
               ?.cast<String, Object?>() ??

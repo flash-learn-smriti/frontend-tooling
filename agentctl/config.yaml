@@ -5,16 +5,21 @@ board:
   statuses: {backlog: Backlog, draft: Draft, ready: Ready, in_progress: In progress, in_review: In review, done: Done}
 steps_per_day: 10
 
-# Hard limits per agent run (W52). Tokens count cache reads, like the ledger.
+# Hard limits per agent run (W52). The ledger counts cache reads fully; phase_tokens weighs them by cache_read_weight.
 budgets:
   run_tokens: 1000000     # one claude -p launch; killed past this
   phase_tokens: 1500000   # every launch of one unit of work (01-03/green)
+  review_tokens: 3000000  # every launch of one review unit (review/spec/03-05) by a spec-reviewer, quality-reviewer or skeptic
+  cache_read_weight: 0.1  # share of a cache-read token counted toward phase_tokens, 0 to 1
   max_turns: 30           # on every ladder rung
   attempts_per_rung: 2    # fresh sessions per rung before climbing
   overruns: 2             # launches over run_tokens before "step too big"
-  disputes_per_step: 2    # arbitrated test disputes per step; the next one halts
+  disputes_per_step: 3    # arbitrated disputes per step, implementer_wrong rulings excluded; the next one halts
   mutation_hunks_per_step: 3  # lib hunks per step the mutation gate reverts; the rest are skipped
+  auto_amend_scope: true  # a spec_wrong ruling that only widens files:/tests:/removes: is applied without halting; listed in the run note
   brief_tokens: 15000     # plan-check: the largest implementer or test-writer brief of a step
+  step_max_test_files: 2  # plan-check warns (never fails) when a step lists more test files
+  step_max_lib_files: 4   # plan-check warns (never fails) when a step lists more lib files, AGENTS.md excluded
   system_prompt: append   # replace: prompts/_base.md instead of Claude Code's default
   # Watchdog: a hang is killed, never waited out. The usage-limit sleep is exempt.
   agent_idle_minutes: 15  # no line on the agent's stream for this long; keep above 10

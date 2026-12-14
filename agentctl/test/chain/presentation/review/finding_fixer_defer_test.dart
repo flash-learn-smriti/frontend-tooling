@@ -237,4 +237,51 @@ void main() {
     expect(book.state.findings.single.replied, isFalse);
     expect(saves, hasLength(1));
   });
+
+  test(
+    'a deferred batch marks every finding deferred and commits once',
+    () async {
+      const Finding other = Finding(
+        id: 'S2',
+        data: <String, Object?>{
+          'title': 'second copy',
+          'file': 'packages/demo/lib/other.dart',
+          'line': 9,
+          'category': 'convention',
+          'comment': 'c',
+        },
+        challenged: true,
+      );
+      book = ReviewBook(ReviewState(findings: <Finding>[_finding(), other]));
+
+      await build().fixBatch(
+        'spec',
+        <Finding>[_finding(), other],
+        book,
+        saves.add,
+      );
+
+      final VerificationResult v = verify(
+        () => committer.commitPhase(
+          subject: any(named: 'subject'),
+          trailers: captureAny(named: 'trailers'),
+          scope: any(named: 'scope'),
+          body: any(named: 'body'),
+        ),
+      )..called(1);
+      final Map<String, String> trailers = v.captured[0] as Map<String, String>;
+      expect(trailers['Phase'], 'review-defer');
+      expect(trailers['Finding'], 'S1, S2');
+      expect(
+        <bool>[for (final Finding x in book.state.findings) x.deferred],
+        <bool>[true, true],
+      );
+      expect(
+        <String>[
+          for (final LedgerRow r in u.ledger.rows()) (r as DeferredRow).id,
+        ],
+        <String>['S1', 'S2'],
+      );
+    },
+  );
 }

@@ -440,6 +440,7 @@ void main() {
     'repeated test-side green failures halt past disputes_per_step (#905)',
     () async {
       build(
+        budgets: const Budgets(disputesPerStep: 2),
         results: <LadderResult>[
           testSideFailure(),
           const LadderResult(rung: 1),
@@ -539,10 +540,19 @@ void main() {
 
   test('dispute limits throw on the dispute past disputes_per_step, after its arbitrations (A13)', () async {
     build(
-      results: <LadderResult>[dispute(1), dispute(1), dispute(1)],
+      results: <LadderResult>[
+        dispute(1),
+        const LadderResult(rung: 1),
+        dispute(1),
+        const LadderResult(rung: 1),
+        dispute(1),
+        const LadderResult(rung: 1),
+        dispute(1),
+      ],
       rulings: <Map<String, Object?>>[
-        ruling('implementer_wrong'),
-        ruling('implementer_wrong'),
+        ruling('test_wrong'),
+        ruling('test_wrong'),
+        ruling('test_wrong'),
       ],
     );
     await expectLater(
@@ -551,11 +561,11 @@ void main() {
         isA<Halt>().having(
           (Halt h) => h.reason,
           'reason',
-          contains('test dispute 3 in one step'),
+          contains('test dispute 4 in one step'),
         ),
       ),
     );
-    verify(() => arbiter.arbitrate(any(), any())).called(2);
+    verify(() => arbiter.arbitrate(any(), any())).called(3);
   });
 
   test(
@@ -563,8 +573,12 @@ void main() {
     () async {
       build(
         budgets: const Budgets(disputesPerStep: 1),
-        results: <LadderResult>[dispute(1), dispute(1)],
-        rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+        results: <LadderResult>[
+          dispute(1),
+          const LadderResult(rung: 1),
+          dispute(1),
+        ],
+        rulings: <Map<String, Object?>>[ruling('test_wrong')],
       );
       await expectLater(
         phase.run(step),
@@ -577,6 +591,33 @@ void main() {
         ),
       );
       verify(() => arbiter.arbitrate(any(), any())).called(1);
+    },
+  );
+
+  test(
+    'implementer_wrong rulings do not count toward disputes_per_step (E3)',
+    () async {
+      build(
+        budgets: const Budgets(disputesPerStep: 1),
+        results: <LadderResult>[
+          dispute(1),
+          dispute(1),
+          dispute(1),
+          dispute(1),
+          const LadderResult(rung: 2),
+        ],
+        rulings: <Map<String, Object?>>[
+          ruling('implementer_wrong'),
+          ruling('implementer_wrong'),
+          ruling('implementer_wrong'),
+          ruling('implementer_wrong'),
+        ],
+      );
+
+      await phase.run(step);
+
+      verify(() => arbiter.arbitrate(any(), any())).called(4);
+      expect(events.last, 'commit feat(demo): 01-01 green');
     },
   );
 

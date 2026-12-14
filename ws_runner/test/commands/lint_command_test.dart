@@ -223,6 +223,38 @@ void main() {
     expect(out.toString(), contains('LINT FAILED: smriti/analytics-name'));
   });
 
+  test('fails lint naming smriti/claude-symlink when a package CLAUDE.md is a regular file', () async {
+    final String dir = p.join(root, 'packages', 'a');
+    File(p.join(dir, 'AGENTS.md')).writeAsStringSync('# a\n');
+    File(p.join(dir, 'CLAUDE.md')).writeAsStringSync('# a\n');
+    final StringBuffer out = StringBuffer();
+    final int code = await runLint(
+      root,
+      runner: GateRunner(),
+      out: out,
+      checks: checks,
+    );
+    expect(code, 1);
+    expect(out.toString(), contains('LINT FAILED: smriti/claude-symlink'));
+    expect(
+      out.toString(),
+      contains('packages/a/CLAUDE.md:1 smriti/claude-symlink'),
+    );
+  });
+
+  test('passes lint when a package CLAUDE.md links to AGENTS.md', () async {
+    final String dir = p.join(root, 'packages', 'a');
+    File(p.join(dir, 'AGENTS.md')).writeAsStringSync('# a\n');
+    Link(p.join(dir, 'CLAUDE.md')).createSync('AGENTS.md');
+    final int code = await runLint(
+      root,
+      runner: GateRunner(),
+      out: StringBuffer(),
+      checks: checks,
+    );
+    expect(code, 0);
+  });
+
   test('groups violations by rule, a broken lint-allow under smriti/lint-allow, skips generated Dart', () async {
     final Directory lib = Directory(p.join(root, 'packages', 'a', 'lib'))
       ..createSync(recursive: true);

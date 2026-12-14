@@ -1,6 +1,7 @@
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/plan/domain/covered_test_rules.dart';
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
 import 'package:agentctl/src/plan/domain/format3_rules.dart';
 import 'package:agentctl/src/plan/domain/format4_rules.dart';
@@ -10,6 +11,7 @@ import 'package:agentctl/src/plan/domain/package_baselines.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/step_rules.dart';
 import 'package:agentctl/src/plan/domain/step_size_rules.dart';
+import 'package:agentctl/src/plan/domain/test_import_rules.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -80,6 +82,9 @@ List<String> planIssues(
       }
     }
   }
+  issues
+    ..addAll(coveredTestIssues(ws, plan, done: done))
+    ..addAll(testImportIssues(ws, plan, done: done));
   if (plan.format >= 3) {
     issues.addAll(
       format3Issues(

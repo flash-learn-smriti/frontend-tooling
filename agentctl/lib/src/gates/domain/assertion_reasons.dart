@@ -10,6 +10,8 @@ final RegExp _voidPrefix = RegExp(r'\bvoid\s+$');
 
 final RegExp _reasonArg = RegExp(r'\breason\s*:');
 
+final RegExp _commentReason = RegExp(r'[ \t]*//\s*reason:\s*([\w$]+)');
+
 final RegExp _identChar = RegExp(r'[\w$]');
 
 final RegExp _plainLiteral = RegExp(
@@ -32,7 +34,16 @@ List<String> assertionReasonProblems(String testSource, Set<String> knownIds) {
       _closeParen(masked, open),
     );
     if (reason == null) {
-      problems.add('line $line: $name has no reason: argument');
+      final String? commentId = name.startsWith('verify')
+          ? _commentReasonId(testSource, masked, open)
+          : null;
+      if (commentId == null) {
+        problems.add('line $line: $name has no reason: argument');
+      } else if (commentId != _setupReason && !knownIds.contains(commentId)) {
+        problems.add(
+          "line $line: $name cites reason id '$commentId' not in the brief",
+        );
+      }
       continue;
     }
     final Match? value = _plainLiteral.matchAsPrefix(
@@ -53,6 +64,26 @@ List<String> assertionReasonProblems(String testSource, Set<String> knownIds) {
     }
   }
   return problems;
+}
+
+String? _commentReasonId(String source, String masked, int open) {
+  int depth = 0;
+  int i = open;
+  while (i < masked.length) {
+    final String c = masked[i];
+    if (c == '(' || c == '[' || c == '{') {
+      depth++;
+    } else if (c == ')' || c == ']' || c == '}') {
+      depth--;
+    } else if (c == ';' && depth <= 0) {
+      break;
+    }
+    i++;
+  }
+  if (i >= masked.length) {
+    return null;
+  }
+  return _commentReason.matchAsPrefix(source, i + 1)?[1];
 }
 
 bool _declares(String masked, int start) =>

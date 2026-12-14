@@ -185,6 +185,14 @@ class Arbiter with RunAccess {
             'json',
           ),
         ),
+        (
+          'Verdicts',
+          phase == 'polish'
+              ? 'Besides `implementer_wrong`, rule `defer` when the diagnostic '
+                    "comes from code frozen by the step's tests or a later "
+                    "step's work: set `rule`, `file` and `reason`."
+              : '',
+        ),
         ('Ground rules', groundRules(worktree: ws.root, writes: false)),
         ('', ctx.text),
       ]),

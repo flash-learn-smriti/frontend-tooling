@@ -4,6 +4,8 @@ import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/reporting/domain/run_stats.dart';
 
+part 'run_notes_findings.dart';
+
 class RunFailure {
   RunFailure({
     required this.kind,
@@ -78,6 +80,11 @@ List<RunFailure> failuresIn(
 
 String runsDir(String planDir) => '$planDir/runs';
 
+const String gateFailuresFile = 'gate-failures.md';
+
+String gateFailuresPath(String planDir) =>
+    '${runsDir(planDir)}/$gateFailuresFile';
+
 String chainRunNote({
   required String topic,
   required String chain,
@@ -87,6 +94,7 @@ String chainRunNote({
   required List<RunFailure> failures,
   Map<String, ReviewTally> review = const <String, ReviewTally>{},
   DateTime? now,
+  String? gateFailuresPath,
 }) {
   final List<LedgerRow> rows = ledger.rows();
   final List<VerdictRow> confirmed = confirmedFindingsIn(rows);
@@ -130,12 +138,17 @@ String chainRunNote({
     'findings_judgment: ${confirmed.where((VerdictRow r) => r.rule == 'judgment').length}',
     'findings_rule_tagged: ${confirmed.where((VerdictRow r) => isRuleTag(r.rule)).length}',
     'findings_rule_bugs: ${confirmed.where((VerdictRow r) => isShippedRule(r.rule)).length}',
+    'amendments: ${rows.whereType<AmendmentRow>().length}',
     'overrides: ${rows.whereType<OverrideRow>().length}',
     'mutation_survivors: ${rows.whereType<MutationRow>().fold(0, (int s, MutationRow r) => s + r.survivors)}',
     '---',
     '# Chain $chain run',
     '',
     'Written by the chain wrap-up from the ledger. Across features: [[costs.base]], [[failures.base]] and [[findings.base]].',
+    if (gateFailuresPath != null) ...<String>[
+      '',
+      'Rule ids and files behind each failed gate, written when the feature finishes: `$gateFailuresPath`.',
+    ],
     '',
     '## Cost',
     '',
@@ -168,6 +181,14 @@ String chainRunNote({
     '## Survivors',
     '',
     survivorsTable(rows.whereType<MutationRow>().toList()),
+    '',
+    '## Amendments',
+    '',
+    amendmentsTable(rows.whereType<AmendmentRow>().toList()),
+    '',
+    '## Warnings',
+    '',
+    warningsList(rows.whereType<WarningRow>().toList()),
     '',
     '## Failures',
     '',
@@ -209,68 +230,27 @@ String reviewTable(Map<String, ReviewTally> review) => review.isEmpty
           '| ${e.key} | ${e.value.raised} | ${e.value.refuted} | ${e.value.fixed} | ${e.value.deferred} |',
       ].join('\n');
 
-List<VerdictRow> confirmedFindingsIn(List<LedgerRow> rows) {
-  final Map<(String, String), VerdictRow> latest =
-      <(String, String), VerdictRow>{};
-  for (final VerdictRow r in rows.whereType<VerdictRow>()) {
-    latest[(r.stage, r.id)] = r;
-  }
-  return <VerdictRow>[
-    for (final VerdictRow r in latest.values)
-      if (!r.refuted) r,
-  ];
-}
-
-String findingsByRuleTable(List<VerdictRow> confirmed) {
-  if (confirmed.isEmpty) {
-    return '_No confirmed finding._';
-  }
-  final Map<String, List<VerdictRow>> byRule = <String, List<VerdictRow>>{};
-  for (final VerdictRow r in confirmed) {
-    byRule
-        .putIfAbsent(r.rule.isEmpty ? '(none)' : r.rule, () => <VerdictRow>[])
-        .add(r);
-  }
-  final List<MapEntry<String, List<VerdictRow>>> groups =
-      byRule.entries.toList()..sort((
-        MapEntry<String, List<VerdictRow>> a,
-        MapEntry<String, List<VerdictRow>> b,
-      ) {
-        final int byCount = b.value.length.compareTo(a.value.length);
-        return byCount != 0 ? byCount : a.key.compareTo(b.key);
-      });
-  return <String>[
-    '| Rule | Count | Findings |',
-    '| --- | ---: | --- |',
-    for (final MapEntry<String, List<VerdictRow>> g in groups)
-      '| ${_cell(g.key)} | ${g.value.length} | ${_cell(g.value.map(_findingLabel).join('; '))} |',
-  ].join('\n');
-}
-
-String ruleBugsTable(List<VerdictRow> confirmed) {
-  final List<VerdictRow> bugs = <VerdictRow>[
-    for (final VerdictRow r in confirmed)
-      if (isShippedRule(r.rule)) r,
-  ];
-  return bugs.isEmpty
-      ? '_No confirmed finding names a shipped rule._'
-      : <String>[
-          '| Rule | Finding | File | Title |',
-          '| --- | --- | --- | --- |',
-          for (final VerdictRow r in bugs)
-            '| ${_cell(r.rule)} | ${r.id} | ${_cell(r.file)} | ${_cell(r.title)} |',
-        ].join('\n');
-}
-
-String _findingLabel(VerdictRow r) =>
-    '${r.id} ${r.category}: ${r.title} (${r.file})';
-
 String disputesTable(List<Ruling> rulings) => rulings.isEmpty
     ? '_No test was disputed._'
     : <String>[
         '| Step | Ruling |',
         '| --- | --- |',
         for (final Ruling r in rulings) '| ${r.step} | ${r.verdict} |',
+      ].join('\n');
+
+String warningsList(List<WarningRow> rows) => rows.isEmpty
+    ? '_No warnings._'
+    : <String>[
+        for (final WarningRow r in rows) '- `${r.where}`: ${_cell(r.message)}',
+      ].join('\n');
+
+String amendmentsTable(List<AmendmentRow> rows) => rows.isEmpty
+    ? '_No spec was amended._'
+    : <String>[
+        '| Step | Commit | Summary |',
+        '| --- | --- | --- |',
+        for (final AmendmentRow r in rows)
+          '| ${r.step} | ${r.sha.length > 8 ? r.sha.substring(0, 8) : r.sha} | ${_cell(r.summary)} |',
       ].join('\n');
 
 String survivorsTable(List<MutationRow> rows) => rows.isEmpty

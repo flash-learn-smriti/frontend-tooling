@@ -67,7 +67,7 @@ Every confirmed finding gets **one `fixer` run**, never a pin-then-fix pair, on 
 - The gate is `quick`, with `--since`, `--require-new-test` and `--allow-removed` where the finding calls for them: [[workflow_gates#quick]]. A finding may list `remove_tests`, written to a JSON file in the state dir for `--allow-removed`. Only a skeptic-confirmed finding can supply the list, and the skeptic sees the field, so a wrong one is refuted with the finding.
 - A green fix is a `review-fix` commit.
 - The chain gate runs again after a stage's fixes only if at least one fix, or a hand fix, was committed.
-- The same fixer also fixes clone findings, before the chain gate ([[workflow_gates#chain gate]]).
+- The same fixer also fixes clone findings, before the chain gate ([[workflow_gates#chain gate]]). Clone findings sharing the same file pair (or the same file) go to one fixer run as a batch: one ladder climb, one commit listing every id in `Agent-Finding: C-1, C-2`, and a deferral defers the whole batch. A commit counts for each id in its trailer.
 
 ## Deferral
 

@@ -387,6 +387,49 @@ void main() {
         <String>['gate 05-01', 'halt 05-02/check', 'halt 05-02/check'],
       );
     });
+
+    test('the Failures table shows the rule ids and file:line the summary '
+        'names', () {
+      final Directory dir = Directory.systemTemp.createTempSync('rn_rules_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[
+        (
+          0,
+          _gate(
+            'polish t 05-02',
+            summary:
+                '2 custom lint violation(s): smriti/test-mirror '
+                'packages/x/test/a_test.dart:12, smriti/clock '
+                'packages/x/lib/b.dart:3',
+          ),
+        ),
+      ]);
+      final String note = _noteOf(ledger);
+      final String failures = note.substring(note.indexOf('## Failures'));
+      expect(failures, contains('smriti/test-mirror'));
+      expect(failures, contains('packages/x/test/a_test.dart:12'));
+      expect(failures, contains('smriti/clock'));
+    });
+  });
+
+  test('the chain note links the gate failure summary when given its path', () {
+    final Directory dir = Directory.systemTemp.createTempSync('rn_link_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final Ledger ledger = _ledgerOf(dir, <(num, Map<String, Object?>)>[]);
+    String noteWith(String? path) => chainRunNote(
+      topic: 't',
+      chain: '05',
+      finished: DateTime.utc(2026, 10, 4, 12),
+      ledger: ledger,
+      costTable: '| cost table |',
+      failures: const <RunFailure>[],
+      gateFailuresPath: path,
+    );
+    expect(
+      noteWith(gateFailuresPath('docs/specs/t')),
+      contains('docs/specs/t/runs/gate-failures.md'),
+    );
+    expect(noteWith(null), isNot(contains('gate-failures')));
   });
 
   test('the chain note carries its cost in the frontmatter', () {
@@ -460,6 +503,7 @@ void main() {
       'findings_judgment': 0,
       'findings_rule_tagged': 0,
       'findings_rule_bugs': 0,
+      'amendments': 0,
       'overrides': 0,
       'mutation_survivors': 0,
     });
@@ -1104,6 +1148,93 @@ void main() {
       for (final String column in columns) {
         expect(fm.containsKey(column), isTrue, reason: column);
       }
+    });
+  });
+
+  group('amendments', () {
+    String note(List<(num, Map<String, Object?>)> records) {
+      final Directory dir = Directory.systemTemp.createTempSync('rn_amend_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      return chainRunNote(
+        topic: 't',
+        chain: '05',
+        finished: DateTime.utc(2026, 10, 4, 12),
+        ledger: _ledgerOf(dir, records),
+        costTable: '| cost table |',
+        failures: const <RunFailure>[],
+        now: _kT0.add(const Duration(hours: 5)),
+      );
+    }
+
+    test('lists each amendment row for review in an Amendments section and '
+        'counts them in the frontmatter', () {
+      final String n = note(<(num, Map<String, Object?>)>[
+        (
+          0,
+          <String, Object?>{
+            'kind': 'amendment',
+            'step': '05-02',
+            'sha': 'abc12345deadbeef',
+            'summary': 'widen files: with b.dart',
+          },
+        ),
+      ]);
+
+      expect(_frontmatter(n)['amendments'], 1);
+      final int section = n.indexOf('## Amendments');
+      expect(section, isNonNegative);
+      expect(section, lessThan(n.indexOf('## Failures')));
+      expect(n, contains('05-02'));
+      expect(n, contains('abc12345'));
+      expect(n, contains('widen files: with b.dart'));
+    });
+
+    test('a chain without an amendment row says so and counts zero', () {
+      final String n = note(<(num, Map<String, Object?>)>[
+        (0, <String, Object?>{'kind': 'run_start'}),
+      ]);
+
+      expect(_frontmatter(n)['amendments'], 0);
+      expect(n, contains('## Amendments\n\n_No spec was amended._'));
+    });
+  });
+
+  group('warnings', () {
+    String note(List<(num, Map<String, Object?>)> records) {
+      final Directory dir = Directory.systemTemp.createTempSync('rn_warn_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      return chainRunNote(
+        topic: 't',
+        chain: '05',
+        finished: DateTime.utc(2026, 10, 4, 12),
+        ledger: _ledgerOf(dir, records),
+        costTable: '| cost table |',
+        failures: const <RunFailure>[],
+        now: _kT0.add(const Duration(hours: 5)),
+      );
+    }
+
+    test('lists each warning row under a Warnings section (G1)', () {
+      final String n = note(<(num, Map<String, Object?>)>[
+        (
+          0,
+          <String, Object?>{
+            'kind': 'warning',
+            'where': '06-01/probe',
+            'message': 'prober crashed (crash, 0 turns)',
+          },
+        ),
+      ]);
+
+      final String section = n.substring(n.indexOf('## Warnings'));
+      expect(section, contains('06-01/probe'));
+      expect(section, contains('prober crashed (crash, 0 turns)'));
+    });
+
+    test('says no warnings were raised when the ledger has none (G1)', () {
+      final String n = note(<(num, Map<String, Object?>)>[]);
+
+      expect(n, contains('## Warnings'));
     });
   });
 }

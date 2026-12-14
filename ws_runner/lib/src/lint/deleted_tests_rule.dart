@@ -31,7 +31,7 @@ class DeletedTestsRule extends ChangeRule {
     };
     return <LintViolation>[
       for (final FileChange file in change.files)
-        if (_isTestFile(file.path))
+        if (_isTestFile(file.path) && !_wholeFileRemoved(file, change.step))
           for (final ChangedLine line in file.removed)
             if (_name(line.text) case final String name
                 when !kept.contains(name))
@@ -43,6 +43,11 @@ class DeletedTestsRule extends ChangeRule {
               ),
     ];
   }
+
+  static bool _wholeFileRemoved(FileChange file, StepAllowances? step) =>
+      file.deleted &&
+      (step?.removesFiles.contains(file.path) == true ||
+          step?.removesFiles.contains(file.oldPath) == true);
 
   static bool _isTestFile(String path) =>
       path.endsWith('.dart') &&

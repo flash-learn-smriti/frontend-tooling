@@ -3,6 +3,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/domain/declarations.dart';
 import 'package:agentctl/src/gates/domain/double_swap_check.dart';
 import 'package:agentctl/src/gates/domain/postcondition_checks.dart';
+import 'package:agentctl/src/gates/domain/refactor_cases.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/plan/domain/postcondition_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
@@ -111,6 +112,32 @@ Future<String> _diffOf(StepContext ctx, String base, String path) =>
 
 List<String>? _resolved(String? path) => path == null ? null : <String>[path];
 
+Map<String, Set<String>> _earlierChainCases(StepContext ctx) {
+  final Map<String, Set<String>> out = <String, Set<String>>{};
+  for (final Chain chain in ctx.plan.chains) {
+    if (!chain.steps.any((Step s) => s.id == ctx.step.id)) {
+      continue;
+    }
+    for (final Step s in chain.steps) {
+      if (s.id.compareTo(ctx.step.id) >= 0) {
+        continue;
+      }
+      for (final TestSpec t in s.tests) {
+        final String? path = resolveStepPath(t.file, ctx.packageDirs);
+        if (path != null) {
+          (out[path] ??= <String>{}).addAll(t.cases);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+bool _keepsChainCases(Set<String>? cases, String? after) =>
+    cases != null &&
+    after != null &&
+    caseNames(<String, String>{'': after}).keys.toSet().containsAll(cases);
+
 Future<List<String>> outsideTestsVerdict(
   StepContext ctx,
   List<Change> changes,
@@ -146,7 +173,12 @@ Future<List<String>> outsideTestsVerdict(
     ...ctx.step.removesFiles,
     ...ctx.step.deletes.where((String d) => d.contains('/')),
   ]);
+  final Map<String, Set<String>> chainCases = _earlierChainCases(ctx);
   for (final Change c in testChanges) {
+    if (_keepsChainCases(chainCases[c.path], after[c.path])) {
+      allowed.add(c.path);
+      continue;
+    }
     if (onlyRemovesCases(before[c.path], after[c.path], removed) ||
         onlySwapsDoubles(await _diffOf(ctx, base, c.path), before[c.path])) {
       allowed.add(c.path);

@@ -19,6 +19,12 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+const Set<String> _reviewRoles = <String>{
+  'spec-reviewer',
+  'quality-reviewer',
+  'skeptic',
+};
+
 @LazySingleton(scope: 'run')
 class AgentLauncher with RunAccess {
   AgentLauncher({
@@ -125,7 +131,25 @@ class AgentLauncher with RunAccess {
     final AgentSpec spec = interrupted && !resume
         ? freshSession(launch, 'when the previous run ended')
         : launch;
-    final AgentOutcome o = await runAgent(spec, key: key, rung: 0, attempt: 1);
+    AgentOutcome o = await runAgent(spec, key: key, rung: 0, attempt: 1);
+    final bool reviewer = _reviewRoles.contains(role.name);
+    if (reviewer && o.subtype == 'budget_exceeded') {
+      o = await runAgent(
+        freshSession(launch, 'after the run limit'),
+        key: key,
+        rung: 1,
+        attempt: 1,
+      );
+      if (o.subtype == 'budget_exceeded') {
+        InProgress.clear(paths.inProgress, files: ws.files);
+        throw budgetGuard.tooBig(
+          key,
+          key,
+          'its ${role.name} runs hit the ${budgets.runTokens}-token run limit '
+          'twice',
+        );
+      }
+    }
     InProgress.clear(paths.inProgress, files: ws.files);
     final bool overrun = overrunOk && o.subtype == 'budget_exceeded';
     if (o.structured == null && !overrun) {
@@ -146,6 +170,9 @@ class AgentLauncher with RunAccess {
     required int attempt,
   }) async {
     final AgentSpec spec = launch;
+    final bool review = _reviewRoles.contains(spec.role);
+    final int cap = review ? budgets.reviewTokens : budgets.phaseTokens;
+    final String capName = review ? 'review' : 'phase';
     budgetGuard.checkBudget(key);
     saveInProgress(spec, key: key, rung: rung, attempt: attempt);
     AgentSpec current = spec;
@@ -153,12 +180,12 @@ class AgentLauncher with RunAccess {
     int timeouts = 0;
     bool worked = spec.resume;
     while (true) {
-      final int left = budgets.phaseTokens - budgetGuard.spent(key);
+      final int left = cap - budgetGuard.spent(key);
       if (left <= 0) {
         throw budgetGuard.tooBig(
           key,
           spec.env['AGENT_STEP'] ?? key,
-          'its runs spent the ${budgets.phaseTokens}-token phase budget',
+          'its runs spent the $cap-token $capName budget',
         );
       }
       final int fullLimit = spec.tokenLimit ?? budgets.runTokens;
@@ -215,7 +242,7 @@ class AgentLauncher with RunAccess {
         throw budgetGuard.tooBig(
           key,
           spec.env['AGENT_STEP'] ?? key,
-          'its runs spent the ${budgets.phaseTokens}-token phase budget',
+          'its runs spent the $cap-token $capName budget',
         );
       }
       if (o.subtype == 'timeout') {

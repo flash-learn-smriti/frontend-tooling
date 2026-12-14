@@ -55,7 +55,7 @@ class GateDisputes with RunAccess {
         'earlier_gate_result': r.lastFailure!.summary,
     };
     final Map<String, Object?> disputes = records.disputes();
-    final int count = ((disputes[s.id] as List<Object?>?)?.length ?? 0) + 1;
+    final int count = records.countedDisputes(s.id) + 1;
     if (count > budgets.disputesPerStep) {
       throw Halt(
         '${s.id} $phase',

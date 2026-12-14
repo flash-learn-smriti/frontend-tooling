@@ -75,6 +75,10 @@ class TrailerCommit {
   String? get phase => trailers['Phase'];
   String? get review => trailers['Review'];
   String? get finding => trailers['Finding'];
+  List<String> get findings => <String>[
+    for (final String id in (trailers['Finding'] ?? '').split(','))
+      if (id.trim().isNotEmpty) id.trim(),
+  ];
 
   bool get isAgent => trailers.isNotEmpty;
 

@@ -309,6 +309,17 @@ extension GetItInjectableX on _i174.GetIt {
             clock: gh<_i1015.Clock>(),
           ),
         );
+        gh.lazySingleton<_i81.Dependencies>(
+          () => _i81.Dependencies(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i521.Workspace>(),
+            infra: gh<_i149.InfraRetry>(),
+            host: gh<_i979.HostEnvironment>(),
+            git: gh<_i811.GitRepositoryInterface>(),
+            clock: gh<_i1015.Clock>(),
+          ),
+        );
         gh.lazySingleton<_i53.RedProbe>(
           () => _i53.RedProbe(
             ctx: gh<_i1027.RunContext>(),
@@ -319,17 +330,7 @@ extension GetItInjectableX on _i174.GetIt {
             git: gh<_i811.GitRepositoryInterface>(),
             host: gh<_i979.HostEnvironment>(),
             copier: gh<_i118.TreeCopier>(),
-          ),
-        );
-        gh.lazySingleton<_i81.Dependencies>(
-          () => _i81.Dependencies(
-            ctx: gh<_i1027.RunContext>(),
-            store: gh<_i38.RunStateStore>(),
-            ws: gh<_i521.Workspace>(),
-            infra: gh<_i149.InfraRetry>(),
-            host: gh<_i979.HostEnvironment>(),
-            git: gh<_i811.GitRepositoryInterface>(),
-            clock: gh<_i1015.Clock>(),
+            control: gh<_i611.ProcessControl>(),
           ),
         );
         gh.lazySingleton<_i56.AgentLauncher>(
@@ -578,6 +579,20 @@ extension GetItInjectableX on _i174.GetIt {
             gateRunner: gh<_i343.GateRunner>(),
           ),
         );
+        gh.lazySingleton<_i35.Phase>(
+          () => _i1055.PolishPhase(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i521.Workspace>(),
+            paths: gh<_i574.StatePaths>(),
+            ladder: gh<_i321.Ladder>(),
+            support: gh<_i265.RunSupport>(),
+            committer: gh<_i89.Committer>(),
+            gateRunner: gh<_i343.GateRunner>(),
+            arbiter: gh<_i159.Arbiter>(),
+            ledger: gh<_i496.Ledger>(),
+          ),
+        );
         gh.lazySingleton<_i377.SpecDisputes>(
           () => _i377.SpecDisputes(
             ctx: gh<_i1027.RunContext>(),
@@ -641,18 +656,6 @@ extension GetItInjectableX on _i174.GetIt {
           ),
         );
         gh.lazySingleton<_i35.Phase>(
-          () => _i1055.PolishPhase(
-            ctx: gh<_i1027.RunContext>(),
-            store: gh<_i38.RunStateStore>(),
-            ws: gh<_i521.Workspace>(),
-            paths: gh<_i574.StatePaths>(),
-            ladder: gh<_i321.Ladder>(),
-            support: gh<_i265.RunSupport>(),
-            committer: gh<_i89.Committer>(),
-            gateRunner: gh<_i343.GateRunner>(),
-          ),
-        );
-        gh.lazySingleton<_i35.Phase>(
           () => _i230.CheckPhase(
             ctx: gh<_i1027.RunContext>(),
             store: gh<_i38.RunStateStore>(),
@@ -678,6 +681,17 @@ extension GetItInjectableX on _i174.GetIt {
             records: gh<_i1024.RunRecords>(),
           ),
         );
+        gh.lazySingleton<_i35.Phase>(
+          () => _i1058.RedPhase(
+            ctx: gh<_i1027.RunContext>(),
+            store: gh<_i38.RunStateStore>(),
+            ws: gh<_i521.Workspace>(),
+            ladder: gh<_i321.Ladder>(),
+            committer: gh<_i89.Committer>(),
+            disputes: gh<_i75.GateDisputes>(),
+            probe: gh<_i53.RedProbe>(),
+          ),
+        );
         gh.lazySingleton<_i283.ChainGate>(
           () => _i283.ChainGate(
             ctx: gh<_i1027.RunContext>(),
@@ -691,17 +705,7 @@ extension GetItInjectableX on _i174.GetIt {
             support: gh<_i265.RunSupport>(),
             lessons: gh<_i62.Lessons>(),
             clones: gh<_i637.CloneStage>(),
-          ),
-        );
-        gh.lazySingleton<_i35.Phase>(
-          () => _i1058.RedPhase(
-            ctx: gh<_i1027.RunContext>(),
-            store: gh<_i38.RunStateStore>(),
-            ws: gh<_i521.Workspace>(),
-            ladder: gh<_i321.Ladder>(),
-            committer: gh<_i89.Committer>(),
-            disputes: gh<_i75.GateDisputes>(),
-            probe: gh<_i53.RedProbe>(),
+            ledger: gh<_i496.Ledger>(),
           ),
         );
         gh.lazySingleton<_i875.ReviewPipeline>(

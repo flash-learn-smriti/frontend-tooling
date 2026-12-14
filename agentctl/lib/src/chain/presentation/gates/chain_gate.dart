@@ -40,6 +40,7 @@ class ChainGate with RunAccess {
     required this.support,
     required this.lessons,
     required this.clones,
+    required this.ledger,
   });
 
   @override
@@ -55,6 +56,7 @@ class ChainGate with RunAccess {
   final RunSupport support;
   final Lessons lessons;
   final CloneStage clones;
+  final Ledger ledger;
 
   Future<void> runChainGate() async {
     if (has('chain-gate')) {
@@ -159,10 +161,24 @@ class ChainGate with RunAccess {
         ('What the gate reports', failuresSection(failures)),
         ('Chain', 'Steps: `${chain.dir}/`. Plan: `${plan.dir}/plan.md`.'),
         ('Lessons from earlier chains', lessons.forRole(role('fixer'))),
+        ('Deferred polish items', _deferredPolish()),
         ('Diagnosis of earlier failures', notes ?? ''),
       ]),
     );
     return r.rung;
+  }
+
+  String _deferredPolish() {
+    final List<String> items = <String>[
+      for (final DeferredRow d in ledger.rows().whereType<DeferredRow>())
+        if (d.stage == 'polish')
+          '- step ${d.id}: `${d.rule}` in `${d.file}`: ${d.reason}',
+    ];
+    return items.isEmpty
+        ? ''
+        : 'Polish deferred these diagnostics because tests or later steps '
+              'froze the code. Resolve each now, or say in `notes` why it '
+              'stays.\n${items.join('\n')}';
   }
 
   static bool _onlyTestsFail(GateOutcome g) {

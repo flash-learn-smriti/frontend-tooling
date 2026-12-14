@@ -507,4 +507,98 @@ void main() {
       expect(v.single.line, 7);
     });
   });
+
+  group('StepScopeRule with tests an earlier chain step created', () {
+    const String base = """
+void main() {
+  test('first', () {
+    expect(1, 1);
+  });
+
+  test('second', () {
+    expect(2, 2);
+  });
+}
+""";
+    const StepAllowances step = StepAllowances(
+      chainTests: <String, List<String>>{
+        kTest: <String>['first', 'second'],
+      },
+    );
+
+    List<String> run(FileChange file) => _check(<FileChange>[file], step: step);
+
+    test('accepts an edit that only adds a case', () {
+      expect(
+        run(
+          FileChange(
+            path: kTest,
+            baseSource: base,
+            added: <ChangedLine>[_line(9, "  test('third', () {});")],
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('accepts an edit to lines outside the earlier cases', () {
+      expect(
+        run(
+          FileChange(
+            path: kTest,
+            baseSource: "import 'a.dart';\n$base",
+            removed: <ChangedLine>[_line(1, "import 'a.dart';")],
+            added: <ChangedLine>[_line(1, "import 'b.dart';")],
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('flags an edit that changes a line inside an earlier case', () {
+      expect(
+        run(
+          FileChange(
+            path: kTest,
+            baseSource: base,
+            removed: <ChangedLine>[_line(3, '    expect(1, 1);')],
+            added: <ChangedLine>[_line(3, '    expect(1, isNotNull);')],
+          ),
+        ),
+        <String>['$kTest:3 ${_editMessage(kTest)}'],
+      );
+    });
+
+    test('flags an edit that removes an earlier case', () {
+      expect(
+        run(
+          FileChange(
+            path: kTest,
+            baseSource: base,
+            removed: <ChangedLine>[
+              _line(6, "  test('second', () {"),
+              _line(7, '    expect(2, 2);'),
+              _line(8, '  });'),
+            ],
+          ),
+        ),
+        <String>['$kTest:6 ${_editMessage(kTest)}'],
+      );
+    });
+
+    test('flags an edit to a test file no earlier step created', () {
+      expect(
+        run(
+          FileChange(
+            path: 'packages/foo/test/b_test.dart',
+            baseSource: base,
+            added: <ChangedLine>[_line(9, "  test('third', () {});")],
+          ),
+        ),
+        <String>[
+          'packages/foo/test/b_test.dart:9 ${_editMessage('packages/foo/test/b_test.dart')}',
+        ],
+      );
+    });
+  });
 }

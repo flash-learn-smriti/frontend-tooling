@@ -173,3 +173,32 @@ List<String> _headings(List<String> lines) => lines.where(_isHeading).toList();
 
 List<String> _aboveHeadings(List<String> lines) =>
     lines.takeWhile((String l) => !_isHeading(l)).toList();
+
+bool isScopeOnlyAmendment(Step before, Step after) {
+  const DeepCollectionEquality equality = DeepCollectionEquality();
+  const Set<String> scopeKeys = <String>{'files', 'tests', 'removes'};
+  final Map<String, Object?> b = before.fields;
+  final Map<String, Object?> a = after.fields;
+  final Set<String> keys = <String>{...b.keys, ...a.keys};
+  final bool othersSame = keys
+      .where((String k) => !scopeKeys.contains(k))
+      .every(
+        (String k) =>
+            b.containsKey(k) == a.containsKey(k) && equality.equals(b[k], a[k]),
+      );
+  bool grew(List<String> old, List<String> now) => old.every(now.contains);
+  final bool testsGrew =
+      before.tests.length == after.tests.length &&
+      <int>[for (int i = 0; i < before.tests.length; i++) i].every((int i) {
+        final TestSpec x = before.tests[i];
+        final TestSpec y = after.tests[i];
+        return x.file == y.file && grew(x.cases, y.cases);
+      });
+  return othersSame &&
+      before.body == after.body &&
+      grew(before.files, after.files) &&
+      grew(before.removesTests, after.removesTests) &&
+      grew(before.removesPonytails, after.removesPonytails) &&
+      grew(before.removesFiles, after.removesFiles) &&
+      testsGrew;
+}

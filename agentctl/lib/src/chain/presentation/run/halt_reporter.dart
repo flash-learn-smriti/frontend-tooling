@@ -15,6 +15,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/reporting/domain/run_notes.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
@@ -163,6 +164,7 @@ class HaltReporter with RunAccess {
           failures: failuresIn(rows, topic: topic, chain: tag),
           review: records.reviewTallies(),
           now: now,
+          gateFailuresPath: gateFailuresPath(Plan.dirOf(topic)),
         ),
         files: ws.files,
       );

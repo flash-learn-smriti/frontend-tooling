@@ -69,6 +69,28 @@ void main() {
       expect(a.ponytails, <String>['no retry', 'single page']);
     });
 
+    test('reads removes.files into removesFiles', () {
+      final StepAllowances a = stepAllowances(
+        '---\n'
+        'files: [packages/a/lib/x.dart]\n'
+        'removes:\n'
+        '  files: [packages/a/test/old_test.dart, packages/a/test/b_test.dart]\n'
+        '---\n',
+      );
+      expect(a.removesFiles, <String>[
+        'packages/a/test/old_test.dart',
+        'packages/a/test/b_test.dart',
+      ]);
+      expect(a.files, <String>['packages/a/lib/x.dart']);
+    });
+
+    test('removesFiles is empty without removes.files', () {
+      expect(
+        stepAllowances('---\nremoves:\n  tests: [a]\n---\n').removesFiles,
+        isEmpty,
+      );
+    });
+
     test('reads block lists for tests', () {
       final StepAllowances a = stepAllowances(
         '---\n'

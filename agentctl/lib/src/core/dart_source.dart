@@ -11,7 +11,7 @@ final RegExp _stubThrow = RegExp(
 const String _literal = r"""r?(?:'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")""";
 
 final RegExp _testCall = RegExp(
-  r'\b(group|test|testWidgets|fuzzProperty|property|blocTest)(?:<[^(]*>)?\s*\(\s*'
+  r'\b(group|test|testWidgets|fuzzProperty|property|blocTest|goldenTest)(?:<[^(]*>)?\s*\(\s*'
   '((?:$_literal\\s*)+)',
 );
 

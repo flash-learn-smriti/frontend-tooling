@@ -37,7 +37,7 @@ An integration file runs alone on a virtual display, each top-level case in a pr
 
 ## green
 
-`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` or `human` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass. Once everything else passes, green also fails on `outside_files`, `forbidden`, `stub_drift` and `outside_tests` (and always checks `postconditions`), so the implementer fixes them on its ladder. `agentctl precheck <topic> <step>` runs these five diff-only verdicts without tests. Under self hosting green takes the trusted config through `--config`. A `-d linux` verify command and an integration file run on the same virtual display, and green may run a device file twice (once as a planned test, once as `verify`). Both fail with `display_unavailable` and halt without a fixer when the display can't start.
+`agentctl green` checks that the planned tests pass, that no test file changed since red (a `red-fix` or `human` commit excepted; `tdd: refactor` steps are judged by `check` instead), that no stub is left, and that the step's `verify` commands pass. Before it judges, green runs `dart fix --apply` and `dart format` on the step's changed non-test Dart files (red does the same for tests and lib stubs). Once everything else passes, green also fails on `outside_files`, `forbidden`, `stub_drift` and `outside_tests` (and always checks `postconditions`), so the implementer fixes them on its ladder. `agentctl precheck <topic> <step>` runs these five diff-only verdicts without tests. Under self hosting green takes the trusted config through `--config`. A `-d linux` verify command and an integration file run on the same virtual display, and green may run a device file twice (once as a planned test, once as `verify`). Both fail with `display_unavailable` and halt without a fixer when the display can't start.
 
 ## snap
 
@@ -45,7 +45,7 @@ An integration file runs alone on a virtual display, each top-level case in a pr
 
 ## polish
 
-`agentctl polish` runs format and `dart fix`; `polish --verify` then checks that analyze, the import boundaries and the custom rules ([[code_style#Custom lint rules]]) are clean, that the code is formatted, that the step packages' tests pass, that test names and assertion counts are unchanged and that no new `// ignore:` appeared. The `lint-fixer` runs only when diagnostics remain.
+`agentctl polish` runs format and `dart fix`; `polish --verify` then checks that analyze, the import boundaries and the custom rules ([[code_style#Custom lint rules]]) are clean, that the code is formatted, that the step packages' tests pass, that test names and assertion counts are unchanged and that no new `// ignore:` appeared. A diagnostic the step lists under `carries:` (exact rule and file, [[planning#Step files]]) is accepted and reported under `carried` in the verdict. The `lint-fixer` runs only when diagnostics remain.
 
 ## check
 
@@ -58,11 +58,12 @@ An integration file runs alone on a virtual display, each top-level case in a pr
 - the step's `forbid:` and `forbid_global:` patterns are absent from the added `lib/` lines (`forbidden`; `forbid_tests:` covers `test/` too);
 - only the declared goldens' images changed (`undeclared_images`);
 - the tests are unchanged since red, or since a later `red-fix` or `human` commit (`test_drift`);
+- the step packages' `AGENTS.md` and `README.md` that exist pass `ws lint --file`, so `smriti/agents-symbols` and `smriti/ponytail-known-gaps` findings reach the fixer in-step (`package_docs_lint`);
 - `postconditions`, `stub_drift` and `outside_tests` also hold (see the `planning` guide).
 
 `check` runs every verdict again, so a skipped or overridden green is still caught. A `tdd: refactor` step is instead judged on `lost_cases`, `weakened_tests` and `failing_cases`.
 
-**Halts without a fixer:** `outside_packages`, `undeclared_images`, `lost_cases`, `weakened_tests` and `pubspec_edits`, because a fix would commit outside the step, touch a golden, or let an agent decide that a case or an assertion can go. Everything else goes to the `fixer`: `forbidden`, `missing_cases`, `test_drift`, and also `failing_cases` (a refactor broke a test) and `outside_files` (undo the change, or dispute it if the step forces it). The fixer's dispute is arbitrated. A green check commits the step as done.
+**Halts without a fixer:** `outside_packages`, `undeclared_images`, `lost_cases`, `weakened_tests` and `pubspec_edits`, because a fix would commit outside the step, touch a golden, or let an agent decide that a case or an assertion can go. Everything else goes to the `fixer`: `forbidden`, `missing_cases`, `test_drift`, and also `failing_cases` (a refactor broke a test) and `outside_files` (undo the change, or dispute it if the step forces it). The fixer's dispute is arbitrated. A green check commits the step as done. The chain gate fixer's brief lists the `deferred` polish ledger rows ([[workflow_disputes#Other disputes]]) to resolve.
 
 ## chain gate
 

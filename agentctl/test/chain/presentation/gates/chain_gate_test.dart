@@ -1,5 +1,6 @@
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
@@ -65,6 +66,7 @@ void main() {
       support: support,
       lessons: lessons,
       clones: clones,
+      ledger: u.ledger,
     );
   });
 
@@ -326,5 +328,76 @@ void main() {
 
   test("(guard) the chain-gate fixer's brief still asks for tests of uncovered lines below 90 % (A8)", () async {
     expect(await fixerBrief(), contains('Coverage below 90 %'));
+  });
+
+  Future<String> deferredBrief() async {
+    stubClimb();
+    final List<GateOutcome> outcomes = <GateOutcome>[
+      GateOutcome(1, <String, Object?>{
+        'checks': <String, bool>{'lint': false},
+        'failing_packages': <String, List<String>>{},
+      }, ''),
+      GateOutcome(0, <String, Object?>{}, ''),
+    ];
+    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+        .thenAnswer((_) async => outcomes.removeAt(0));
+
+    await gate.runChainGate();
+
+    final dynamic brief = verify(
+      () => ladder.climb(
+        key: 'chain-gate',
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: captureAny(named: 'brief'),
+        prior: any(named: 'prior'),
+        gateFirst: any(named: 'gateFirst'),
+        startRung: any(named: 'startRung'),
+        packages: any(named: 'packages'),
+        arbitrated: any(named: 'arbitrated'),
+        haltIf: any(named: 'haltIf'),
+        maxRung: any(named: 'maxRung'),
+        diagnoseLast: any(named: 'diagnoseLast'),
+        inlined: any(named: 'inlined'),
+      ),
+    ).captured.single;
+    return (brief as String Function(int, List<GateOutcome>, String?))(
+      1,
+      <GateOutcome>[],
+      null,
+    );
+  }
+
+  test('the chain gate fixer brief lists every deferred polish item with its '
+      'rule and file (A3)', () async {
+    u.ledger.record(
+      const LedgerRow.deferred(
+        stage: 'polish',
+        id: '01-01',
+        reason: 'frozen by 01-02',
+        rule: 'smriti/comments',
+        file: 'lib/a.dart',
+      ),
+    );
+
+    final String text = await deferredBrief();
+
+    expect(text, contains('Deferred polish items'));
+    expect(text, contains('01-01'));
+    expect(text, contains('smriti/comments'));
+    expect(text, contains('lib/a.dart'));
+  });
+
+  test('(guard) without a deferred polish item the fixer brief has no such '
+      'section (A3)', () async {
+    u.ledger.record(
+      const LedgerRow.deferred(stage: 'quality', id: 'Q2', reason: 'later'),
+    );
+
+    final String text = await deferredBrief();
+
+    expect(text, isNot(contains('Deferred polish items')));
   });
 }

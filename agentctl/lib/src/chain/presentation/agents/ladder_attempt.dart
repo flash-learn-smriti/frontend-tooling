@@ -73,7 +73,11 @@ class LadderAttempt with RunAccess {
     if (g.broken) {
       throw Halt(
         key,
-        'the gate could not run: ${g.summary}',
+        <String>[
+          'the gate could not run (exit code ${g.exitCode})',
+          g.summary,
+          tail(g.raw, 10),
+        ].where((String p) => p.trim().isNotEmpty).join(': '),
         details: tail(g.raw, 30),
         step: step,
       );

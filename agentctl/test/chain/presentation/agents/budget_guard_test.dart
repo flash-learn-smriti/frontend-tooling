@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
@@ -103,7 +104,7 @@ void main() {
     expect(runs.single.rung, 1);
     expect(runs.single.session, 's1');
     expect(u.ledger.usage.total, 230);
-    expect(guard.spent('01-01/red'), 230);
+    expect(guard.spent('01-01/red'), 176);
 
     guard.reconcileLedger();
     expect(u.ledger.agentRows, hasLength(1));
@@ -188,6 +189,64 @@ void main() {
     expect(halt.exhausted, isFalse);
     expect(halt.details, contains('Last gate result:'));
     expect(halt.details, contains(gate.feedback));
+  });
+
+  group('cache read weight', () {
+    BudgetGuard guardWith(Budgets budgets) {
+      u = RunUnit(budgets: budgets);
+      return BudgetGuard(
+        ctx: u.ctx,
+        store: u.store,
+        ws: u.ws,
+        paths: u.paths,
+        ledger: u.ledger,
+      );
+    }
+
+    void record(Usage usage) => u.ledger.record(
+      LedgerRow.fromJson(<String, Object?>{
+        'kind': 'agent',
+        'key': '01-01/green',
+        'session': 's',
+        'launch': 'l-${u.ledger.agentRows.length}',
+        'subtype': 'success',
+        'usage': usage.toJson(),
+      }),
+    );
+
+    test('spent counts cache reads at the default weight of a tenth (F1)', () {
+      final BudgetGuard g = guardWith(const Budgets());
+      record(const Usage(input: 100, output: 50, cacheRead: 1000000));
+      expect(g.spent('01-01/green'), 100150);
+    });
+
+    test('spent counts cache reads at the configured weight (F1)', () {
+      final BudgetGuard g = guardWith(const Budgets(cacheReadWeight: 0.5));
+      record(
+        const Usage(input: 10, output: 20, cacheRead: 1000, cacheWrite: 30),
+      );
+      expect(g.spent('01-01/green'), 10 + 20 + 30 + 500);
+    });
+
+    test(
+      'a weight of 1 counts every token fully, 0 ignores cache reads (F1)',
+      () {
+        BudgetGuard g = guardWith(const Budgets(cacheReadWeight: 1));
+        record(const Usage(input: 1, output: 2, cacheRead: 300, cacheWrite: 4));
+        expect(g.spent('01-01/green'), 307);
+
+        g = guardWith(const Budgets(cacheReadWeight: 0));
+        record(const Usage(input: 1, output: 2, cacheRead: 300, cacheWrite: 4));
+        expect(g.spent('01-01/green'), 7);
+      },
+    );
+
+    test('the ledger total stays raw whatever the weight (F1)', () {
+      final BudgetGuard g = guardWith(const Budgets());
+      record(const Usage(input: 100, cacheRead: 900));
+      expect(u.ledger.usage.total, 1000);
+      expect(g.spent('01-01/green'), 190);
+    });
   });
 
   {

@@ -281,4 +281,70 @@ void main() {
     expect(rungs, <int>[1, 2]);
     verifyNever(() => arbiter.diagnose(any(), any()));
   });
+
+  Future<LadderResult> climbSettling(
+    Future<LadderResult?> Function(GateOutcome last) settle,
+  ) => build(u).climb(
+    key: '01-01/polish',
+    role: roles['implementer']!,
+    gate: <String>['polish'],
+    phase: 'polish',
+    step: '01-01',
+    brief: (int r, List<GateOutcome> f, String? n) => 'BRIEF',
+    settleDispute: settle,
+  );
+
+  Map<String, Object?> disputing(int n) => <String, Object?>{
+    ...differing(n),
+    Ladder.disputeKey: 'the gate misreads it',
+  };
+
+  test('a second dispute in a row asks settleDispute with the last failure, '
+      'a result ends the climb (A3)', () async {
+    script(disputing);
+    final List<GateOutcome> asked = <GateOutcome>[];
+
+    final LadderResult r = await climbSettling((GateOutcome last) async {
+      asked.add(last);
+      return const LadderResult(rung: 2);
+    });
+
+    expect(r.rung, 2);
+    expect(asked, hasLength(1));
+    expect(asked.single.json[Ladder.disputeKey], 'the gate misreads it');
+    expect(rungs, <int>[1, 2]);
+  });
+
+  test('settleDispute returning null halts as before (A3)', () async {
+    script(disputing);
+
+    await expectLater(
+      climbSettling((GateOutcome last) async => null),
+      throwsA(
+        isA<Halt>().having(
+          (Halt h) => h.reason,
+          'reason',
+          'two agents in a row dispute the gate',
+        ),
+      ),
+    );
+  });
+
+  test('settleDispute is not asked after a single dispute (A3)', () async {
+    script(
+      (int n) => n == 0
+          ? disputing(n)
+          : n == 1
+          ? differing(n)
+          : null,
+    );
+    int asked = 0;
+
+    await climbSettling((GateOutcome last) async {
+      asked++;
+      return const LadderResult(rung: 9);
+    });
+
+    expect(asked, 0);
+  });
 }

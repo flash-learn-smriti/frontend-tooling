@@ -28,6 +28,20 @@ int total(List<int> values) {
 }
 ''';
 
+const String _kOther = r'''
+String label(Map<String, int> counts) {
+  final StringBuffer out = StringBuffer();
+  for (final MapEntry<String, int> e in counts.entries) {
+    if (e.value > 0) {
+      out.write('${e.key}=${e.value};');
+    } else {
+      out.write('${e.key}=none;');
+    }
+  }
+  return out.toString();
+}
+''';
+
 const String _kOriginal = 'packages/demo/test/a_test.dart';
 const String _kCopy = 'packages/demo/test/b_test.dart';
 
@@ -38,7 +52,7 @@ void main() {
   late MockFindingFixer fixer;
 
   setUpAll(() {
-    registerFallbackValue(const Finding(id: '', data: <String, Object?>{}));
+    registerFallbackValue(<Finding>[]);
     registerFallbackValue(ReviewBook(const ReviewState(findings: <Finding>[])));
     registerFallbackValue((ReviewState s) {});
   });
@@ -56,7 +70,7 @@ void main() {
     committer = MockCommitter();
     fixer = MockFindingFixer();
     when(() => committer.chainBase()).thenAnswer((_) async => base);
-    when(() => fixer.fixFinding(any(), any(), any(), any()))
+    when(() => fixer.fixBatch(any(), any(), any(), any()))
         .thenAnswer((_) async {});
   });
 
@@ -80,18 +94,21 @@ void main() {
   );
 
   void verifyNothingFixed() =>
-      verifyNever(() => fixer.fixFinding(any(), any(), any(), any()));
+      verifyNever(() => fixer.fixBatch(any(), any(), any(), any()));
+
+  List<List<Finding>> fixedBatches() => <List<Finding>>[
+    for (final dynamic b in verify(
+      () => fixer.fixBatch('clone', captureAny(), any(), any()),
+    ).captured)
+      b as List<Finding>,
+  ];
 
   test('a copied block is fixed once as a clone convention finding', () async {
     await commitFile(_kCopy, _kHelper);
 
     await stage(RunUnit()).run();
 
-    final Finding finding =
-        verify(() => fixer.fixFinding('clone', captureAny(), any(), any()))
-                .captured
-                .single
-            as Finding;
+    final Finding finding = fixedBatches().single.single;
     expect(finding.category, 'convention');
     expect(finding.file, _kCopy);
     expect(finding.line, 1);
@@ -129,11 +146,8 @@ void main() {
       await commitFile(_kCopy, _kHelper);
       final RunUnit u = RunUnit();
       await stage(u).run();
-      final Finding finding =
-          verify(() => fixer.fixFinding('clone', captureAny(), any(), any()))
-                  .captured
-                  .single
-              as Finding;
+      final Finding finding = fixedBatches().single.single;
+      clearInteractions(fixer);
       u.commit('sha1', '', phase, review: 'clone', finding: finding.id);
 
       await stage(u).run();
@@ -146,14 +160,16 @@ void main() {
     await commitFile(_kCopy, _kHelper);
     final RunUnit u = RunUnit();
     final List<String> deferred = <String>[];
-    when(() => fixer.fixFinding(any(), any(), any(), any()))
-        .thenAnswer((Invocation i) async {
-          final Finding finding = i.positionalArguments[1] as Finding;
-          final ReviewBook book = i.positionalArguments[2] as ReviewBook
-            ..put(finding.copyWith(deferred: true));
-          (i.positionalArguments[3] as void Function(ReviewState))(book.state);
-          deferred.add(finding.id);
-        });
+    when(() => fixer.fixBatch(any(), any(), any(), any())).thenAnswer((
+      Invocation i,
+    ) async {
+      final ReviewBook book = i.positionalArguments[2] as ReviewBook;
+      for (final Finding finding in i.positionalArguments[1] as List<Finding>) {
+        book.put(finding.copyWith(deferred: true));
+        deferred.add(finding.id);
+      }
+      (i.positionalArguments[3] as void Function(ReviewState))(book.state);
+    });
     await stage(u).run();
     u.commit('sha1', '', 'review-defer', review: 'clone', finding: deferred[0]);
     await commitFile('packages/demo/test/c_test.dart', _kHelper);
@@ -163,6 +179,53 @@ void main() {
     final ReviewState saved = stage(u).records.reviewState('clone')!;
     expect(deferred, hasLength(2));
     expect(<String>[for (final Finding x in saved.deferred) x.id], deferred);
+  });
+
+  test('findings sharing a file pair go to the fixer in one batch', () async {
+    await commitFile(_kOriginal, '$_kHelper\nint one = 1;\n$_kOther');
+    base = await f.git(<String>['rev-parse', 'HEAD']);
+    await commitFile(_kCopy, '$_kHelper\nint two = 2;\n$_kOther');
+
+    await stage(RunUnit()).run();
+
+    final List<List<Finding>> batches = fixedBatches();
+    expect(batches, hasLength(1));
+    expect(batches.single, hasLength(2));
+    expect(
+      <String>{for (final Finding x in batches.single) x.file},
+      <String>{_kCopy},
+    );
+  });
+
+  test('findings of different file pairs go in separate batches', () async {
+    await commitFile(_kCopy, _kHelper);
+    await commitFile('packages/demo/test/c_test.dart', _kHelper);
+
+    await stage(RunUnit()).run();
+
+    final List<List<Finding>> batches = fixedBatches();
+    expect(batches, hasLength(2));
+    expect(<int>[for (final List<Finding> b in batches) b.length], <int>[1, 1]);
+  });
+
+  test('a finding settled earlier is left out of the batch', () async {
+    await commitFile(_kOriginal, '$_kHelper\nint one = 1;\n$_kOther');
+    base = await f.git(<String>['rev-parse', 'HEAD']);
+    await commitFile(_kCopy, '$_kHelper\nint two = 2;\n$_kOther');
+    final RunUnit u = RunUnit();
+    await stage(u).run();
+    final List<Finding> first = fixedBatches().single;
+    clearInteractions(fixer);
+    u.commit('sha1', '', 'review-fix', review: 'clone', finding: first[0].id);
+
+    await stage(u).run();
+
+    final List<List<Finding>> batches = fixedBatches();
+    expect(batches, hasLength(1));
+    expect(
+      <String>[for (final Finding x in batches.single) x.id],
+      <String>[first[1].id],
+    );
   });
 
   test('a failing diff ends the stage without throwing', () async {

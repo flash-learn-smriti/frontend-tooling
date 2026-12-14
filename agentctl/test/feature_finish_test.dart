@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/state_paths.dart';
@@ -90,6 +91,55 @@ void main() {
     await finish();
     expect(f.ws.exists('docs/specs/topic/runs/chain-02.md'), isFalse);
     expect(f.ws.exists('docs/specs/topic/runs/assets/chain-02.jsonl'), isTrue);
+  });
+
+  test('writes a compact per-gate failure summary into the spec runs dir '
+      'before the gate reports go', () async {
+    final File
+    report = File(p.join(f.dir.path, '.agent/runs/topic/polish.json'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'gate': 'polish',
+          'ok': false,
+          'summary': '1 custom lint violation(s)',
+          'key': '01-02',
+          'custom_lint': <String>[
+            'packages/x/test/a_test.dart:12 smriti/test-mirror: no mirror (g)',
+          ],
+          'details': <String, Object?>{},
+        }),
+      );
+    File(p.join(f.dir.path, '.agent/runs/topic/plan-check.json'))
+        .writeAsStringSync(
+          jsonEncode(<String, Object?>{
+            'gate': 'plan-check',
+            'ok': true,
+            'summary': 'clean',
+          }),
+        );
+    await finish();
+    final String summary = f.ws.read('docs/specs/topic/runs/gate-failures.md');
+    expect(summary, contains('polish'));
+    expect(summary, contains('01-02'));
+    expect(summary, contains('smriti/test-mirror'));
+    expect(summary, contains('packages/x/test/a_test.dart'));
+    expect(summary, isNot(contains('plan-check')));
+    expect(report.existsSync(), isFalse);
+  });
+
+  test('writes no gate-failures file when every report passed', () async {
+    File(p.join(f.dir.path, '.agent/runs/topic/plan-check.json'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'gate': 'plan-check',
+          'ok': true,
+          'summary': 'clean',
+        }),
+      );
+    await finish();
+    expect(f.ws.exists('docs/specs/topic/runs/gate-failures.md'), isFalse);
   });
 
   test('feature-finish removes the trusted worktree', () async {

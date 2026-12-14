@@ -5,6 +5,7 @@ import 'package:agentctl/src/gates/domain/device_tests.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/agent_tools.dart';
+import 'package:agentctl/src/gates/presentation/autofix.dart';
 import 'package:agentctl/src/gates/presentation/scope_verdicts.dart';
 import 'package:agentctl/src/gates/presentation/static_verdicts.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
@@ -22,6 +23,7 @@ Future<GateResult> green(
   bool selfHosting = false,
 }) async {
   final Step step = ctx.step;
+  await fixAndFormat(ctx, tests: false);
   final List<String> problems = <String>[];
   final Map<String, Object?> details = <String, Object?>{};
 

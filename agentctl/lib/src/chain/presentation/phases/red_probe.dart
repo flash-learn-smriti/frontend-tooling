@@ -17,6 +17,7 @@ import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
@@ -46,6 +47,7 @@ class RedProbe with RunAccess {
     this.git,
     this.host,
     this.copier,
+    this.control,
   });
 
   @override
@@ -57,6 +59,8 @@ class RedProbe with RunAccess {
   final GitRepositoryInterface? git;
   final HostEnvironment? host;
   final TreeCopier? copier;
+  final ProcessControl? control;
+  int _crashes = 0;
   final Ledger ledger;
 
   static const List<String> _resolutionFiles = <String>[
@@ -93,7 +97,9 @@ class RedProbe with RunAccess {
         gitDir: ws.gitDir,
       );
       final StatePaths paths = StatePaths(state, files: ws.files)..ensure();
-      await _implement(s, scratch, paths);
+      if (!await _implement(s, scratch, paths)) {
+        return const <Map<String, String>>[];
+      }
       return await _wrongReasons(s, scratch, repo);
     } finally {
       ws.files.delete(state, recursive: true);
@@ -141,7 +147,7 @@ class RedProbe with RunAccess {
     }
   }
 
-  Future<void> _implement(Step s, Workspace scratch, StatePaths paths) async {
+  Future<bool> _implement(Step s, Workspace scratch, StatePaths paths) async {
     final Role prober = role('prober');
     final Rung rung =
         ladderConfig.rungs[ladderConfig.startRung(prober.name) - 1];
@@ -224,6 +230,7 @@ class RedProbe with RunAccess {
         launch: launchId,
       ),
     );
+    await _writeSettings(scratch, paths);
     final AgentOutcome o = await runner.run(spec).orThrow();
     ledger.record(
       LedgerRow.agent(
@@ -247,6 +254,48 @@ class RedProbe with RunAccess {
         tools: o.tools,
         denials: o.denials.take(10).toList(),
       ),
+    );
+    if (o.subtype != 'crash' && !(o.isError && o.turns == 0)) {
+      return true;
+    }
+    _crashes++;
+    final String message =
+        'prober crashed (${o.subtype}, ${o.turns} turns); '
+        'the probe was skipped';
+    ledger.record(LedgerRow.warning(where: key, message: message));
+    if (_crashes >= 2) {
+      throw Halt(
+        key,
+        'prober crashed twice in this chain ($message); fix the probe launch',
+        step: s.id,
+      );
+    }
+    return false;
+  }
+
+  Future<void> _writeSettings(Workspace scratch, StatePaths paths) async {
+    final GitRepositoryInterface? repo = git;
+    final HostEnvironment? env = host;
+    final ProcessControl? processes = control;
+    if (repo == null ||
+        env == null ||
+        processes == null ||
+        env['HOME'] == null) {
+      writeAtomic(paths.settings('prober'), '{}', files: ws.files);
+      return;
+    }
+    writeSettings(
+      paths,
+      await sandboxLayout(
+        scratch,
+        sdk,
+        control: processes,
+        host: env,
+        git: repo,
+        gitRoot: ws.root,
+      ),
+      files: ws.files,
+      selfHosting: selfHosting,
     );
   }
 

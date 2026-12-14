@@ -109,8 +109,15 @@ class BudgetGuard with RunAccess {
     );
   }
 
-  int spent(String key) =>
-      runs(key).fold(0, (int sum, AgentRow r) => sum + r.usage.total);
+  int spent(String key) => runs(key).fold(
+    0,
+    (int sum, AgentRow r) =>
+        sum +
+        r.usage.input +
+        r.usage.output +
+        r.usage.cacheWrite +
+        (r.usage.cacheRead * budgets.cacheReadWeight).round(),
+  );
 
   Halt tooBig(String key, String step, String why, [GateOutcome? g]) => Halt(
     key,

@@ -200,12 +200,20 @@ extension LedgerRowJson on LedgerRow {
         if (file.isNotEmpty) 'file': file,
         if (rule.isNotEmpty) 'rule': rule,
       },
-    DeferredRow(:final String stage, :final String id, :final String reason) =>
+    DeferredRow(
+      :final String stage,
+      :final String id,
+      :final String reason,
+      :final String rule,
+      :final String file,
+    ) =>
       <String, Object?>{
         'kind': 'deferred',
         'stage': stage,
         'id': id,
         'reason': reason,
+        if (rule.isNotEmpty) 'rule': rule,
+        if (file.isNotEmpty) 'file': file,
       },
     LessonDroppedRow(:final String reason, :final Map<String, Object?> entry) =>
       <String, Object?>{
@@ -226,6 +234,22 @@ extension LedgerRowJson on LedgerRow {
     },
     RedactedRow(:final String where, :final List<String> names) =>
       <String, Object?>{'kind': 'redacted', 'where': where, 'names': names},
+    AmendmentRow(
+      :final String step,
+      :final String sha,
+      :final String summary,
+    ) =>
+      <String, Object?>{
+        'kind': 'amendment',
+        'step': step,
+        'sha': sha,
+        'summary': summary,
+      },
+    WarningRow(:final String where, :final String message) => <String, Object?>{
+      'kind': 'warning',
+      'where': where,
+      'message': message,
+    },
     UnknownRow(:final Map<String, Object?> raw) => raw,
   };
 }

@@ -111,6 +111,7 @@ class CloneStage with RunAccess {
         'title': 'Duplicate block: $here repeats $there',
         'file': b.file,
         'line': b.line,
+        'other_file': b.otherFile,
         'category': 'convention',
         'package': '',
         'body':
@@ -143,12 +144,18 @@ class CloneStage with RunAccess {
       jsonEncode(state.toJson()),
       files: ws.files,
     );
+    final Map<String, List<Finding>> groups = <String, List<Finding>>{};
     for (final Finding f in findings) {
       if (has('review-fix', review: 'clone', finding: f.id) ||
           has('review-defer', review: 'clone', finding: f.id)) {
         continue;
       }
-      await fixer.fixFinding('clone', f, book, save);
+      final String other = '${f.data['other_file'] ?? f.file}';
+      final List<String> pair = <String>[f.file, other]..sort();
+      groups.putIfAbsent(pair.join('\n'), () => <Finding>[]).add(f);
+    }
+    for (final List<Finding> group in groups.values) {
+      await fixer.fixBatch('clone', group, book, save);
     }
   }
 }

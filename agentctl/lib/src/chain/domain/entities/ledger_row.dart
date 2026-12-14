@@ -131,6 +131,8 @@ sealed class LedgerRow with _$LedgerRow {
     required String id,
     required String reason,
     DateTime? ts,
+    @Default('') String rule,
+    @Default('') String file,
   }) = DeferredRow;
   const factory LedgerRow.lessonDropped({
     required String reason,
@@ -152,6 +154,17 @@ sealed class LedgerRow with _$LedgerRow {
     required List<String> names,
     DateTime? ts,
   }) = RedactedRow;
+  const factory LedgerRow.amendment({
+    required String step,
+    required String sha,
+    required String summary,
+    DateTime? ts,
+  }) = AmendmentRow;
+  const factory LedgerRow.warning({
+    required String where,
+    required String message,
+    DateTime? ts,
+  }) = WarningRow;
   const factory LedgerRow.unknown({
     required Map<String, Object?> raw,
     DateTime? ts,
@@ -181,6 +194,8 @@ sealed class LedgerRow with _$LedgerRow {
     RetryRow() => 'retry',
     RevertedRow() => 'reverted',
     RedactedRow() => 'redacted',
+    AmendmentRow() => 'amendment',
+    WarningRow() => 'warning',
     UnknownRow(:final Map<String, Object?> raw) =>
       raw['kind'] == null ? '' : '${raw['kind']}',
   };

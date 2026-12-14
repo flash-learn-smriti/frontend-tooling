@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:agentctl/src/chain/domain/chain_titles.dart'
     show chainIssueTitle, featureIssueNumber;
 import 'package:agentctl/src/chain/domain/state_paths.dart';
@@ -10,7 +12,9 @@ import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
-import 'package:agentctl/src/reporting/domain/run_notes.dart' show runsDir;
+import 'package:agentctl/src/reporting/domain/gate_failures.dart';
+import 'package:agentctl/src/reporting/domain/run_notes.dart'
+    show gateFailuresPath, runsDir;
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
@@ -114,6 +118,7 @@ Future<GateResult> featureFinish(
       'the branch you keep docs on.',
     );
   }
+  _saveGateFailures(ws, topic, say);
   if (ws.files.exists(state.trustedDir)) {
     await git.run(<String>[
       'worktree',
@@ -159,4 +164,32 @@ List<String> saveRunRecords(
     copy(state.ledger(c), 'assets/chain-$c.jsonl');
   }
   return saved;
+}
+
+void _saveGateFailures(Workspace ws, String topic, Say say) {
+  final String dir = ws.abs(p.join('.agent', 'runs', topic));
+  if (!ws.files.exists(dir)) {
+    return;
+  }
+  final List<Map<String, Object?>> reports = <Map<String, Object?>>[];
+  for (final FileEntry e in ws.files.list(dir).orThrow()) {
+    if (e.type != EntryType.file || !e.path.endsWith('.json')) {
+      continue;
+    }
+    try {
+      final Object? json = jsonDecode(ws.files.read(e.path).orThrow());
+      if (json is Map<String, Object?>) {
+        reports.add(json);
+      }
+    } on FormatException {
+      continue;
+    }
+  }
+  final String? note = gateFailuresNote(topic, reports);
+  if (note != null) {
+    final String rel = gateFailuresPath(Plan.dirOf(topic));
+    ws.files.write(ws.abs(rel), note).orThrow();
+    say('Saved the gate failure summary, uncommitted, in $rel.');
+  }
+  ws.files.delete(dir, recursive: true).orThrow();
 }

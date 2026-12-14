@@ -252,6 +252,76 @@ void main() {
     });
   });
 
+  group('DeletedTestsRule removes.files', () {
+    final List<ChangedLine> twoTests = <ChangedLine>[
+      _line(5, "test('one', () {"),
+      _line(9, "  group('two', () {"),
+    ];
+
+    test('accepts every case of a deleted file listed there', () {
+      expect(
+        _check(<FileChange>[
+          _removed(twoTests, deleted: true),
+        ], step: const StepAllowances(removesFiles: <String>[_kPath])),
+        isEmpty,
+      );
+    });
+
+    test('still flags a deleted file that is not listed', () {
+      expect(
+        _check(
+          <FileChange>[_removed(twoTests, deleted: true)],
+          step: const StepAllowances(removesFiles: <String>['other_test.dart']),
+        ),
+        <String>[
+          '$_kPath:5 ${_message('one')}',
+          '$_kPath:9 ${_message('two')}',
+        ],
+      );
+    });
+
+    test('does not accept a listed file that is only edited', () {
+      expect(
+        _check(<FileChange>[
+          _removed(twoTests),
+        ], step: const StepAllowances(removesFiles: <String>[_kPath])),
+        <String>[
+          '$_kPath:5 ${_message('one')}',
+          '$_kPath:9 ${_message('two')}',
+        ],
+      );
+    });
+
+    test('accepts only the listed file among several deleted', () {
+      const String other = 'packages/foo/test/b_test.dart';
+      expect(
+        _check(<FileChange>[
+          _removed(twoTests, deleted: true),
+          _removed(
+            <ChangedLine>[_line(1, "test('three', () {")],
+            path: other,
+            deleted: true,
+          ),
+        ], step: const StepAllowances(removesFiles: <String>[_kPath])),
+        <String>['$other:1 ${_message('three')}'],
+      );
+    });
+
+    test('accepts a renamed-away file by its old path', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: 'packages/foo/test/b_test.dart',
+            oldPath: _kPath,
+            removed: twoTests,
+            deleted: true,
+          ),
+        ], step: const StepAllowances(removesFiles: <String>[_kPath])),
+        isEmpty,
+      );
+    });
+  });
+
   group('DeletedTestsRule violation shape', () {
     test('carries the rule id, guide and path', () {
       final List<LintViolation> v = DeletedTestsRule().check(

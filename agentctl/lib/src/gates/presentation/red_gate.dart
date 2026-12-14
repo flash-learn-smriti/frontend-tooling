@@ -7,6 +7,7 @@ import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/domain/subject_double.dart';
 import 'package:agentctl/src/gates/domain/tautology_forms.dart';
+import 'package:agentctl/src/gates/presentation/autofix.dart';
 import 'package:agentctl/src/gates/presentation/polish_gate.dart'
     show customLintViolations;
 import 'package:agentctl/src/gates/presentation/scope_verdicts.dart';
@@ -18,6 +19,7 @@ import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:yaml/yaml.dart';
 
@@ -28,23 +30,8 @@ final RegExp _diagnostic = RegExp(
   multiLine: true,
 );
 
-Future<List<String>> _touchedTestFiles(StepContext ctx) async => <String>[
-  for (final Change c in await ctx.changesSinceBase())
-    if (c.status != 'D' &&
-        c.isTest &&
-        c.isDart &&
-        !isGenerated(c.path) &&
-        ctx.inStepPackages(c.path) &&
-        ctx.ws.exists(c.path))
-      c.path,
-];
-
 Future<List<String>> _analyzeTests(StepContext ctx) async {
-  final List<String> touched = await _touchedTestFiles(ctx);
-  if (touched.isNotEmpty) {
-    await ctx.ws.run('dart', <String>['fix', '--apply', ...touched]);
-    await ctx.ws.run('dart', <String>['format', ...touched]);
-  }
+  await fixAndFormat(ctx);
   final List<String> files = <String>[
     for (final String dir in ctx.packageDirs) ...await ctx.testFiles(dir),
   ];
@@ -149,6 +136,7 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final List<String> missing = <String>[];
   final List<String> failing = <String>[];
   final List<String> passing = <String>[];
+  final List<String> plannedFailing = <String>[];
   final List<Map<String, String>> wrongReason = <Map<String, String>>[];
   final List<Map<String, String>> unclassified = <Map<String, String>>[];
   final Map<String, Object?> details = <String, Object?>{};
@@ -197,6 +185,9 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
           }
         } else {
           failing.add('${spec.file}: "$c"');
+          if (step.tdd == 'characterize' && isIntegrationTest(spec.file)) {
+            plannedFailing.add('${spec.file}: "$c"');
+          }
           if (judgeReason) {
             _classify(
               '${spec.file}: "$c"',
@@ -265,7 +256,10 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
         tdd: step.tdd,
         fix: fix,
         missing: missing,
-        failing: failing,
+        failing: <String>[
+          for (final String f in failing)
+            if (!plannedFailing.contains(f)) f,
+        ],
         passing: unexpected,
         wrongReason: wrongReason.length,
         libChanges: libChanges,
@@ -304,7 +298,13 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
       'stubs': stubs,
       'golden_setup': goldenSetup,
       'duplicate_doubles': duplicates,
-      if (step.tdd == 'characterize') 'characterize_failing': failing,
+      if (step.tdd == 'characterize') ...<String, Object?>{
+        'characterize_failing': <String>[
+          for (final String f in failing)
+            if (!plannedFailing.contains(f)) f,
+        ],
+        'characterize_planned': plannedFailing,
+      },
     },
     details: details,
   );

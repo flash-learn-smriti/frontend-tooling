@@ -50,6 +50,7 @@ Future<SandboxLayout> sandboxLayout(
   required ProcessControl control,
   required HostEnvironment host,
   required GitRepositoryInterface git,
+  String? gitRoot,
 }) async {
   final String common = (await git.commonDir()).getOrElse((_) => '');
   final int uid = await control.userId().orThrow();
@@ -66,7 +67,9 @@ Future<SandboxLayout> sandboxLayout(
   return SandboxLayout(
     worktree: ws.root,
     gitCommonDir: ws.files
-        .resolveLinks(p.isAbsolute(common) ? common : ws.abs(common))
+        .resolveLinks(
+          p.isAbsolute(common) ? common : p.join(gitRoot ?? ws.root, common),
+        )
         .orThrow(),
     sdk: sdk,
     home: host['HOME']!,

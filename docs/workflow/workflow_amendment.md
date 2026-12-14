@@ -29,6 +29,7 @@ When the arbiter rules that a step's spec is wrong ([[workflow_disputes]]), the 
 ## Limits
 
 - **one amendment per step.** A step with an `amend` commit already is not amended again; the second `spec_wrong` is refused.
+- **scope-only exemption (`auto_amend_scope`).** With `budgets.auto_amend_scope: true` in `config.yaml` (the default), the one-per-step refusal moves after the proposal: an amendment that only widens `files:`, `tests:` (same files, every old case kept) or `removes:` of steps in the chain, with the body and every other key unchanged (`isScopeOnlyAmendment`, `PlanAmender.isScopeOnly`), is applied even when the step was amended before. It records an `amendment` ledger row and a log line, and the run note lists it under `## Amendments` for review at chain end. Any other second amendment still halts; with `auto_amend_scope: false` the old behaviour holds and none is proposed.
 - **Paths:** the disputed step's file, or the file of a later step of the same chain.
 - **Keys:** only the keys in `amendableKeys` may change (`tests`, `deps`, `files`, `passes_at_red`). Every other frontmatter key keeps its value.
 - **Tests:** the `file:` list of `tests:` is unchanged; only `cases:` may change.

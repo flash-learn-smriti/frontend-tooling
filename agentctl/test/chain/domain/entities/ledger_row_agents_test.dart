@@ -239,4 +239,21 @@ void main() {
     expect(json.containsKey('file'), isFalse);
     expect(json.containsKey('rule'), isFalse);
   });
+
+  test('amendment encodes step, sha and summary and round-trips', () {
+    const LedgerRow row = LedgerRow.amendment(
+      step: '01-02',
+      sha: 'abc12345',
+      summary: 'widen files',
+    );
+    expect(
+      _json(row),
+      '{"kind":"amendment","step":"01-02","sha":"abc12345",'
+      '"summary":"widen files"}',
+    );
+    expect(
+      LedgerRow.fromJson(jsonDecode(_json(row)) as Map<String, Object?>),
+      row,
+    );
+  });
 }

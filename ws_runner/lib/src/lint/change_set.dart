@@ -54,10 +54,12 @@ class StepAllowances {
     this.tests = const <String>[],
     this.ponytails = const <String>[],
     this.files = const <String>[],
+    this.removesFiles = const <String>[],
     this.testFiles = const <String>[],
     this.goldens = const <String>[],
     this.doDeletes = const <String>[],
     this.dontPaths = const <String>[],
+    this.chainTests = const <String, List<String>>{},
     this.refactor = false,
   });
 
@@ -73,6 +75,9 @@ class StepAllowances {
   /// The frontmatter `files:` list.
   final List<String> files;
 
+  /// Files listed under `removes.files`; deleting one accepts all its tests.
+  final List<String> removesFiles;
+
   /// The `file:` of each frontmatter `tests:` entry.
   final List<String> testFiles;
 
@@ -84,6 +89,10 @@ class StepAllowances {
 
   /// Backticked paths in the `Don't` section.
   final List<String> dontPaths;
+
+  /// Case names that earlier steps of the same chain listed in `tests:`,
+  /// by test file; such a file may be edited while those cases stay intact.
+  final Map<String, List<String>> chainTests;
 }
 
 /// A change against [base], as the change rules see it.

@@ -1,5 +1,6 @@
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/plan_amender.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/report/spec_issues.dart';
@@ -44,12 +45,7 @@ class SpecDisputes with RunAccess {
         .where((TrailerCommit c) => c.phase == 'amend' && c.step == s.id)
         .lastOrNull;
     final Either<String, ({String sha, String summary})> result =
-        amended != null
-        ? left(
-            'one amendment per step: ${s.id} was amended in '
-            '${amended.sha.substring(0, 8)}',
-          )
-        : await _amendment(s, dispute, verdict, phase);
+        await _amendment(s, dispute, verdict, phase, amended);
     return result.fold<Future<Map<String, Object?>>>(
       (String reason) async {
         await issues.openSpecDefect(s, dispute, verdict, notAmended: reason);
@@ -90,7 +86,15 @@ class SpecDisputes with RunAccess {
     Map<String, Object?> dispute,
     Map<String, Object?> verdict,
     String phase,
+    TrailerCommit? amended,
   ) async {
+    final String once = amended == null
+        ? ''
+        : 'one amendment per step: ${s.id} was amended in '
+              '${amended.sha.substring(0, 8)}';
+    if (amended != null && !budgets.autoAmendScope) {
+      return left(once);
+    }
     final Either<String, Amendment> proposed = await amender.propose(
       s,
       dispute,
@@ -101,7 +105,20 @@ class SpecDisputes with RunAccess {
       return left(proposed.getLeft().toNullable()!);
     }
     final Amendment a = proposed.getRight().toNullable()!;
+    final bool scopeOnly = amender.isScopeOnly(s, a);
+    if (amended != null && !scopeOnly) {
+      return left(once);
+    }
     final Either<String, String> applied = await amender.apply(s, a);
+    if (scopeOnly && applied.isRight()) {
+      final String sha = applied.getRight().toNullable()!;
+      ctx.ledger?.record(
+        LedgerRow.amendment(step: s.id, sha: sha, summary: a.summary),
+      );
+      log(
+        'amendment ${s.id} ${sha.substring(0, 8)} (scope only): ${a.summary}',
+      );
+    }
     return applied.map((String sha) => (sha: sha, summary: a.summary));
   }
 }

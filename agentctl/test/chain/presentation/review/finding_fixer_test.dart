@@ -286,4 +286,89 @@ void main() {
     await expectLater(fix(_finding()), throwsA(same(commitHalt)));
     expectUntouched();
   });
+
+  Finding second() => const Finding(
+    id: 'S2',
+    data: <String, Object?>{
+      'title': 'second copy',
+      'file': 'packages/demo/lib/other.dart',
+      'line': 9,
+      'category': 'convention',
+      'comment': 'c',
+    },
+    challenged: true,
+  );
+
+  test(
+    'a batch climbs the fixer once with every finding in the brief',
+    () async {
+      final List<Finding> batch = <Finding>[_finding(), second()];
+
+      await fixer.fixBatch(
+        'spec',
+        batch,
+        ReviewBook(ReviewState(findings: batch)),
+        saves.add,
+      );
+
+      expect(climbs, hasLength(1));
+      final String brief = climbs.single.brief(1, const <GateOutcome>[], null);
+      expect(brief, contains('S1'));
+      expect(brief, contains('S2'));
+      expect(brief, contains('off by one'));
+      expect(brief, contains('second copy'));
+    },
+  );
+
+  test(
+    'a batch commits once with every finding id in the Finding trailer',
+    () async {
+      final List<Finding> batch = <Finding>[_finding(), second()];
+
+      await fixer.fixBatch(
+        'spec',
+        batch,
+        ReviewBook(ReviewState(findings: batch)),
+        saves.add,
+      );
+
+      final VerificationResult v = verify(
+        () => committer.commitPhase(
+          subject: any(named: 'subject'),
+          trailers: captureAny(named: 'trailers'),
+          scope: any(named: 'scope'),
+          body: captureAny(named: 'body'),
+        ),
+      )..called(1);
+      final Map<String, String> trailers = v.captured[0] as Map<String, String>;
+      expect(trailers['Phase'], 'review-fix');
+      expect(trailers['Finding'], 'S1, S2');
+      expect(
+        v.captured[1],
+        allOf(contains('off by one'), contains('second copy')),
+      );
+    },
+  );
+
+  test('a one-finding batch commits like fixFinding', () async {
+    final Finding only = _finding();
+
+    await fixer.fixBatch(
+      'spec',
+      <Finding>[only],
+      ReviewBook(ReviewState(findings: <Finding>[only])),
+      saves.add,
+    );
+
+    final VerificationResult v = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: captureAny(named: 'trailers'),
+        scope: any(named: 'scope'),
+        body: any(named: 'body'),
+      ),
+    )..called(1);
+    expect(v.captured[0], 'fix(topic): review finding S1');
+    expect((v.captured[1] as Map<String, String>)['Finding'], 'S1');
+  });
 }

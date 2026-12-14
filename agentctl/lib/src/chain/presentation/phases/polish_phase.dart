@@ -7,6 +7,7 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/phase.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/phases/step_scope.dart';
@@ -32,6 +33,8 @@ class PolishPhase with RunAccess implements Phase {
     required this.support,
     required this.committer,
     required this.gateRunner,
+    required this.arbiter,
+    required this.ledger,
   });
 
   @override
@@ -44,6 +47,8 @@ class PolishPhase with RunAccess implements Phase {
   final RunSupport support;
   final Committer committer;
   final GateRunner gateRunner;
+  final Arbiter arbiter;
+  final Ledger ledger;
 
   @override
   int get order => 40;
@@ -94,6 +99,27 @@ class PolishPhase with RunAccess implements Phase {
         phase: 'polish',
         step: s.id,
         prior: <GateOutcome>[v],
+        settleDispute: (GateOutcome last) async {
+          final Map<String, Object?> verdict = await arbiter.arbitrateGate(
+            s,
+            <String, Object?>{Ladder.disputeKey: last.json[Ladder.disputeKey]},
+            phase: 'polish',
+            gate: verify,
+          );
+          if (verdict['verdict'] != 'defer') {
+            return null;
+          }
+          ledger.record(
+            LedgerRow.deferred(
+              stage: 'polish',
+              id: s.id,
+              reason: '${verdict['reason'] ?? ''}',
+              rule: '${verdict['rule'] ?? ''}',
+              file: '${verdict['file'] ?? ''}',
+            ),
+          );
+          return const LadderResult(rung: 0);
+        },
         packages: dirsOf(ws, s).join(' '),
         brief: (int rung, List<GateOutcome> failures, String? notes) => sections(
           <(String, String)>[

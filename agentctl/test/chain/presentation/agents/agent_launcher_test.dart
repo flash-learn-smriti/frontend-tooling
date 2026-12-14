@@ -152,12 +152,12 @@ void main() {
         overrunOk == null
         ? l.runFixed(
             key: 'review/spec',
-            role: roles['spec-reviewer']!,
+            role: roles['diagnostician']!,
             brief: 'BRIEF',
           )
         : l.runFixed(
             key: 'review/spec',
-            role: roles['spec-reviewer']!,
+            role: roles['diagnostician']!,
             brief: 'BRIEF',
             overrunOk: overrunOk,
           );

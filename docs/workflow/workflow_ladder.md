@@ -81,7 +81,7 @@ A review fix is capped lower (`review_max_rung`, Sonnet medium), and a finding i
 
 Each rung gets `attempts_per_rung` **fresh** sessions, each followed by the phase's gate. An attempt after a failed one is told the gate's result and the tail of its report, and is shown the uncommitted diff, but never resumes the earlier conversation ([[workflow_decisions#W52: Hard per-run token budgets; retries start fresh|W52]]). Every rung has the same `max_turns`.
 
-After a dispute or an `agent_blocked` result the ladder climbs after one attempt, not the full count: more of the same model will not help (`disputeOrClimb`). A second dispute in a row, with no other result between, halts without climbing further, as a gate two agents agree is wrong is cheaper to settle by hand than the rest of the ladder. This halt is overridable and deferrable. Which dispute goes to the arbiter and what it rules is in [[workflow_disputes]].
+After a dispute or an `agent_blocked` result the ladder climbs after one attempt, not the full count: more of the same model will not help (`disputeOrClimb`). A second dispute in a row, with no other result between, halts without climbing further unless the caller passes `settleDispute` and it returns a result (polish defers the diagnostic, [[workflow_disputes#Other disputes]]), as a gate two agents agree is wrong is cheaper to settle by hand than the rest of the ladder. This halt is overridable and deferrable. Which dispute goes to the arbiter and what it rules is in [[workflow_disputes]].
 
 ## Same failure
 
@@ -104,7 +104,8 @@ The diagnosis runs only when the climb reaches the role's last rung with failure
 The `budgets:` block in `tool/agentctl/config.yaml` bounds the run; each value is there, not here ([[workflow_decisions#W52: Hard per-run token budgets; retries start fresh|W52]]).
 
 - `run_tokens`: one `claude -p` launch. The orchestrator sums each API call's usage from the stream and kills a run past it. Only a run stopped here counts as an overrun; `overruns` of them halt the phase as **step too big**.
-- `phase_tokens`: every launch of one unit of work. A phase that spends it halts as **step too big**, naming the budget that ran out, and the fix is to re-plan the step smaller. A human fix commit restarts the phase budget.
+- `phase_tokens`: every launch of one unit of work. A phase that spends it halts as **step too big**, naming the budget that ran out, and the fix is to re-plan the step smaller. A human fix commit restarts the phase budget. Cache-read tokens count at `cache_read_weight` toward it; the ledger keeps raw totals.
+- `review_tokens`: the same cap for the review roles (`spec-reviewer`, `quality-reviewer`, `skeptic`), kept apart from `phase_tokens`. A reviewer killed at `run_tokens` is relaunched once at the next rung; killed again, it halts as **step too big**.
 - The chain budget: a multiple of the median token total of earlier finished chains. It is unset until enough chains have finished. Exceeding it halts before the next agent launches, so the agent that crossed it still has its gate run and its work committed (`BudgetGuard.checkBudget`).
 - The watchdog ([[workflow_decisions#W62: A watchdog kills hangs; one run per topic and machine|W62]]) bounds time: `agent_idle_minutes` (no stream line), `agent_max_minutes` (one launch), `step_gate_minutes` (the step gates) and `workspace_gate_minutes` (`chain-gate`, `bench`). It kills the whole process group and records `kind: watchdog` in the ledger; the usage-limit sleep is exempt. What a hang does next is in [[workflow_resumability]].
 

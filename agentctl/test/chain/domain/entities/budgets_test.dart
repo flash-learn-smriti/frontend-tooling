@@ -20,7 +20,7 @@ budgets:
   max_turns: 30
   attempts_per_rung: 2
   overruns: 2
-  disputes_per_step: 2
+  disputes_per_step: 3
   brief_tokens: 15000
   system_prompt: append
   agent_idle_minutes: 15
@@ -50,6 +50,50 @@ void main() {
         Budgets(runTokens: 1000000, stepGateMinutes: 40),
       ),
     );
+  });
+
+  test(
+    'cache_read_weight defaults to 0.1 and parses ints and doubles (F1)',
+    () {
+      expect(const Budgets().cacheReadWeight, 0.1);
+      expect(
+        parseBudgets(_budgets('budgets:\n  cache_read_weight: 0.25\n')),
+        const Right<Failure, Budgets>(Budgets(cacheReadWeight: 0.25)),
+      );
+      expect(
+        parseBudgets(_budgets('budgets:\n  cache_read_weight: 1\n')),
+        const Right<Failure, Budgets>(Budgets(cacheReadWeight: 1)),
+      );
+      expect(
+        parseBudgets(_budgets('budgets:\n  cache_read_weight: 0\n')),
+        const Right<Failure, Budgets>(Budgets(cacheReadWeight: 0)),
+      );
+    },
+  );
+
+  test('cache_read_weight outside 0..1 or not a number fails naming the key '
+      '(F1)', () {
+    for (final String bad in <String>['-0.1', '1.5', 'heavy']) {
+      expect(
+        _failure(
+          parseBudgets(_budgets('budgets:\n  cache_read_weight: $bad\n')),
+        )?.message,
+        'tool/agentctl/config.yaml: budgets.cache_read_weight must be a '
+        'number from 0 to 1',
+        reason: bad,
+      );
+    }
+  });
+
+  test('the committed config.yaml sets cache_read_weight to 0.1 (F1)', () {
+    final Directory root = Directory.current;
+    final String text = File('${root.path}/config.yaml').readAsStringSync();
+    expect(
+      parseBudgets((loadYaml(text) as YamlMap)['budgets'])
+          .match((_) => null, (Budgets b) => b.cacheReadWeight),
+      0.1,
+    );
+    expect(text, contains('cache_read_weight'));
   });
 
   test('a budgets node that is not a map fails with '
@@ -213,6 +257,18 @@ void main() {
     expect(const Budgets(mutationHunksPerStep: 7).mutationHunksPerStep, 7);
   });
 
+  test(
+    'disputes_per_step is 3 by default and in the committed config (E3)',
+    () {
+      expect(const Budgets().disputesPerStep, 3);
+      final Budgets committed = parseBudgets(
+        (loadYaml(File('config.yaml').readAsStringSync())
+            as YamlMap)['budgets'],
+      ).orThrow();
+      expect(committed.disputesPerStep, 3);
+    },
+  );
+
   test('an absent mutation_hunks_per_step is the default (S3)', () {
     final Budgets b = parseBudgets(_budgets('budgets:\n  disputes_per_step: 5'))
         .orThrow();
@@ -261,5 +317,51 @@ void main() {
       'tool/agentctl/config.yaml: budgets.clone_packages must be a list of '
       'strings',
     );
+  });
+
+  group('auto_amend_scope', () {
+    test('defaults to true', () {
+      expect(const Budgets().autoAmendScope, isTrue);
+      expect(parseBudgets(null).orThrow().autoAmendScope, isTrue);
+      expect(
+        parseBudgets(_budgets('budgets:\n  run_tokens: 5'))
+            .orThrow()
+            .autoAmendScope,
+        isTrue,
+      );
+    });
+
+    test('is read from the budgets map', () {
+      expect(
+        parseBudgets(_budgets('budgets:\n  auto_amend_scope: false'))
+            .orThrow()
+            .autoAmendScope,
+        isFalse,
+      );
+      expect(
+        parseBudgets(_budgets('budgets:\n  auto_amend_scope: true'))
+            .orThrow()
+            .autoAmendScope,
+        isTrue,
+      );
+    });
+
+    test('a non-bool value fails with a parse failure', () {
+      expect(
+        _failure(parseBudgets(_budgets('budgets:\n  auto_amend_scope: 3'))),
+        const Failure.parse(
+          _kP,
+          'budgets.auto_amend_scope must be true or false',
+        ),
+      );
+    });
+
+    test('config.yaml turns it on', () {
+      final Object? node = (loadYaml(
+        File('config.yaml').readAsStringSync(),
+      ) as YamlMap)['budgets'];
+      expect((node! as YamlMap)['auto_amend_scope'], isTrue);
+      expect(parseBudgets(node).orThrow().autoAmendScope, isTrue);
+    });
   });
 }

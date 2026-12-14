@@ -11,7 +11,10 @@ const List<String> _roots = <String>['apps/', 'packages/', 'tool/'];
 bool _inWorkspace(String path) => _roots.any(path.startsWith);
 
 /// The `removes:` allowances in a plan step's YAML frontmatter.
-StepAllowances stepAllowances(String stepFileContent) {
+StepAllowances stepAllowances(
+  String stepFileContent, {
+  Map<String, List<String>> chainTests = const <String, List<String>>{},
+}) {
   final List<String> lines = stepFileContent.split('\n');
   if (lines.isEmpty || lines.first.trim() != '---') {
     return const StepAllowances();
@@ -35,9 +38,11 @@ StepAllowances stepAllowances(String stepFileContent) {
   final List<String> body = lines.sublist(end + 1);
   return StepAllowances(
     refactor: doc['tdd'] == 'refactor',
+    chainTests: chainTests,
     tests: _strings(removed['tests']),
     ponytails: _strings(removed['ponytails']),
     files: _strings(doc['files']),
+    removesFiles: _strings(removed['files']),
     testFiles: <String>[
       if (tests is YamlList)
         for (final Object? e in tests)
@@ -53,6 +58,55 @@ StepAllowances stepAllowances(String stepFileContent) {
         ..._paths(bullet),
     ],
   );
+}
+
+final RegExp _stepName = RegExp(r'^(\d\d)-(\d\d)-.*\.md$');
+
+/// The `tests:` cases, by file, of every step in the same chain directory as
+/// [stepPath] with a lower step number.
+Map<String, List<String>> earlierChainTests(String root, String stepPath) {
+  final RegExpMatch? own = _stepName.firstMatch(p.basename(stepPath));
+  final Directory dir = Directory(p.join(root, p.dirname(stepPath)));
+  if (own == null || !dir.existsSync()) {
+    return const <String, List<String>>{};
+  }
+  final Map<String, List<String>> out = <String, List<String>>{};
+  for (final FileSystemEntity e in dir.listSync()) {
+    final RegExpMatch? m = _stepName.firstMatch(p.basename(e.path));
+    if (e is! File || m == null || m[1] != own[1]) {
+      continue;
+    }
+    if (int.parse(m[2]!) >= int.parse(own[2]!)) {
+      continue;
+    }
+    final Object? doc = _frontmatter(e.readAsStringSync());
+    final Object? tests = doc is YamlMap ? doc['tests'] : null;
+    if (tests is! YamlList) {
+      continue;
+    }
+    for (final Object? t in tests) {
+      if (t is YamlMap && t['file'] != null) {
+        (out['${t['file']}'] ??= <String>[]).addAll(_strings(t['cases']));
+      }
+    }
+  }
+  return out;
+}
+
+Object? _frontmatter(String content) {
+  final List<String> lines = content.split('\n');
+  if (lines.isEmpty || lines.first.trim() != '---') {
+    return null;
+  }
+  final int end = lines.indexWhere((String l) => l.trim() == '---', 1);
+  if (end < 0) {
+    return null;
+  }
+  try {
+    return loadYaml(lines.sublist(1, end).join('\n'));
+  } on YamlException {
+    return null;
+  }
 }
 
 final RegExp _heading = RegExp(r'^(#{1,6})\s+(.*?)\s*#*\s*$');
@@ -169,6 +223,9 @@ Future<ChangeSet> readChangeSet(
     files: files,
     step: stepPath == null
         ? null
-        : stepAllowances(File(p.join(root, stepPath)).readAsStringSync()),
+        : stepAllowances(
+            File(p.join(root, stepPath)).readAsStringSync(),
+            chainTests: earlierChainTests(root, stepPath),
+          ),
   );
 }

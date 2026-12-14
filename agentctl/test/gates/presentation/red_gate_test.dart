@@ -820,13 +820,48 @@ void main() {
         final GateResult r = await runRed();
         expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
         expect(
-          argsOf(recorded.dartFixCalls),
+          argsOf(recorded.dartFixCalls)
+              .where((String a) => a.contains('/test/')),
           isEmpty,
           reason: 'no test file is in the diff, so none may be rewritten',
         );
-        expect(argsOf(recorded.formatCalls), isEmpty);
+        expect(
+          argsOf(recorded.formatCalls)
+              .where((String a) => a.contains('/test/')),
+          isEmpty,
+        );
       },
     );
+
+    test('dart fix and format also receive a touched lib stub file', () async {
+      f
+        ..write(
+          'packages/demo/test/answer_01_01_test.dart',
+          "import 'dart:math';\n\nvoid main() {}\n",
+        )
+        ..write(
+          'packages/demo/lib/src/answer.dart',
+          "import 'dart:math';\n\nint answer() => throw UnimplementedError();\n",
+        );
+      await plan();
+      final GateResult r = await runRed();
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(
+        argsOf(recorded.dartFixCalls)
+            .any((String a) => a.endsWith('lib/src/answer.dart')),
+        isTrue,
+      );
+      expect(
+        argsOf(recorded.formatCalls)
+            .any((String a) => a.endsWith('lib/src/answer.dart')),
+        isTrue,
+      );
+      expect(
+        argsOf(recorded.dartFixCalls)
+            .any((String a) => a.endsWith('untouched_test.dart')),
+        isFalse,
+      );
+    });
 
     test('fix, then format, then analyze, in that order', () async {
       f.write(
@@ -903,6 +938,15 @@ void main() {
       expect(r.ok, isFalse);
       expect(r.data['display_unavailable'], <String>[unavailable.reason]);
       expect(r.data, isNot(contains('characterize_failing')));
+    });
+
+    test('characterize: a failing planned integration case is expected, '
+        'not a finding (G6)', () async {
+      await plan('characterize');
+      final GateResult r = await runDevice(null);
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.data['characterize_failing'], isEmpty);
+      expect(r.data['missing_cases'], isEmpty);
     });
 
     test("a strict step's integration case that fails on an expect counts "

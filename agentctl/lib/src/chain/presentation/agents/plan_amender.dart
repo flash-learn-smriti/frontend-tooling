@@ -98,6 +98,19 @@ class PlanAmender with RunAccess {
     return Amendment.fromResult(o.structured!);
   }
 
+  bool isScopeOnly(Step disputed, Amendment a) {
+    if (amendmentPathIssues(plan, disputed, a.edits.keys).isNotEmpty) {
+      return false;
+    }
+    return a.edits.entries.every((MapEntry<String, String> e) {
+      final Step after = Step.parse(e.key, e.value);
+      if (after.issues.isNotEmpty || !ws.exists(e.key)) {
+        return false;
+      }
+      return isScopeOnlyAmendment(Step.parse(e.key, ws.read(e.key)), after);
+    });
+  }
+
   Future<Either<String, String>> apply(Step s, Amendment a) async {
     final Map<String, String> before = <String, String>{
       for (final String p in a.edits.keys)

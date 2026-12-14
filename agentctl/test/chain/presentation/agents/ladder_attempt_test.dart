@@ -307,6 +307,44 @@ void main() {
     expect(result?.testFailure, isNotNull);
     verifyNever(() => guard.tooBig(any(), any(), any(), any()));
   });
+
+  group('a gate that could not run (G5)', () {
+    Future<Halt> halted(GateOutcome g) async {
+      launches(const AgentOutcome(sessionId: 's', subtype: 'success'));
+      when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+          .thenAnswer((_) async => g);
+      try {
+        await run();
+      } on Halt catch (h) {
+        return h;
+      }
+      fail('expected a Halt');
+    }
+
+    test('names the exit code and the tail of the output when the gate '
+        'printed no summary', () async {
+      final Halt h = await halted(
+        GateOutcome(
+          2,
+          <String, Object?>{},
+          <String>[for (int i = 1; i <= 12; i++) 'stderr line $i'].join('\n'),
+        ),
+      );
+
+      expect(h.reason, startsWith('the gate could not run'));
+      expect(h.reason, matches(RegExp('exit(?: code)? 2')));
+      expect(h.reason, contains('stderr line 12'));
+      expect(h.reason, contains('stderr line 9'));
+    });
+
+    test('still names the exit code when the gate printed nothing at '
+        'all, instead of ending in an empty reason', () async {
+      final Halt h = await halted(GateOutcome(127, <String, Object?>{}, ''));
+
+      expect(h.reason, matches(RegExp('exit(?: code)? 127')));
+      expect(h.reason.trimRight(), isNot(endsWith(':')));
+    });
+  });
 }
 
 AgentSpec _spec() => const AgentSpec(

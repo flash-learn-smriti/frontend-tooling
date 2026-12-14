@@ -1,5 +1,6 @@
 import 'package:agentctl/src/agents/domain/roles.dart' show Role, role;
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/phases/polish_phase.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
@@ -15,6 +16,7 @@ void main() {
   late MockRunSupport support;
   late MockCommitter committer;
   late MockGateRunner gateRunner;
+  late MockArbiter arbiter;
   late PolishPhase phase;
   late List<List<String>> gates;
   late List<String> subjects;
@@ -22,6 +24,7 @@ void main() {
 
   setUpAll(() {
     registerFallbackValue(role('lint-fixer'));
+    registerFallbackValue(RunUnit().step('01-01'));
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
   });
@@ -34,6 +37,7 @@ void main() {
     when(() => support.clock).thenReturn(u.clock);
     committer = MockCommitter();
     gateRunner = MockGateRunner();
+    arbiter = MockArbiter();
     gates = <List<String>>[];
     subjects = <String>[];
     trailers = <Map<String, String>>[];
@@ -53,6 +57,7 @@ void main() {
         prior: any(named: 'prior'),
         packages: any(named: 'packages'),
         inlined: any(named: 'inlined'),
+        settleDispute: any(named: 'settleDispute'),
       ),
     ).thenAnswer((_) async => LadderResult(rung: rung));
     when(
@@ -75,6 +80,8 @@ void main() {
       support: support,
       committer: committer,
       gateRunner: gateRunner,
+      arbiter: arbiter,
+      ledger: u.ledger,
     );
   }
 
@@ -100,6 +107,7 @@ void main() {
         prior: any(named: 'prior'),
         packages: any(named: 'packages'),
         inlined: any(named: 'inlined'),
+        settleDispute: any(named: 'settleDispute'),
       ),
     );
   });
@@ -122,6 +130,7 @@ void main() {
         prior: captureAny(named: 'prior'),
         packages: any(named: 'packages'),
         inlined: any(named: 'inlined'),
+        settleDispute: any(named: 'settleDispute'),
       ),
     )..called(1);
     final List<dynamic> args = call.captured;
@@ -136,5 +145,116 @@ void main() {
     ]);
     expect(subjects, <String>['style(demo): 01-01 polish']);
     expect(trailers.single, containsPair('Rung', '2'));
+  });
+
+  Future<Future<LadderResult?> Function(GateOutcome)> captureSettle() async {
+    build(outcome: GateOutcome(1, <String, Object?>{'summary': 'x'}, ''));
+    await phase.run(u.step('01-01'));
+    final List<dynamic> c = verify(
+      () => ladder.climb(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: any(named: 'brief'),
+        prior: any(named: 'prior'),
+        packages: any(named: 'packages'),
+        inlined: any(named: 'inlined'),
+        settleDispute: captureAny(named: 'settleDispute'),
+      ),
+    ).captured;
+    return c.single as Future<LadderResult?> Function(GateOutcome);
+  }
+
+  GateOutcome disputed() => GateOutcome(1, <String, Object?>{
+    'summary': 'lints remain',
+    'agent_dispute': 'the lint is caused by a frozen test',
+  }, '');
+
+  test('the polish climb passes a settleDispute that runs the polish arbiter '
+      'once with the verify gate (A3)', () async {
+    final Future<LadderResult?> Function(GateOutcome) settle =
+        await captureSettle();
+    when(
+      () => arbiter.arbitrateGate(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer(
+      (_) async => <String, Object?>{
+        'verdict': 'defer',
+        'rule': 'smriti/comments',
+        'file': 'lib/a.dart',
+        'reason': 'frozen by the 01-01 tests',
+      },
+    );
+
+    await settle(disputed());
+
+    final VerificationResult v = verify(
+      () => arbiter.arbitrateGate(
+        any(),
+        any(),
+        phase: captureAny(named: 'phase'),
+        gate: captureAny(named: 'gate'),
+      ),
+    )..called(1);
+    expect(v.captured[0], 'polish');
+    expect(v.captured[1], <String>['polish', 'topic', '01-01', '--verify']);
+  });
+
+  test('an arbiter ruling to defer records a deferred polish row with rule '
+      'and file and ends the climb (A3)', () async {
+    final Future<LadderResult?> Function(GateOutcome) settle =
+        await captureSettle();
+    when(
+      () => arbiter.arbitrateGate(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer(
+      (_) async => <String, Object?>{
+        'verdict': 'defer',
+        'rule': 'smriti/comments',
+        'file': 'lib/a.dart',
+        'reason': 'frozen by the 01-01 tests',
+      },
+    );
+
+    final LadderResult? r = await settle(disputed());
+
+    expect(r, isNotNull);
+    final DeferredRow row = u.ledger.rows().whereType<DeferredRow>().single;
+    expect(row.stage, 'polish');
+    expect(row.id, '01-01');
+    expect(row.rule, 'smriti/comments');
+    expect(row.file, 'lib/a.dart');
+    expect(row.reason, contains('frozen'));
+  });
+
+  test('an arbiter ruling that the agent is wrong records nothing and returns '
+      'null so the ladder halts (A3)', () async {
+    final Future<LadderResult?> Function(GateOutcome) settle =
+        await captureSettle();
+    when(
+      () => arbiter.arbitrateGate(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer(
+      (_) async => <String, Object?>{'verdict': 'implementer_wrong'},
+    );
+
+    final LadderResult? r = await settle(disputed());
+
+    expect(r, isNull);
+    expect(u.ledger.rows().whereType<DeferredRow>(), isEmpty);
   });
 }

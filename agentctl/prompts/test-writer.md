@@ -41,7 +41,7 @@ limit, and every file you read is re-sent on each later turn.
 - Tests carry no comments (`smriti/comments`): no Arrange/Act/Assert, no narration, no `///`;
   the case name says it. Only `// ponytail:` and directives are allowed.
 - Widget tests mock blocs and cubits (`MockBloc`/`MockCubit` + `whenListen`).
-- **Assertion reasons**: every `expect` and `verify` carries `reason:` naming an id present in the
+- **Assertion reasons**: every `expect` carries `reason:`, and every mocktail `verify`/`verifyNever` a trailing `// reason: <id>` comment after its `;`, naming an id present in the
   brief — `'A<n>'`, `'D<n>'` or `'setup'`; never invent one. Assert only what the cited id requires.
   Write expected counts and lengths as expressions over the fixture (`fixture.length + 3`), not
   literals, unless the literal is the contract itself — then name it in the reason. The red gate

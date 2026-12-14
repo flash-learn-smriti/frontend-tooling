@@ -73,6 +73,27 @@ bool onlyRemovesListedTests(FileChange file, List<String> listed) {
   return removesListed;
 }
 
+/// Whether [file] leaves every case or group named in [names] untouched: no
+/// removed line falls inside one of their spans in the base source.
+bool keepsNamedCases(FileChange file, List<String> names) {
+  final String? base = file.baseSource;
+  if (base == null || names.isEmpty) {
+    return false;
+  }
+  final CompilationUnit unit = parseString(
+    content: base,
+    throwIfDiagnostics: false,
+  ).unit;
+  final _CaseCollector collector = _CaseCollector(unit);
+  unit.accept(collector);
+  final Set<String> wanted = names.toSet();
+  return !file.removed.any(
+    (ChangedLine l) => collector.cases.any(
+      (_Case c) => wanted.contains(c.name) && c.encloses(l.line),
+    ),
+  );
+}
+
 class _CaseCollector extends RecursiveAstVisitor<void> {
   _CaseCollector(this._unit);
 

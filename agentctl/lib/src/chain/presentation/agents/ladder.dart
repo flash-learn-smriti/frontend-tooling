@@ -71,6 +71,7 @@ class Ladder with RunAccess {
     int? maxRung,
     bool diagnoseLast = true,
     List<String> inlined = const <String>[],
+    Future<LadderResult?> Function(GateOutcome last)? settleDispute,
   }) async {
     final List<GateOutcome> failures = <GateOutcome>[...prior];
     bool disputed = false;
@@ -82,9 +83,13 @@ class Ladder with RunAccess {
     );
     final int firstRung = startRung ?? ladderConfig.startRung(role.name);
 
-    bool disputeOrClimb() {
+    Future<(bool, LadderResult?)> disputeOrClimb() async {
       final Object? dispute = failures.last.json[disputeKey];
       if (dispute != null && disputed) {
+        final LadderResult? settled = await settleDispute?.call(failures.last);
+        if (settled != null) {
+          return (true, settled);
+        }
         throw Halt(
           key,
           'two agents in a row dispute the gate',
@@ -100,7 +105,7 @@ class Ladder with RunAccess {
         );
       }
       disputed = dispute != null;
-      return disputed || failures.last.json['agent_blocked'] != null;
+      return (disputed || failures.last.json['agent_blocked'] != null, null);
     }
 
     int? noProgress(Rung rung) {
@@ -244,7 +249,10 @@ class Ladder with RunAccess {
       if (r != null) {
         return r;
       }
-      disputeOrClimb();
+      final LadderResult? settled = (await disputeOrClimb()).$2;
+      if (settled != null) {
+        return settled;
+      }
       from = noProgress(rung) ?? record.rung + 1;
     }
     int number = from;
@@ -295,7 +303,10 @@ class Ladder with RunAccess {
         if (r != null) {
           return r;
         }
-        final bool climbs = disputeOrClimb();
+        final (bool climbs, LadderResult? settled) = await disputeOrClimb();
+        if (settled != null) {
+          return settled;
+        }
         final int? skipTo = noProgress(rung);
         if (skipTo != null) {
           next = skipTo;

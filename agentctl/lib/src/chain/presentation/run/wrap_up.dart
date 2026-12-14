@@ -151,6 +151,7 @@ class WrapUp with RunAccess {
         failures: failures,
         review: records.reviewTallies(),
         now: finished,
+        gateFailuresPath: gateFailuresPath(plan.dir),
       ),
     );
     ws.files.delete(ws.abs('$dir/chain-$tag'), recursive: true);

@@ -28,7 +28,7 @@ The implementer returns `test_dispute` when a test it must make pass looks wrong
 ```mermaid
 flowchart TD
     d["implementer returns <b>test_dispute</b>"]
-    over{"over<br/>disputes_per_step<br/>in this step?"}
+    over{"over<br/>disputes_per_step<br/>in this step?<br/>(implementer_wrong<br/>not counted)"}
     a{"arbiter rules"}
     tw["<b>Test wrong</b><br/>test-writer fixes only what the ruling says<br/>commit Agent-Phase: red-fix"]
     im["<b>Implementer wrong</b><br/>green continues with the ruling attached"]
@@ -58,11 +58,11 @@ The test-writer at red and the fixer at check are arbitrated too (`GateDisputes.
 
 ## Other disputes
 
-Only the lint-fixer, the chain-gate fixers, the review fixers and red-fix are not arbitrated. Their `test_dispute` rides on the failed gate result to the next rung (`Ladder.disputeKey`), and a second one in a row halts; how the ladder climbs after one is in [[workflow_ladder#Attempts]]. A review fixer's halt is deferred to the reviewer instead of stopping the chain ([[workflow_review#Deferral]]).
+Only the lint-fixer, the chain-gate fixers, the review fixers and red-fix are not arbitrated by the dispute settle above. Their `test_dispute` rides on the failed gate result to the next rung (`Ladder.disputeKey`), and a second one in a row halts, except at polish: there the second dispute in a row runs the arbiter once (`Ladder.climb`'s `settleDispute`), and a `defer` ruling (the diagnostic comes from code frozen by the step's tests or a later step's work) records a `deferred` ledger row (`stage: polish`, `rule`, `file`, `reason`) and lets the step continue, while any other ruling halts. The chain gate fixer's brief lists every deferred polish item under "Deferred polish items" so each is resolved before the chain finishes. How the ladder climbs after one is in [[workflow_ladder#Attempts]]. A review fixer's halt is deferred to the reviewer instead of stopping the chain ([[workflow_review#Deferral]]).
 
 ## Limits
 
-- `disputes_per_step` in `config.yaml` bounds the arbitrated disputes of one step, and counts test and gate disputes together. The one past it halts.
+- `disputes_per_step` in `config.yaml` bounds the arbitrated disputes of one step, and counts test and gate disputes together, except those ruled `implementer_wrong`. The one past it halts.
 - Before the arbiter launches, the orchestrator runs `agentctl t` on the disputed test (the step's test files when the dispute names none, or a file the step does not own) and puts the verdict in the brief under "What the disputed test does now". The arbiter gets that output and cannot run tests.
 - A second `spec_wrong` in a step, and a refused amendment, halt with the spec-defect issue ([[workflow_amendment#Limits]]).
 

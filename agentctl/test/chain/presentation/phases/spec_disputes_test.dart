@@ -1,3 +1,5 @@
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/plan/domain/entities/amendment.dart';
@@ -33,8 +35,8 @@ void main() {
     registerFallbackValue(amendment);
   });
 
-  setUp(() {
-    u = RunUnit();
+  void build({bool autoAmendScope = true}) {
+    u = RunUnit(budgets: Budgets(autoAmendScope: autoAmendScope));
     amender = MockPlanAmender();
     issues = MockSpecIssues();
     records =
@@ -52,6 +54,7 @@ void main() {
             },
           ],
         });
+    when(() => amender.isScopeOnly(any(), any())).thenReturn(false);
     when(() => amender.propose(any(), any(), any(), phase: any(named: 'phase')))
         .thenAnswer((_) async => right(amendment));
     when(() => amender.apply(any(), any()))
@@ -80,13 +83,16 @@ void main() {
       issues: issues,
       records: records,
     );
-  });
+  }
+
+  setUp(build);
 
   Future<Map<String, Object?>> amend({String phase = 'green'}) =>
       disputes.amend(u.step('01-01'), dispute, verdict, phase: phase);
 
   test('a step with an amend commit launches no amender and halts with one '
-      'amendment per step (A5)', () async {
+      'amendment, auto_amend off (A5)', () async {
+    build(autoAmendScope: false);
     u
       ..commit('1111111122222222', '01-01', 'amend')
       ..commit('aaaaaaaabbbbbbbb', '01-01', 'amend');
@@ -243,5 +249,112 @@ void main() {
           .last['amendment'],
       isNull,
     );
+  });
+
+  group('scope-only amendments (E2)', () {
+    const String sha = 'abc12345deadbeef';
+
+    Matcher oncePerStepHalt() => throwsA(
+      isA<Halt>().having(
+        (Halt h) => h.details,
+        'details',
+        endsWith(
+          'Not amended: one amendment per step: 01-01 was amended in '
+          '11111111',
+        ),
+      ),
+    );
+
+    test('a scope-only amendment on a step already amended is applied '
+        'without halting', () async {
+      u.commit('1111111122222222', '01-01', 'amend');
+      when(() => amender.isScopeOnly(any(), amendment)).thenReturn(true);
+
+      final Map<String, Object?> entry = await amend();
+
+      verify(() => amender.propose(any(), dispute, verdict, phase: 'green'))
+          .called(1);
+      verify(() => amender.apply(any(), amendment)).called(1);
+      expect(entry['amendment'], <String, String>{'sha': sha, 'summary': 's'});
+      verifyNever(
+        () => issues.openSpecDefect(
+          any(),
+          any(),
+          any(),
+          notAmended: any(named: 'notAmended'),
+        ),
+      );
+    });
+
+    test('a scope-only amendment records an amendment row and a log line '
+        'naming step, summary and sha', () async {
+      when(() => amender.isScopeOnly(any(), amendment)).thenReturn(true);
+
+      await amend(phase: 'red');
+
+      final AmendmentRow row = u.ledger.rows().whereType<AmendmentRow>().single;
+      expect(row.step, '01-01');
+      expect(row.sha, sha);
+      expect(row.summary, 's');
+      expect(
+        u.log.where(
+          (String l) =>
+              l.contains('amendment') &&
+              l.contains('01-01') &&
+              l.contains('abc12345') &&
+              l.contains('s'),
+        ),
+        hasLength(1),
+      );
+    });
+
+    test(
+      'an amendment that is not scope-only records no amendment row',
+      () async {
+        await amend();
+
+        expect(u.ledger.rows().whereType<AmendmentRow>(), isEmpty);
+      },
+    );
+
+    test(
+      'a second amendment that is not scope-only still halts at one per step, '
+      'after the proposal',
+      () async {
+        u.commit('1111111122222222', '01-01', 'amend');
+
+        await expectLater(amend(), oncePerStepHalt());
+
+        verify(() => amender.propose(any(), dispute, verdict, phase: 'green'))
+            .called(1);
+        verifyNever(() => amender.apply(any(), any()));
+        expect(u.ledger.rows().whereType<AmendmentRow>(), isEmpty);
+      },
+    );
+
+    test('with auto_amend_scope off a scope-only second amendment halts '
+        'and none is proposed', () async {
+      build(autoAmendScope: false);
+      u.commit('1111111122222222', '01-01', 'amend');
+      when(() => amender.isScopeOnly(any(), any())).thenReturn(true);
+
+      await expectLater(amend(), oncePerStepHalt());
+
+      verifyNever(
+        () => amender.propose(any(), any(), any(), phase: any(named: 'phase')),
+      );
+      verifyNever(() => amender.apply(any(), any()));
+    });
+
+    test('a scope-only amendment whose apply is refused still halts and '
+        'records no row', () async {
+      when(() => amender.isScopeOnly(any(), any())).thenReturn(true);
+      when(() => amender.apply(any(), any()))
+          .thenAnswer((_) async => left('A'));
+
+      await expectLater(amend(), throwsA(isA<Halt>()));
+
+      expect(u.ledger.rows().whereType<AmendmentRow>(), isEmpty);
+    });
   });
 }

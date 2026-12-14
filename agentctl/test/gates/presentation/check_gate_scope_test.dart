@@ -313,4 +313,103 @@ void main() {
       },
     );
   });
+
+  group('a test file an earlier step of the same chain created', () {
+    const String earlier = 'packages/demo/test/answer_01_01_test.dart';
+
+    Future<StepContext> second() =>
+        StepContext.load(f.ws, 'topic', '01-02', git: gitFor(f.ws));
+
+    Future<void> commitSecondRed() async {
+      f.write(
+        'packages/demo/test/answer_01_02_test.dart',
+        _kTest.replaceFirst('answers 42', 'answers again'),
+      );
+      await f.git(<String>['add', '.']);
+      await f.git(<String>[
+        'commit',
+        '-q',
+        '-m',
+        'red\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-02\nAgent-Phase: red',
+      ]);
+    }
+
+    Future<void> seedEarlier() async {
+      f.write(earlier, _kTest);
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-qm', 'step 01-01']);
+    }
+
+    test('may gain a case without being listed in tests:', () async {
+      await seedEarlier();
+      await commitSecondRed();
+      f
+        ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
+        ..write(
+          earlier,
+          _kTest.replaceFirst(
+            '}\n',
+            "  test('answers 43', () {\n    expect(answer(), 43);\n  });\n}\n",
+          ),
+        );
+      final GateResult r = await check(
+        await second(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      expect(
+        r.data['outside_tests'],
+        isEmpty,
+        reason: '${r.summary} ${r.data}',
+      );
+    });
+
+    test('is outside_tests once an earlier case is removed', () async {
+      await seedEarlier();
+      await commitSecondRed();
+      f
+        ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
+        ..write(earlier, 'void main() {}\n');
+      final GateResult r = await check(
+        await second(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      expect(r.data['outside_tests'], <String>[earlier]);
+    });
+
+    test('is outside_tests once an earlier case is renamed', () async {
+      await seedEarlier();
+      await commitSecondRed();
+      f
+        ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
+        ..write(earlier, _kTest.replaceFirst('answers 42', 'answers it'));
+      final GateResult r = await check(
+        await second(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      expect(r.data['outside_tests'], <String>[earlier]);
+    });
+
+    test(
+      'a file of a later step in the chain is still outside_tests',
+      () async {
+        f.write('packages/demo/test/answer_01_02_test.dart', _kTest);
+        await f.git(<String>['add', '.']);
+        await f.git(<String>['commit', '-qm', 'step 01-02']);
+        await commitRed();
+        f
+          ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
+          ..write(
+            'packages/demo/test/answer_01_02_test.dart',
+            '$_kTest\n// more\n',
+          );
+        final GateResult r = await check(
+          await ctx(),
+          configFiles: IoConfigFiles(f.ws.files),
+        );
+        expect(r.data['outside_tests'], <String>[
+          'packages/demo/test/answer_01_02_test.dart',
+        ]);
+      },
+    );
+  });
 }

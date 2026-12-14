@@ -186,7 +186,7 @@ unit the halt names, and only after a gate verdict; the commit and the PR record
 | Halt cause | What to do |
 | --- | --- |
 | The ladder failed, or the phase is **stuck** (the same gate failure again and again) | Fix the code or the test by hand, as above; a stuck halt often means the gate is wrong, so check that before the work (`OVERRIDE=` replaces one verdict). |
-| A dispute past `disputes_per_step` ([[workflow_disputes#Limits]]) | Read the arbiter's ruling; fix the spec or the test, as above. |
+| A dispute past `disputes_per_step` (`implementer_wrong` rulings do not count; [[workflow_disputes#Limits]]) | Read the arbiter's ruling; fix the spec or the test, as above. |
 | A second `spec_wrong` in a step | The step was already amended once ([[workflow_amendment#Limits]]). Fix the step file by hand (the spec-defect issue says what is wrong), commit with the trailers, re-run. |
 | A refused amendment | The plan-amender could not fix the step ([[workflow_amendment#Refusal]]). Read the spec-defect issue, fix the step file by hand, commit with the trailers, re-run. |
 | Two disputes in a row from agents that are not arbitrated | Read both reports. Fix the code or the test by hand, or `OVERRIDE=` the gate if it is wrong. |

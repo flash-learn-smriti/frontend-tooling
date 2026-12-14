@@ -141,4 +141,103 @@ void main() {
       expect(problems, isEmpty, reason: 'A10');
     });
   });
+
+  group('assertionReasonProblems comment reason on verify', () {
+    List<String> problems(List<String> lines, [Set<String>? ids]) =>
+        assertionReasonProblems(_src(lines), ids ?? const <String>{'A1'});
+
+    test('verify with a trailing reason comment has no problems', () {
+      expect(
+        problems(<String>[
+          'verify(() => repo.load()).called(1); // reason: A1',
+        ]),
+        isEmpty,
+        reason: 'A1',
+      );
+    });
+
+    test('verifyNever with a trailing reason comment has no problems', () {
+      expect(
+        problems(<String>['verifyNever(() => repo.load()); // reason: A1']),
+        isEmpty,
+        reason: 'A1',
+      );
+    });
+
+    test('a multi-line verify with a trailing reason comment is accepted', () {
+      expect(
+        problems(<String>[
+          'verify(',
+          '  () => repo.load(),',
+          ').called(1); // reason: A1',
+        ]),
+        isEmpty,
+        reason: 'A1',
+      );
+    });
+
+    test('reason setup in the comment is accepted with no known ids', () {
+      expect(
+        problems(<String>[
+          'verify(() => repo.load()).called(1); // reason: setup',
+        ], const <String>{}),
+        isEmpty,
+        reason: 'A1',
+      );
+    });
+
+    test('a comment reason id missing from knownIds is one problem', () {
+      final List<String> found = problems(<String>[
+        'void main() {',
+        '  verify(() => repo.load()).called(1); // reason: A9',
+        '}',
+      ]);
+      expect(found, hasLength(1), reason: 'A1');
+      expect(found.single, contains('A9'), reason: 'A1');
+      expect(found.single, contains('line 2'), reason: 'A1');
+    });
+
+    test('a verify with an unrelated trailing comment is still flagged', () {
+      final List<String> found = problems(<String>[
+        'verify(() => repo.load()).called(1); // pins the load',
+      ]);
+      expect(found, hasLength(1), reason: 'A1');
+      expect(found.single, contains('line 1'), reason: 'A1');
+    });
+
+    test('a reason comment on a different line does not satisfy verify', () {
+      final List<String> found = problems(<String>[
+        '// reason: A1',
+        'verify(() => repo.load()).called(1);',
+        'final x = 1;',
+      ]);
+      expect(found, hasLength(1), reason: 'A1');
+      expect(found.single, contains('line 2'), reason: 'A1');
+    });
+
+    test('a comment reason covers only its own verify statement', () {
+      final List<String> found = problems(<String>[
+        'verify(() => repo.load()).called(1); // reason: A1',
+        'verifyNever(() => repo.save());',
+      ]);
+      expect(found, hasLength(1), reason: 'A1');
+      expect(found.single, contains('line 2'), reason: 'A1');
+    });
+
+    test('a comment reason does not satisfy expect', () {
+      final List<String> found = problems(<String>[
+        'expect(actual, 1); // reason: A1',
+      ]);
+      expect(found, hasLength(1), reason: 'A1');
+      expect(found.single, contains('line 1'), reason: 'A1');
+    });
+
+    test('the reason: argument form on verify still works', () {
+      expect(
+        problems(<String>["verify(() => repo.load(), reason: 'A1');"]),
+        isEmpty,
+        reason: 'A1',
+      );
+    });
+  });
 }

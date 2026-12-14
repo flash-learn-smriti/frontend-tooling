@@ -417,4 +417,52 @@ void main() {
       });
     });
   });
+
+  group('isScopeOnly', () {
+    const String path = '$_kDir/01-02-first.md';
+    final String original = stepFile(id: '01-02');
+
+    bool scopeOnly(Map<String, String> edits) => amender.isScopeOnly(
+      u.step('01-02'),
+      Amendment(summary: 's', edits: edits),
+    );
+
+    test('widening files: of the disputed step is scope-only', () {
+      final String widened = original.replaceFirst(
+        '[packages/demo/lib/demo.dart]',
+        '[packages/demo/lib/demo.dart, packages/demo/lib/more.dart]',
+      );
+
+      expect(scopeOnly(<String, String>{path: widened}), isTrue);
+    });
+
+    test('a body edit is not scope-only', () {
+      final String reworded = original.replaceFirst(
+        '- A thing.',
+        '- Another thing.',
+      );
+
+      expect(scopeOnly(<String, String>{path: reworded}), isFalse);
+    });
+
+    test('an edit of a file outside the step set is not scope-only', () {
+      expect(scopeOnly(<String, String>{'docs/other.md': original}), isFalse);
+    });
+
+    test('every edited step must be scope-only', () {
+      const String third = '$_kDir/01-03-first.md';
+      final String widened = original.replaceFirst(
+        '[packages/demo/lib/demo.dart]',
+        '[packages/demo/lib/demo.dart, packages/demo/lib/more.dart]',
+      );
+      final String thirdReworded = u.ws
+          .read(third)
+          .replaceFirst('- A thing.', '- Third thing.');
+
+      expect(
+        scopeOnly(<String, String>{path: widened, third: thirdReworded}),
+        isFalse,
+      );
+    });
+  });
 }

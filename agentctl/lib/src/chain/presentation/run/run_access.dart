@@ -120,7 +120,7 @@ mixin RunAccess {
             c.phase == phase &&
             (step == null || c.step == step) &&
             (review == null || c.review == review) &&
-            (finding == null || c.finding == finding),
+            (finding == null || c.findings.contains(finding)),
       );
 
   TrailerCommit? lastFor(String step) =>

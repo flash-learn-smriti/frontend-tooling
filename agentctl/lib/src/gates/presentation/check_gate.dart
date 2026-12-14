@@ -124,6 +124,24 @@ Future<GateResult> check(
     problems.add('change lint failed');
   }
 
+  final List<String> packageDocs = <String>[
+    for (final String dir in ctx.packageDirs)
+      for (final String doc in <String>['AGENTS.md', 'README.md'])
+        if (ctx.ws.exists('$dir/$doc')) '$dir/$doc',
+  ];
+  final ProcResult? docsLint = packageDocs.isEmpty
+      ? null
+      : await ctx.ws.run('dart', <String>[
+          'run',
+          'tool/ws_runner/bin/ws.dart',
+          'lint',
+          for (final String doc in packageDocs) ...<String>['--file', doc],
+        ]);
+  final bool docsLintFailed = docsLint != null && !docsLint.ok;
+  if (docsLintFailed) {
+    problems.add('package docs lint failed');
+  }
+
   return GateResult(
     'check',
     ok: problems.isEmpty,
@@ -133,6 +151,7 @@ Future<GateResult> check(
         : problems.join('; '),
     details: <String, Object?>{
       if (!changeLint.ok) 'change_lint': tail(changeLint.output),
+      if (docsLintFailed) 'package_docs_lint': tail(docsLint.output),
     },
     data: <String, Object?>{
       'missing_cases': missing,

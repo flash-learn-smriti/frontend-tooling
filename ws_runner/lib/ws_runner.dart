@@ -29,6 +29,7 @@ export 'src/lint/catch_is_rethrow_rule.dart';
 export 'src/lint/change_reader.dart';
 export 'src/lint/change_rule.dart';
 export 'src/lint/change_set.dart';
+export 'src/lint/claude_symlink_check.dart';
 export 'src/lint/clock_rule.dart';
 export 'src/lint/comments_rule.dart';
 export 'src/lint/deleted_tests_rule.dart';

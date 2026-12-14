@@ -52,6 +52,14 @@ class RunRecords with RunAccess {
       ((allDisputes()[tag] as Map<Object?, Object?>?) ?? <Object?, Object?>{})
           .cast<String, Object?>();
 
+  int countedDisputes(String stepId) =>
+      ((disputes()[stepId] as List<Object?>?) ?? const <Object?>[]).where((
+        Object? d,
+      ) {
+        final Object? ruling = (d as Map<Object?, Object?>?)?['ruling'];
+        return !(ruling is Map && ruling['verdict'] == 'implementer_wrong');
+      }).length;
+
   void saveDisputes(Map<String, Object?> chainDisputes) {
     final Map<String, Object?> all = allDisputes();
     all[tag] = chainDisputes;

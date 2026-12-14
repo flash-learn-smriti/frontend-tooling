@@ -12,7 +12,7 @@ String groundRules({
   if (writes) "- Never run `just test`, `just lint` or the `chain-gate` gate yourself: they take minutes and most of the machine's memory, and the workflow runs them. Check your work with `dart run tool/agentctl/bin/agentctl.dart t <test files>`: it prints only the failures. Raw `flutter test` and codegen are blocked; generate with `dart run tool/agentctl/bin/gen.dart <package>`.",
   if (writes) ...<String>[
     '- `docs/`, `tool/`, `.claude/`, `justfile` and every `analysis_options.yaml` are read-only.',
-    "- Each `.dart` file you edit is analyzed automatically; errors and warnings come back after the edit. Don't format or fix lints by hand: the polish phase runs `dart format` and `dart fix`.",
+    "- Each `.dart` file you edit is analyzed automatically; errors and warnings come back after the edit. Don't format or fix lints by hand: the red, green and polish gates run `dart format` and `dart fix` on your files.",
     "- Your run has a hard token limit, and every turn re-sends the whole conversation: what you need is in this brief, so don't re-read it from disk, and keep command output short (`| tail -30`).",
   ],
   if (selfCheck != null)

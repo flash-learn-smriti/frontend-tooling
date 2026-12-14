@@ -1,7 +1,9 @@
 part of 'red_gate.dart';
 
 Future<List<String>> _duplicateDoubles(StepContext ctx) async {
-  final List<String> touched = await _touchedTestFiles(ctx);
+  final List<String> touched = (await touchedDartFiles(ctx))
+      .where((String f) => f.contains('/test/'))
+      .toList();
   if (touched.isEmpty) {
     return const <String>[];
   }

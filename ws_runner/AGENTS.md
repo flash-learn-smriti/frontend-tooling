@@ -9,7 +9,7 @@ Barrel `lib/ws_runner.dart`; sources under `lib/src/`, tests under `test/` mirro
 `workspace/` (the member model from the root `pubspec.yaml`), `scheduler/` (job pool, budget),
 `timings/` (`TimingStore`, shards), `coverage/` (lcov merge), `process/` (`ProcessRunner`, the only
 seam to processes), `lint/` (the `LintRule` interface, `LintEngine` with `lint-allow`, one
-`<name>_rule.dart` per rule), `commands/` (one file per subcommand), `agents/` (the package AGENTS.md generated blocks:
+`<name>_rule.dart` per rule, plus `claude_symlink_check.dart`, a filesystem check run as its own lint job), `commands/` (one file per subcommand), `agents/` (the package AGENTS.md generated blocks:
 barrel, deps, map, and the design widget index).
 
 ## Commands

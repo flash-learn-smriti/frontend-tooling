@@ -8,7 +8,9 @@ import 'package:ws_runner/src/lint/removed_cases.dart';
 /// nothing its `Don't` list forbids. A `tdd: refactor` step is exempt from the
 /// existing-test part only, and so is an edit that only swaps a test double
 /// for an import of the shared one ([isDoubleSwap]) or that only removes the
-/// cases `removes.tests` names ([onlyRemovesListedTests]).
+/// cases `removes.tests` names ([onlyRemovesListedTests]). A test file an
+/// earlier step of the chain listed may be edited while that step's cases stay
+/// intact ([keepsNamedCases]).
 class StepScopeRule extends ChangeRule {
   @override
   String get id => 'smriti/step-scope';
@@ -41,7 +43,8 @@ class StepScopeRule extends ChangeRule {
             _isTest(file.path) &&
             !listed.contains(file.path) &&
             !isDoubleSwap(file) &&
-            !onlyRemovesListedTests(file, step.tests))
+            !onlyRemovesListedTests(file, step.tests) &&
+            !_keepsChainCases(file, step))
           violation(
             file.path,
             _firstLine(file),
@@ -56,6 +59,11 @@ class StepScopeRule extends ChangeRule {
           ),
       ],
     ];
+  }
+
+  static bool _keepsChainCases(FileChange file, StepAllowances step) {
+    final List<String>? cases = step.chainTests[file.path];
+    return cases != null && keepsNamedCases(file, cases);
   }
 
   static bool _forbids(String entry, String path) =>

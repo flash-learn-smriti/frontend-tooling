@@ -378,11 +378,58 @@ void main() {
       expect(calls('dart', 'run').last, endsWith('lint --file packages/demo'));
       expect(r.gate, 'polish');
       expect(r.ok, isFalse);
-      expect(r.summary, '1 custom lint violation(s)');
+      expect(r.summary, startsWith('1 custom lint violation(s)'));
+      expect(r.summary, contains('smriti/clock packages/demo/lib/demo.dart:1'));
       expect(r.data['custom_lint'], <String>[
         'packages/demo/lib/demo.dart:1 smriti/clock: raw clock (g)',
       ]);
       expect(calls('flutter', 'test'), isEmpty);
+    });
+
+    test('the summary names each rule id with its file:line and caps the '
+        'list with a +N more tail', () async {
+      shell.on(
+        (String e, List<String> a) =>
+            e == 'dart' &&
+            a.take(3).join(' ') == 'run tool/ws_runner/bin/ws.dart lint',
+        ProcResult(
+          1,
+          <String>[
+            '30 custom lint violation(s); fix each as its guide says:',
+            for (int i = 1; i <= 30; i++)
+              '- packages/demo/test/a${i}_test.dart:$i smriti/test-mirror: no mirror (docs/guides/testing.md#Layout)',
+          ].join('\n'),
+          '',
+        ),
+      );
+
+      final GateResult r = await polish(ctx, thenVerify: true);
+
+      expect(r.ok, isFalse);
+      expect(
+        r.summary,
+        contains('smriti/test-mirror packages/demo/test/a1_test.dart:1'),
+      );
+      expect(r.summary, matches(RegExp(r'\+\d+ more')));
+      expect(r.summary, isNot(contains('a30_test.dart')));
+      expect(r.summary.length, lessThan(1200));
+    });
+
+    test('the summary names the analyzer code with its file:line', () async {
+      shell.on(
+        (String e, List<String> a) => e == 'dart' && a.first == 'analyze',
+        ProcResult(
+          0,
+          'INFO|LINT|PREFER_FINAL_LOCALS|${f.dir.path}/packages/demo/lib/'
+              'demo.dart|4|12|3|Local variables should be final.',
+          '',
+        ),
+      );
+
+      final GateResult r = await polish(ctx, thenVerify: true);
+
+      expect(r.summary, contains('prefer_final_locals'));
+      expect(r.summary, contains('packages/demo/lib/demo.dart:4'));
     });
 
     test('clean polish-verify data keys: diagnostics, '

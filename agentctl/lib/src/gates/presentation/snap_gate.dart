@@ -43,7 +43,10 @@ Future<GateResult> snap(StepContext ctx) async {
         value: List<String> files,
       )
       in declared.entries) {
-    final TestRun render = await goldens(dir, files, update: true);
+    TestRun render = await goldens(dir, files, update: true);
+    if (!render.allPassed) {
+      render = await goldens(dir, files, update: true);
+    }
     if (!render.allPassed) {
       problems.add('$dir: goldens failed to render');
       details['$dir.render'] = render.compiled

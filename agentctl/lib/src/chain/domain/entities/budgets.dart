@@ -13,12 +13,17 @@ abstract class Budgets with _$Budgets {
   const factory Budgets({
     @Default(500000) int runTokens,
     @Default(1500000) int phaseTokens,
+    @Default(3000000) int reviewTokens,
+    @Default(0.1) double cacheReadWeight,
     @Default(30) int maxTurns,
     @Default(2) int attemptsPerRung,
     @Default(2) int overruns,
-    @Default(2) int disputesPerStep,
+    @Default(3) int disputesPerStep,
     @Default(3) int mutationHunksPerStep,
     @Default(15000) int briefTokens,
+    @Default(2) int stepMaxTestFiles,
+    @Default(4) int stepMaxLibFiles,
+    @Default(true) bool autoAmendScope,
     @Default('append') String systemPrompt,
     @Default(15) int agentIdleMinutes,
     @Default(45) int agentMaxMinutes,
@@ -76,6 +81,33 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
     return v;
   }
 
+  double weight(String key, double fallback) {
+    final Object? v = node[key];
+    if (v == null) {
+      return fallback;
+    }
+    if (v is! num || v < 0 || v > 1) {
+      bad ??= Failure.parse(
+        _configPath,
+        'budgets.$key must be a number from 0 to 1',
+      );
+      return fallback;
+    }
+    return v.toDouble();
+  }
+
+  bool flag(String key, bool fallback) {
+    final Object? v = node[key];
+    if (v == null) {
+      return fallback;
+    }
+    if (v is! bool) {
+      bad ??= Failure.parse(_configPath, 'budgets.$key must be true or false');
+      return fallback;
+    }
+    return v;
+  }
+
   List<String> strings(String key, List<String> fallback) {
     final Object? v = node[key];
     if (v == null) {
@@ -94,12 +126,17 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
   final Budgets budgets = Budgets(
     runTokens: at('run_tokens', d.runTokens),
     phaseTokens: at('phase_tokens', d.phaseTokens),
+    reviewTokens: at('review_tokens', d.reviewTokens),
+    cacheReadWeight: weight('cache_read_weight', d.cacheReadWeight),
     maxTurns: at('max_turns', d.maxTurns),
     attemptsPerRung: at('attempts_per_rung', d.attemptsPerRung),
     overruns: at('overruns', d.overruns),
     disputesPerStep: at('disputes_per_step', d.disputesPerStep),
     mutationHunksPerStep: at('mutation_hunks_per_step', d.mutationHunksPerStep),
     briefTokens: at('brief_tokens', d.briefTokens),
+    stepMaxTestFiles: at('step_max_test_files', d.stepMaxTestFiles),
+    stepMaxLibFiles: at('step_max_lib_files', d.stepMaxLibFiles),
+    autoAmendScope: flag('auto_amend_scope', d.autoAmendScope),
     agentIdleMinutes: at('agent_idle_minutes', d.agentIdleMinutes),
     agentMaxMinutes: at('agent_max_minutes', d.agentMaxMinutes),
     stepGateMinutes: at('step_gate_minutes', d.stepGateMinutes),

@@ -174,6 +174,8 @@ LedgerRow _rowFromJson(Map<String, Object?> j) {
       stage: _s(j, 'stage'),
       id: _s(j, 'id'),
       reason: _s(j, 'reason'),
+      rule: _s(j, 'rule'),
+      file: _s(j, 'file'),
     ),
     'lesson_dropped' => LedgerRow.lessonDropped(
       ts: ts,
@@ -191,6 +193,17 @@ LedgerRow _rowFromJson(Map<String, Object?> j) {
       ts: ts,
       where: _s(j, 'where'),
       names: _l(j, 'names'),
+    ),
+    'amendment' => LedgerRow.amendment(
+      ts: ts,
+      step: _s(j, 'step'),
+      sha: _s(j, 'sha'),
+      summary: _s(j, 'summary'),
+    ),
+    'warning' => LedgerRow.warning(
+      ts: ts,
+      where: _s(j, 'where'),
+      message: _s(j, 'message'),
     ),
     _ => LedgerRow.unknown(ts: ts, raw: <String, Object?>{...j}..remove('ts')),
   };

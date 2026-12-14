@@ -56,7 +56,7 @@ Writes what the implementer may, and may add or strengthen tests but never weake
 
 ## arbiter
 
-Read-only. Rules on a dispute from the spec alone, in the order of authority in [[workflow_disputes#Test disputes]]; one per dispute. Result: `verdict` (`test_wrong`, `implementer_wrong` or `spec_wrong`), `authority`, `reasoning`, `instructions`. The orchestrator code is the `Arbiter` class.
+Read-only. Rules on a dispute from the spec alone, in the order of authority in [[workflow_disputes#Test disputes]]; one per dispute. Result: `verdict` (`test_wrong`, `implementer_wrong`, `spec_wrong`, or `defer`, polish gate only), `authority`, `reasoning`, `instructions`, and for `defer` the `rule`, `file` and `reason`. The orchestrator code is the `Arbiter` class.
 
 ## diagnostician
 

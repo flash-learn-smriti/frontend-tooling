@@ -11,6 +11,15 @@ abstract class TestSpec with _$TestSpec {
 }
 
 @freezed
+abstract class CarriedDiagnostic with _$CarriedDiagnostic {
+  const factory CarriedDiagnostic({
+    required String rule,
+    required String file,
+    required String clearedBy,
+  }) = _CarriedDiagnostic;
+}
+
+@freezed
 abstract class Step with _$Step {
   const factory Step({
     required String path,
@@ -155,6 +164,24 @@ abstract class Step with _$Step {
       versions.isNotEmpty || deps.values.any((PackageDeps d) => !d.isEmpty);
 
   int get chain => int.tryParse(id.split('-').first) ?? -1;
+
+  List<CarriedDiagnostic> get carries {
+    final Object? raw = fields['carries'];
+    if (raw is! List) {
+      return const <CarriedDiagnostic>[];
+    }
+    String text(Map<Object?, Object?> m, String key) =>
+        m[key] == null ? '' : '${m[key]}'.trim();
+    return <CarriedDiagnostic>[
+      for (final Object? e in raw)
+        if (e is Map)
+          CarriedDiagnostic(
+            rule: text(e, 'rule'),
+            file: text(e, 'file'),
+            clearedBy: text(e, 'cleared_by'),
+          ),
+    ];
+  }
 
   List<TestSpec> get tests {
     final Object? raw = fields['tests'];

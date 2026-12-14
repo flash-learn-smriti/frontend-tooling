@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/plan/domain/carries_rules.dart';
 import 'package:agentctl/src/plan/domain/postcondition_rules.dart';
 import 'package:agentctl/src/plan/domain/removes_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
@@ -44,6 +45,7 @@ List<String> stepIssues(
     add('runner must be one of ${runnerModes.join('|')}');
   }
   removesShapeIssues(step).forEach(add);
+  carriesIssues(ws, plan, step).forEach(add);
 
   final List<String> packageDirs = <String>[];
   if (step.packages.isEmpty) {
