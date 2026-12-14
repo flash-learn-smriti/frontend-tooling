@@ -80,6 +80,7 @@ export 'src/lint/pump_and_settle_rule.dart';
 export 'src/lint/pure_entry_rule.dart';
 export 'src/lint/random_bound_rule.dart';
 export 'src/lint/raw_exception_rule.dart';
+export 'src/lint/removed_cases.dart';
 export 'src/lint/repository_either_rule.dart';
 export 'src/lint/repository_interface_suffix_rule.dart';
 export 'src/lint/source_comments.dart';
