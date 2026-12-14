@@ -361,6 +361,140 @@ void main() {}
     });
   });
 
+  group('StepScopeRule removed cases', () {
+    const String base = '''
+import 'package:test/test.dart';
+import 'helper.dart';
+
+void main() {
+  setUp(() {
+    stubAll();
+  });
+
+  group('search', () {
+    test('finds a deck', () {
+      expect(find(), 1);
+    });
+  });
+
+  test('a readFailure is captured with exception '
+      'storage.readFailure', () {
+    expect(read(), 2);
+  });
+
+  test('keeps recent queries', () {
+    expect(recent(), 3);
+    expect(cap(), 4);
+  });
+}
+''';
+
+    List<ChangedLine> lines(List<int> numbers) => <ChangedLine>[
+      for (final int n in numbers) _line(n, base.split('\n')[n - 1]),
+    ];
+
+    StepAllowances removes(List<String> tests) => StepAllowances(tests: tests);
+
+    test(
+      'an unlisted test that only removes listed groups and cases passes',
+      () {
+        expect(
+          _check(
+            <FileChange>[
+              FileChange(
+                path: kTest,
+                baseSource: base,
+                removed: lines(<int>[
+                  2,
+                  3,
+                  5,
+                  6,
+                  7,
+                  8,
+                  9,
+                  10,
+                  11,
+                  12,
+                  13,
+                  14,
+                  15,
+                  16,
+                  17,
+                  18,
+                  19,
+                ]),
+              ),
+            ],
+            step: removes(<String>[
+              'search',
+              'a readFailure is captured with exception ',
+            ]),
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'an unlisted test that removes a listed case and adds a line is flagged',
+      () {
+        expect(
+          _check(<FileChange>[
+            FileChange(
+              path: kTest,
+              baseSource: base,
+              removed: lines(<int>[10, 11, 12, 13, 14]),
+              added: <ChangedLine>[_line(10, "  test('new', () {});")],
+            ),
+          ], step: removes(<String>['search'])),
+          <String>['$kTest:10 ${_editMessage(kTest)}'],
+        );
+      },
+    );
+
+    test('an unlisted test that also drops an assertion from a kept case is flagged', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: kTest,
+            baseSource: base,
+            removed: lines(<int>[10, 11, 12, 13, 14, 21]),
+          ),
+        ], step: removes(<String>['search'])),
+        <String>['$kTest:10 ${_editMessage(kTest)}'],
+      );
+    });
+
+    test('an unlisted test that edits the body of a listed case it keeps is flagged', () {
+      expect(
+        _check(
+          <FileChange>[
+            FileChange(
+              path: kTest,
+              baseSource: base,
+              removed: lines(<int>[17]),
+            ),
+          ],
+          step: removes(<String>['a readFailure is captured with exception ']),
+        ),
+        <String>['$kTest:17 ${_editMessage(kTest)}'],
+      );
+    });
+
+    test('an unlisted test that removes only unlisted code is flagged', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: kTest,
+            baseSource: base,
+            removed: lines(<int>[6, 7, 8]),
+          ),
+        ], step: removes(<String>['search'])),
+        <String>['$kTest:6 ${_editMessage(kTest)}'],
+      );
+    });
+  });
+
   group('StepScopeRule violation shape', () {
     test('carries the rule id, guide, path and line', () {
       final List<LintViolation> v = _run(<FileChange>[
