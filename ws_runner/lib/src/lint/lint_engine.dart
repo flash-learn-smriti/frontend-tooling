@@ -63,6 +63,8 @@ import 'package:ws_runner/src/lint/test_constants_rule.dart';
 import 'package:ws_runner/src/lint/test_mirror_rule.dart';
 import 'package:ws_runner/src/lint/test_name_rule.dart';
 import 'package:ws_runner/src/lint/test_src_imports_rule.dart';
+import 'package:ws_runner/src/lint/ui_config_local_rule.dart';
+import 'package:ws_runner/src/lint/ui_config_shared_rule.dart';
 import 'package:ws_runner/src/lint/unordered_matchers_rule.dart';
 import 'package:ws_runner/src/lint/unused_dependency_rule.dart';
 import 'package:ws_runner/src/lint/usecase_shape_rule.dart';
@@ -139,6 +141,8 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   TestMirrorRule(),
   TestNameRule(),
   TestSrcImportsRule(),
+  UiConfigLocalRule(),
+  UiConfigSharedRule(),
   UnorderedMatchersRule(),
   UnusedDependencyRule(),
   UsecaseShapeRule(),

@@ -123,6 +123,21 @@ bool isNumber(Expression e) => switch (bareExpression(e)) {
   _ => false,
 };
 
+/// Whether [node] sits in the initializer of a top-level `const` variable.
+bool inTopLevelConst(AstNode node) {
+  for (AstNode? n = node.parent; n != null; n = n.parent) {
+    if (n is TopLevelVariableDeclaration) {
+      return n.variables.isConst;
+    }
+    if (n is FunctionBody ||
+        n is ClassMember ||
+        n is VariableDeclarationStatement) {
+      return false;
+    }
+  }
+  return false;
+}
+
 /// Visits every call and constructor node in a unit with its [uiCallee] and
 /// arguments.
 class CallVisitor extends RecursiveAstVisitor<void> {

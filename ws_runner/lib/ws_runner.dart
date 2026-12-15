@@ -95,6 +95,8 @@ export 'src/lint/test_mirror_rule.dart';
 export 'src/lint/test_name_rule.dart';
 export 'src/lint/test_rule.dart';
 export 'src/lint/test_src_imports_rule.dart';
+export 'src/lint/ui_config_local_rule.dart';
+export 'src/lint/ui_config_shared_rule.dart';
 export 'src/lint/ui_rule.dart';
 export 'src/lint/unified_diff.dart';
 export 'src/lint/unordered_matchers_rule.dart';

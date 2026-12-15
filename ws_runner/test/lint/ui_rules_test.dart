@@ -151,8 +151,96 @@ void main() {
           path: kUiPath,
         ),
         <String>[
-          '1 literal 8 in `EdgeInsets.only(left:)`; use a `UiConfig` constant (add one if none fits)',
+          '1 literal 8 in `EdgeInsets.only(left:)`; use a `UiConfig` constant or a purpose-named top-level const (placement: design_system#Non-negotiables)',
         ],
+      );
+    });
+
+    test(
+      'accepts a Duration literal in a top-level const initializer (A10)',
+      () {
+        expect(
+          uiLines(
+            HardCodedLayoutRule(),
+            'const kFade = Duration(milliseconds: 300);\n',
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'accepts an EdgeInsets literal in a top-level const initializer (A10)',
+      () {
+        expect(
+          uiLines(
+            HardCodedLayoutRule(),
+            'const kPad = EdgeInsets.symmetric(horizontal: 4);\n',
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    test('still flags a Duration literal inside a build method (A10)', () {
+      expect(
+        uiLines(
+          HardCodedLayoutRule(),
+          'class W {\n'
+          '  Widget build(c) {\n'
+          '    return Fade(d: const Duration(milliseconds: 300));\n'
+          '  }\n'
+          '}\n',
+        ),
+        <int>[3],
+      );
+    });
+
+    test('still flags a Duration literal in a static const field of a widget class (A10)', () {
+      expect(
+        uiLines(
+          HardCodedLayoutRule(),
+          'class W {\n'
+          '  static const d = Duration(milliseconds: 300);\n'
+          '}\n',
+        ),
+        <int>[2],
+      );
+    });
+
+    test(
+      'still flags a Duration literal in a top-level final initializer (A10)',
+      () {
+        expect(
+          uiLines(
+            HardCodedLayoutRule(),
+            'final kFade = Duration(milliseconds: 300);\n',
+          ),
+          <int>[1],
+        );
+      },
+    );
+
+    test('still flags a Duration literal in a local const (A10)', () {
+      expect(
+        uiLines(
+          HardCodedLayoutRule(),
+          'void f() {\n'
+          '  const d = Duration(milliseconds: 300);\n'
+          '}\n',
+        ),
+        <int>[2],
+      );
+    });
+
+    test('the message names a UiConfig constant or a purpose-named top-level const (A10)', () {
+      expect(
+        violationMessages(
+          HardCodedLayoutRule(),
+          'final a = SizedBox(width: 16);\n',
+          path: kUiPath,
+        ).single,
+        contains('`UiConfig` constant or a purpose-named top-level const'),
       );
     });
   });

@@ -67,6 +67,8 @@ const Set<String> customLintIds = <String>{
   'smriti/test-mirror',
   'smriti/test-name',
   'smriti/test-src-imports',
+  'smriti/ui-config-local',
+  'smriti/ui-config-shared',
   'smriti/unordered-matchers',
   'smriti/unused-dependency',
   'smriti/usecase-shape',

@@ -16,7 +16,8 @@ const Set<String> _motionUnits = <String>{
 /// `EdgeInsets.*`, `EdgeInsetsDirectional.*`, `BorderRadius.circular`,
 /// `Radius.circular`, `SizedBox(width:/height:)`, `strokeWidth:`,
 /// `elevation:` or `Duration(seconds:/milliseconds:/microseconds:)`; sizes
-/// and motion come from `UiConfig`. Calendar spans (`days:`, `hours:`,
+/// and motion come from `UiConfig`, or from a purpose-named top-level
+/// `const`, whose initializer is exempt. Calendar spans (`days:`, `hours:`,
 /// `minutes:`) are date maths, not motion.
 class HardCodedLayoutRule extends UiLintRule {
   @override
@@ -44,7 +45,8 @@ class HardCodedLayoutRule extends UiLintRule {
             unit!,
             value,
             'literal ${bareExpression(value).toSource()} in $where; use a '
-            '`UiConfig` constant (add one if none fits)',
+            '`UiConfig` constant or a purpose-named top-level const '
+            '(placement: design_system#Non-negotiables)',
           ),
         );
       }
@@ -52,6 +54,9 @@ class HardCodedLayoutRule extends UiLintRule {
 
     unit!.accept(
       CallVisitor((AstNode node, String? callee, ArgumentList args) {
+        if (inTopLevelConst(node)) {
+          return;
+        }
         final Map<String, Expression> named = namedOf(args);
         if (callee != null &&
             (callee.startsWith('EdgeInsets.') ||
