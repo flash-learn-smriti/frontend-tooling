@@ -38,7 +38,10 @@ final RegExp _ignore = RegExp(r'//\s*ignore(_for_file)?\s*:');
 
 String stripComments(String src) => src
     .replaceAll(RegExp(r'/\*.*?\*/', dotAll: true), '')
-    .replaceAll(RegExp(r'(^|[^:])//.*$', multiLine: true), r'$1');
+    .replaceAllMapped(
+      RegExp(r'(^|[^:])//.*$', multiLine: true),
+      (Match m) => m[1]!,
+    );
 
 List<String> testDeclarations(String src) => <String>[
   for (final RegExpMatch m in _testCall.allMatches(stripComments(src)))

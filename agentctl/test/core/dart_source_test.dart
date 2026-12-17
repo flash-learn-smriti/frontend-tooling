@@ -163,4 +163,21 @@ UnimplementedError('tdd-stub')
       isNot(contains('note')),
     );
   });
+
+  test('stripComments leaves the code before a line comment as it was', () {
+    expect(stripComments('a; // note\nb;'), 'a; \nb;');
+  });
+
+  test('testDeclarations finds a test whose name follows a comment', () {
+    const String src = """
+test(
+  // lint-allow: smriti/test-name — long
+  "records 'x' as the owner (A9)",
+  () {},
+);
+""";
+    expect(testDeclarations(src), <String>[
+      "test: records 'x' as the owner (A9)",
+    ]);
+  });
 }
