@@ -171,7 +171,7 @@ UnimplementedError('tdd-stub')
   test('testDeclarations finds a test whose name follows a comment', () {
     const String src = """
 test(
-  // lint-allow: smriti/test-name — long
+  // a long name follows
   "records 'x' as the owner (A9)",
   () {},
 );
