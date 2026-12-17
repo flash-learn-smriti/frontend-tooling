@@ -50,6 +50,18 @@ void main() {
       );
     });
 
+    test('a removed test whose name continues in adjacent literals', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(4, "  test('adds two ' 'numbers '"),
+            _line(5, "      'in order', () {"),
+          ]),
+        ]),
+        <String>['$_kPath:4 ${_message('adds two numbers in order')}'],
+      );
+    });
+
     test('a removed test with a double-quoted name', () {
       expect(
         _check(<FileChange>[
@@ -235,6 +247,45 @@ void main() {
             _line(2, "test('two', () {"),
           ]),
         ], step: const StepAllowances(tests: <String>['one', 'two'])),
+        isEmpty,
+      );
+    });
+
+    test('a split name the step lists under removes.tests', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(4, "  test('adds two '"),
+            _line(5, "      'numbers', () {"),
+          ]),
+        ], step: const StepAllowances(tests: <String>['adds two numbers'])),
+        isEmpty,
+      );
+    });
+
+    test('a split name re-added on one line', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[
+              _line(4, "  test('adds two '"),
+              _line(5, "      'numbers', () {"),
+            ],
+            added: <ChangedLine>[_line(4, "  test('adds two numbers', () {")],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('a literal on a removed line that does not follow the name', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(4, "  test('adds',"),
+            _line(9, "      'numbers', () {"),
+          ]),
+        ], step: const StepAllowances(tests: <String>['adds'])),
         isEmpty,
       );
     });
