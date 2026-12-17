@@ -68,15 +68,16 @@ Future<ProcResult> _onDisplay(
   String exe,
   List<String> args, {
   String? cwd,
+  Map<String, String> env = const <String, String>{},
 }) async {
   final VirtualDisplay display = ws.devices.display();
-  final Map<String, String> env = await display.start();
+  final Map<String, String> displayEnv = await display.start();
   try {
     return await ws.runWithEnv(
       exe,
       args,
       cwd: cwd,
-      env: <String, String>{...gateTestEnv, ...env},
+      env: <String, String>{...gateTestEnv, ...env, ...displayEnv},
       timeout: ws.devices.fileTimeout,
     );
   } finally {
@@ -103,9 +104,14 @@ TestRun combineRuns(List<TestRun> runs) {
   );
 }
 
+/// ponytail: Runs with `LINT_BASE` empty: a step's `just lint` has no step to
+/// scope the change rules to, so they would flag the chain's earlier removals;
+/// the check gate runs them with `--step`.
 Future<ProcResult> runVerifyCommand(Workspace ws, String command) async {
   if (!isDeviceCommand(command)) {
-    return ws.bash(command);
+    return ws.runWithEnv('bash', <String>['-c', command], env: verifyEnv);
   }
-  return _onDisplay(ws, 'bash', <String>['-c', command]);
+  return _onDisplay(ws, 'bash', <String>['-c', command], env: verifyEnv);
 }
+
+const Map<String, String> verifyEnv = <String, String>{'LINT_BASE': ''};

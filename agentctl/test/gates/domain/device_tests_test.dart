@@ -326,4 +326,17 @@ void main() {
     );
     expect(s.shell.calls, isEmpty);
   });
+
+  test('a verify command runs with LINT_BASE empty, so lint skips the change rules', () async {
+    final ({List<String> log, RecordingShell shell, Workspace ws}) s = _setup();
+    await runVerifyCommand(s.ws, 'just lint');
+    expect(s.shell.calls.single.$2, <String>['-c', 'just lint']);
+    expect(s.shell.envs.single, containsPair('LINT_BASE', ''));
+  });
+
+  test('a device verify command also runs with LINT_BASE empty', () async {
+    final ({List<String> log, RecordingShell shell, Workspace ws}) s = _setup();
+    await runVerifyCommand(s.ws, 'flutter test -d linux $_kDeviceFile');
+    expect(s.shell.envs.single, containsPair('LINT_BASE', ''));
+  });
 }
