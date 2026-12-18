@@ -125,6 +125,16 @@ class Lessons with RunAccess {
         'chain': tag,
         'pr_url': pr?.url ?? '',
       }).trim();
+      final Iterable<String> retired = <String>[
+        ...?retiredLessonPhrases[audience],
+      ].where(line.contains);
+      if (retired.isNotEmpty) {
+        final String reason =
+            'agentctl derives what `${retired.first}` asks the $audience for';
+        log('  lesson dropped: $reason — ${e['rule']}');
+        ledger.record(LedgerRow.lessonDropped(reason: reason, entry: e));
+        continue;
+      }
       if (ruleCovering(line) case final String covered) {
         final String reason = 'a lint rule enforces it: $covered';
         log('  lesson dropped: $reason — ${e['rule']}');

@@ -313,6 +313,10 @@ const List<String> lessonAudiences = <String>[
   'reviewer',
 ];
 
+const Map<String, List<String>> retiredLessonPhrases = <String, List<String>>{
+  'planner': <String>['removes.tests', 'removes:` `tests'],
+};
+
 const String lessonsDir = 'docs/lessons/';
 
 String lessonsPath(String audience) => '$lessonsDir$audience.md';

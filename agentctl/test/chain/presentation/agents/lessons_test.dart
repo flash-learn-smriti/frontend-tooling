@@ -184,6 +184,27 @@ void main() {
     expect(u.ws.exists(lessonsPath('planner')), isFalse);
   });
 
+  test('a planner entry telling the planner to list removes.tests is '
+      'recorded as lesson_dropped', () async {
+    when(() => records.disputes()).thenReturn(_kDispute);
+    answer = (_) => _outcome(<String, Object?>{
+      'entries': <Map<String, Object?>>[
+        _entry('planner', rule: 'List the old name under `removes.tests`.'),
+        _entry('implementer', rule: 'List it under `removes.tests` too.'),
+      ],
+    });
+
+    final String added = await lessons.appendLessons();
+
+    expect(added, '- implementer: List it under `removes.tests` too.');
+    final LessonDroppedRow dropped = u.ledger
+        .rows()
+        .whereType<LessonDroppedRow>()
+        .single;
+    expect(dropped.reason, contains('removes.tests'));
+    expect(u.ws.exists(lessonsPath('planner')), isFalse);
+  });
+
   test('a lessons file over the cap is merged by wrapup/lessons-merge before '
       'any file is written (A12)', () async {
     final String seeded =

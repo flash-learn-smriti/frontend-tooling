@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/plan/domain/removes_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
@@ -115,8 +116,9 @@ void main() {
       final String text = File('../../docs/lessons/planner.md')
           .readAsStringSync();
 
-      expect(text, isNot(contains('removes.tests')));
-      expect(text, isNot(contains('removes:` `tests')));
+      for (final String phrase in retiredLessonPhrases['planner']!) {
+        expect(text, isNot(contains(phrase)));
+      }
     });
   });
 }
