@@ -6,6 +6,8 @@ export 'src/agents/map_block.dart';
 export 'src/agents/widget_index.dart';
 export 'src/codegen/codegen_stamp.dart';
 export 'src/commands/agents_sync_command.dart';
+export 'src/commands/analytics_sync_command.dart';
+export 'src/commands/analytics_sync_plan.dart';
 export 'src/commands/codegen_command.dart';
 export 'src/commands/l10n_command.dart';
 export 'src/commands/lint_command.dart';

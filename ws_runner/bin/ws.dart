@@ -24,6 +24,10 @@ Future<void> main(List<String> arguments) async {
     )
     ..addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'))
     ..addCommand(
+      'analytics-sync',
+      ArgParser()..addFlag('dry-run', negatable: false),
+    )
+    ..addCommand(
       'agents-sync',
       ArgParser()
         ..addFlag('check', negatable: false)
@@ -42,7 +46,8 @@ Future<void> main(List<String> arguments) async {
     final ArgResults? command = parser.parse(arguments).command;
     if (command == null) {
       throw const FormatException(
-        'usage: ws <test|codegen|l10n|agents-sync|lint [--file <path|dir>]…> '
+        'usage: ws <test|codegen|l10n|agents-sync|analytics-sync|'
+        'lint [--file <path|dir>]…> '
         '[options]',
       );
     }
@@ -77,6 +82,17 @@ Future<void> main(List<String> arguments) async {
           step: command['step'] as String?,
           changesOnly: command['changes-only'] as bool,
           fatalWarnings: command['fatal-warnings'] as bool,
+        ),
+      );
+    }
+
+    if (command.name == 'analytics-sync') {
+      exit(
+        await runAnalyticsSync(
+          Directory.current.path,
+          runner: const IoProcessRunner(),
+          out: stdout,
+          dryRun: command['dry-run'] as bool,
         ),
       );
     }

@@ -18,7 +18,9 @@ barrel, deps, map, and the design widget index).
 `ws agents-sync [--check] [--file <dir>]` (rewrites the generated blocks; `--check` fails on drift;
 `just agents-sync`, which `polish` runs),
 `ws lint --file <path|dir>` (custom rules only; what the hooks and `polish` run),
-`ws lint --changes-only --base <ref> [--step <file>]` (change rules only; agentctl's `check`).
+`ws lint --changes-only --base <ref> [--step <file>]` (change rules only; agentctl's `check`),
+`ws analytics-sync [--dry-run]` (`just analytics-sync`: the catalogue to PostHog through `posthog-cli`,
+then `tool/analytics/frozen.json`; needs the network, so never inside the agent sandbox).
 
 ## Decisions
 
