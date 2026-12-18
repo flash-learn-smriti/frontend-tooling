@@ -163,6 +163,27 @@ void main() {
     expect(u.ws.exists(lessonsPath('nobody')), isFalse);
   });
 
+  test('an entry a shipped lint rule covers is recorded as lesson_dropped and '
+      'never written', () async {
+    when(() => records.disputes()).thenReturn(_kDispute);
+    answer = (_) => _outcome(<String, Object?>{
+      'entries': <Map<String, Object?>>[
+        _entry('planner', rule: 'Keep names short; smriti/test-name fails.'),
+        _entry('implementer', rule: 'd'),
+      ],
+    });
+
+    final String added = await lessons.appendLessons();
+
+    expect(added, '- implementer: d');
+    final LessonDroppedRow dropped = u.ledger
+        .rows()
+        .whereType<LessonDroppedRow>()
+        .single;
+    expect(dropped.reason, contains('smriti/test-name'));
+    expect(u.ws.exists(lessonsPath('planner')), isFalse);
+  });
+
   test('a lessons file over the cap is merged by wrapup/lessons-merge before '
       'any file is written (A12)', () async {
     final String seeded =

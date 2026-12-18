@@ -917,7 +917,7 @@ were invisible, and a chain that never reached wrap-up left no note at all.
 
 - **Ledger records.** `ChainRun.run` writes `run_start` first and `run_end` (with `exit`) last; a kill leaves no `run_end`, and
   the span then ends at the last record before the next start. The arbiter's verdict is a `ruling` record
-  (`step`, `verdict`); a lesson entry `appendLessons` cannot place is a `lesson_dropped` record with its reason. Gate records
+  (`step`, `verdict`); a lesson entry `appendLessons` cannot place, or one a shipped lint rule's `covers` keyword matches (the rule already enforces it, and ws_runner's lesson-coverage test would fail), is a `lesson_dropped` record with its reason. Gate records
   already carry seconds and packages run and cached; the skeptic's `verdict` records came with [[workflow_decisions#W69: One skeptic per reviewer run|W69]].
 - **The note** (`chainRunNote`, from `run_stats.dart`) gains the token split, the run times, `gate_minutes`,
   `deferred_findings`, `overrides` and the Launches, Gates, Review and Disputes tables. Every old key and column stays; `max_rung`

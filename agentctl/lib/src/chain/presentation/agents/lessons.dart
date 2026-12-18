@@ -125,6 +125,12 @@ class Lessons with RunAccess {
         'chain': tag,
         'pr_url': pr?.url ?? '',
       }).trim();
+      if (ruleCovering(line) case final String covered) {
+        final String reason = 'a lint rule enforces it: $covered';
+        log('  lesson dropped: $reason — ${e['rule']}');
+        ledger.record(LedgerRow.lessonDropped(reason: reason, entry: e));
+        continue;
+      }
       final String path = lessonsPath(audience);
       final String doc =
           docs[path] ??
