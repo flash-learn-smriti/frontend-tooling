@@ -286,8 +286,7 @@ bool usesFlutter(Workspace ws, String dir) {
 /// `test_api` pin holds a fixed one back) can fail to load a suite when the
 /// VM service resets its connection, which happens at the default concurrency.
 /// That suite's isolate then stays open and the process never exits. So these
-/// runs go at most [_dartCoverageConcurrency] wide, and settle on the
-/// reporter's done event.
+/// runs go at most two suites wide, and settle on the reporter's done event.
 const int _dartCoverageConcurrency = 2;
 const Settle _reporterDone = Settle('"type":"done"');
 

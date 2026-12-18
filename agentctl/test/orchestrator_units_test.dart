@@ -37,7 +37,7 @@ import 'package:test/test.dart';
 
 import '_fixture.dart';
 
-// lint-allow: smriti/test-mirror — grab-bag of unit tests across agents, chain, gates, plan and workspace
+// lint-allow: smriti/test-mirror — unit checks spanning the agents, gates and workspace modules, not one source file
 void main() {
   group('trailers', () {
     test('render in key order and parse back', () {

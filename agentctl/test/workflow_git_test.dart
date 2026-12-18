@@ -29,7 +29,7 @@ import 'package:test/test.dart';
 import '_fixture.dart';
 import 'support/recording_shell.dart';
 
-// lint-allow: smriti/test-mirror — workflow git and plan-check behaviour across several modules
+// lint-allow: smriti/test-mirror — git and check-command behaviour across several modules, not one source file
 void main() {
   late Fixture f;
   setUp(() async => f = await Fixture.create());

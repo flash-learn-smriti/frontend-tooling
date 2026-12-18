@@ -6,12 +6,16 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 
 const Set<String> _bools = <String>{'isTrue', 'isFalse', 'true', 'false'};
 const Set<String> _eitherFlags = <String>{'isLeft', 'isRight'};
+const String _atMostOneMessage =
+    'an upper bound of at most one passes when nothing happened; pin the '
+    'count with equals, hasLength or isEmpty';
 
 /// `smriti/vacuous-asserts`: an `expect` that would pass whatever the code
 /// under test did. Flags the same expression on both sides, a literal as the
 /// actual value, a bare `isA<T>()` as the whole matcher, the same call on both
 /// sides, the wall clock in an assertion, `isLeft()`/`isRight()` as the only
-/// check on a result, and `verify` of `captureException(any(), …)`.
+/// check on a result, `verify` of `captureException(any(), …)`, and an upper
+/// bound of at most one on a count.
 class VacuousAssertsRule extends TestLintRule {
   @override
   String get id => 'smriti/vacuous-asserts';
@@ -20,6 +24,7 @@ class VacuousAssertsRule extends TestLintRule {
   List<String> get covers => const <String>[
     'smriti/vacuous-asserts',
     'captureException(any()',
+    'lessThanOrEqualTo(1)',
   ];
 
   @override
@@ -28,7 +33,9 @@ class VacuousAssertsRule extends TestLintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (!source.contains('expect') && !source.contains('captureException')) {
+    if (!source.contains('expect') &&
+        !source.contains('captureException') &&
+        !source.contains('lessThan')) {
       return const <LintViolation>[];
     }
     final List<(String, AstNode)> clockLocals = source.contains('DateTime.')
@@ -57,6 +64,15 @@ class VacuousAssertsRule extends TestLintRule {
             'stackTrace: …)`',
           ),
         );
+      }
+    }
+    if (source.contains('lessThan')) {
+      for (final MethodInvocation v in topLevelCalls(unit, const <String>{
+        'verify',
+      })) {
+        if (_verifiedAtMostOne(v)) {
+          out.add(at(path, unit, v, _atMostOneMessage));
+        }
       }
     }
     return out;
@@ -107,8 +123,64 @@ class VacuousAssertsRule extends TestLintRule {
           '`${actual.target!.toSource()}`; unwrap it and assert the failure '
           'type or the value';
     }
+    if (_isCount(actual) && _atMostOneBound(matcher)) {
+      return _atMostOneMessage;
+    }
     return null;
   }
+}
+
+bool _verifiedAtMostOne(MethodInvocation verify) {
+  final AstNode? parent = verify.parent;
+  if (parent is! MethodInvocation ||
+      !identical(parent.target, verify) ||
+      parent.methodName.name != 'called') {
+    return false;
+  }
+  final List<Expression> args = positionalArguments(parent);
+  return args.length == 1 && _atMostOneBound(args.first);
+}
+
+bool _atMostOneBound(Expression matcher) {
+  if (matcher is! MethodInvocation || matcher.target != null) {
+    return false;
+  }
+  final List<Expression> args = positionalArguments(matcher);
+  if (args.length != 1) {
+    return false;
+  }
+  final Expression arg = args.first;
+  if (arg is! IntegerLiteral || arg.value == null) {
+    return false;
+  }
+  final int value = arg.value!;
+  return switch (matcher.methodName.name) {
+    'lessThanOrEqualTo' => value >= 0 && value <= 1,
+    'lessThan' => value >= 1 && value <= 2,
+    _ => false,
+  };
+}
+
+bool _isCount(Expression e) {
+  final (String name, bool member) = switch (e) {
+    SimpleIdentifier(:final String name) => (name, false),
+    PrefixedIdentifier(:final SimpleIdentifier identifier) => (
+      identifier.name,
+      true,
+    ),
+    PropertyAccess(:final SimpleIdentifier propertyName) => (
+      propertyName.name,
+      true,
+    ),
+    _ => ('', false),
+  };
+  if (name.isEmpty) {
+    return false;
+  }
+  if (member && name == 'length') {
+    return true;
+  }
+  return name.endsWith('count') || name.endsWith('Count');
 }
 
 bool _bareIsA(Expression e) =>

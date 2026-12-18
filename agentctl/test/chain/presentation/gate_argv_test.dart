@@ -31,7 +31,7 @@ Map<String, String> _sources() => <String, String>{
       ),
 };
 
-// lint-allow: smriti/test-mirror — every chain presentation source file, scanned as a whole
+// lint-allow: smriti/test-mirror — scans every presentation source file as a whole, so no one file owns it
 void main() {
   test(
     'no chain presentation file writes a gate argv as a list literal (A8)',

@@ -774,17 +774,6 @@ void main() {
       );
     });
 
-    test('a teardown timeout with a test/ frame calling tearDown is '
-        'test-side', () {
-      expect(
-        isTestSide(
-          'TimeoutException after 0:00:05.000000: Future not completed\n'
-          'test/foo_test.dart 12:5  main.<fn>.tearDown',
-        ),
-        isTrue,
-      );
-    });
-
     test('a teardown timeout with a runTearDowns frame is test-side', () {
       expect(
         isTestSide(

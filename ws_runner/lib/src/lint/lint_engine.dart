@@ -1,5 +1,6 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:ws_runner/src/lint/agents_ponytail_exists_rule.dart';
 import 'package:ws_runner/src/lint/agents_symbols_rule.dart';
 import 'package:ws_runner/src/lint/analysis_include_rule.dart';
 import 'package:ws_runner/src/lint/analytics_name_rule.dart';
@@ -16,9 +17,11 @@ import 'package:ws_runner/src/lint/caret_constraint_rule.dart';
 import 'package:ws_runner/src/lint/catch_is_rethrow_rule.dart';
 import 'package:ws_runner/src/lint/clock_rule.dart';
 import 'package:ws_runner/src/lint/comments_rule.dart';
+import 'package:ws_runner/src/lint/const_alias_rule.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
 import 'package:ws_runner/src/lint/domain_pure_rule.dart';
 import 'package:ws_runner/src/lint/duplicate_test_double_rule.dart';
+import 'package:ws_runner/src/lint/duplicate_test_rule.dart';
 import 'package:ws_runner/src/lint/emit_after_await_rule.dart';
 import 'package:ws_runner/src/lint/end_of_test_teardown_rule.dart';
 import 'package:ws_runner/src/lint/enum_suffix_rule.dart';
@@ -51,12 +54,16 @@ import 'package:ws_runner/src/lint/one_public_type_rule.dart';
 import 'package:ws_runner/src/lint/page_structure_rule.dart';
 import 'package:ws_runner/src/lint/page_view_suffix_rule.dart';
 import 'package:ws_runner/src/lint/ponytail_known_gaps_rule.dart';
+import 'package:ws_runner/src/lint/private_doc_link_rule.dart';
 import 'package:ws_runner/src/lint/pump_and_settle_rule.dart';
 import 'package:ws_runner/src/lint/pure_entry_rule.dart';
 import 'package:ws_runner/src/lint/random_bound_rule.dart';
 import 'package:ws_runner/src/lint/raw_exception_rule.dart';
 import 'package:ws_runner/src/lint/repository_either_rule.dart';
 import 'package:ws_runner/src/lint/repository_interface_suffix_rule.dart';
+import 'package:ws_runner/src/lint/shadowed_stub_rule.dart';
+import 'package:ws_runner/src/lint/spacing_token_rule.dart';
+import 'package:ws_runner/src/lint/stale_codegen_rule.dart';
 import 'package:ws_runner/src/lint/stray_gitkeep_rule.dart';
 import 'package:ws_runner/src/lint/stream_handle_error_rule.dart';
 import 'package:ws_runner/src/lint/test_constants_rule.dart';
@@ -66,6 +73,7 @@ import 'package:ws_runner/src/lint/test_src_imports_rule.dart';
 import 'package:ws_runner/src/lint/ui_config_local_rule.dart';
 import 'package:ws_runner/src/lint/ui_config_shared_rule.dart';
 import 'package:ws_runner/src/lint/unordered_matchers_rule.dart';
+import 'package:ws_runner/src/lint/unreported_failure_rule.dart';
 import 'package:ws_runner/src/lint/unused_dependency_rule.dart';
 import 'package:ws_runner/src/lint/usecase_shape_rule.dart';
 import 'package:ws_runner/src/lint/vacuous_asserts_rule.dart';
@@ -80,6 +88,7 @@ const String lintAllowGuide = 'docs/guides/code_style.md#Custom lint rules';
 /// Every custom rule, fresh: a [LintRule.crossFile] rule keeps state between
 /// [LintRule.prepare] and [LintRule.check].
 List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
+  AgentsPonytailExistsRule(),
   AgentsSymbolsRule(),
   AnalysisIncludeRule(),
   AnalyticsNameRule(),
@@ -96,8 +105,10 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   CatchIsRethrowRule(),
   ClockRule(),
   CommentsRule(),
+  ConstAliasRule(),
   DomainPureRule(),
   DuplicateTestDoubleRule(),
+  DuplicateTestRule(),
   EmitAfterAwaitRule(),
   EndOfTestTeardownRule(),
   EnumSuffixRule(),
@@ -129,12 +140,16 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   PageStructureRule(),
   PageViewSuffixRule(),
   PonytailKnownGapsRule(),
+  PrivateDocLinkRule(),
   PumpAndSettleRule(),
   PureEntryRule(cache: directiveCache),
   RandomBoundRule(),
   RawExceptionRule(),
   RepositoryEitherRule(),
   RepositoryInterfaceSuffixRule(),
+  ShadowedStubRule(),
+  SpacingTokenRule(),
+  StaleCodegenRule(),
   StrayGitkeepRule(),
   StreamHandleErrorRule(),
   TestConstantsRule(),
@@ -144,6 +159,7 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   UiConfigLocalRule(),
   UiConfigSharedRule(),
   UnorderedMatchersRule(),
+  UnreportedFailureRule(),
   UnusedDependencyRule(),
   UsecaseShapeRule(),
   VacuousAssertsRule(),
@@ -155,6 +171,11 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
 final RegExp _allowLine = RegExp(r'^\s*//\s*lint-allow\b(.*)$');
 final RegExp _separator = RegExp(r'^(—|–|--|-)\s*');
 final RegExp _whitespace = RegExp(r'\s');
+final RegExp _workflowCitation = RegExp(
+  r"\b(?:plans?|plan's|step's|chains?|briefs?|specs?)\b"
+  r'|\b(?:the|this) step\b(?!\s+failure)',
+  caseSensitive: false,
+);
 
 /// Runs [rules] and applies `// lint-allow: smriti/<rule> — <reason>`: on the
 /// line above a violation it silences that rule for that line. An unknown id,
@@ -331,6 +352,13 @@ class LintEngine {
       } else if (reason.isEmpty) {
         problems.add(
           problem(line, 'needs a reason: `// lint-allow: $rule — <reason>`'),
+        );
+      } else if (_workflowCitation.hasMatch(reason)) {
+        problems.add(
+          problem(
+            line,
+            "a lint-allow reason names the code's real limitation, not the plan or step that produced it",
+          ),
         );
       } else {
         final int before = kept.length;

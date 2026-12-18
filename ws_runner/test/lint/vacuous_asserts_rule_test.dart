@@ -3,6 +3,10 @@ import 'package:ws_runner/ws_runner.dart';
 
 import 'support/run_rule.dart';
 
+const String kUpperBoundMessage =
+    'an upper bound of at most one passes when nothing happened; pin '
+    'the count with equals, hasLength or isEmpty';
+
 void main() {
   List<int> lines(String body) =>
       violationLines(VacuousAssertsRule(), 'void main() {\n$body}\n');
@@ -134,5 +138,95 @@ void main() {
       ),
       <int>[2],
     );
+  });
+
+  test('flags lessThanOrEqualTo(0 or 1) on a length or count', () {
+    expect(
+      lines(
+        '  expect(calls.length, lessThanOrEqualTo(1));\n'
+        '  expect(s.callCount, lessThanOrEqualTo(0));\n'
+        '  expect(emitted.length, lessThanOrEqualTo(1));\n'
+        '  expect(retryCount, lessThanOrEqualTo(1));\n',
+      ),
+      <int>[2, 3, 4, 5],
+    );
+  });
+
+  test('flags lessThan(1 or 2) on a length or count', () {
+    expect(
+      lines(
+        '  expect(calls.length, lessThan(2));\n'
+        '  expect(s.callCount, lessThan(1));\n'
+        '  expect(emitted.length, lessThan(2));\n'
+        '  expect(state.retryCount, lessThan(2));\n',
+      ),
+      <int>[2, 3, 4, 5],
+    );
+  });
+
+  test('flags verify called with an upper bound of at most one', () {
+    expect(
+      lines(
+        '  verify(() => bloc.emit(any())).called(lessThanOrEqualTo(1));\n'
+        '  verify(() => r.f()).called(lessThan(2));\n'
+        '  verify(() => r.f()).called(lessThanOrEqualTo(2));\n',
+      ),
+      <int>[2, 3],
+    );
+  });
+
+  test('does not flag an upper bound above the threshold on a count', () {
+    expect(
+      lines(
+        '  expect(calls.length, lessThanOrEqualTo(2));\n'
+        '  expect(calls.length, lessThan(3));\n'
+        '  expect(calls.length, lessThanOrEqualTo(101));\n'
+        '  expect(pool.activeCount, lessThanOrEqualTo(pool.capacity));\n'
+        '  verify(() => r.f()).called(lessThanOrEqualTo(2));\n'
+        '  verify(() => r.f()).called(lessThan(3));\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('does not flag an upper bound on a value that is not a count', () {
+    expect(
+      lines(
+        '  expect(elapsed.inSeconds, lessThan(60));\n'
+        '  expect(total, lessThanOrEqualTo(1));\n'
+        '  expect(pool.size, lessThanOrEqualTo(pool.capacity));\n'
+        '  expect(pool.capacity, lessThan(2));\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('reports the at-most-one message on an upper bound count', () {
+    expect(
+      violationMessages(
+        VacuousAssertsRule(),
+        'void main() {\n  expect(calls.length, lessThanOrEqualTo(1));\n}\n',
+      ),
+      <String>['2 $kUpperBoundMessage'],
+    );
+  });
+
+  test(
+    'reports upper-bound count violations with other violations in order',
+    () {
+      expect(
+        lines(
+          '  expect(x, x);\n'
+          '  expect(calls.length, lessThan(2));\n'
+          '  verify(() => r.f()).called(lessThanOrEqualTo(1));\n'
+          '  expect(1, 2);\n',
+        ),
+        <int>[2, 3, 4, 5],
+      );
+    },
+  );
+
+  test('covers names lessThanOrEqualTo(1)', () {
+    expect(VacuousAssertsRule().covers, contains('lessThanOrEqualTo(1)'));
   });
 }

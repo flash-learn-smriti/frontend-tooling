@@ -150,6 +150,7 @@ void main() {
     () {
       final List<LintRule> rules = defaultLintRules();
       expect(rules.map((LintRule r) => r.id), <String>[
+        'smriti/agents-ponytail-exists',
         'smriti/agents-symbols',
         'smriti/analysis-include',
         'smriti/analytics-name',
@@ -166,8 +167,10 @@ void main() {
         'smriti/catch-is-rethrow',
         'smriti/clock',
         'smriti/comments',
+        'smriti/const-alias',
         'smriti/domain-pure',
         'smriti/duplicate-test-double',
+        'smriti/duplicate-test',
         'smriti/emit-after-await',
         'smriti/end-of-test-teardown',
         'smriti/enum-suffix',
@@ -199,12 +202,16 @@ void main() {
         'smriti/page-structure',
         'smriti/page-view-suffix',
         'smriti/ponytail-known-gaps',
+        'smriti/private-doc-link',
         'smriti/pump-and-settle',
         'smriti/pure-entry',
         'smriti/random-bound',
         'smriti/raw-exception',
         'smriti/repository-either',
         'smriti/repository-interface-suffix',
+        'smriti/shadowed-stub',
+        'smriti/spacing-token',
+        'smriti/stale-codegen',
         'smriti/stray-gitkeep',
         'smriti/stream-handle-error',
         'smriti/test-constants',
@@ -214,6 +221,7 @@ void main() {
         'smriti/ui-config-local',
         'smriti/ui-config-shared',
         'smriti/unordered-matchers',
+        'smriti/unreported-failure',
         'smriti/unused-dependency',
         'smriti/usecase-shape',
         'smriti/vacuous-asserts',
@@ -266,6 +274,58 @@ void main() {
         '1 smriti/lint-allow: silences nothing: no smriti/bad violation on line 2',
       ]);
     });
+
+    test('a reason citing a plan, step, chain, brief or spec is a violation and silences nothing', () {
+      for (final String reason in <String>[
+        'the plan needs it',
+        'PLAN says so',
+        "the plan's rule",
+        "step's output",
+        'the chain spec',
+        'a brief',
+        'this step',
+        'the step still needs it',
+      ]) {
+        expect(run('// lint-allow: smriti/bad — $reason\nBAD\n'), <String>[
+          "1 smriti/lint-allow: a lint-allow reason names the code's real limitation, not the plan or step that produced it",
+          '2 smriti/bad: no BAD',
+        ]);
+      }
+    });
+
+    test(
+      'a reason naming a real limitation with a step failure still silences',
+      () {
+        expect(
+          run(
+            '// lint-allow: smriti/bad — sign-out always completes; SignOutReport carries the step failure as a value\nBAD\n',
+          ),
+          isEmpty,
+        );
+        expect(
+          run(
+            '// lint-allow: smriti/bad — the step  failure is a value\nBAD\n',
+          ),
+          isEmpty,
+        );
+      },
+    );
+
+    test(
+      'words that only contain a workflow word do not count as citing it',
+      () {
+        for (final String reason in <String>[
+          'the planner caches results',
+          'an explanation of the cache',
+          'a specimen fixture',
+          'a chainsaw',
+          'the steps differ by locale',
+          'the next step is manual',
+        ]) {
+          expect(run('// lint-allow: smriti/bad — $reason\nBAD\n'), isEmpty);
+        }
+      },
+    );
 
     test('an allow on a file the rule does not apply to silences nothing', () {
       expect(

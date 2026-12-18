@@ -142,7 +142,7 @@ void main() {
     ], reason: 'A17');
   });
 
-  // lint-allow: smriti/test-name — the case name is the step's tests: entry, verbatim
+  // lint-allow: smriti/test-name — the name lists the value types the property definitions cover, with the list case
   test('plans one property-definition-update per key with String, Numeric or '
       'Boolean and no type for a list (A17)', () {
     final List<PosthogCall> properties = plan.calls
@@ -192,7 +192,7 @@ void main() {
     }
   });
 
-  // lint-allow: smriti/test-name — the case name is the step's tests: entry, verbatim
+  // lint-allow: smriti/test-name — the name lists every kind of entry the frozen lock holds
   test('the frozen lock after a sync holds every synced event, property, '
       'screen and flag without descriptions (A17)', () {
     final Map<String, Object?> lock = plan.nextLock(

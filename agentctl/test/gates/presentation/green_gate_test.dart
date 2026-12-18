@@ -112,9 +112,8 @@ void main() {
         const Change('M', 'packages/demo/test/old_test.dart'),
       ]),
     );
-    when(() => git.changesSince('humansha'))
-        .thenAnswer((_) async => right(<Change>[]));
     expect((await runGreen()).data['test_edits'], isEmpty);
+    verify(() => git.changesSince('humansha')).called(1);
   });
 
   test('the green gate of a refactor step accepts test edits (A24)', () async {
