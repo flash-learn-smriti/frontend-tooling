@@ -5,63 +5,69 @@ import 'package:test/test.dart';
 import '../../support/plan_builders.dart';
 
 void main() {
-  final s1 = planStep(1, 1, 'p');
-  final s2 = planStep(1, 2, 'p');
-  final s3 = planStep(1, 3, 'p');
-  final other = planStep(2, 1, 'p');
-  final plan = planOf([
-    [s1, s2, s3],
-    [other],
+  final Step s1 = planStep(1, 1, 'p');
+  final Step s2 = planStep(1, 2, 'p');
+  final Step s3 = planStep(1, 3, 'p');
+  final Step other = planStep(2, 1, 'p');
+  final Plan plan = planOf(<List<Step>>[
+    <Step>[s1, s2, s3],
+    <Step>[other],
   ]);
-  const refusal = 'not a step file of chain 01 at or after 01-02';
+  const String refusal = 'not a step file of chain 01 at or after 01-02';
 
   _amendmentIssuesTests();
 
   test('edits of the disputed step and a later step of its chain have no '
       'issue (A6)', () {
-    expect(amendmentPathIssues(plan, s2, [s2.path, s3.path]), equals([]));
+    expect(
+      amendmentPathIssues(plan, s2, <String>[s2.path, s3.path]),
+      equals(<dynamic>[]),
+    );
   });
 
   test('requirements.md, a note and plan.md are not step files of the '
       'chain (A6)', () {
-    const paths = [
+    const List<String> paths = <String>[
       'docs/specs/topic/requirements.md',
       'docs/specs/topic/notes/x.md',
       'docs/specs/topic/plan.md',
     ];
     expect(
       amendmentPathIssues(plan, s2, paths),
-      equals([for (final p in paths) '$p: $refusal']),
+      equals(<String>[for (final String p in paths) '$p: $refusal']),
     );
   });
 
   test('an earlier step of the chain is refused (A6)', () {
     expect(
-      amendmentPathIssues(plan, s2, [s1.path, s2.path]),
-      equals(['${s1.path}: $refusal']),
+      amendmentPathIssues(plan, s2, <String>[s1.path, s2.path]),
+      equals(<String>['${s1.path}: $refusal']),
     );
   });
 
   test('a step of another chain is refused (A6)', () {
     expect(
-      amendmentPathIssues(plan, s2, [other.path, s3.path]),
-      equals(['${other.path}: $refusal']),
+      amendmentPathIssues(plan, s2, <String>[other.path, s3.path]),
+      equals(<String>['${other.path}: $refusal']),
     );
   });
 
   test('a path of no step is refused (A6)', () {
-    const path = 'docs/specs/topic/chains/01-a/01-09-a.md';
-    expect(amendmentPathIssues(plan, s2, [path]), equals(['$path: $refusal']));
+    const String path = 'docs/specs/topic/chains/01-a/01-09-a.md';
+    expect(
+      amendmentPathIssues(plan, s2, <String>[path]),
+      equals(<String>['$path: $refusal']),
+    );
   });
 
   group('amendedKeyIssues', () {
-    final before = _parse(_source);
+    final Step before = _parse(_kSource);
     List<String> issues(String edited) =>
         amendedKeyIssues(before, _parse(edited));
 
     test('an edit of the body, tests: cases, files: and passes_at_red: has '
         'no key issue (A7)', () {
-      final edited = _edit('case a1', 'case a1 reworded')
+      final String edited = _edit('case a1', 'case a1 reworded')
           .replaceFirst('- Thing.', '- Other thing entirely.')
           .replaceFirst(
             '  - tool/agentctl/lib/b.dart\n',
@@ -78,14 +84,14 @@ void main() {
     test('a changed stubs: is refused (A7)', () {
       expect(
         issues(_edit('int a()', 'int b()')),
-        equals(['${before.path}: amends stubs:']),
+        equals(<String>['${before.path}: amends stubs:']),
       );
     });
 
     test('a changed packages: is refused (A7)', () {
       expect(
         issues(_edit('[tool/agentctl]', '[tool/agentctl, packages/design]')),
-        equals(['${before.path}: amends packages:']),
+        equals(<String>['${before.path}: amends packages:']),
       );
     });
 
@@ -93,26 +99,26 @@ void main() {
         'refused (A7)', () {
       expect(
         issues(_edit('"dart test"', '"dart analyze"')),
-        equals(['${before.path}: amends verify:']),
+        equals(<String>['${before.path}: amends verify:']),
       );
       expect(
         issues(_edit('title: "A step"', 'title: "Another step"')),
-        equals(['${before.path}: amends title:']),
+        equals(<String>['${before.path}: amends title:']),
       );
     });
 
     test('an added or a removed key is refused (A7)', () {
       expect(
         issues(_edit('verify:\n  - "dart test"\n', '')),
-        equals(['${before.path}: amends verify:']),
+        equals(<String>['${before.path}: amends verify:']),
       );
       expect(
         issues(_edit('verify:', 'bench: []\nverify:')),
-        equals(['${before.path}: amends bench:']),
+        equals(<String>['${before.path}: amends bench:']),
       );
       expect(
         issues(_edit('verify:\n  - "dart test"\n', 'bench: []\n')),
-        equals([
+        equals(<String>[
           '${before.path}: amends verify:',
           '${before.path}: amends bench:',
         ]),
@@ -121,57 +127,57 @@ void main() {
   });
 
   group('tests: and deps:', () {
-    final before = _parse(_source);
-    const path = 'docs/specs/topic/chains/01-a/01-02-a.md';
-    const testsIssue = '$path: amends the test files of tests:';
-    const depsIssue = '$path: amends deps: beyond new add: entries';
+    final Step before = _parse(_kSource);
+    const String path = 'docs/specs/topic/chains/01-a/01-02-a.md';
+    const String testsIssue = '$path: amends the test files of tests:';
+    const String depsIssue = '$path: amends deps: beyond new add: entries';
     List<String> tests(String edited) =>
         amendedTestsIssues(before, _parse(edited));
     List<String> deps(String edited, {required bool disputed}) =>
         amendedDepsIssues(before, _parse(edited), disputed: disputed);
 
     test('renaming, adding or dropping a case has no issue (A8)', () {
-      expect(tests(_edit('case a1', 'case a1 reworded')), equals([]));
+      expect(tests(_edit('case a1', 'case a1 reworded')), equals(<dynamic>[]));
       expect(
         tests(_edit('      - "case a2"\n', '      - "case a2"\n      - "n"\n')),
-        equals([]),
+        equals(<dynamic>[]),
       );
-      expect(tests(_edit('      - "case b1"\n', '')), equals([]));
+      expect(tests(_edit('      - "case b1"\n', '')), equals(<dynamic>[]));
     });
 
     test('an added, removed, renamed or reordered test file is refused '
         '(A8)', () {
-      const bBlock =
+      const String bBlock =
           '  - file: tool/agentctl/test/b_test.dart\n'
           '    cases:\n      - "case b1"\n      - "case b2"\n';
       expect(
         tests(
           _edit('deps:', '${bBlock.replaceFirst('b_test', 'c_test')}deps:'),
         ),
-        equals([testsIssue]),
+        equals(<String>[testsIssue]),
       );
-      expect(tests(_edit(bBlock, '')), equals([testsIssue]));
+      expect(tests(_edit(bBlock, '')), equals(<String>[testsIssue]));
       expect(
         tests(_edit('test/b_test.dart', 'test/c_test.dart')),
-        equals([testsIssue]),
+        equals(<String>[testsIssue]),
       );
-      const aBlock =
+      const String aBlock =
           '  - file: tool/agentctl/test/a_test.dart\n'
           '    cases:\n      - "case a1"\n      - "case a2"\n';
       expect(
         tests(_edit('$aBlock$bBlock', '$bBlock$aBlock')),
-        equals([testsIssue]),
+        equals(<String>[testsIssue]),
       );
     });
 
     test('a new add: entry in the disputed step has no issue and is the '
         'added dep (A8)', () {
-      final edited = _edit('[yaml]', '[yaml, "collection:^1.19.0"]');
-      expect(deps(edited, disputed: true), equals([]));
+      final String edited = _edit('[yaml]', '[yaml, "collection:^1.19.0"]');
+      expect(deps(edited, disputed: true), equals(<dynamic>[]));
       expect(
         addedDeps(before, _parse(edited)),
-        equals({
-          'tool/agentctl': ['collection:^1.19.0'],
+        equals(<String, List<String>>{
+          'tool/agentctl': <String>['collection:^1.19.0'],
         }),
       );
     });
@@ -180,15 +186,15 @@ void main() {
         'is refused (A8)', () {
       expect(
         deps(_edit('add: [yaml]', 'add: []'), disputed: true),
-        equals([depsIssue]),
+        equals(<String>[depsIssue]),
       );
       expect(
         deps(_edit('remove: [path]', 'remove: [path, yaml]'), disputed: true),
-        equals([depsIssue]),
+        equals(<String>[depsIssue]),
       );
       expect(
         deps(_edit('remove: [path]', 'remove: []'), disputed: true),
-        equals([depsIssue]),
+        equals(<String>[depsIssue]),
       );
     });
 
@@ -203,41 +209,41 @@ void main() {
             'deps:\n  tool/agentctl:\n    add: [yaml]\n    remove: [path]\n'
                 '  packages/design:\n$second',
           );
-      final added = twoPackages('    add: [meta]\n');
-      expect(deps(added, disputed: true), equals([]));
+      final String added = twoPackages('    add: [meta]\n');
+      expect(deps(added, disputed: true), equals(<dynamic>[]));
       expect(
         addedDeps(before, _parse(added)),
-        containsPair('packages/design', ['meta']),
+        containsPair('packages/design', <String>['meta']),
       );
       expect(
         deps(twoPackages('    remove: [meta]\n'), disputed: true),
-        equals([depsIssue]),
+        equals(<String>[depsIssue]),
       );
     });
 
     test('any deps: change in a later step has no issue (A8)', () {
       expect(
         deps(_edit('add: [yaml]', 'add: []'), disputed: false),
-        equals([]),
+        equals(<dynamic>[]),
       );
       expect(
         deps(_edit('remove: [path]', 'remove: [other]'), disputed: false),
-        equals([]),
+        equals(<dynamic>[]),
       );
     });
 
     test('unchanged deps add nothing (A8)', () {
-      expect(deps(_source, disputed: true), equals([]));
-      expect(addedDeps(before, _parse(_source)), isEmpty);
+      expect(deps(_kSource, disputed: true), equals(<dynamic>[]));
+      expect(addedDeps(before, _parse(_kSource)), isEmpty);
     });
   });
 
   group('upgrade:', () {
-    const path = 'docs/specs/topic/chains/01-a/01-02-a.md';
-    const depsIssue = '$path: amends deps: beyond new add: entries';
-    const withUpgrade = 'remove: [path]\n  upgrade: ["path:^1.9.0"]';
-    final base = _source.replaceFirst('remove: [path]', withUpgrade);
-    final before = _parse(base);
+    const String path = 'docs/specs/topic/chains/01-a/01-02-a.md';
+    const String depsIssue = '$path: amends deps: beyond new add: entries';
+    const String withUpgrade = 'remove: [path]\n  upgrade: ["path:^1.9.0"]';
+    final String base = _kSource.replaceFirst('remove: [path]', withUpgrade);
+    final Step before = _parse(base);
     String edit(String to) => base.replaceFirst(withUpgrade, to);
     List<String> deps(String edited, {required bool disputed}) =>
         amendedDepsIssues(before, _parse(edited), disputed: disputed);
@@ -245,18 +251,18 @@ void main() {
     test('in the disputed step a changed, grown or dropped upgrade: is an '
         'issue (A8)', () {
       expect(base, contains(withUpgrade));
-      for (final to in [
+      for (final String to in <String>[
         'remove: [path]\n  upgrade: ["path:^1.9.1"]',
         'remove: [path]\n  upgrade: ["path:^1.9.0", "meta:^1.16.0"]',
         'remove: [path]',
       ]) {
-        expect(deps(edit(to), disputed: true), equals([depsIssue]));
+        expect(deps(edit(to), disputed: true), equals(<String>[depsIssue]));
       }
     });
 
     test('in the disputed step a package new to deps: with upgrade: entries '
         'is an issue (A8)', () {
-      String twoPackages(String second) => _source
+      String twoPackages(String second) => _kSource
           .replaceFirst(
             '[tool/agentctl]\n',
             '[tool/agentctl, packages/design]\n',
@@ -266,22 +272,22 @@ void main() {
             'deps:\n  tool/agentctl:\n    add: [yaml]\n    remove: [path]\n'
                 '$second',
           );
-      final multi = _parse(twoPackages(''));
-      final withNew = twoPackages(
+      final Step multi = _parse(twoPackages(''));
+      final String withNew = twoPackages(
         '  packages/design:\n    upgrade: ["path:^1.9.0"]\n',
       );
       expect(
         amendedDepsIssues(multi, _parse(withNew), disputed: true),
-        equals([depsIssue]),
+        equals(<String>[depsIssue]),
       );
     });
 
     test('in the disputed step new add: entries with upgrade: unchanged '
         'have no issue (A8)', () {
-      final edited = edit('remove: [path]\n  upgrade: ["path:^1.9.0"]')
+      final String edited = edit('remove: [path]\n  upgrade: ["path:^1.9.0"]')
           .replaceFirst('[yaml]', '[yaml, "collection:^1.19.0"]');
       expect(edited, contains('collection:^1.19.0'));
-      expect(deps(edited, disputed: true), equals([]));
+      expect(deps(edited, disputed: true), equals(<dynamic>[]));
     });
 
     test("a later step's upgrade: may change (A8)", () {
@@ -290,23 +296,26 @@ void main() {
           edit('remove: [path]\n  upgrade: ["path:^1.9.1"]'),
           disputed: false,
         ),
-        equals([]),
+        equals(<dynamic>[]),
       );
-      expect(deps(edit('remove: [path]'), disputed: false), equals([]));
+      expect(
+        deps(edit('remove: [path]'), disputed: false),
+        equals(<dynamic>[]),
+      );
     });
   });
 
   group('grownListIssues', () {
-    final before = _parse(_source);
-    const path = 'docs/specs/topic/chains/01-a/01-02-a.md';
-    const filesIssue = '$path: amends files: beyond new entries';
-    const casesIssue = '$path: amends passes_at_red: beyond new entries';
+    final Step before = _parse(_kSource);
+    const String path = 'docs/specs/topic/chains/01-a/01-02-a.md';
+    const String filesIssue = '$path: amends files: beyond new entries';
+    const String casesIssue = '$path: amends passes_at_red: beyond new entries';
     List<String> issues(String edited) =>
         grownListIssues(before, _parse(edited));
 
     test('a new files: entry and a new passes_at_red: case have no issue '
         '(A8)', () {
-      final edited =
+      final String edited =
           _edit(
             '  - tool/agentctl/lib/b.dart\n',
             '  - tool/agentctl/lib/b.dart\n  - tool/agentctl/lib/c.dart\n',
@@ -314,26 +323,29 @@ void main() {
             '  - "case one passes"\n',
             '  - "case one passes"\n  - "case two passes"\n',
           );
-      expect(issues(edited), equals([]));
+      expect(issues(edited), equals(<dynamic>[]));
     });
 
     test('a dropped or replaced files: entry is refused (A8)', () {
       expect(
         issues(_edit('  - tool/agentctl/lib/b.dart\n', '')),
-        equals([filesIssue]),
+        equals(<String>[filesIssue]),
       );
-      expect(issues(_edit('lib/b.dart', 'lib/c.dart')), equals([filesIssue]));
+      expect(
+        issues(_edit('lib/b.dart', 'lib/c.dart')),
+        equals(<String>[filesIssue]),
+      );
     });
 
     test('a dropped passes_at_red: case is refused (A8)', () {
       expect(
         issues(_edit('  - "case one passes"\n', '')),
-        equals([casesIssue]),
+        equals(<String>[casesIssue]),
       );
     });
 
     test('reordered entries of either list have no issue (A8)', () {
-      final edited =
+      final String edited =
           _edit(
             '  - tool/agentctl/lib/a.dart\n  - tool/agentctl/lib/b.dart\n',
             '  - tool/agentctl/lib/b.dart\n  - tool/agentctl/lib/a.dart\n',
@@ -341,16 +353,16 @@ void main() {
             '  - "case one passes"\n',
             '  - "case one passes"\n  - "case two passes"\n',
           );
-      final reordered = edited.replaceFirst(
+      final String reordered = edited.replaceFirst(
         '  - "case one passes"\n  - "case two passes"\n',
         '  - "case two passes"\n  - "case one passes"\n',
       );
-      expect(issues(reordered), equals([]));
+      expect(issues(reordered), equals(<dynamic>[]));
     });
 
     test('files: grown past three entries is refused with its count '
         '(A8)', () {
-      final edited = _edit(
+      final String edited = _edit(
         '  - tool/agentctl/lib/b.dart\n',
         '  - tool/agentctl/lib/b.dart\n'
             '  - tool/agentctl/lib/c.dart\n'
@@ -358,20 +370,20 @@ void main() {
       );
       expect(
         issues(edited),
-        equals(['$path: files: lists 4 files, at most 3']),
+        equals(<String>['$path: files: lists 4 files, at most 3']),
       );
     });
   });
 
   group('amendedBodyIssues', () {
-    final before = _parse(_source);
-    final above = '${before.path}: amends the text above ## Goal';
-    final headings = '${before.path}: amends the ## headings';
+    final Step before = _parse(_kSource);
+    final String above = '${before.path}: amends the text above ## Goal';
+    final String headings = '${before.path}: amends the ## headings';
     List<String> issues(String edited) =>
         amendedBodyIssues(before, _parse(edited));
 
     test("changes inside Goal, Do and Don't have no issue (A9)", () {
-      final edited = _edit('Do it.', 'Do it differently.')
+      final String edited = _edit('Do it.', 'Do it differently.')
           .replaceFirst('- Thing.', '- Thing.\n\n### Sub\n\n- More.')
           .replaceFirst('- Other thing.', '- Another thing.');
       expect(issues(edited), isEmpty);
@@ -380,39 +392,42 @@ void main() {
     test('a changed H1 or Part of line is refused (A9)', () {
       expect(
         issues(_edit('# 01-02 · A step', '# 01-02 · B step')),
-        equals([above]),
+        equals(<String>[above]),
       );
       expect(
         issues(_edit('Part of [[specs/topic/plan|plan]].', 'Part of [[x]].')),
-        equals([above]),
+        equals(<String>[above]),
       );
-      expect(issues(_edit('plan]].\n', 'plan]]. \n')), equals([above]));
+      expect(issues(_edit('plan]].\n', 'plan]]. \n')), equals(<String>[above]));
     });
 
     test('an added or a removed ## heading is refused (A9)', () {
       expect(
         issues(_edit("## Don't", "## Extra\n\nx\n\n## Don't")),
-        equals([headings]),
+        equals(<String>[headings]),
       );
       expect(
         issues(_edit("## Don't\n\n- Other thing.\n", '')),
-        equals([headings]),
+        equals(<String>[headings]),
       );
     });
 
     test('a renamed or reordered ## heading is refused (A9)', () {
-      expect(issues(_edit('## Do\n', '## Steps\n')), equals([headings]));
+      expect(
+        issues(_edit('## Do\n', '## Steps\n')),
+        equals(<String>[headings]),
+      );
       expect(
         issues(
           _edit('## Goal\n\nDo it.\n\n## Do\n', '## Do\n\nDo it.\n\n## Goal\n'),
         ),
-        equals([headings]),
+        equals(<String>[headings]),
       );
     });
   });
 }
 
-const _source = '''
+const String _kSource = '''
 ---
 id: 01-02
 title: "A step"
@@ -460,29 +475,32 @@ Do it.
 
 void _amendmentIssuesTests() {
   group('amendmentIssues', () {
-    const path3 = 'docs/specs/topic/chains/01-a/01-03-a.md';
+    const String path3 = 'docs/specs/topic/chains/01-a/01-03-a.md';
     late String source3;
     late Step disputed;
     late Plan plan3;
 
     setUp(() {
       source3 = _edit('id: 01-02', 'id: 01-03');
-      disputed = _parse(_source);
-      plan3 = planOf([
-        [disputed, _parse(source3, path: path3)],
+      disputed = _parse(_kSource);
+      plan3 = planOf(<List<Step>>[
+        <Step>[disputed, _parse(source3, path: path3)],
       ]);
     });
 
     String grown(String source, int lines) => source.replaceFirst(
       '- Thing.',
-      '- Thing.\n${[for (var i = 0; i < lines; i++) '- extra $i'].join('\n')}',
+      '- Thing.\n${<String>[for (int i = 0; i < lines; i++) '- extra $i'].join('\n')}',
     );
 
     List<String> issues(int lines2, int lines3) => amendmentIssues(
       plan3,
       disputed,
-      {disputed.path: _source, path3: source3},
-      {disputed.path: grown(_source, lines2), path3: grown(source3, lines3)},
+      <String, String>{disputed.path: _kSource, path3: source3},
+      <String, String>{
+        disputed.path: grown(_kSource, lines2),
+        path3: grown(source3, lines3),
+      },
     );
 
     test('an edit of the disputed step and a later step within the limits '
@@ -497,7 +515,7 @@ void _amendmentIssuesTests() {
     test('edits changing 41 lines in all are refused (A10)', () {
       expect(
         issues(20, 21),
-        equals(['the amendment changes 41 lines, more than 40']),
+        equals(<String>['the amendment changes 41 lines, more than 40']),
       );
     });
 
@@ -506,17 +524,17 @@ void _amendmentIssuesTests() {
         amendmentIssues(
           plan3,
           disputed,
-          {disputed.path: _source},
-          {disputed.path: '# no frontmatter'},
+          <String, String>{disputed.path: _kSource},
+          <String, String>{disputed.path: '# no frontmatter'},
         ),
-        equals(['${disputed.path}: does not parse as a step file']),
+        equals(<String>['${disputed.path}: does not parse as a step file']),
       );
     });
 
     test('issues of every rule are collected, the path issues first '
         '(A6, A8)', () {
-      const planPath = 'docs/specs/topic/plan.md';
-      final edited = _edit(
+      const String planPath = 'docs/specs/topic/plan.md';
+      final String edited = _edit(
         'int a()',
         'int b()',
       ).replaceFirst('  - tool/agentctl/lib/b.dart\n', '');
@@ -524,10 +542,10 @@ void _amendmentIssuesTests() {
         amendmentIssues(
           plan3,
           disputed,
-          {planPath: 'old', disputed.path: _source},
-          {planPath: 'new', disputed.path: edited},
+          <String, String>{planPath: 'old', disputed.path: _kSource},
+          <String, String>{planPath: 'new', disputed.path: edited},
         ),
-        equals([
+        equals(<String>[
           '$planPath: not a step file of chain 01 at or after 01-02',
           '${disputed.path}: amends stubs:',
           '${disputed.path}: amends files: beyond new entries',
@@ -540,8 +558,8 @@ void _amendmentIssuesTests() {
         amendmentIssues(
           plan3,
           disputed,
-          {disputed.path: _source},
-          {disputed.path: _source},
+          <String, String>{disputed.path: _kSource},
+          <String, String>{disputed.path: _kSource},
         ),
         isEmpty,
       );
@@ -555,6 +573,6 @@ Step _parse(
 }) => Step.parse(path, source);
 
 String _edit(String from, String to) {
-  expect(_source, contains(from));
-  return _source.replaceFirst(from, to);
+  expect(_kSource, contains(from));
+  return _kSource.replaceFirst(from, to);
 }

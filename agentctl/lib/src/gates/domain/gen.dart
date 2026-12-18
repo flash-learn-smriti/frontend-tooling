@@ -1,28 +1,20 @@
-/// `gen <package>`: `build_runner` and `flutter gen-l10n` in one package —
-/// never the workspace-wide `just codegen`, which rewrites other packages'
-/// generated files — reporting only error lines.
-///
-/// `bin/gen.dart` runs this without the rest of agentctl, so it imports no
-/// other agentctl file (`gen_entry_test` pins that): a self-hosted step that
-/// adds a freezed part to a class agentctl imports leaves agentctl
-/// uncompilable until codegen has run.
+/// ponytail: `gen <package>` imports no other agentctl file, since a freezed
+/// part added to an imported class leaves agentctl uncompilable until codegen
+/// has run.
 library;
 
 import 'dart:convert';
 
 import 'package:path/path.dart' as p;
 
-/// Runs [exe] with [args] in the root-relative directory [cwd].
 typedef GenRun = Future<({int exitCode, String output})> Function(
   String exe,
   List<String> args,
   String cwd,
 );
 
-/// What a gen run did; [errors] holds only the failed tools' error lines.
 typedef GenOutcome = ({bool ok, String summary, List<String> errors});
 
-/// No `pubspec.yaml` at [package], `packages/<package>` or `apps/<package>`.
 class GenUsageError implements Exception {
   GenUsageError(this.message);
 
@@ -32,7 +24,6 @@ class GenUsageError implements Exception {
   String toString() => message;
 }
 
-/// [exists] and [read] take root-relative paths.
 Future<GenOutcome> generatePackage(
   String package, {
   required bool Function(String path) exists,
@@ -40,15 +31,16 @@ Future<GenOutcome> generatePackage(
   required GenRun run,
   String env = 'dev',
 }) async {
-  final dir = [package, 'packages/$package', 'apps/$package'].firstWhere(
-    (d) => exists(p.posix.join(d, 'pubspec.yaml')),
-    orElse: () => throw GenUsageError('gen: no package $package'),
-  );
-  final ran = <String>[];
-  final errors = <String>[];
+  final String dir = <String>[package, 'packages/$package', 'apps/$package']
+      .firstWhere(
+        (String d) => exists(p.posix.join(d, 'pubspec.yaml')),
+        orElse: () => throw GenUsageError('gen: no package $package'),
+      );
+  final List<String> ran = <String>[];
+  final List<String> errors = <String>[];
   if (read('$dir/pubspec.yaml')
       .contains(RegExp(r'^\s+build_runner:', multiLine: true))) {
-    final r = await run('dart', [
+    final ({int exitCode, String output}) r = await run('dart', <String>[
       'run',
       'build_runner',
       'build',
@@ -56,12 +48,18 @@ Future<GenOutcome> generatePackage(
       '--define=envied_generator:envied=path=env/.env.$env',
     ], dir);
     ran.add('build_runner');
-    if (r.exitCode != 0) errors.addAll(_errorLines(r.output));
+    if (r.exitCode != 0) {
+      errors.addAll(_errorLines(r.output));
+    }
   }
   if (exists('$dir/l10n.yaml')) {
-    final r = await run('flutter', ['gen-l10n'], dir);
+    final ({int exitCode, String output}) r = await run('flutter', <String>[
+      'gen-l10n',
+    ], dir);
     ran.add('gen-l10n');
-    if (r.exitCode != 0) errors.addAll(_errorLines(r.output));
+    if (r.exitCode != 0) {
+      errors.addAll(_errorLines(r.output));
+    }
   }
   return (
     ok: errors.isEmpty,
@@ -72,19 +70,20 @@ Future<GenOutcome> generatePackage(
   );
 }
 
-final _error = RegExp(r'SEVERE|\berror\b|Error:', caseSensitive: false);
+final RegExp _error = RegExp(r'SEVERE|\berror\b|Error:', caseSensitive: false);
 
 List<String> _errorLines(String output) {
-  final lines = [
-    for (final l in output.split('\n'))
+  final List<String> lines = <String>[
+    for (final String l in output.split('\n'))
       if (_error.hasMatch(l)) l.trim(),
   ];
-  return lines.isEmpty ? [_tail(output, 10)] : lines;
+  return lines.isEmpty ? <String>[_tail(output, 10)] : lines;
 }
 
-/// `tail` of `workspace/domain/shell.dart`, copied: this file imports none.
+/// ponytail: Copies `tail` from `workspace/domain/shell.dart` rather than
+/// importing it, because this file must import no other agentctl file.
 String _tail(String text, int lines) {
-  final all = const LineSplitter().convert(
+  final List<String> all = const LineSplitter().convert(
     text
         .replaceAll('\r', '\n')
         .replaceAll(RegExp('\x1B\\[[0-9;]*[a-zA-Z]'), ''),

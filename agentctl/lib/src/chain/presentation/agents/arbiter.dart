@@ -18,8 +18,6 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// Settles a test dispute and diagnoses a failed ladder, and builds the
-/// notes an attempt after a failed one starts from.
 @LazySingleton(scope: 'run')
 class Arbiter with RunAccess {
   Arbiter({
@@ -40,11 +38,12 @@ class Arbiter with RunAccess {
   final AgentLauncher agents;
   final GateRunner gateRunner;
 
-  /// What an agent said it did and found, for a halt report: the gate's JSON
-  /// shows what failed, and the agent often says why in plain words.
   static String agentReport(AgentOutcome? o) {
-    final said = [
-      for (final (label, key) in [('Summary', 'summary'), ('Notes', 'notes')])
+    final List<String> said = <String>[
+      for (final (String label, String key) in <(String, String)>[
+        ('Summary', 'summary'),
+        ('Notes', 'notes'),
+      ])
         if (o?.structured?[key] case final String text when text.isNotEmpty)
           '**$label:** $text',
     ];
@@ -53,12 +52,14 @@ class Arbiter with RunAccess {
         : '### What the last agent reported\n\n${said.join('\n\n')}';
   }
 
-  /// The step's uncommitted changes, for an attempt after a failed one: the
-  /// diff against the last phase commit and the new files, capped.
   Future<String> workSoFar(String key, {int cap = 12000}) async {
-    final stat = await git.out(['diff', '--stat', 'HEAD']).orThrow();
-    final untracked = [
-      for (final f in (await git.out([
+    final String stat = await git.out(<String>[
+      'diff',
+      '--stat',
+      'HEAD',
+    ]).orThrow();
+    final List<String> untracked = <String>[
+      for (final String f in (await git.out(<String>[
         'ls-files',
         '--others',
         '--exclude-standard',
@@ -69,8 +70,8 @@ class Arbiter with RunAccess {
       return '## Work so far\n\nNothing: earlier attempts at `$key` left no '
           'uncommitted change.';
     }
-    final capped = capDiff(
-      await git.out([
+    final ({List<String> cut, String text}) capped = capDiff(
+      await git.out(<String>[
         'diff',
         '--src-prefix=a/',
         '--dst-prefix=b/',
@@ -78,20 +79,20 @@ class Arbiter with RunAccess {
       ]).orThrow(),
       cap,
     );
-    return sections([
+    return sections(<(String, String)>[
       (
         'Work so far',
         'Earlier attempts at `$key` left these changes, uncommitted. Start '
             'from them.',
       ),
       ('Changed files', fenced(stat)),
-      ('New files', untracked.map((f) => '- `$f`').join('\n')),
+      ('New files', untracked.map((String f) => '- `$f`').join('\n')),
       ('Diff', fenced(capped.text, 'diff')),
       if (capped.cut.isNotEmpty)
         (
           '',
           'The diff is cut at $cap characters. Not shown:\n'
-              '${capped.cut.map((f) => '- `$f`').join('\n')}\n'
+              '${capped.cut.map((String f) => '- `$f`').join('\n')}\n'
               'Read only those, with `git diff HEAD -- <file>`.',
         ),
     ]);
@@ -101,20 +102,26 @@ class Arbiter with RunAccess {
     Step s,
     Map<String, Object?> dispute,
   ) async {
-    // The arbiter cannot run tests: what the disputed one does now comes
-    // from the orchestrator's own run.
-    final owned = [for (final t in s.tests) t.file];
-    final named = '${dispute['test_file'] ?? ''}';
-    final run = await gateRunner.runGate(
-      GateCall.tests(owned.contains(named) ? [named] : owned).toArgs(),
+    final List<String> owned = <String>[
+      for (final TestSpec t in s.tests) t.file,
+    ];
+    final String named = '${dispute['test_file'] ?? ''}';
+    final GateOutcome run = await gateRunner.runGate(
+      GateCall.tests(owned.contains(named) ? <String>[named] : owned).toArgs(),
       key: '${s.id}/green/arbiter',
     );
-    final ctx = stepContext(ws, plan, s, role('arbiter'), budgets: budgets);
-    final o = await agents.runFixed(
+    final StepBrief ctx = stepContext(
+      ws,
+      plan,
+      s,
+      role('arbiter'),
+      budgets: budgets,
+    );
+    final AgentOutcome o = await agents.runFixed(
       key: '${s.id}/green/arbiter',
       role: role('arbiter'),
       inlined: ctx.inlined,
-      brief: sections([
+      brief: sections(<(String, String)>[
         (
           '',
           'You are the **arbiter** for a test dispute in step ${s.id} of '
@@ -140,22 +147,26 @@ class Arbiter with RunAccess {
     return o.structured!;
   }
 
-  /// Rules [dispute] of [phase]'s gate ([gate], its argv) from the spec and
-  /// that gate's result, run now.
   Future<Map<String, Object?>> arbitrateGate(
     Step s,
     Map<String, Object?> dispute, {
     required String phase,
     required List<String> gate,
   }) async {
-    final key = '${s.id}/$phase/arbiter';
-    final run = await gateRunner.runGate(gate, key: key);
-    final ctx = stepContext(ws, plan, s, role('arbiter'), budgets: budgets);
-    final o = await agents.runFixed(
+    final String key = '${s.id}/$phase/arbiter';
+    final GateOutcome run = await gateRunner.runGate(gate, key: key);
+    final StepBrief ctx = stepContext(
+      ws,
+      plan,
+      s,
+      role('arbiter'),
+      budgets: budgets,
+    );
+    final AgentOutcome o = await agents.runFixed(
       key: key,
       role: role('arbiter'),
       inlined: ctx.inlined,
-      brief: sections([
+      brief: sections(<(String, String)>[
         (
           '',
           'You are the **arbiter** for a dispute of the $phase gate in step '
@@ -174,6 +185,14 @@ class Arbiter with RunAccess {
             'json',
           ),
         ),
+        (
+          'Verdicts',
+          phase == 'polish'
+              ? 'Besides `implementer_wrong`, rule `defer` when the diagnostic '
+                    "comes from code frozen by the step's tests or a later "
+                    "step's work: set `rule`, `file` and `reason`."
+              : '',
+        ),
         ('Ground rules', groundRules(worktree: ws.root, writes: false)),
         ('', ctx.text),
       ]),
@@ -182,13 +201,11 @@ class Arbiter with RunAccess {
     return o.structured!;
   }
 
-  /// The last rung's reviewer notes: a read-only Opus diagnosis of the
-  /// rungs before it.
   Future<String> diagnose(String key, List<GateOutcome> failures) async {
-    final o = await agents.runFixed(
+    final AgentOutcome o = await agents.runFixed(
       key: '$key/diagnosis',
       role: role('diagnostician'),
-      brief: sections([
+      brief: sections(<(String, String)>[
         (
           '',
           'Four agents failed to get the `$key` gate of chain $tag of '

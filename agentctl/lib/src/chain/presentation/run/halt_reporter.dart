@@ -15,6 +15,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/reporting/domain/run_notes.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
@@ -22,8 +23,6 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// What a stopped run leaves behind: the halt report, its records and the
-/// PR comment, plus the halts for infrastructure and crashes.
 @LazySingleton(scope: 'run')
 class HaltReporter with RunAccess {
   HaltReporter({
@@ -65,21 +64,19 @@ class HaltReporter with RunAccess {
     infra: true,
   );
 
-  /// An exception no code expected: the stack trace goes to a file beside the
-  /// ledger, and the run reports it like an infrastructure halt.
   Halt crashHalt(Object error, StackTrace stack) {
     String? crashLog;
     try {
-      final stamp = clock.now().toUtc().toIso8601String().replaceAll(':', '-');
+      final String stamp = clock.now().toUtc().toIso8601String().replaceAll(
+        ':',
+        '-',
+      );
       crashLog = '${paths.dir}/crash-$stamp.log';
-      // A failed write is ignored: the report still carries the error.
       ws.files.writeAtomic(
         crashLog,
         '${error.runtimeType}: $error\n\n$stack\n',
       );
-    } on GateError {
-      // The report still carries the error.
-    }
+    } on GateError catch (_) {}
     return Halt(
       where,
       'orchestrator error: ${error.runtimeType}: $error',
@@ -88,23 +85,21 @@ class HaltReporter with RunAccess {
     );
   }
 
-  /// An interrupt ended the run: leaves `current.json` for the resume and
-  /// writes the ledger and status records, once.
   void recordInterrupt() {
-    if (interruptRecorded) return;
+    if (interruptRecorded) {
+      return;
+    }
     interruptRecorded = true;
     ledger.record(LedgerRow.interrupted(key: currentKey));
     status.update(chain: tag, state: 'interrupted');
   }
 
-  /// Never throws: the report reaches stdout and the ledger first, and every
-  /// GitHub write after them has its own try.
   Future<void> reportHalt(Halt h) async {
     String report;
     try {
       report = repo.templates.render(
         h.infra ? 'halt-report-infra' : 'halt-report',
-        {
+        <String, String>{
           'where': h.where,
           'reason': h.reason,
           'details': h.details,
@@ -133,15 +128,12 @@ class HaltReporter with RunAccess {
         ),
       );
     });
-    // A halt a human fixes ends the phase: a re-run after the fix starts from
-    // its gate, not by resuming the agent that failed. An infrastructure halt
-    // keeps the record, so the re-run resumes where it stopped.
     if (!h.infra) {
       await support.quiet('the in-progress record', () {
         InProgress.clear(paths.inProgress, files: ws.files);
       });
       await support.quiet('the halt memory', () async {
-        final state = await HaltState.read(ws, repo, chain, where);
+        final HaltState state = await HaltState.read(ws, repo, chain, where);
         HaltRecord(
           key: where,
           where: h.where,
@@ -158,9 +150,9 @@ class HaltReporter with RunAccess {
     await support.quiet('the status file', () {
       status.update(chain: tag, state: 'github');
     });
-    final rows = ledger.rows();
+    final List<LedgerRow> rows = ledger.rows();
     await support.quiet('the run note', () {
-      final now = clock.now();
+      final DateTime now = clock.now();
       writeAtomic(
         paths.runNote(tag),
         chainRunNote(
@@ -172,6 +164,7 @@ class HaltReporter with RunAccess {
           failures: failuresIn(rows, topic: topic, chain: tag),
           review: records.reviewTallies(),
           now: now,
+          gateFailuresPath: gateFailuresPath(Plan.dirOf(topic)),
         ),
         files: ws.files,
       );

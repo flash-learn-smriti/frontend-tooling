@@ -1,12 +1,11 @@
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import 'file_store.dart';
-import 'repo.dart';
-import 'workspace.dart';
-
-const requiredTools = [
+const List<String> requiredTools = <String>[
   'git',
   'claude',
   'bwrap',
@@ -17,22 +16,23 @@ const requiredTools = [
   'flutter',
 ];
 
-/// The gate sandbox's fixed PATH after the SDK (`sandbox/run.sh`); the agent
-/// sandbox hides \$HOME, so a tool installed there is missing in both.
-const sandboxPath = ['/usr/local/bin', '/usr/bin', '/bin'];
+/// ponytail: The gate sandbox's fixed PATH holds only system dirs: the agent
+/// sandbox hides `$HOME`, so a tool installed there is missing in both.
+const List<String> sandboxPath = <String>['/usr/local/bin', '/usr/bin', '/bin'];
 
-/// Tools gates and agents run inside a sandbox, from [sandboxPath].
-const sandboxTools = ['bash', 'git', 'just'];
+const List<String> sandboxTools = <String>['bash', 'git', 'just'];
 
-List<String> toolsOffSandboxPath(bool Function(String path) exists) => [
-  for (final t in sandboxTools)
-    if (!sandboxPath.any((d) => exists('$d/$t'))) t,
+List<String> toolsOffSandboxPath(bool Function(String path) exists) => <String>[
+  for (final String t in sandboxTools)
+    if (!sandboxPath.any((String d) => exists('$d/$t'))) t,
 ];
 
 Future<void> requireTools(Workspace ws) async {
-  final missing = <String>[];
-  for (final t in requiredTools) {
-    if (!(await ws.run('bash', ['-c', 'command -v $t'])).ok) missing.add(t);
+  final List<String> missing = <String>[];
+  for (final String t in requiredTools) {
+    if (!(await ws.run('bash', <String>['-c', 'command -v $t'])).ok) {
+      missing.add(t);
+    }
   }
   if (missing.isNotEmpty) {
     throw GateError(
@@ -40,31 +40,30 @@ Future<void> requireTools(Workspace ws) async {
       '${missing.contains('gh') ? '\n  gh: install it (e.g. `mise use -g gh`), then `gh auth login`' : ''}',
     );
   }
-  final off = toolsOffSandboxPath(ws.files.exists);
+  final List<String> off = toolsOffSandboxPath(ws.files.exists);
   if (off.isNotEmpty) {
     throw GateError(
       'not installed system-wide: ${off.join(', ')}. The sandboxes hide '
       '\$HOME and only search ${sandboxPath.join(':')}; install them there.',
     );
   }
-  if (!(await ws.run('gh', ['auth', 'status'])).ok) {
+  if (!(await ws.run('gh', <String>['auth', 'status'])).ok) {
     throw GateError('gh is not logged in: run `gh auth login`');
   }
 }
 
-/// [ws] with its git dir resolved from `.git` once, so a pointer an agent
-/// rewrote later can't redirect the orchestrator's git. A `.git` file whose
-/// target lies inside the worktree is refused: agents could have written it.
 Workspace pinGitDir(Workspace ws) {
-  final root = ws.files.resolveLinks(ws.root).orThrow();
-  final dotGit = p.join(root, '.git');
-  final dir = gitDirOf(root, files: ws.files);
-  if (dir == null) throw GateError('$dotGit leads to no git dir');
+  final String root = ws.files.resolveLinks(ws.root).orThrow();
+  final String dotGit = p.join(root, '.git');
+  final String? dir = gitDirOf(root, files: ws.files);
+  if (dir == null) {
+    throw GateError('$dotGit leads to no git dir');
+  }
   if (ws.files.type(dotGit) == EntryType.file &&
       (dir == root || p.isWithin(root, dir))) {
     throw GateError(
-      '$dotGit points inside the worktree ($dir); a worktree\'s git '
-      'dir lives in the main checkout\'s',
+      "$dotGit points inside the worktree ($dir); a worktree's git "
+      "dir lives in the main checkout's",
     );
   }
   return Workspace(ws.root, ws.shell, gitDir: dir, files: ws.files);

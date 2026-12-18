@@ -92,7 +92,7 @@ extension LedgerRowPatterns on LedgerRow {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RunStartRow value)?  runStart,TResult Function( RunEndRow value)?  runEnd,TResult Function( InterruptedRow value)?  interrupted,TResult Function( LaunchRow value)?  launch,TResult Function( WatchdogRow value)?  watchdog,TResult Function( GateWatchdogRow value)?  gateWatchdog,TResult Function( SleepRow value)?  sleep,TResult Function( OverrideRow value)?  override,TResult Function( PassRow value)?  pass,TResult Function( NoProgressRow value)?  noProgress,TResult Function( AgentRow value)?  agent,TResult Function( GateRow value)?  gate,TResult Function( HaltRow value)?  halt,TResult Function( RulingRow value)?  ruling,TResult Function( VerdictRow value)?  verdict,TResult Function( DeferredRow value)?  deferred,TResult Function( LessonDroppedRow value)?  lessonDropped,TResult Function( RetryRow value)?  retry,TResult Function( RevertedRow value)?  reverted,TResult Function( RedactedRow value)?  redacted,TResult Function( UnknownRow value)?  unknown,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RunStartRow value)?  runStart,TResult Function( RunEndRow value)?  runEnd,TResult Function( InterruptedRow value)?  interrupted,TResult Function( LaunchRow value)?  launch,TResult Function( WatchdogRow value)?  watchdog,TResult Function( GateWatchdogRow value)?  gateWatchdog,TResult Function( SleepRow value)?  sleep,TResult Function( OverrideRow value)?  override,TResult Function( PassRow value)?  pass,TResult Function( NoProgressRow value)?  noProgress,TResult Function( AgentRow value)?  agent,TResult Function( GateRow value)?  gate,TResult Function( MutationRow value)?  mutation,TResult Function( HaltRow value)?  halt,TResult Function( RulingRow value)?  ruling,TResult Function( VerdictRow value)?  verdict,TResult Function( DeferredRow value)?  deferred,TResult Function( LessonDroppedRow value)?  lessonDropped,TResult Function( RetryRow value)?  retry,TResult Function( RevertedRow value)?  reverted,TResult Function( RedactedRow value)?  redacted,TResult Function( AmendmentRow value)?  amendment,TResult Function( WarningRow value)?  warning,TResult Function( UnknownRow value)?  unknown,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
@@ -107,7 +107,8 @@ return override(_that);case PassRow() when pass != null:
 return pass(_that);case NoProgressRow() when noProgress != null:
 return noProgress(_that);case AgentRow() when agent != null:
 return agent(_that);case GateRow() when gate != null:
-return gate(_that);case HaltRow() when halt != null:
+return gate(_that);case MutationRow() when mutation != null:
+return mutation(_that);case HaltRow() when halt != null:
 return halt(_that);case RulingRow() when ruling != null:
 return ruling(_that);case VerdictRow() when verdict != null:
 return verdict(_that);case DeferredRow() when deferred != null:
@@ -115,7 +116,9 @@ return deferred(_that);case LessonDroppedRow() when lessonDropped != null:
 return lessonDropped(_that);case RetryRow() when retry != null:
 return retry(_that);case RevertedRow() when reverted != null:
 return reverted(_that);case RedactedRow() when redacted != null:
-return redacted(_that);case UnknownRow() when unknown != null:
+return redacted(_that);case AmendmentRow() when amendment != null:
+return amendment(_that);case WarningRow() when warning != null:
+return warning(_that);case UnknownRow() when unknown != null:
 return unknown(_that);case _:
   return orElse();
 
@@ -134,7 +137,7 @@ return unknown(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RunStartRow value)  runStart,required TResult Function( RunEndRow value)  runEnd,required TResult Function( InterruptedRow value)  interrupted,required TResult Function( LaunchRow value)  launch,required TResult Function( WatchdogRow value)  watchdog,required TResult Function( GateWatchdogRow value)  gateWatchdog,required TResult Function( SleepRow value)  sleep,required TResult Function( OverrideRow value)  override,required TResult Function( PassRow value)  pass,required TResult Function( NoProgressRow value)  noProgress,required TResult Function( AgentRow value)  agent,required TResult Function( GateRow value)  gate,required TResult Function( HaltRow value)  halt,required TResult Function( RulingRow value)  ruling,required TResult Function( VerdictRow value)  verdict,required TResult Function( DeferredRow value)  deferred,required TResult Function( LessonDroppedRow value)  lessonDropped,required TResult Function( RetryRow value)  retry,required TResult Function( RevertedRow value)  reverted,required TResult Function( RedactedRow value)  redacted,required TResult Function( UnknownRow value)  unknown,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RunStartRow value)  runStart,required TResult Function( RunEndRow value)  runEnd,required TResult Function( InterruptedRow value)  interrupted,required TResult Function( LaunchRow value)  launch,required TResult Function( WatchdogRow value)  watchdog,required TResult Function( GateWatchdogRow value)  gateWatchdog,required TResult Function( SleepRow value)  sleep,required TResult Function( OverrideRow value)  override,required TResult Function( PassRow value)  pass,required TResult Function( NoProgressRow value)  noProgress,required TResult Function( AgentRow value)  agent,required TResult Function( GateRow value)  gate,required TResult Function( MutationRow value)  mutation,required TResult Function( HaltRow value)  halt,required TResult Function( RulingRow value)  ruling,required TResult Function( VerdictRow value)  verdict,required TResult Function( DeferredRow value)  deferred,required TResult Function( LessonDroppedRow value)  lessonDropped,required TResult Function( RetryRow value)  retry,required TResult Function( RevertedRow value)  reverted,required TResult Function( RedactedRow value)  redacted,required TResult Function( AmendmentRow value)  amendment,required TResult Function( WarningRow value)  warning,required TResult Function( UnknownRow value)  unknown,}){
 final _that = this;
 switch (_that) {
 case RunStartRow():
@@ -149,7 +152,8 @@ return override(_that);case PassRow():
 return pass(_that);case NoProgressRow():
 return noProgress(_that);case AgentRow():
 return agent(_that);case GateRow():
-return gate(_that);case HaltRow():
+return gate(_that);case MutationRow():
+return mutation(_that);case HaltRow():
 return halt(_that);case RulingRow():
 return ruling(_that);case VerdictRow():
 return verdict(_that);case DeferredRow():
@@ -157,7 +161,9 @@ return deferred(_that);case LessonDroppedRow():
 return lessonDropped(_that);case RetryRow():
 return retry(_that);case RevertedRow():
 return reverted(_that);case RedactedRow():
-return redacted(_that);case UnknownRow():
+return redacted(_that);case AmendmentRow():
+return amendment(_that);case WarningRow():
+return warning(_that);case UnknownRow():
 return unknown(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
@@ -172,7 +178,7 @@ return unknown(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RunStartRow value)?  runStart,TResult? Function( RunEndRow value)?  runEnd,TResult? Function( InterruptedRow value)?  interrupted,TResult? Function( LaunchRow value)?  launch,TResult? Function( WatchdogRow value)?  watchdog,TResult? Function( GateWatchdogRow value)?  gateWatchdog,TResult? Function( SleepRow value)?  sleep,TResult? Function( OverrideRow value)?  override,TResult? Function( PassRow value)?  pass,TResult? Function( NoProgressRow value)?  noProgress,TResult? Function( AgentRow value)?  agent,TResult? Function( GateRow value)?  gate,TResult? Function( HaltRow value)?  halt,TResult? Function( RulingRow value)?  ruling,TResult? Function( VerdictRow value)?  verdict,TResult? Function( DeferredRow value)?  deferred,TResult? Function( LessonDroppedRow value)?  lessonDropped,TResult? Function( RetryRow value)?  retry,TResult? Function( RevertedRow value)?  reverted,TResult? Function( RedactedRow value)?  redacted,TResult? Function( UnknownRow value)?  unknown,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RunStartRow value)?  runStart,TResult? Function( RunEndRow value)?  runEnd,TResult? Function( InterruptedRow value)?  interrupted,TResult? Function( LaunchRow value)?  launch,TResult? Function( WatchdogRow value)?  watchdog,TResult? Function( GateWatchdogRow value)?  gateWatchdog,TResult? Function( SleepRow value)?  sleep,TResult? Function( OverrideRow value)?  override,TResult? Function( PassRow value)?  pass,TResult? Function( NoProgressRow value)?  noProgress,TResult? Function( AgentRow value)?  agent,TResult? Function( GateRow value)?  gate,TResult? Function( MutationRow value)?  mutation,TResult? Function( HaltRow value)?  halt,TResult? Function( RulingRow value)?  ruling,TResult? Function( VerdictRow value)?  verdict,TResult? Function( DeferredRow value)?  deferred,TResult? Function( LessonDroppedRow value)?  lessonDropped,TResult? Function( RetryRow value)?  retry,TResult? Function( RevertedRow value)?  reverted,TResult? Function( RedactedRow value)?  redacted,TResult? Function( AmendmentRow value)?  amendment,TResult? Function( WarningRow value)?  warning,TResult? Function( UnknownRow value)?  unknown,}){
 final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
@@ -187,7 +193,8 @@ return override(_that);case PassRow() when pass != null:
 return pass(_that);case NoProgressRow() when noProgress != null:
 return noProgress(_that);case AgentRow() when agent != null:
 return agent(_that);case GateRow() when gate != null:
-return gate(_that);case HaltRow() when halt != null:
+return gate(_that);case MutationRow() when mutation != null:
+return mutation(_that);case HaltRow() when halt != null:
 return halt(_that);case RulingRow() when ruling != null:
 return ruling(_that);case VerdictRow() when verdict != null:
 return verdict(_that);case DeferredRow() when deferred != null:
@@ -195,7 +202,9 @@ return deferred(_that);case LessonDroppedRow() when lessonDropped != null:
 return lessonDropped(_that);case RetryRow() when retry != null:
 return retry(_that);case RevertedRow() when reverted != null:
 return reverted(_that);case RedactedRow() when redacted != null:
-return redacted(_that);case UnknownRow() when unknown != null:
+return redacted(_that);case AmendmentRow() when amendment != null:
+return amendment(_that);case WarningRow() when warning != null:
+return warning(_that);case UnknownRow() when unknown != null:
 return unknown(_that);case _:
   return null;
 
@@ -213,30 +222,33 @@ return unknown(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( DateTime? ts)?  runStart,TResult Function( DateTime? ts,  int? exit)?  runEnd,TResult Function( DateTime? ts,  String key)?  interrupted,TResult Function( DateTime? ts,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch)?  launch,TResult Function( DateTime? ts,  String key,  String role,  String limit,  String session)?  watchdog,TResult Function( DateTime? ts,  String key,  String gate,  int seconds)?  gateWatchdog,TResult Function( DateTime? ts,  String key,  int seconds)?  sleep,TResult Function( DateTime? ts,  String key,  String reason)?  override,TResult Function( DateTime? ts,  String key,  int rung,  String? lastFailure)?  pass,TResult Function( DateTime? ts,  String key,  int rung,  String fingerprint,  String action)?  noProgress,TResult Function( DateTime? ts,  String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult Function( DateTime? ts,  String gate,  String key,  bool ok,  int exit,  String summary,  int seconds,  int? packagesRun,  int? packagesCached)?  gate,TResult Function( DateTime? ts,  String where,  String reason,  String step,  bool infra)?  halt,TResult Function( DateTime? ts,  String step,  String verdict)?  ruling,TResult Function( DateTime? ts,  String stage,  String id,  bool refuted,  String source)?  verdict,TResult Function( DateTime? ts,  String stage,  String id,  String reason)?  deferred,TResult Function( DateTime? ts,  String reason,  Map<String, Object?> entry)?  lessonDropped,TResult Function( DateTime? ts,  String what,  int attempts,  int seconds)?  retry,TResult Function( DateTime? ts,  List<String> paths)?  reverted,TResult Function( DateTime? ts,  String where,  List<String> names)?  redacted,TResult Function( DateTime? ts,  Map<String, Object?> raw)?  unknown,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( DateTime? ts)?  runStart,TResult Function( DateTime? ts,  int? exit)?  runEnd,TResult Function( String key,  DateTime? ts)?  interrupted,TResult Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)?  launch,TResult Function( String key,  String role,  String limit,  String session,  DateTime? ts)?  watchdog,TResult Function( String key,  String gate,  int seconds,  DateTime? ts)?  gateWatchdog,TResult Function( String key,  int seconds,  DateTime? ts)?  sleep,TResult Function( String key,  String reason,  DateTime? ts)?  override,TResult Function( String key,  int rung,  DateTime? ts,  String? lastFailure)?  pass,TResult Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)?  noProgress,TResult Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)?  gate,TResult Function( String key,  int hunksTried,  int survivors,  int seconds,  DateTime? ts,  int skipped,  List<String> notes)?  mutation,TResult Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)?  halt,TResult Function( String step,  String verdict,  DateTime? ts)?  ruling,TResult Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts,  String category,  String title,  String file,  String rule)?  verdict,TResult Function( String stage,  String id,  String reason,  DateTime? ts,  String rule,  String file)?  deferred,TResult Function( String reason,  Map<String, Object?> entry,  DateTime? ts)?  lessonDropped,TResult Function( String what,  int attempts,  int seconds,  DateTime? ts)?  retry,TResult Function( List<String> paths,  DateTime? ts)?  reverted,TResult Function( String where,  List<String> names,  DateTime? ts)?  redacted,TResult Function( String step,  String sha,  String summary,  DateTime? ts)?  amendment,TResult Function( String where,  String message,  DateTime? ts)?  warning,TResult Function( Map<String, Object?> raw,  DateTime? ts)?  unknown,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
 return runStart(_that.ts);case RunEndRow() when runEnd != null:
 return runEnd(_that.ts,_that.exit);case InterruptedRow() when interrupted != null:
-return interrupted(_that.ts,_that.key);case LaunchRow() when launch != null:
-return launch(_that.ts,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.launch);case WatchdogRow() when watchdog != null:
-return watchdog(_that.ts,_that.key,_that.role,_that.limit,_that.session);case GateWatchdogRow() when gateWatchdog != null:
-return gateWatchdog(_that.ts,_that.key,_that.gate,_that.seconds);case SleepRow() when sleep != null:
-return sleep(_that.ts,_that.key,_that.seconds);case OverrideRow() when override != null:
-return override(_that.ts,_that.key,_that.reason);case PassRow() when pass != null:
-return pass(_that.ts,_that.key,_that.rung,_that.lastFailure);case NoProgressRow() when noProgress != null:
-return noProgress(_that.ts,_that.key,_that.rung,_that.fingerprint,_that.action);case AgentRow() when agent != null:
-return agent(_that.ts,_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow() when gate != null:
-return gate(_that.ts,_that.gate,_that.key,_that.ok,_that.exit,_that.summary,_that.seconds,_that.packagesRun,_that.packagesCached);case HaltRow() when halt != null:
-return halt(_that.ts,_that.where,_that.reason,_that.step,_that.infra);case RulingRow() when ruling != null:
-return ruling(_that.ts,_that.step,_that.verdict);case VerdictRow() when verdict != null:
-return verdict(_that.ts,_that.stage,_that.id,_that.refuted,_that.source);case DeferredRow() when deferred != null:
-return deferred(_that.ts,_that.stage,_that.id,_that.reason);case LessonDroppedRow() when lessonDropped != null:
-return lessonDropped(_that.ts,_that.reason,_that.entry);case RetryRow() when retry != null:
-return retry(_that.ts,_that.what,_that.attempts,_that.seconds);case RevertedRow() when reverted != null:
-return reverted(_that.ts,_that.paths);case RedactedRow() when redacted != null:
-return redacted(_that.ts,_that.where,_that.names);case UnknownRow() when unknown != null:
-return unknown(_that.ts,_that.raw);case _:
+return interrupted(_that.key,_that.ts);case LaunchRow() when launch != null:
+return launch(_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.launch,_that.ts);case WatchdogRow() when watchdog != null:
+return watchdog(_that.key,_that.role,_that.limit,_that.session,_that.ts);case GateWatchdogRow() when gateWatchdog != null:
+return gateWatchdog(_that.key,_that.gate,_that.seconds,_that.ts);case SleepRow() when sleep != null:
+return sleep(_that.key,_that.seconds,_that.ts);case OverrideRow() when override != null:
+return override(_that.key,_that.reason,_that.ts);case PassRow() when pass != null:
+return pass(_that.key,_that.rung,_that.ts,_that.lastFailure);case NoProgressRow() when noProgress != null:
+return noProgress(_that.key,_that.rung,_that.fingerprint,_that.action,_that.ts);case AgentRow() when agent != null:
+return agent(_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.ts,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow() when gate != null:
+return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case MutationRow() when mutation != null:
+return mutation(_that.key,_that.hunksTried,_that.survivors,_that.seconds,_that.ts,_that.skipped,_that.notes);case HaltRow() when halt != null:
+return halt(_that.where,_that.reason,_that.step,_that.ts,_that.infra);case RulingRow() when ruling != null:
+return ruling(_that.step,_that.verdict,_that.ts);case VerdictRow() when verdict != null:
+return verdict(_that.stage,_that.id,_that.refuted,_that.source,_that.ts,_that.category,_that.title,_that.file,_that.rule);case DeferredRow() when deferred != null:
+return deferred(_that.stage,_that.id,_that.reason,_that.ts,_that.rule,_that.file);case LessonDroppedRow() when lessonDropped != null:
+return lessonDropped(_that.reason,_that.entry,_that.ts);case RetryRow() when retry != null:
+return retry(_that.what,_that.attempts,_that.seconds,_that.ts);case RevertedRow() when reverted != null:
+return reverted(_that.paths,_that.ts);case RedactedRow() when redacted != null:
+return redacted(_that.where,_that.names,_that.ts);case AmendmentRow() when amendment != null:
+return amendment(_that.step,_that.sha,_that.summary,_that.ts);case WarningRow() when warning != null:
+return warning(_that.where,_that.message,_that.ts);case UnknownRow() when unknown != null:
+return unknown(_that.raw,_that.ts);case _:
   return orElse();
 
 }
@@ -254,30 +266,33 @@ return unknown(_that.ts,_that.raw);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( DateTime? ts)  runStart,required TResult Function( DateTime? ts,  int? exit)  runEnd,required TResult Function( DateTime? ts,  String key)  interrupted,required TResult Function( DateTime? ts,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch)  launch,required TResult Function( DateTime? ts,  String key,  String role,  String limit,  String session)  watchdog,required TResult Function( DateTime? ts,  String key,  String gate,  int seconds)  gateWatchdog,required TResult Function( DateTime? ts,  String key,  int seconds)  sleep,required TResult Function( DateTime? ts,  String key,  String reason)  override,required TResult Function( DateTime? ts,  String key,  int rung,  String? lastFailure)  pass,required TResult Function( DateTime? ts,  String key,  int rung,  String fingerprint,  String action)  noProgress,required TResult Function( DateTime? ts,  String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)  agent,required TResult Function( DateTime? ts,  String gate,  String key,  bool ok,  int exit,  String summary,  int seconds,  int? packagesRun,  int? packagesCached)  gate,required TResult Function( DateTime? ts,  String where,  String reason,  String step,  bool infra)  halt,required TResult Function( DateTime? ts,  String step,  String verdict)  ruling,required TResult Function( DateTime? ts,  String stage,  String id,  bool refuted,  String source)  verdict,required TResult Function( DateTime? ts,  String stage,  String id,  String reason)  deferred,required TResult Function( DateTime? ts,  String reason,  Map<String, Object?> entry)  lessonDropped,required TResult Function( DateTime? ts,  String what,  int attempts,  int seconds)  retry,required TResult Function( DateTime? ts,  List<String> paths)  reverted,required TResult Function( DateTime? ts,  String where,  List<String> names)  redacted,required TResult Function( DateTime? ts,  Map<String, Object?> raw)  unknown,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( DateTime? ts)  runStart,required TResult Function( DateTime? ts,  int? exit)  runEnd,required TResult Function( String key,  DateTime? ts)  interrupted,required TResult Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)  launch,required TResult Function( String key,  String role,  String limit,  String session,  DateTime? ts)  watchdog,required TResult Function( String key,  String gate,  int seconds,  DateTime? ts)  gateWatchdog,required TResult Function( String key,  int seconds,  DateTime? ts)  sleep,required TResult Function( String key,  String reason,  DateTime? ts)  override,required TResult Function( String key,  int rung,  DateTime? ts,  String? lastFailure)  pass,required TResult Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)  noProgress,required TResult Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)  agent,required TResult Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)  gate,required TResult Function( String key,  int hunksTried,  int survivors,  int seconds,  DateTime? ts,  int skipped,  List<String> notes)  mutation,required TResult Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)  halt,required TResult Function( String step,  String verdict,  DateTime? ts)  ruling,required TResult Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts,  String category,  String title,  String file,  String rule)  verdict,required TResult Function( String stage,  String id,  String reason,  DateTime? ts,  String rule,  String file)  deferred,required TResult Function( String reason,  Map<String, Object?> entry,  DateTime? ts)  lessonDropped,required TResult Function( String what,  int attempts,  int seconds,  DateTime? ts)  retry,required TResult Function( List<String> paths,  DateTime? ts)  reverted,required TResult Function( String where,  List<String> names,  DateTime? ts)  redacted,required TResult Function( String step,  String sha,  String summary,  DateTime? ts)  amendment,required TResult Function( String where,  String message,  DateTime? ts)  warning,required TResult Function( Map<String, Object?> raw,  DateTime? ts)  unknown,}) {final _that = this;
 switch (_that) {
 case RunStartRow():
 return runStart(_that.ts);case RunEndRow():
 return runEnd(_that.ts,_that.exit);case InterruptedRow():
-return interrupted(_that.ts,_that.key);case LaunchRow():
-return launch(_that.ts,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.launch);case WatchdogRow():
-return watchdog(_that.ts,_that.key,_that.role,_that.limit,_that.session);case GateWatchdogRow():
-return gateWatchdog(_that.ts,_that.key,_that.gate,_that.seconds);case SleepRow():
-return sleep(_that.ts,_that.key,_that.seconds);case OverrideRow():
-return override(_that.ts,_that.key,_that.reason);case PassRow():
-return pass(_that.ts,_that.key,_that.rung,_that.lastFailure);case NoProgressRow():
-return noProgress(_that.ts,_that.key,_that.rung,_that.fingerprint,_that.action);case AgentRow():
-return agent(_that.ts,_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow():
-return gate(_that.ts,_that.gate,_that.key,_that.ok,_that.exit,_that.summary,_that.seconds,_that.packagesRun,_that.packagesCached);case HaltRow():
-return halt(_that.ts,_that.where,_that.reason,_that.step,_that.infra);case RulingRow():
-return ruling(_that.ts,_that.step,_that.verdict);case VerdictRow():
-return verdict(_that.ts,_that.stage,_that.id,_that.refuted,_that.source);case DeferredRow():
-return deferred(_that.ts,_that.stage,_that.id,_that.reason);case LessonDroppedRow():
-return lessonDropped(_that.ts,_that.reason,_that.entry);case RetryRow():
-return retry(_that.ts,_that.what,_that.attempts,_that.seconds);case RevertedRow():
-return reverted(_that.ts,_that.paths);case RedactedRow():
-return redacted(_that.ts,_that.where,_that.names);case UnknownRow():
-return unknown(_that.ts,_that.raw);}
+return interrupted(_that.key,_that.ts);case LaunchRow():
+return launch(_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.launch,_that.ts);case WatchdogRow():
+return watchdog(_that.key,_that.role,_that.limit,_that.session,_that.ts);case GateWatchdogRow():
+return gateWatchdog(_that.key,_that.gate,_that.seconds,_that.ts);case SleepRow():
+return sleep(_that.key,_that.seconds,_that.ts);case OverrideRow():
+return override(_that.key,_that.reason,_that.ts);case PassRow():
+return pass(_that.key,_that.rung,_that.ts,_that.lastFailure);case NoProgressRow():
+return noProgress(_that.key,_that.rung,_that.fingerprint,_that.action,_that.ts);case AgentRow():
+return agent(_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.ts,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow():
+return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case MutationRow():
+return mutation(_that.key,_that.hunksTried,_that.survivors,_that.seconds,_that.ts,_that.skipped,_that.notes);case HaltRow():
+return halt(_that.where,_that.reason,_that.step,_that.ts,_that.infra);case RulingRow():
+return ruling(_that.step,_that.verdict,_that.ts);case VerdictRow():
+return verdict(_that.stage,_that.id,_that.refuted,_that.source,_that.ts,_that.category,_that.title,_that.file,_that.rule);case DeferredRow():
+return deferred(_that.stage,_that.id,_that.reason,_that.ts,_that.rule,_that.file);case LessonDroppedRow():
+return lessonDropped(_that.reason,_that.entry,_that.ts);case RetryRow():
+return retry(_that.what,_that.attempts,_that.seconds,_that.ts);case RevertedRow():
+return reverted(_that.paths,_that.ts);case RedactedRow():
+return redacted(_that.where,_that.names,_that.ts);case AmendmentRow():
+return amendment(_that.step,_that.sha,_that.summary,_that.ts);case WarningRow():
+return warning(_that.where,_that.message,_that.ts);case UnknownRow():
+return unknown(_that.raw,_that.ts);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -291,30 +306,33 @@ return unknown(_that.ts,_that.raw);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( DateTime? ts)?  runStart,TResult? Function( DateTime? ts,  int? exit)?  runEnd,TResult? Function( DateTime? ts,  String key)?  interrupted,TResult? Function( DateTime? ts,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch)?  launch,TResult? Function( DateTime? ts,  String key,  String role,  String limit,  String session)?  watchdog,TResult? Function( DateTime? ts,  String key,  String gate,  int seconds)?  gateWatchdog,TResult? Function( DateTime? ts,  String key,  int seconds)?  sleep,TResult? Function( DateTime? ts,  String key,  String reason)?  override,TResult? Function( DateTime? ts,  String key,  int rung,  String? lastFailure)?  pass,TResult? Function( DateTime? ts,  String key,  int rung,  String fingerprint,  String action)?  noProgress,TResult? Function( DateTime? ts,  String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult? Function( DateTime? ts,  String gate,  String key,  bool ok,  int exit,  String summary,  int seconds,  int? packagesRun,  int? packagesCached)?  gate,TResult? Function( DateTime? ts,  String where,  String reason,  String step,  bool infra)?  halt,TResult? Function( DateTime? ts,  String step,  String verdict)?  ruling,TResult? Function( DateTime? ts,  String stage,  String id,  bool refuted,  String source)?  verdict,TResult? Function( DateTime? ts,  String stage,  String id,  String reason)?  deferred,TResult? Function( DateTime? ts,  String reason,  Map<String, Object?> entry)?  lessonDropped,TResult? Function( DateTime? ts,  String what,  int attempts,  int seconds)?  retry,TResult? Function( DateTime? ts,  List<String> paths)?  reverted,TResult? Function( DateTime? ts,  String where,  List<String> names)?  redacted,TResult? Function( DateTime? ts,  Map<String, Object?> raw)?  unknown,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( DateTime? ts)?  runStart,TResult? Function( DateTime? ts,  int? exit)?  runEnd,TResult? Function( String key,  DateTime? ts)?  interrupted,TResult? Function( String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String launch,  DateTime? ts)?  launch,TResult? Function( String key,  String role,  String limit,  String session,  DateTime? ts)?  watchdog,TResult? Function( String key,  String gate,  int seconds,  DateTime? ts)?  gateWatchdog,TResult? Function( String key,  int seconds,  DateTime? ts)?  sleep,TResult? Function( String key,  String reason,  DateTime? ts)?  override,TResult? Function( String key,  int rung,  DateTime? ts,  String? lastFailure)?  pass,TResult? Function( String key,  int rung,  String fingerprint,  String action,  DateTime? ts)?  noProgress,TResult? Function( String launch,  String key,  String role,  int rung,  int attempt,  String model,  String effort,  String session,  String subtype,  DateTime? ts,  String? status,  int turns,  int durationMs,  Usage usage,  double costUsd,  int calls,  int firstContext,  int peakContext,  Map<String, int> tools,  List<String> denials,  bool reconciled)?  agent,TResult? Function( String gate,  bool ok,  int exit,  String summary,  int seconds,  DateTime? ts,  String key,  int? packagesRun,  int? packagesCached)?  gate,TResult? Function( String key,  int hunksTried,  int survivors,  int seconds,  DateTime? ts,  int skipped,  List<String> notes)?  mutation,TResult? Function( String where,  String reason,  String step,  DateTime? ts,  bool infra)?  halt,TResult? Function( String step,  String verdict,  DateTime? ts)?  ruling,TResult? Function( String stage,  String id,  bool refuted,  String source,  DateTime? ts,  String category,  String title,  String file,  String rule)?  verdict,TResult? Function( String stage,  String id,  String reason,  DateTime? ts,  String rule,  String file)?  deferred,TResult? Function( String reason,  Map<String, Object?> entry,  DateTime? ts)?  lessonDropped,TResult? Function( String what,  int attempts,  int seconds,  DateTime? ts)?  retry,TResult? Function( List<String> paths,  DateTime? ts)?  reverted,TResult? Function( String where,  List<String> names,  DateTime? ts)?  redacted,TResult? Function( String step,  String sha,  String summary,  DateTime? ts)?  amendment,TResult? Function( String where,  String message,  DateTime? ts)?  warning,TResult? Function( Map<String, Object?> raw,  DateTime? ts)?  unknown,}) {final _that = this;
 switch (_that) {
 case RunStartRow() when runStart != null:
 return runStart(_that.ts);case RunEndRow() when runEnd != null:
 return runEnd(_that.ts,_that.exit);case InterruptedRow() when interrupted != null:
-return interrupted(_that.ts,_that.key);case LaunchRow() when launch != null:
-return launch(_that.ts,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.launch);case WatchdogRow() when watchdog != null:
-return watchdog(_that.ts,_that.key,_that.role,_that.limit,_that.session);case GateWatchdogRow() when gateWatchdog != null:
-return gateWatchdog(_that.ts,_that.key,_that.gate,_that.seconds);case SleepRow() when sleep != null:
-return sleep(_that.ts,_that.key,_that.seconds);case OverrideRow() when override != null:
-return override(_that.ts,_that.key,_that.reason);case PassRow() when pass != null:
-return pass(_that.ts,_that.key,_that.rung,_that.lastFailure);case NoProgressRow() when noProgress != null:
-return noProgress(_that.ts,_that.key,_that.rung,_that.fingerprint,_that.action);case AgentRow() when agent != null:
-return agent(_that.ts,_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow() when gate != null:
-return gate(_that.ts,_that.gate,_that.key,_that.ok,_that.exit,_that.summary,_that.seconds,_that.packagesRun,_that.packagesCached);case HaltRow() when halt != null:
-return halt(_that.ts,_that.where,_that.reason,_that.step,_that.infra);case RulingRow() when ruling != null:
-return ruling(_that.ts,_that.step,_that.verdict);case VerdictRow() when verdict != null:
-return verdict(_that.ts,_that.stage,_that.id,_that.refuted,_that.source);case DeferredRow() when deferred != null:
-return deferred(_that.ts,_that.stage,_that.id,_that.reason);case LessonDroppedRow() when lessonDropped != null:
-return lessonDropped(_that.ts,_that.reason,_that.entry);case RetryRow() when retry != null:
-return retry(_that.ts,_that.what,_that.attempts,_that.seconds);case RevertedRow() when reverted != null:
-return reverted(_that.ts,_that.paths);case RedactedRow() when redacted != null:
-return redacted(_that.ts,_that.where,_that.names);case UnknownRow() when unknown != null:
-return unknown(_that.ts,_that.raw);case _:
+return interrupted(_that.key,_that.ts);case LaunchRow() when launch != null:
+return launch(_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.launch,_that.ts);case WatchdogRow() when watchdog != null:
+return watchdog(_that.key,_that.role,_that.limit,_that.session,_that.ts);case GateWatchdogRow() when gateWatchdog != null:
+return gateWatchdog(_that.key,_that.gate,_that.seconds,_that.ts);case SleepRow() when sleep != null:
+return sleep(_that.key,_that.seconds,_that.ts);case OverrideRow() when override != null:
+return override(_that.key,_that.reason,_that.ts);case PassRow() when pass != null:
+return pass(_that.key,_that.rung,_that.ts,_that.lastFailure);case NoProgressRow() when noProgress != null:
+return noProgress(_that.key,_that.rung,_that.fingerprint,_that.action,_that.ts);case AgentRow() when agent != null:
+return agent(_that.launch,_that.key,_that.role,_that.rung,_that.attempt,_that.model,_that.effort,_that.session,_that.subtype,_that.ts,_that.status,_that.turns,_that.durationMs,_that.usage,_that.costUsd,_that.calls,_that.firstContext,_that.peakContext,_that.tools,_that.denials,_that.reconciled);case GateRow() when gate != null:
+return gate(_that.gate,_that.ok,_that.exit,_that.summary,_that.seconds,_that.ts,_that.key,_that.packagesRun,_that.packagesCached);case MutationRow() when mutation != null:
+return mutation(_that.key,_that.hunksTried,_that.survivors,_that.seconds,_that.ts,_that.skipped,_that.notes);case HaltRow() when halt != null:
+return halt(_that.where,_that.reason,_that.step,_that.ts,_that.infra);case RulingRow() when ruling != null:
+return ruling(_that.step,_that.verdict,_that.ts);case VerdictRow() when verdict != null:
+return verdict(_that.stage,_that.id,_that.refuted,_that.source,_that.ts,_that.category,_that.title,_that.file,_that.rule);case DeferredRow() when deferred != null:
+return deferred(_that.stage,_that.id,_that.reason,_that.ts,_that.rule,_that.file);case LessonDroppedRow() when lessonDropped != null:
+return lessonDropped(_that.reason,_that.entry,_that.ts);case RetryRow() when retry != null:
+return retry(_that.what,_that.attempts,_that.seconds,_that.ts);case RevertedRow() when reverted != null:
+return reverted(_that.paths,_that.ts);case RedactedRow() when redacted != null:
+return redacted(_that.where,_that.names,_that.ts);case AmendmentRow() when amendment != null:
+return amendment(_that.step,_that.sha,_that.summary,_that.ts);case WarningRow() when warning != null:
+return warning(_that.where,_that.message,_that.ts);case UnknownRow() when unknown != null:
+return unknown(_that.raw,_that.ts);case _:
   return null;
 
 }
@@ -464,11 +482,11 @@ as int?,
 
 
 class InterruptedRow extends LedgerRow {
-  const InterruptedRow({this.ts, required this.key}): super._();
+  const InterruptedRow({required this.key, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -480,18 +498,18 @@ $InterruptedRowCopyWith<InterruptedRow> get copyWith => _$InterruptedRowCopyWith
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is InterruptedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is InterruptedRow&&(identical(other.key, key) || other.key == key)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key);
+    return Object.hash(runtimeType,key,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.interrupted(ts: $ts, key: $key)';
+    return 'LedgerRow.interrupted(key: $key, ts: $ts)';
 }
 
 
@@ -502,7 +520,7 @@ abstract mixin class $InterruptedRowCopyWith<$Res> implements $LedgerRowCopyWith
   factory $InterruptedRowCopyWith(InterruptedRow value, $Res Function(InterruptedRow) _then) = _$InterruptedRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key
+ String key, DateTime? ts
 });
 
 
@@ -519,11 +537,11 @@ class _$InterruptedRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? ts = freezed,}) {
   return _then(InterruptedRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
-as String,
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -534,10 +552,9 @@ as String,
 
 
 class LaunchRow extends LedgerRow {
-  const LaunchRow({this.ts, required this.key, required this.role, required this.rung, required this.attempt, required this.model, required this.effort, required this.session, required this.launch}): super._();
+  const LaunchRow({required this.key, required this.role, required this.rung, required this.attempt, required this.model, required this.effort, required this.session, required this.launch, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
  final  String role;
  final  int rung;
@@ -546,6 +563,7 @@ class LaunchRow extends LedgerRow {
  final  String effort;
  final  String session;
  final  String launch;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -557,18 +575,18 @@ $LaunchRowCopyWith<LaunchRow> get copyWith => _$LaunchRowCopyWithImpl<LaunchRow>
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is LaunchRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.launch, launch) || other.launch == launch));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is LaunchRow&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.launch, launch) || other.launch == launch)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key,role,rung,attempt,model,effort,session,launch);
+    return Object.hash(runtimeType,key,role,rung,attempt,model,effort,session,launch,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.launch(ts: $ts, key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, launch: $launch)';
+    return 'LedgerRow.launch(key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, launch: $launch, ts: $ts)';
 }
 
 
@@ -579,7 +597,7 @@ abstract mixin class $LaunchRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res
   factory $LaunchRowCopyWith(LaunchRow value, $Res Function(LaunchRow) _then) = _$LaunchRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key, String role, int rung, int attempt, String model, String effort, String session, String launch
+ String key, String role, int rung, int attempt, String model, String effort, String session, String launch, DateTime? ts
 });
 
 
@@ -596,10 +614,9 @@ class _$LaunchRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,Object? role = null,Object? rung = null,Object? attempt = null,Object? model = null,Object? effort = null,Object? session = null,Object? launch = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? role = null,Object? rung = null,Object? attempt = null,Object? model = null,Object? effort = null,Object? session = null,Object? launch = null,Object? ts = freezed,}) {
   return _then(LaunchRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
 as String,rung: null == rung ? _self.rung : rung // ignore: cast_nullable_to_non_nullable
 as int,attempt: null == attempt ? _self.attempt : attempt // ignore: cast_nullable_to_non_nullable
@@ -607,7 +624,8 @@ as int,model: null == model ? _self.model : model // ignore: cast_nullable_to_no
 as String,effort: null == effort ? _self.effort : effort // ignore: cast_nullable_to_non_nullable
 as String,session: null == session ? _self.session : session // ignore: cast_nullable_to_non_nullable
 as String,launch: null == launch ? _self.launch : launch // ignore: cast_nullable_to_non_nullable
-as String,
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -618,14 +636,14 @@ as String,
 
 
 class WatchdogRow extends LedgerRow {
-  const WatchdogRow({this.ts, required this.key, required this.role, required this.limit, required this.session}): super._();
+  const WatchdogRow({required this.key, required this.role, required this.limit, required this.session, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
  final  String role;
  final  String limit;
  final  String session;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -637,18 +655,18 @@ $WatchdogRowCopyWith<WatchdogRow> get copyWith => _$WatchdogRowCopyWithImpl<Watc
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is WatchdogRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.limit, limit) || other.limit == limit)&&(identical(other.session, session) || other.session == session));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WatchdogRow&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.limit, limit) || other.limit == limit)&&(identical(other.session, session) || other.session == session)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key,role,limit,session);
+    return Object.hash(runtimeType,key,role,limit,session,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.watchdog(ts: $ts, key: $key, role: $role, limit: $limit, session: $session)';
+    return 'LedgerRow.watchdog(key: $key, role: $role, limit: $limit, session: $session, ts: $ts)';
 }
 
 
@@ -659,7 +677,7 @@ abstract mixin class $WatchdogRowCopyWith<$Res> implements $LedgerRowCopyWith<$R
   factory $WatchdogRowCopyWith(WatchdogRow value, $Res Function(WatchdogRow) _then) = _$WatchdogRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key, String role, String limit, String session
+ String key, String role, String limit, String session, DateTime? ts
 });
 
 
@@ -676,14 +694,14 @@ class _$WatchdogRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,Object? role = null,Object? limit = null,Object? session = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? role = null,Object? limit = null,Object? session = null,Object? ts = freezed,}) {
   return _then(WatchdogRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
 as String,limit: null == limit ? _self.limit : limit // ignore: cast_nullable_to_non_nullable
 as String,session: null == session ? _self.session : session // ignore: cast_nullable_to_non_nullable
-as String,
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -694,13 +712,13 @@ as String,
 
 
 class GateWatchdogRow extends LedgerRow {
-  const GateWatchdogRow({this.ts, required this.key, required this.gate, required this.seconds}): super._();
+  const GateWatchdogRow({required this.key, required this.gate, required this.seconds, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
  final  String gate;
  final  int seconds;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -712,18 +730,18 @@ $GateWatchdogRowCopyWith<GateWatchdogRow> get copyWith => _$GateWatchdogRowCopyW
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateWatchdogRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.seconds, seconds) || other.seconds == seconds));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateWatchdogRow&&(identical(other.key, key) || other.key == key)&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key,gate,seconds);
+    return Object.hash(runtimeType,key,gate,seconds,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.gateWatchdog(ts: $ts, key: $key, gate: $gate, seconds: $seconds)';
+    return 'LedgerRow.gateWatchdog(key: $key, gate: $gate, seconds: $seconds, ts: $ts)';
 }
 
 
@@ -734,7 +752,7 @@ abstract mixin class $GateWatchdogRowCopyWith<$Res> implements $LedgerRowCopyWit
   factory $GateWatchdogRowCopyWith(GateWatchdogRow value, $Res Function(GateWatchdogRow) _then) = _$GateWatchdogRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key, String gate, int seconds
+ String key, String gate, int seconds, DateTime? ts
 });
 
 
@@ -751,13 +769,13 @@ class _$GateWatchdogRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,Object? gate = null,Object? seconds = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? gate = null,Object? seconds = null,Object? ts = freezed,}) {
   return _then(GateWatchdogRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,gate: null == gate ? _self.gate : gate // ignore: cast_nullable_to_non_nullable
 as String,seconds: null == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
-as int,
+as int,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -768,12 +786,12 @@ as int,
 
 
 class SleepRow extends LedgerRow {
-  const SleepRow({this.ts, required this.key, required this.seconds}): super._();
+  const SleepRow({required this.key, required this.seconds, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
  final  int seconds;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -785,18 +803,18 @@ $SleepRowCopyWith<SleepRow> get copyWith => _$SleepRowCopyWithImpl<SleepRow>(thi
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is SleepRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.seconds, seconds) || other.seconds == seconds));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is SleepRow&&(identical(other.key, key) || other.key == key)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key,seconds);
+    return Object.hash(runtimeType,key,seconds,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.sleep(ts: $ts, key: $key, seconds: $seconds)';
+    return 'LedgerRow.sleep(key: $key, seconds: $seconds, ts: $ts)';
 }
 
 
@@ -807,7 +825,7 @@ abstract mixin class $SleepRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res>
   factory $SleepRowCopyWith(SleepRow value, $Res Function(SleepRow) _then) = _$SleepRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key, int seconds
+ String key, int seconds, DateTime? ts
 });
 
 
@@ -824,12 +842,12 @@ class _$SleepRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,Object? seconds = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? seconds = null,Object? ts = freezed,}) {
   return _then(SleepRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,seconds: null == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
-as int,
+as int,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -840,12 +858,12 @@ as int,
 
 
 class OverrideRow extends LedgerRow {
-  const OverrideRow({this.ts, required this.key, required this.reason}): super._();
+  const OverrideRow({required this.key, required this.reason, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
  final  String reason;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -857,18 +875,18 @@ $OverrideRowCopyWith<OverrideRow> get copyWith => _$OverrideRowCopyWithImpl<Over
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is OverrideRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.reason, reason) || other.reason == reason));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is OverrideRow&&(identical(other.key, key) || other.key == key)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key,reason);
+    return Object.hash(runtimeType,key,reason,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.override(ts: $ts, key: $key, reason: $reason)';
+    return 'LedgerRow.override(key: $key, reason: $reason, ts: $ts)';
 }
 
 
@@ -879,7 +897,7 @@ abstract mixin class $OverrideRowCopyWith<$Res> implements $LedgerRowCopyWith<$R
   factory $OverrideRowCopyWith(OverrideRow value, $Res Function(OverrideRow) _then) = _$OverrideRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key, String reason
+ String key, String reason, DateTime? ts
 });
 
 
@@ -896,12 +914,12 @@ class _$OverrideRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,Object? reason = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? reason = null,Object? ts = freezed,}) {
   return _then(OverrideRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
-as String,
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -912,12 +930,12 @@ as String,
 
 
 class PassRow extends LedgerRow {
-  const PassRow({this.ts, required this.key, required this.rung, this.lastFailure}): super._();
+  const PassRow({required this.key, required this.rung, this.ts, this.lastFailure}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
  final  int rung;
+@override final  DateTime? ts;
  final  String? lastFailure;
 
 /// Create a copy of LedgerRow
@@ -930,18 +948,18 @@ $PassRowCopyWith<PassRow> get copyWith => _$PassRowCopyWithImpl<PassRow>(this, _
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is PassRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.lastFailure, lastFailure) || other.lastFailure == lastFailure));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PassRow&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.lastFailure, lastFailure) || other.lastFailure == lastFailure));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key,rung,lastFailure);
+    return Object.hash(runtimeType,key,rung,ts,lastFailure);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.pass(ts: $ts, key: $key, rung: $rung, lastFailure: $lastFailure)';
+    return 'LedgerRow.pass(key: $key, rung: $rung, ts: $ts, lastFailure: $lastFailure)';
 }
 
 
@@ -952,7 +970,7 @@ abstract mixin class $PassRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res> 
   factory $PassRowCopyWith(PassRow value, $Res Function(PassRow) _then) = _$PassRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key, int rung, String? lastFailure
+ String key, int rung, DateTime? ts, String? lastFailure
 });
 
 
@@ -969,12 +987,12 @@ class _$PassRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,Object? rung = null,Object? lastFailure = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? rung = null,Object? ts = freezed,Object? lastFailure = freezed,}) {
   return _then(PassRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,rung: null == rung ? _self.rung : rung // ignore: cast_nullable_to_non_nullable
-as int,lastFailure: freezed == lastFailure ? _self.lastFailure : lastFailure // ignore: cast_nullable_to_non_nullable
+as int,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,lastFailure: freezed == lastFailure ? _self.lastFailure : lastFailure // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }
@@ -986,14 +1004,14 @@ as String?,
 
 
 class NoProgressRow extends LedgerRow {
-  const NoProgressRow({this.ts, required this.key, required this.rung, required this.fingerprint, required this.action}): super._();
+  const NoProgressRow({required this.key, required this.rung, required this.fingerprint, required this.action, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String key;
  final  int rung;
  final  String fingerprint;
  final  String action;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1005,18 +1023,18 @@ $NoProgressRowCopyWith<NoProgressRow> get copyWith => _$NoProgressRowCopyWithImp
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is NoProgressRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.fingerprint, fingerprint) || other.fingerprint == fingerprint)&&(identical(other.action, action) || other.action == action));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is NoProgressRow&&(identical(other.key, key) || other.key == key)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.fingerprint, fingerprint) || other.fingerprint == fingerprint)&&(identical(other.action, action) || other.action == action)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,key,rung,fingerprint,action);
+    return Object.hash(runtimeType,key,rung,fingerprint,action,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.noProgress(ts: $ts, key: $key, rung: $rung, fingerprint: $fingerprint, action: $action)';
+    return 'LedgerRow.noProgress(key: $key, rung: $rung, fingerprint: $fingerprint, action: $action, ts: $ts)';
 }
 
 
@@ -1027,7 +1045,7 @@ abstract mixin class $NoProgressRowCopyWith<$Res> implements $LedgerRowCopyWith<
   factory $NoProgressRowCopyWith(NoProgressRow value, $Res Function(NoProgressRow) _then) = _$NoProgressRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String key, int rung, String fingerprint, String action
+ String key, int rung, String fingerprint, String action, DateTime? ts
 });
 
 
@@ -1044,14 +1062,14 @@ class _$NoProgressRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? key = null,Object? rung = null,Object? fingerprint = null,Object? action = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? rung = null,Object? fingerprint = null,Object? action = null,Object? ts = freezed,}) {
   return _then(NoProgressRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,rung: null == rung ? _self.rung : rung // ignore: cast_nullable_to_non_nullable
 as int,fingerprint: null == fingerprint ? _self.fingerprint : fingerprint // ignore: cast_nullable_to_non_nullable
 as String,action: null == action ? _self.action : action // ignore: cast_nullable_to_non_nullable
-as String,
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -1062,10 +1080,9 @@ as String,
 
 
 class AgentRow extends LedgerRow {
-  const AgentRow({this.ts, required this.launch, required this.key, required this.role, required this.rung, required this.attempt, required this.model, required this.effort, required this.session, required this.subtype, this.status, this.turns = 0, this.durationMs = 0, this.usage = const Usage(), this.costUsd = 0, this.calls = 0, this.firstContext = 0, this.peakContext = 0,  Map<String, int> tools = const <String, int>{},  List<String> denials = const <String>[], this.reconciled = false}): _tools = tools,_denials = denials,super._();
+  const AgentRow({required this.launch, required this.key, required this.role, required this.rung, required this.attempt, required this.model, required this.effort, required this.session, required this.subtype, this.ts, this.status, this.turns = 0, this.durationMs = 0, this.usage = const Usage(), this.costUsd = 0, this.calls = 0, this.firstContext = 0, this.peakContext = 0,  Map<String, int> tools = const <String, int>{},  List<String> denials = const <String>[], this.reconciled = false}): _tools = tools,_denials = denials,super._();
   
 
-@override final  DateTime? ts;
  final  String launch;
  final  String key;
  final  String role;
@@ -1075,6 +1092,7 @@ class AgentRow extends LedgerRow {
  final  String effort;
  final  String session;
  final  String subtype;
+@override final  DateTime? ts;
  final  String? status;
 @JsonKey() final  int turns;
 @JsonKey() final  int durationMs;
@@ -1109,18 +1127,18 @@ $AgentRowCopyWith<AgentRow> get copyWith => _$AgentRowCopyWithImpl<AgentRow>(thi
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.launch, launch) || other.launch == launch)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.subtype, subtype) || other.subtype == subtype)&&(identical(other.status, status) || other.status == status)&&(identical(other.turns, turns) || other.turns == turns)&&(identical(other.durationMs, durationMs) || other.durationMs == durationMs)&&(identical(other.usage, usage) || other.usage == usage)&&(identical(other.costUsd, costUsd) || other.costUsd == costUsd)&&(identical(other.calls, calls) || other.calls == calls)&&(identical(other.firstContext, firstContext) || other.firstContext == firstContext)&&(identical(other.peakContext, peakContext) || other.peakContext == peakContext)&&const DeepCollectionEquality().equals(other.tools, _tools)&&const DeepCollectionEquality().equals(other.denials, _denials)&&(identical(other.reconciled, reconciled) || other.reconciled == reconciled));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AgentRow&&(identical(other.launch, launch) || other.launch == launch)&&(identical(other.key, key) || other.key == key)&&(identical(other.role, role) || other.role == role)&&(identical(other.rung, rung) || other.rung == rung)&&(identical(other.attempt, attempt) || other.attempt == attempt)&&(identical(other.model, model) || other.model == model)&&(identical(other.effort, effort) || other.effort == effort)&&(identical(other.session, session) || other.session == session)&&(identical(other.subtype, subtype) || other.subtype == subtype)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.status, status) || other.status == status)&&(identical(other.turns, turns) || other.turns == turns)&&(identical(other.durationMs, durationMs) || other.durationMs == durationMs)&&(identical(other.usage, usage) || other.usage == usage)&&(identical(other.costUsd, costUsd) || other.costUsd == costUsd)&&(identical(other.calls, calls) || other.calls == calls)&&(identical(other.firstContext, firstContext) || other.firstContext == firstContext)&&(identical(other.peakContext, peakContext) || other.peakContext == peakContext)&&const DeepCollectionEquality().equals(other.tools, _tools)&&const DeepCollectionEquality().equals(other.denials, _denials)&&(identical(other.reconciled, reconciled) || other.reconciled == reconciled));
 }
 
 
 @override
 int get hashCode {
-    return Object.hashAll([runtimeType,ts,launch,key,role,rung,attempt,model,effort,session,subtype,status,turns,durationMs,usage,costUsd,calls,firstContext,peakContext,const DeepCollectionEquality().hash(_tools),const DeepCollectionEquality().hash(_denials),reconciled]);
+    return Object.hashAll([runtimeType,launch,key,role,rung,attempt,model,effort,session,subtype,ts,status,turns,durationMs,usage,costUsd,calls,firstContext,peakContext,const DeepCollectionEquality().hash(_tools),const DeepCollectionEquality().hash(_denials),reconciled]);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.agent(ts: $ts, launch: $launch, key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, subtype: $subtype, status: $status, turns: $turns, durationMs: $durationMs, usage: $usage, costUsd: $costUsd, calls: $calls, firstContext: $firstContext, peakContext: $peakContext, tools: $tools, denials: $denials, reconciled: $reconciled)';
+    return 'LedgerRow.agent(launch: $launch, key: $key, role: $role, rung: $rung, attempt: $attempt, model: $model, effort: $effort, session: $session, subtype: $subtype, ts: $ts, status: $status, turns: $turns, durationMs: $durationMs, usage: $usage, costUsd: $costUsd, calls: $calls, firstContext: $firstContext, peakContext: $peakContext, tools: $tools, denials: $denials, reconciled: $reconciled)';
 }
 
 
@@ -1131,7 +1149,7 @@ abstract mixin class $AgentRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res>
   factory $AgentRowCopyWith(AgentRow value, $Res Function(AgentRow) _then) = _$AgentRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String launch, String key, String role, int rung, int attempt, String model, String effort, String session, String subtype, String? status, int turns, int durationMs, Usage usage, double costUsd, int calls, int firstContext, int peakContext, Map<String, int> tools, List<String> denials, bool reconciled
+ String launch, String key, String role, int rung, int attempt, String model, String effort, String session, String subtype, DateTime? ts, String? status, int turns, int durationMs, Usage usage, double costUsd, int calls, int firstContext, int peakContext, Map<String, int> tools, List<String> denials, bool reconciled
 });
 
 
@@ -1148,10 +1166,9 @@ class _$AgentRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? launch = null,Object? key = null,Object? role = null,Object? rung = null,Object? attempt = null,Object? model = null,Object? effort = null,Object? session = null,Object? subtype = null,Object? status = freezed,Object? turns = null,Object? durationMs = null,Object? usage = null,Object? costUsd = null,Object? calls = null,Object? firstContext = null,Object? peakContext = null,Object? tools = null,Object? denials = null,Object? reconciled = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? launch = null,Object? key = null,Object? role = null,Object? rung = null,Object? attempt = null,Object? model = null,Object? effort = null,Object? session = null,Object? subtype = null,Object? ts = freezed,Object? status = freezed,Object? turns = null,Object? durationMs = null,Object? usage = null,Object? costUsd = null,Object? calls = null,Object? firstContext = null,Object? peakContext = null,Object? tools = null,Object? denials = null,Object? reconciled = null,}) {
   return _then(AgentRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,launch: null == launch ? _self.launch : launch // ignore: cast_nullable_to_non_nullable
+launch: null == launch ? _self.launch : launch // ignore: cast_nullable_to_non_nullable
 as String,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
 as String,role: null == role ? _self.role : role // ignore: cast_nullable_to_non_nullable
 as String,rung: null == rung ? _self.rung : rung // ignore: cast_nullable_to_non_nullable
@@ -1160,7 +1177,8 @@ as int,model: null == model ? _self.model : model // ignore: cast_nullable_to_no
 as String,effort: null == effort ? _self.effort : effort // ignore: cast_nullable_to_non_nullable
 as String,session: null == session ? _self.session : session // ignore: cast_nullable_to_non_nullable
 as String,subtype: null == subtype ? _self.subtype : subtype // ignore: cast_nullable_to_non_nullable
-as String,status: freezed == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,status: freezed == status ? _self.status : status // ignore: cast_nullable_to_non_nullable
 as String?,turns: null == turns ? _self.turns : turns // ignore: cast_nullable_to_non_nullable
 as int,durationMs: null == durationMs ? _self.durationMs : durationMs // ignore: cast_nullable_to_non_nullable
 as int,usage: null == usage ? _self.usage : usage // ignore: cast_nullable_to_non_nullable
@@ -1182,16 +1200,16 @@ as bool,
 
 
 class GateRow extends LedgerRow {
-  const GateRow({this.ts, required this.gate, this.key = '', required this.ok, required this.exit, required this.summary, required this.seconds, this.packagesRun, this.packagesCached}): super._();
+  const GateRow({required this.gate, required this.ok, required this.exit, required this.summary, required this.seconds, this.ts, this.key = '', this.packagesRun, this.packagesCached}): super._();
   
 
-@override final  DateTime? ts;
  final  String gate;
-@JsonKey() final  String key;
  final  bool ok;
  final  int exit;
  final  String summary;
  final  int seconds;
+@override final  DateTime? ts;
+@JsonKey() final  String key;
  final  int? packagesRun;
  final  int? packagesCached;
 
@@ -1205,18 +1223,18 @@ $GateRowCopyWith<GateRow> get copyWith => _$GateRowCopyWithImpl<GateRow>(this, _
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.key, key) || other.key == key)&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.exit, exit) || other.exit == exit)&&(identical(other.summary, summary) || other.summary == summary)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.packagesRun, packagesRun) || other.packagesRun == packagesRun)&&(identical(other.packagesCached, packagesCached) || other.packagesCached == packagesCached));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GateRow&&(identical(other.gate, gate) || other.gate == gate)&&(identical(other.ok, ok) || other.ok == ok)&&(identical(other.exit, exit) || other.exit == exit)&&(identical(other.summary, summary) || other.summary == summary)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.key, key) || other.key == key)&&(identical(other.packagesRun, packagesRun) || other.packagesRun == packagesRun)&&(identical(other.packagesCached, packagesCached) || other.packagesCached == packagesCached));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,gate,key,ok,exit,summary,seconds,packagesRun,packagesCached);
+    return Object.hash(runtimeType,gate,ok,exit,summary,seconds,ts,key,packagesRun,packagesCached);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.gate(ts: $ts, gate: $gate, key: $key, ok: $ok, exit: $exit, summary: $summary, seconds: $seconds, packagesRun: $packagesRun, packagesCached: $packagesCached)';
+    return 'LedgerRow.gate(gate: $gate, ok: $ok, exit: $exit, summary: $summary, seconds: $seconds, ts: $ts, key: $key, packagesRun: $packagesRun, packagesCached: $packagesCached)';
 }
 
 
@@ -1227,7 +1245,7 @@ abstract mixin class $GateRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res> 
   factory $GateRowCopyWith(GateRow value, $Res Function(GateRow) _then) = _$GateRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String gate, String key, bool ok, int exit, String summary, int seconds, int? packagesRun, int? packagesCached
+ String gate, bool ok, int exit, String summary, int seconds, DateTime? ts, String key, int? packagesRun, int? packagesCached
 });
 
 
@@ -1244,16 +1262,16 @@ class _$GateRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? gate = null,Object? key = null,Object? ok = null,Object? exit = null,Object? summary = null,Object? seconds = null,Object? packagesRun = freezed,Object? packagesCached = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? gate = null,Object? ok = null,Object? exit = null,Object? summary = null,Object? seconds = null,Object? ts = freezed,Object? key = null,Object? packagesRun = freezed,Object? packagesCached = freezed,}) {
   return _then(GateRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,gate: null == gate ? _self.gate : gate // ignore: cast_nullable_to_non_nullable
-as String,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+gate: null == gate ? _self.gate : gate // ignore: cast_nullable_to_non_nullable
 as String,ok: null == ok ? _self.ok : ok // ignore: cast_nullable_to_non_nullable
 as bool,exit: null == exit ? _self.exit : exit // ignore: cast_nullable_to_non_nullable
 as int,summary: null == summary ? _self.summary : summary // ignore: cast_nullable_to_non_nullable
 as String,seconds: null == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
-as int,packagesRun: freezed == packagesRun ? _self.packagesRun : packagesRun // ignore: cast_nullable_to_non_nullable
+as int,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+as String,packagesRun: freezed == packagesRun ? _self.packagesRun : packagesRun // ignore: cast_nullable_to_non_nullable
 as int?,packagesCached: freezed == packagesCached ? _self.packagesCached : packagesCached // ignore: cast_nullable_to_non_nullable
 as int?,
   ));
@@ -1265,14 +1283,100 @@ as int?,
 /// @nodoc
 
 
-class HaltRow extends LedgerRow {
-  const HaltRow({this.ts, required this.where, required this.reason, required this.step, this.infra = false}): super._();
+class MutationRow extends LedgerRow {
+  const MutationRow({required this.key, required this.hunksTried, required this.survivors, required this.seconds, this.ts, this.skipped = 0,  List<String> notes = const <String>[]}): _notes = notes,super._();
   
 
+ final  String key;
+ final  int hunksTried;
+ final  int survivors;
+ final  int seconds;
 @override final  DateTime? ts;
+@JsonKey() final  int skipped;
+ final  List<String> _notes;
+@JsonKey() List<String> get notes {
+  if (_notes is EqualUnmodifiableListView) return _notes;
+  // ignore: implicit_dynamic_type
+  return EqualUnmodifiableListView(_notes);
+}
+
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$MutationRowCopyWith<MutationRow> get copyWith => _$MutationRowCopyWithImpl<MutationRow>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is MutationRow&&(identical(other.key, key) || other.key == key)&&(identical(other.hunksTried, hunksTried) || other.hunksTried == hunksTried)&&(identical(other.survivors, survivors) || other.survivors == survivors)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.skipped, skipped) || other.skipped == skipped)&&const DeepCollectionEquality().equals(other.notes, _notes));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,key,hunksTried,survivors,seconds,ts,skipped,const DeepCollectionEquality().hash(_notes));
+}
+
+@override
+String toString() {
+    return 'LedgerRow.mutation(key: $key, hunksTried: $hunksTried, survivors: $survivors, seconds: $seconds, ts: $ts, skipped: $skipped, notes: $notes)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $MutationRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res> {
+  factory $MutationRowCopyWith(MutationRow value, $Res Function(MutationRow) _then) = _$MutationRowCopyWithImpl;
+@override @useResult
+$Res call({
+ String key, int hunksTried, int survivors, int seconds, DateTime? ts, int skipped, List<String> notes
+});
+
+
+
+
+}
+/// @nodoc
+class _$MutationRowCopyWithImpl<$Res>
+    implements $MutationRowCopyWith<$Res> {
+  _$MutationRowCopyWithImpl(this._self, this._then);
+
+  final MutationRow _self;
+  final $Res Function(MutationRow) _then;
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? key = null,Object? hunksTried = null,Object? survivors = null,Object? seconds = null,Object? ts = freezed,Object? skipped = null,Object? notes = null,}) {
+  return _then(MutationRow(
+key: null == key ? _self.key : key // ignore: cast_nullable_to_non_nullable
+as String,hunksTried: null == hunksTried ? _self.hunksTried : hunksTried // ignore: cast_nullable_to_non_nullable
+as int,survivors: null == survivors ? _self.survivors : survivors // ignore: cast_nullable_to_non_nullable
+as int,seconds: null == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
+as int,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,skipped: null == skipped ? _self.skipped : skipped // ignore: cast_nullable_to_non_nullable
+as int,notes: null == notes ? _self._notes : notes // ignore: cast_nullable_to_non_nullable
+as List<String>,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class HaltRow extends LedgerRow {
+  const HaltRow({required this.where, required this.reason, required this.step, this.ts, this.infra = false}): super._();
+  
+
  final  String where;
  final  String reason;
  final  String step;
+@override final  DateTime? ts;
 @JsonKey() final  bool infra;
 
 /// Create a copy of LedgerRow
@@ -1285,18 +1389,18 @@ $HaltRowCopyWith<HaltRow> get copyWith => _$HaltRowCopyWithImpl<HaltRow>(this, _
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is HaltRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.where, where) || other.where == where)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.step, step) || other.step == step)&&(identical(other.infra, infra) || other.infra == infra));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is HaltRow&&(identical(other.where, where) || other.where == where)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.step, step) || other.step == step)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.infra, infra) || other.infra == infra));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,where,reason,step,infra);
+    return Object.hash(runtimeType,where,reason,step,ts,infra);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.halt(ts: $ts, where: $where, reason: $reason, step: $step, infra: $infra)';
+    return 'LedgerRow.halt(where: $where, reason: $reason, step: $step, ts: $ts, infra: $infra)';
 }
 
 
@@ -1307,7 +1411,7 @@ abstract mixin class $HaltRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res> 
   factory $HaltRowCopyWith(HaltRow value, $Res Function(HaltRow) _then) = _$HaltRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String where, String reason, String step, bool infra
+ String where, String reason, String step, DateTime? ts, bool infra
 });
 
 
@@ -1324,13 +1428,13 @@ class _$HaltRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? where = null,Object? reason = null,Object? step = null,Object? infra = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? where = null,Object? reason = null,Object? step = null,Object? ts = freezed,Object? infra = null,}) {
   return _then(HaltRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,where: null == where ? _self.where : where // ignore: cast_nullable_to_non_nullable
+where: null == where ? _self.where : where // ignore: cast_nullable_to_non_nullable
 as String,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
 as String,step: null == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
-as String,infra: null == infra ? _self.infra : infra // ignore: cast_nullable_to_non_nullable
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,infra: null == infra ? _self.infra : infra // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
 }
@@ -1342,12 +1446,12 @@ as bool,
 
 
 class RulingRow extends LedgerRow {
-  const RulingRow({this.ts, required this.step, required this.verdict}): super._();
+  const RulingRow({required this.step, required this.verdict, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String step;
  final  String verdict;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1359,18 +1463,18 @@ $RulingRowCopyWith<RulingRow> get copyWith => _$RulingRowCopyWithImpl<RulingRow>
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is RulingRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.step, step) || other.step == step)&&(identical(other.verdict, verdict) || other.verdict == verdict));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RulingRow&&(identical(other.step, step) || other.step == step)&&(identical(other.verdict, verdict) || other.verdict == verdict)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,step,verdict);
+    return Object.hash(runtimeType,step,verdict,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.ruling(ts: $ts, step: $step, verdict: $verdict)';
+    return 'LedgerRow.ruling(step: $step, verdict: $verdict, ts: $ts)';
 }
 
 
@@ -1381,7 +1485,7 @@ abstract mixin class $RulingRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res
   factory $RulingRowCopyWith(RulingRow value, $Res Function(RulingRow) _then) = _$RulingRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String step, String verdict
+ String step, String verdict, DateTime? ts
 });
 
 
@@ -1398,12 +1502,12 @@ class _$RulingRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? step = null,Object? verdict = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? step = null,Object? verdict = null,Object? ts = freezed,}) {
   return _then(RulingRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,step: null == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
+step: null == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
 as String,verdict: null == verdict ? _self.verdict : verdict // ignore: cast_nullable_to_non_nullable
-as String,
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -1414,14 +1518,18 @@ as String,
 
 
 class VerdictRow extends LedgerRow {
-  const VerdictRow({this.ts, required this.stage, required this.id, required this.refuted, required this.source}): super._();
+  const VerdictRow({required this.stage, required this.id, required this.refuted, required this.source, this.ts, this.category = '', this.title = '', this.file = '', this.rule = ''}): super._();
   
 
-@override final  DateTime? ts;
  final  String stage;
  final  String id;
  final  bool refuted;
  final  String source;
+@override final  DateTime? ts;
+@JsonKey() final  String category;
+@JsonKey() final  String title;
+@JsonKey() final  String file;
+@JsonKey() final  String rule;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1433,18 +1541,18 @@ $VerdictRowCopyWith<VerdictRow> get copyWith => _$VerdictRowCopyWithImpl<Verdict
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is VerdictRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.refuted, refuted) || other.refuted == refuted)&&(identical(other.source, source) || other.source == source));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is VerdictRow&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.refuted, refuted) || other.refuted == refuted)&&(identical(other.source, source) || other.source == source)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.category, category) || other.category == category)&&(identical(other.title, title) || other.title == title)&&(identical(other.file, file) || other.file == file)&&(identical(other.rule, rule) || other.rule == rule));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,stage,id,refuted,source);
+    return Object.hash(runtimeType,stage,id,refuted,source,ts,category,title,file,rule);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.verdict(ts: $ts, stage: $stage, id: $id, refuted: $refuted, source: $source)';
+    return 'LedgerRow.verdict(stage: $stage, id: $id, refuted: $refuted, source: $source, ts: $ts, category: $category, title: $title, file: $file, rule: $rule)';
 }
 
 
@@ -1455,7 +1563,7 @@ abstract mixin class $VerdictRowCopyWith<$Res> implements $LedgerRowCopyWith<$Re
   factory $VerdictRowCopyWith(VerdictRow value, $Res Function(VerdictRow) _then) = _$VerdictRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String stage, String id, bool refuted, String source
+ String stage, String id, bool refuted, String source, DateTime? ts, String category, String title, String file, String rule
 });
 
 
@@ -1472,13 +1580,17 @@ class _$VerdictRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? stage = null,Object? id = null,Object? refuted = null,Object? source = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? stage = null,Object? id = null,Object? refuted = null,Object? source = null,Object? ts = freezed,Object? category = null,Object? title = null,Object? file = null,Object? rule = null,}) {
   return _then(VerdictRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,stage: null == stage ? _self.stage : stage // ignore: cast_nullable_to_non_nullable
+stage: null == stage ? _self.stage : stage // ignore: cast_nullable_to_non_nullable
 as String,id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,refuted: null == refuted ? _self.refuted : refuted // ignore: cast_nullable_to_non_nullable
 as bool,source: null == source ? _self.source : source // ignore: cast_nullable_to_non_nullable
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,category: null == category ? _self.category : category // ignore: cast_nullable_to_non_nullable
+as String,title: null == title ? _self.title : title // ignore: cast_nullable_to_non_nullable
+as String,file: null == file ? _self.file : file // ignore: cast_nullable_to_non_nullable
+as String,rule: null == rule ? _self.rule : rule // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -1490,13 +1602,15 @@ as String,
 
 
 class DeferredRow extends LedgerRow {
-  const DeferredRow({this.ts, required this.stage, required this.id, required this.reason}): super._();
+  const DeferredRow({required this.stage, required this.id, required this.reason, this.ts, this.rule = '', this.file = ''}): super._();
   
 
-@override final  DateTime? ts;
  final  String stage;
  final  String id;
  final  String reason;
+@override final  DateTime? ts;
+@JsonKey() final  String rule;
+@JsonKey() final  String file;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1508,18 +1622,18 @@ $DeferredRowCopyWith<DeferredRow> get copyWith => _$DeferredRowCopyWithImpl<Defe
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is DeferredRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.reason, reason) || other.reason == reason));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is DeferredRow&&(identical(other.stage, stage) || other.stage == stage)&&(identical(other.id, id) || other.id == id)&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.rule, rule) || other.rule == rule)&&(identical(other.file, file) || other.file == file));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,stage,id,reason);
+    return Object.hash(runtimeType,stage,id,reason,ts,rule,file);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.deferred(ts: $ts, stage: $stage, id: $id, reason: $reason)';
+    return 'LedgerRow.deferred(stage: $stage, id: $id, reason: $reason, ts: $ts, rule: $rule, file: $file)';
 }
 
 
@@ -1530,7 +1644,7 @@ abstract mixin class $DeferredRowCopyWith<$Res> implements $LedgerRowCopyWith<$R
   factory $DeferredRowCopyWith(DeferredRow value, $Res Function(DeferredRow) _then) = _$DeferredRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String stage, String id, String reason
+ String stage, String id, String reason, DateTime? ts, String rule, String file
 });
 
 
@@ -1547,12 +1661,14 @@ class _$DeferredRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? stage = null,Object? id = null,Object? reason = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? stage = null,Object? id = null,Object? reason = null,Object? ts = freezed,Object? rule = null,Object? file = null,}) {
   return _then(DeferredRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,stage: null == stage ? _self.stage : stage // ignore: cast_nullable_to_non_nullable
+stage: null == stage ? _self.stage : stage // ignore: cast_nullable_to_non_nullable
 as String,id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,rule: null == rule ? _self.rule : rule // ignore: cast_nullable_to_non_nullable
+as String,file: null == file ? _self.file : file // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }
@@ -1564,10 +1680,9 @@ as String,
 
 
 class LessonDroppedRow extends LedgerRow {
-  const LessonDroppedRow({this.ts, required this.reason, required  Map<String, Object?> entry}): _entry = entry,super._();
+  const LessonDroppedRow({required this.reason, required  Map<String, Object?> entry, this.ts}): _entry = entry,super._();
   
 
-@override final  DateTime? ts;
  final  String reason;
  final  Map<String, Object?> _entry;
  Map<String, Object?> get entry {
@@ -1576,6 +1691,7 @@ class LessonDroppedRow extends LedgerRow {
   return EqualUnmodifiableMapView(_entry);
 }
 
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1587,18 +1703,18 @@ $LessonDroppedRowCopyWith<LessonDroppedRow> get copyWith => _$LessonDroppedRowCo
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is LessonDroppedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.reason, reason) || other.reason == reason)&&const DeepCollectionEquality().equals(other.entry, _entry));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is LessonDroppedRow&&(identical(other.reason, reason) || other.reason == reason)&&const DeepCollectionEquality().equals(other.entry, _entry)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,reason,const DeepCollectionEquality().hash(_entry));
+    return Object.hash(runtimeType,reason,const DeepCollectionEquality().hash(_entry),ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.lessonDropped(ts: $ts, reason: $reason, entry: $entry)';
+    return 'LedgerRow.lessonDropped(reason: $reason, entry: $entry, ts: $ts)';
 }
 
 
@@ -1609,7 +1725,7 @@ abstract mixin class $LessonDroppedRowCopyWith<$Res> implements $LedgerRowCopyWi
   factory $LessonDroppedRowCopyWith(LessonDroppedRow value, $Res Function(LessonDroppedRow) _then) = _$LessonDroppedRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String reason, Map<String, Object?> entry
+ String reason, Map<String, Object?> entry, DateTime? ts
 });
 
 
@@ -1626,12 +1742,12 @@ class _$LessonDroppedRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? reason = null,Object? entry = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? reason = null,Object? entry = null,Object? ts = freezed,}) {
   return _then(LessonDroppedRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
+reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
 as String,entry: null == entry ? _self._entry : entry // ignore: cast_nullable_to_non_nullable
-as Map<String, Object?>,
+as Map<String, Object?>,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -1642,13 +1758,13 @@ as Map<String, Object?>,
 
 
 class RetryRow extends LedgerRow {
-  const RetryRow({this.ts, required this.what, required this.attempts, required this.seconds}): super._();
+  const RetryRow({required this.what, required this.attempts, required this.seconds, this.ts}): super._();
   
 
-@override final  DateTime? ts;
  final  String what;
  final  int attempts;
  final  int seconds;
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1660,18 +1776,18 @@ $RetryRowCopyWith<RetryRow> get copyWith => _$RetryRowCopyWithImpl<RetryRow>(thi
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is RetryRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.what, what) || other.what == what)&&(identical(other.attempts, attempts) || other.attempts == attempts)&&(identical(other.seconds, seconds) || other.seconds == seconds));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RetryRow&&(identical(other.what, what) || other.what == what)&&(identical(other.attempts, attempts) || other.attempts == attempts)&&(identical(other.seconds, seconds) || other.seconds == seconds)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,what,attempts,seconds);
+    return Object.hash(runtimeType,what,attempts,seconds,ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.retry(ts: $ts, what: $what, attempts: $attempts, seconds: $seconds)';
+    return 'LedgerRow.retry(what: $what, attempts: $attempts, seconds: $seconds, ts: $ts)';
 }
 
 
@@ -1682,7 +1798,7 @@ abstract mixin class $RetryRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res>
   factory $RetryRowCopyWith(RetryRow value, $Res Function(RetryRow) _then) = _$RetryRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String what, int attempts, int seconds
+ String what, int attempts, int seconds, DateTime? ts
 });
 
 
@@ -1699,13 +1815,13 @@ class _$RetryRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? what = null,Object? attempts = null,Object? seconds = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? what = null,Object? attempts = null,Object? seconds = null,Object? ts = freezed,}) {
   return _then(RetryRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,what: null == what ? _self.what : what // ignore: cast_nullable_to_non_nullable
+what: null == what ? _self.what : what // ignore: cast_nullable_to_non_nullable
 as String,attempts: null == attempts ? _self.attempts : attempts // ignore: cast_nullable_to_non_nullable
 as int,seconds: null == seconds ? _self.seconds : seconds // ignore: cast_nullable_to_non_nullable
-as int,
+as int,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -1716,10 +1832,9 @@ as int,
 
 
 class RevertedRow extends LedgerRow {
-  const RevertedRow({this.ts, required  List<String> paths}): _paths = paths,super._();
+  const RevertedRow({required  List<String> paths, this.ts}): _paths = paths,super._();
   
 
-@override final  DateTime? ts;
  final  List<String> _paths;
  List<String> get paths {
   if (_paths is EqualUnmodifiableListView) return _paths;
@@ -1727,6 +1842,7 @@ class RevertedRow extends LedgerRow {
   return EqualUnmodifiableListView(_paths);
 }
 
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1738,18 +1854,18 @@ $RevertedRowCopyWith<RevertedRow> get copyWith => _$RevertedRowCopyWithImpl<Reve
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is RevertedRow&&(identical(other.ts, ts) || other.ts == ts)&&const DeepCollectionEquality().equals(other.paths, _paths));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RevertedRow&&const DeepCollectionEquality().equals(other.paths, _paths)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,const DeepCollectionEquality().hash(_paths));
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_paths),ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.reverted(ts: $ts, paths: $paths)';
+    return 'LedgerRow.reverted(paths: $paths, ts: $ts)';
 }
 
 
@@ -1760,7 +1876,7 @@ abstract mixin class $RevertedRowCopyWith<$Res> implements $LedgerRowCopyWith<$R
   factory $RevertedRowCopyWith(RevertedRow value, $Res Function(RevertedRow) _then) = _$RevertedRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, List<String> paths
+ List<String> paths, DateTime? ts
 });
 
 
@@ -1777,11 +1893,11 @@ class _$RevertedRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? paths = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? paths = null,Object? ts = freezed,}) {
   return _then(RevertedRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,paths: null == paths ? _self._paths : paths // ignore: cast_nullable_to_non_nullable
-as List<String>,
+paths: null == paths ? _self._paths : paths // ignore: cast_nullable_to_non_nullable
+as List<String>,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -1792,10 +1908,9 @@ as List<String>,
 
 
 class RedactedRow extends LedgerRow {
-  const RedactedRow({this.ts, required this.where, required  List<String> names}): _names = names,super._();
+  const RedactedRow({required this.where, required  List<String> names, this.ts}): _names = names,super._();
   
 
-@override final  DateTime? ts;
  final  String where;
  final  List<String> _names;
  List<String> get names {
@@ -1804,6 +1919,7 @@ class RedactedRow extends LedgerRow {
   return EqualUnmodifiableListView(_names);
 }
 
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1815,18 +1931,18 @@ $RedactedRowCopyWith<RedactedRow> get copyWith => _$RedactedRowCopyWithImpl<Reda
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is RedactedRow&&(identical(other.ts, ts) || other.ts == ts)&&(identical(other.where, where) || other.where == where)&&const DeepCollectionEquality().equals(other.names, _names));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RedactedRow&&(identical(other.where, where) || other.where == where)&&const DeepCollectionEquality().equals(other.names, _names)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,where,const DeepCollectionEquality().hash(_names));
+    return Object.hash(runtimeType,where,const DeepCollectionEquality().hash(_names),ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.redacted(ts: $ts, where: $where, names: $names)';
+    return 'LedgerRow.redacted(where: $where, names: $names, ts: $ts)';
 }
 
 
@@ -1837,7 +1953,7 @@ abstract mixin class $RedactedRowCopyWith<$Res> implements $LedgerRowCopyWith<$R
   factory $RedactedRowCopyWith(RedactedRow value, $Res Function(RedactedRow) _then) = _$RedactedRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, String where, List<String> names
+ String where, List<String> names, DateTime? ts
 });
 
 
@@ -1854,12 +1970,158 @@ class _$RedactedRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? where = null,Object? names = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? where = null,Object? names = null,Object? ts = freezed,}) {
   return _then(RedactedRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,where: null == where ? _self.where : where // ignore: cast_nullable_to_non_nullable
+where: null == where ? _self.where : where // ignore: cast_nullable_to_non_nullable
 as String,names: null == names ? _self._names : names // ignore: cast_nullable_to_non_nullable
-as List<String>,
+as List<String>,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class AmendmentRow extends LedgerRow {
+  const AmendmentRow({required this.step, required this.sha, required this.summary, this.ts}): super._();
+  
+
+ final  String step;
+ final  String sha;
+ final  String summary;
+@override final  DateTime? ts;
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$AmendmentRowCopyWith<AmendmentRow> get copyWith => _$AmendmentRowCopyWithImpl<AmendmentRow>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is AmendmentRow&&(identical(other.step, step) || other.step == step)&&(identical(other.sha, sha) || other.sha == sha)&&(identical(other.summary, summary) || other.summary == summary)&&(identical(other.ts, ts) || other.ts == ts));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,step,sha,summary,ts);
+}
+
+@override
+String toString() {
+    return 'LedgerRow.amendment(step: $step, sha: $sha, summary: $summary, ts: $ts)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $AmendmentRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res> {
+  factory $AmendmentRowCopyWith(AmendmentRow value, $Res Function(AmendmentRow) _then) = _$AmendmentRowCopyWithImpl;
+@override @useResult
+$Res call({
+ String step, String sha, String summary, DateTime? ts
+});
+
+
+
+
+}
+/// @nodoc
+class _$AmendmentRowCopyWithImpl<$Res>
+    implements $AmendmentRowCopyWith<$Res> {
+  _$AmendmentRowCopyWithImpl(this._self, this._then);
+
+  final AmendmentRow _self;
+  final $Res Function(AmendmentRow) _then;
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? step = null,Object? sha = null,Object? summary = null,Object? ts = freezed,}) {
+  return _then(AmendmentRow(
+step: null == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
+as String,sha: null == sha ? _self.sha : sha // ignore: cast_nullable_to_non_nullable
+as String,summary: null == summary ? _self.summary : summary // ignore: cast_nullable_to_non_nullable
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class WarningRow extends LedgerRow {
+  const WarningRow({required this.where, required this.message, this.ts}): super._();
+  
+
+ final  String where;
+ final  String message;
+@override final  DateTime? ts;
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$WarningRowCopyWith<WarningRow> get copyWith => _$WarningRowCopyWithImpl<WarningRow>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is WarningRow&&(identical(other.where, where) || other.where == where)&&(identical(other.message, message) || other.message == message)&&(identical(other.ts, ts) || other.ts == ts));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,where,message,ts);
+}
+
+@override
+String toString() {
+    return 'LedgerRow.warning(where: $where, message: $message, ts: $ts)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $WarningRowCopyWith<$Res> implements $LedgerRowCopyWith<$Res> {
+  factory $WarningRowCopyWith(WarningRow value, $Res Function(WarningRow) _then) = _$WarningRowCopyWithImpl;
+@override @useResult
+$Res call({
+ String where, String message, DateTime? ts
+});
+
+
+
+
+}
+/// @nodoc
+class _$WarningRowCopyWithImpl<$Res>
+    implements $WarningRowCopyWith<$Res> {
+  _$WarningRowCopyWithImpl(this._self, this._then);
+
+  final WarningRow _self;
+  final $Res Function(WarningRow) _then;
+
+/// Create a copy of LedgerRow
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? where = null,Object? message = null,Object? ts = freezed,}) {
+  return _then(WarningRow(
+where: null == where ? _self.where : where // ignore: cast_nullable_to_non_nullable
+as String,message: null == message ? _self.message : message // ignore: cast_nullable_to_non_nullable
+as String,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 
@@ -1870,10 +2132,9 @@ as List<String>,
 
 
 class UnknownRow extends LedgerRow {
-  const UnknownRow({this.ts, required  Map<String, Object?> raw}): _raw = raw,super._();
+  const UnknownRow({required  Map<String, Object?> raw, this.ts}): _raw = raw,super._();
   
 
-@override final  DateTime? ts;
  final  Map<String, Object?> _raw;
  Map<String, Object?> get raw {
   if (_raw is EqualUnmodifiableMapView) return _raw;
@@ -1881,6 +2142,7 @@ class UnknownRow extends LedgerRow {
   return EqualUnmodifiableMapView(_raw);
 }
 
+@override final  DateTime? ts;
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
@@ -1892,18 +2154,18 @@ $UnknownRowCopyWith<UnknownRow> get copyWith => _$UnknownRowCopyWithImpl<Unknown
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is UnknownRow&&(identical(other.ts, ts) || other.ts == ts)&&const DeepCollectionEquality().equals(other.raw, _raw));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is UnknownRow&&const DeepCollectionEquality().equals(other.raw, _raw)&&(identical(other.ts, ts) || other.ts == ts));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,ts,const DeepCollectionEquality().hash(_raw));
+    return Object.hash(runtimeType,const DeepCollectionEquality().hash(_raw),ts);
 }
 
 @override
 String toString() {
-    return 'LedgerRow.unknown(ts: $ts, raw: $raw)';
+    return 'LedgerRow.unknown(raw: $raw, ts: $ts)';
 }
 
 
@@ -1914,7 +2176,7 @@ abstract mixin class $UnknownRowCopyWith<$Res> implements $LedgerRowCopyWith<$Re
   factory $UnknownRowCopyWith(UnknownRow value, $Res Function(UnknownRow) _then) = _$UnknownRowCopyWithImpl;
 @override @useResult
 $Res call({
- DateTime? ts, Map<String, Object?> raw
+ Map<String, Object?> raw, DateTime? ts
 });
 
 
@@ -1931,11 +2193,11 @@ class _$UnknownRowCopyWithImpl<$Res>
 
 /// Create a copy of LedgerRow
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? ts = freezed,Object? raw = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? raw = null,Object? ts = freezed,}) {
   return _then(UnknownRow(
-ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
-as DateTime?,raw: null == raw ? _self._raw : raw // ignore: cast_nullable_to_non_nullable
-as Map<String, Object?>,
+raw: null == raw ? _self._raw : raw // ignore: cast_nullable_to_non_nullable
+as Map<String, Object?>,ts: freezed == ts ? _self.ts : ts // ignore: cast_nullable_to_non_nullable
+as DateTime?,
   ));
 }
 

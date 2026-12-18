@@ -1,6 +1,5 @@
+import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:injectable/injectable.dart';
-
-import '../domain/clock.dart';
 
 @LazySingleton(as: Clock)
 class SystemClock implements Clock {

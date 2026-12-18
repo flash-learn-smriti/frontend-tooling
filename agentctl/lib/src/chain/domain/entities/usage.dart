@@ -1,4 +1,6 @@
-/// Token usage of one `claude -p` run.
+import 'package:meta/meta.dart';
+
+@immutable
 class Usage {
   const Usage({
     this.input = 0,
@@ -29,10 +31,8 @@ class Usage {
   final int cacheRead;
   final int cacheWrite;
 
-  /// Every token the run processed, cache reads included.
   int get total => input + output + cacheRead + cacheWrite;
 
-  /// The context one API call sent: everything but its output.
   int get context => input + cacheRead + cacheWrite;
 
   Usage operator +(Usage o) => Usage(
@@ -53,7 +53,7 @@ class Usage {
   @override
   int get hashCode => Object.hash(input, output, cacheRead, cacheWrite);
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson() => <String, Object?>{
     'input': input,
     'output': output,
     'cache_read': cacheRead,

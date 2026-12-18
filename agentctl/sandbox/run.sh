@@ -15,6 +15,7 @@ set -euo pipefail
 
 SDK="${AGENT_SDK:?AGENT_SDK must be the resolved Flutter SDK root}"
 WT="$(git rev-parse --show-toplevel)"
+uid=$(id -u)
 COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
 
 args=(
@@ -25,6 +26,8 @@ args=(
   # podman, libvirt, screen). The binds below re-add anything the gates need, even
   # a worktree under /run/media.
   --tmpfs /run
+  # GTK wants a private runtime dir.
+  --perms 0700 --dir "/run/user/$uid"
 )
 # Other trees the gates never need. Every --tmpfs comes before the binds below that
 # re-add what lives under it: the worktree, the git dir, the SDK and the caches. Only
@@ -49,9 +52,10 @@ if [[ "${AGENT_SELF_HOSTING:-}" == 1 && -d "$WT/tool/agentctl" ]]; then
     args+=(--ro-bind "$WT/tool/agentctl/analysis_options.yaml" "$WT/tool/agentctl/analysis_options.yaml")
   fi
 fi
-# tool/agentctl is a workspace member: a workspace test run writes its build output.
+# tool/agentctl is a workspace member: a workspace test run writes its build output,
+# and a chain that touches it writes its coverage.
 if [[ -d "$WT/tool/agentctl" ]]; then
-  for d in "$WT/tool/agentctl/.dart_tool" "$WT/tool/agentctl/build"; do
+  for d in "$WT/tool/agentctl/.dart_tool" "$WT/tool/agentctl/build" "$WT/tool/agentctl/coverage"; do
     mkdir -p "$d"
     args+=(--bind "$d" "$d")
   done
@@ -69,6 +73,12 @@ args+=(
 for d in "$HOME/.dartServer" "$HOME/.dart-tool" "$HOME/.config/flutter"; do
   args+=(--tmpfs "$d")
 done
+# post_edit.sh's analysis cache (dart analyze --cache): read-write, and asked for by that hook
+# alone, which runs only the analyzer. Gates never set it.
+if [[ -n "${AGENT_ANALYSIS_CACHE:-}" ]]; then
+  mkdir -p "$AGENT_ANALYSIS_CACHE"
+  args+=(--bind "$AGENT_ANALYSIS_CACHE" "$AGENT_ANALYSIS_CACHE")
+fi
 if [[ -n "${AGENT_BIN_DIR:-}" ]]; then args+=(--ro-bind "$AGENT_BIN_DIR" "$AGENT_BIN_DIR"); fi
 # The chain gate's result cache: written by the gate binary, read-write by necessity, and
 # only ever a way to skip a test run whose inputs are unchanged (gate_cache.dart).
@@ -79,6 +89,7 @@ fi
 args+=(
   --clearenv
   --setenv HOME "$HOME"
+  --setenv XDG_RUNTIME_DIR "/run/user/$uid"
   # Keep in step with sandboxPath in orchestrator/entry.dart.
   --setenv PATH "$SDK/bin:/usr/local/bin:/usr/bin:/bin"
   --setenv LANG "${LANG:-C.UTF-8}"

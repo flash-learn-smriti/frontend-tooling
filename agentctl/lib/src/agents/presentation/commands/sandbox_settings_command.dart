@@ -12,7 +12,6 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `sandbox-settings <role>`.
 @Injectable(as: AgentctlCommand)
 class SandboxSettingsCommand extends AgentctlCommand {
   @override
@@ -24,9 +23,9 @@ class SandboxSettingsCommand extends AgentctlCommand {
 
   @override
   Future<int> run() async {
-    final ws = GetIt.instance<Workspace>();
-    final host = GetIt.instance<HostEnvironment>();
-    final layout = await sandboxLayout(
+    final Workspace ws = GetIt.instance<Workspace>();
+    final HostEnvironment host = GetIt.instance<HostEnvironment>();
+    final SandboxLayout layout = await sandboxLayout(
       ws,
       await resolveFlutterSdk(ws.shell, files: ws.files, host: host),
       control: GetIt.instance<ProcessControl>(),

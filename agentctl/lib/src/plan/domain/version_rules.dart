@@ -2,21 +2,22 @@ import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/version_steps.dart';
 
-/// Chain by chain, each package's first step sets `version:` one step above
-/// the one before ([baselines] first); no later step of the chain sets it.
 List<String> stepVersionIssues(
   Plan plan,
   Map<String, PackageBaseline> baselines,
 ) {
-  final issues = <String>[];
-  final previous = {for (final e in baselines.entries) e.key: e.value.version};
-  for (final chain in plan.chains) {
-    final first = <String, String>{};
-    for (final step in chain.steps) {
-      final versions = step.versions;
-      final prefix = '${step.path}: version: ';
-      for (final pkg in step.packages) {
-        final v = versions[pkg];
+  final List<String> issues = <String>[];
+  final Map<String, String> previous = <String, String>{
+    for (final MapEntry<String, PackageBaseline> e in baselines.entries)
+      e.key: e.value.version,
+  };
+  for (final Chain chain in plan.chains) {
+    final Map<String, String> first = <String, String>{};
+    for (final Step step in chain.steps) {
+      final Map<String, String> versions = step.versions;
+      final String prefix = '${step.path}: version: ';
+      for (final String pkg in step.packages) {
+        final String? v = versions[pkg];
         if (first.containsKey(pkg)) {
           if (v != null) {
             issues.add(
@@ -34,8 +35,10 @@ List<String> stepVersionIssues(
           );
           continue;
         }
-        final issue = _versionIssue(pkg, v, previous[pkg]);
-        if (issue != null) issues.add('$prefix$issue');
+        final String? issue = _versionIssue(pkg, v, previous[pkg]);
+        if (issue != null) {
+          issues.add('$prefix$issue');
+        }
         previous[pkg] = v;
       }
     }
@@ -45,10 +48,12 @@ List<String> stepVersionIssues(
 
 String? _versionIssue(String pkg, String to, String? from) {
   if (from == null || from.isEmpty) {
-    if (isVersion(to, build: false) || isVersion(to, build: true)) return null;
+    if (isVersion(to, build: false) || isVersion(to, build: true)) {
+      return null;
+    }
     return '"$to" for $pkg is not major.minor.patch';
   }
-  final build = from.contains('+');
+  final bool build = from.contains('+');
   if (!isVersion(to, build: build)) {
     return '"$to" for $pkg is not major.minor.patch${build ? '+build' : ''}';
   }

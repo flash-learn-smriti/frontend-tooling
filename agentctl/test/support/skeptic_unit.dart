@@ -8,11 +8,10 @@ import 'package:mocktail/mocktail.dart';
 import 'mocks.dart';
 import 'run_unit.dart';
 
-final _idPattern = RegExp(r'"id": "([^"]+)"');
+final RegExp _kIdPattern = RegExp('"id": "([^"]+)"');
 
-/// The finding ids a skeptic brief lists, in order.
 List<String?> briefIds(String brief) =>
-    _idPattern.allMatches(brief).map((m) => m.group(1)).toList();
+    _kIdPattern.allMatches(brief).map((RegExpMatch m) => m.group(1)).toList();
 
 Finding skepticFinding(
   String id, {
@@ -20,19 +19,18 @@ Finding skepticFinding(
   bool challenged = false,
 }) => Finding(
   id: id,
-  data: {'title': 'title $id', 'category': 'correctness'},
+  data: <String, Object?>{'title': 'title $id', 'category': 'correctness'},
   source: source,
   challenged: challenged,
 );
 
-/// A [Skeptic] wired to a [RunUnit] and mocked collaborators, with the chain
-/// base and the unit diff stubbed (`diff of <step>`).
 class SkepticUnit {
   SkepticUnit({Budgets budgets = const Budgets()})
     : unit = RunUnit(budgets: budgets) {
-    when(() => committer.chainBase()).thenAnswer((_) async => 'base');
-    when(() => diffs.unitDiff(any(), any(), any()))
-        .thenAnswer((i) async => 'diff of ${i.positionalArguments[1]}');
+    when(committer.chainBase).thenAnswer((_) async => 'base');
+    when(
+      () => diffs.unitDiff(any(), any(), any()),
+    ).thenAnswer((Invocation i) async => 'diff of ${i.positionalArguments[1]}');
     skeptic = Skeptic(
       ctx: unit.ctx,
       store: unit.store,
@@ -45,12 +43,11 @@ class SkepticUnit {
   }
 
   final RunUnit unit;
-  final agents = MockAgentLauncher();
-  final diffs = MockReviewDiffs();
-  final committer = MockCommitter();
+  final MockAgentLauncher agents = MockAgentLauncher();
+  final MockReviewDiffs diffs = MockReviewDiffs();
+  final MockCommitter committer = MockCommitter();
   late final Skeptic skeptic;
 
-  /// Answers every `runFixed` launch with [onLaunch].
   void stubLaunches(
     Future<AgentOutcome> Function(String key, Role role, String brief) onLaunch,
   ) {
@@ -62,7 +59,7 @@ class SkepticUnit {
         inlined: any(named: 'inlined'),
       ),
     ).thenAnswer(
-      (i) => onLaunch(
+      (Invocation i) => onLaunch(
         i.namedArguments[#key]! as String,
         i.namedArguments[#role]! as Role,
         i.namedArguments[#brief]! as String,

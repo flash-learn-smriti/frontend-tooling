@@ -5,8 +5,6 @@ import 'package:yaml/yaml.dart';
 
 part 'package_baseline.freezed.dart';
 
-/// What `plan-check` measures a package's planned versions and dependencies
-/// from: its pubspec at the baseline.
 @freezed
 abstract class PackageBaseline with _$PackageBaseline {
   const factory PackageBaseline({
@@ -14,37 +12,46 @@ abstract class PackageBaseline with _$PackageBaseline {
     required Set<String> deps,
     required Set<String> devDeps,
     required bool flutter,
-    @Default({}) Map<String, String> constraints,
+    @Default(<String, String>{}) Map<String, String> constraints,
   }) = _PackageBaseline;
 
-  /// A pubspec's version, dependency names and whether it depends on Flutter,
-  /// plus each dependency whose value is a string, name → constraint as
-  /// written.
   static Either<Failure, PackageBaseline> fromPubspec(String text) {
     final Object? yaml;
     try {
       yaml = loadYaml(text);
     } on YamlException catch (e) {
-      return Left(Failure.parse('pubspec.yaml', e.message));
+      return Left<Failure, PackageBaseline>(
+        Failure.parse('pubspec.yaml', e.message),
+      );
     }
     if (yaml is! YamlMap) {
-      return const Left(Failure.parse('pubspec.yaml', 'not a map'));
+      return const Left<Failure, PackageBaseline>(
+        Failure.parse('pubspec.yaml', 'not a map'),
+      );
     }
-    final sections = [
-      for (final name in const ['dependencies', 'dev_dependencies'])
-        yaml[name] is YamlMap ? yaml[name] as YamlMap : YamlMap(),
+    final List<YamlMap> sections = <YamlMap>[
+      for (final String name in const <String>[
+        'dependencies',
+        'dev_dependencies',
+      ])
+        if (yaml[name] is YamlMap) yaml[name] as YamlMap else YamlMap(),
     ];
-    return Right(
+    return Right<Failure, PackageBaseline>(
       PackageBaseline(
         version: '${yaml['version'] ?? ''}',
-        deps: sections[0].keys.map((k) => '$k').toSet(),
-        devDeps: sections[1].keys.map((k) => '$k').toSet(),
+        deps: sections[0].keys.cast<Object>().map((Object k) => '$k').toSet(),
+        devDeps: sections[1].keys
+            .cast<Object>()
+            .map((Object k) => '$k')
+            .toSet(),
         flutter: sections.any(
-          (s) => s.values.any((v) => v is YamlMap && v['sdk'] == 'flutter'),
+          (YamlMap s) => s.values.cast<Object?>().any(
+            (Object? v) => v is YamlMap && v['sdk'] == 'flutter',
+          ),
         ),
-        constraints: {
-          for (final s in sections)
-            for (final e in s.entries)
+        constraints: <String, String>{
+          for (final YamlMap s in sections)
+            for (final MapEntry<dynamic, dynamic> e in s.entries)
               if (e.value is String) '${e.key}': e.value as String,
         },
       ),

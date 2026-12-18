@@ -1,18 +1,16 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/github/data/datasources/gh_command.dart';
+import 'package:agentctl/src/github/data/models/issue_dto.dart';
+import 'package:agentctl/src/github/data/models/milestone_dto.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
-
-import '../../../core/failure.dart';
-import '../../../workspace/domain/retry.dart';
-import '../../../workspace/domain/workspace.dart';
-import '../../domain/entities/github_entities.dart';
-import '../datasources/gh_command.dart';
-import '../models/issue_dto.dart';
-import '../models/milestone_dto.dart';
 
 typedef _Gh = Future<Either<Failure, String>> Function(List<String> args);
 
-/// The issue, milestone, label and link half of the `gh` calls.
 class GitHubIssues {
   GitHubIssues(this.ws, this.retry);
 
@@ -29,7 +27,6 @@ class GitHubIssues {
         files: ws.files,
       );
 
-  /// One try, for a call inside a [retry] of its own.
   Future<Either<Failure, String>> _once(List<String> args) =>
       ghCommand(ws.shell, ws.root, args, files: ws.files);
 
@@ -39,7 +36,7 @@ class GitHubIssues {
   }) async => (await _gh(args, input: input)).map((_) => unit);
 
   List<Map<String, Object?>> _list(String out) =>
-      (jsonDecode(out) as List).cast<Map<String, Object?>>();
+      (jsonDecode(out) as List<Object?>).cast<Map<String, Object?>>();
 
   Issue _issue(Map<String, Object?> j) => IssueDto.fromJson(j).toEntity();
 
@@ -53,7 +50,7 @@ class GitHubIssues {
     _Gh run,
     String titlePrefix,
   ) async =>
-      (await run([
+      (await run(<String>[
         'issue',
         'list',
         '--state',
@@ -64,8 +61,8 @@ class GitHubIssues {
         'number,url,state,title',
         '--limit',
         '50',
-      ])).map((out) {
-        for (final j in _list(out)) {
+      ])).map((String out) {
+        for (final Map<String, Object?> j in _list(out)) {
           if ('${j['title']}'.startsWith(titlePrefix)) {
             return Issue(
               (j['number']! as num).toInt(),
@@ -80,61 +77,76 @@ class GitHubIssues {
   Future<Either<Failure, Issue>> createIssue({
     required String title,
     required String body,
-    List<String> labels = const [],
+    List<String> labels = const <String>[],
     bool assignMe = false,
   }) {
-    var tried = false;
+    bool tried = false;
     return retry.runEither<Issue>('gh issue create', () async {
       if (tried) {
-        final made = await _findIssue(_once, title);
-        final failure = made.match((f) => f, (_) => null);
-        if (failure != null) return left(failure);
-        final found = made.getOrElse((_) => null);
-        if (found != null) return right(found);
+        final Either<Failure, Issue?> made = await _findIssue(_once, title);
+        final Failure? failure = made.match((Failure f) => f, (_) => null);
+        if (failure != null) {
+          return left(failure);
+        }
+        final Issue? found = made.getOrElse((_) => null);
+        if (found != null) {
+          return right(found);
+        }
       }
       tried = true;
-      final url = await ghCommand(
+      final Either<Failure, String> url = await ghCommand(
         ws.shell,
         ws.root,
-        [
+        <String>[
           'issue',
           'create',
           '--title',
           title,
           '--body-file',
           '@INPUT',
-          for (final l in labels) ...['--label', l],
-          if (assignMe) ...['--assignee', '@me'],
+          for (final String l in labels) ...<String>['--label', l],
+          if (assignMe) ...<String>['--assignee', '@me'],
         ],
         input: body,
         files: ws.files,
       );
-      return url.map((u) => Issue(int.parse(u.split('/').last), u, 'OPEN'));
+      return url.map(
+        (String u) => Issue(int.parse(u.split('/').last), u, 'OPEN'),
+      );
     });
   }
 
-  /// `YYYY-MM-DDT00:00:00Z`, the only shape GitHub accepts for `due_on`.
+  /// ponytail: `due_on` must be `YYYY-MM-DDT00:00:00Z`, the only shape GitHub
+  /// accepts; other ISO date forms are rejected.
   String _dueOn(DateTime d) =>
       '${d.year.toString().padLeft(4, '0')}-'
       '${d.month.toString().padLeft(2, '0')}-'
       '${d.day.toString().padLeft(2, '0')}T00:00:00Z';
 
-  static const _issueFields = 'number,url,state,title,body,milestone';
+  static const String _issueFields = 'number,url,state,title,body,milestone';
 
   Future<Either<Failure, Issue>> issue(int number) async =>
-      (await _gh(['issue', 'view', '$number', '--json', _issueFields]))
-          .map((out) => _issue(jsonDecode(out) as Map<String, Object?>));
+      (await _gh(<String>['issue', 'view', '$number', '--json', _issueFields]))
+          .map((String out) => _issue(jsonDecode(out) as Map<String, Object?>));
 
   Future<Either<Failure, Unit>> editIssue(int number, {required String body}) =>
-      _unit(['issue', 'edit', '$number', '--body-file', '@INPUT'], input: body);
+      _unit(<String>[
+        'issue',
+        'edit',
+        '$number',
+        '--body-file',
+        '@INPUT',
+      ], input: body);
 
   Future<Either<Failure, Milestone?>> findMilestone(String title) async =>
-      (await _gh([
+      (await _gh(<String>[
         'api',
         'repos/{owner}/{repo}/milestones?state=all&per_page=100',
-      ])).map((out) {
-        for (final j in _list(out)) {
-          if (j['title'] == title) return _milestone(j);
+      ])).map((String out) {
+        for (final Map<String, Object?> j in _list(out)) {
+          if (j['title'] == title) {
+            return _milestone(j);
+          }
         }
         return null;
       });
@@ -143,7 +155,7 @@ class GitHubIssues {
     String title, {
     String description = '',
     DateTime? dueOn,
-  }) async => (await _gh([
+  }) async => (await _gh(<String>[
     'api',
     '-X',
     'POST',
@@ -152,27 +164,29 @@ class GitHubIssues {
     'title=$title',
     '-f',
     'description=$description',
-    if (dueOn != null) ...['-f', 'due_on=${_dueOn(dueOn)}'],
-  ])).map((out) => _milestone(jsonDecode(out) as Map<String, Object?>));
+    if (dueOn != null) ...<String>['-f', 'due_on=${_dueOn(dueOn)}'],
+  ])).map((String out) => _milestone(jsonDecode(out) as Map<String, Object?>));
 
   Future<Either<Failure, Unit>> updateMilestone(
     int number, {
     String? description,
     DateTime? dueOn,
   }) async {
-    if (description == null && dueOn == null) return right(unit);
-    return _unit([
+    if (description == null && dueOn == null) {
+      return right(unit);
+    }
+    return _unit(<String>[
       'api',
       '-X',
       'PATCH',
       'repos/{owner}/{repo}/milestones/$number',
-      if (description != null) ...['-f', 'description=$description'],
-      if (dueOn != null) ...['-f', 'due_on=${_dueOn(dueOn)}'],
+      if (description != null) ...<String>['-f', 'description=$description'],
+      if (dueOn != null) ...<String>['-f', 'due_on=${_dueOn(dueOn)}'],
     ]);
   }
 
   Future<Either<Failure, List<Issue>>> milestoneIssues(String title) async =>
-      (await _gh([
+      (await _gh(<String>[
         'issue',
         'list',
         '--milestone',
@@ -183,9 +197,13 @@ class GitHubIssues {
         _issueFields,
         '--limit',
         '200',
-      ])).map((out) => [for (final j in _list(out)) _issue(j)]);
+      ])).map(
+        (String out) => <Issue>[
+          for (final Map<String, Object?> j in _list(out)) _issue(j),
+        ],
+      );
 
-  Future<Either<Failure, Unit>> closeMilestone(int number) => _unit([
+  Future<Either<Failure, Unit>> closeMilestone(int number) => _unit(<String>[
     'api',
     '-X',
     'PATCH',
@@ -195,7 +213,7 @@ class GitHubIssues {
   ]);
 
   Future<Either<Failure, Unit>> setMilestone(int issueOrPr, int milestone) =>
-      _unit([
+      _unit(<String>[
         'api',
         '-X',
         'PATCH',
@@ -204,18 +222,28 @@ class GitHubIssues {
         'milestone=$milestone',
       ]);
 
-  Future<Either<Failure, List<Issue>>> blockedBy(int issue) async => (await _gh(
-    ['api', 'repos/{owner}/{repo}/issues/$issue/dependencies/blocked_by'],
-  )).map((out) => [for (final j in _list(out)) _issue(j)]);
+  Future<Either<Failure, List<Issue>>> blockedBy(int issue) async =>
+      (await _gh(<String>[
+        'api',
+        'repos/{owner}/{repo}/issues/$issue/dependencies/blocked_by',
+      ])).map(
+        (String out) => <Issue>[
+          for (final Map<String, Object?> j in _list(out)) _issue(j),
+        ],
+      );
 
   Future<Either<Failure, Unit>> addBlockedBy(int issue, int blocker) async {
-    final current = await blockedBy(issue);
-    final failure = current.match((f) => f, (_) => null);
-    if (failure != null) return left(failure);
-    if (current.getOrElse((_) => const []).any((b) => b.number == blocker)) {
+    final Either<Failure, List<Issue>> current = await blockedBy(issue);
+    final Failure? failure = current.match((Failure f) => f, (_) => null);
+    if (failure != null) {
+      return left(failure);
+    }
+    if (current
+        .getOrElse((_) => const <Issue>[])
+        .any((Issue b) => b.number == blocker)) {
       return right(unit);
     }
-    final id = await _gh([
+    final Either<Failure, String> id = await _gh(<String>[
       'api',
       'repos/{owner}/{repo}/issues/$blocker',
       '--jq',
@@ -223,7 +251,7 @@ class GitHubIssues {
     ]);
     return id.match(
       left,
-      (id) => _unit([
+      (String id) => _unit(<String>[
         'api',
         '-X',
         'POST',
@@ -235,16 +263,19 @@ class GitHubIssues {
   }
 
   Future<Either<Failure, Unit>> addSubIssue(int parent, int child) async {
-    final out = await _gh([
+    final Either<Failure, String> out = await _gh(<String>[
       'api',
       'repos/{owner}/{repo}/issues/$parent/sub_issues',
     ]);
-    final failure = out.match((f) => f, (_) => null);
-    if (failure != null) return left(failure);
-    if (_list(out.getOrElse((_) => '')).any((j) => j['number'] == child)) {
+    final Failure? failure = out.match((Failure f) => f, (_) => null);
+    if (failure != null) {
+      return left(failure);
+    }
+    if (_list(out.getOrElse((_) => ''))
+        .any((Map<String, Object?> j) => j['number'] == child)) {
       return right(unit);
     }
-    final id = await _gh([
+    final Either<Failure, String> id = await _gh(<String>[
       'api',
       'repos/{owner}/{repo}/issues/$child',
       '--jq',
@@ -252,7 +283,7 @@ class GitHubIssues {
     ]);
     return id.match(
       left,
-      (id) => _unit([
+      (String id) => _unit(<String>[
         'api',
         'repos/{owner}/{repo}/issues/$parent/sub_issues',
         '--method',
@@ -264,18 +295,18 @@ class GitHubIssues {
   }
 
   Future<Either<Failure, Unit>> closeIssue(int number, {String? comment}) =>
-      _unit([
+      _unit(<String>[
         'issue',
         'close',
         '$number',
-        if (comment != null) ...['--comment', comment],
+        if (comment != null) ...<String>['--comment', comment],
       ]);
 
   Future<Either<Failure, Unit>> ensureLabel(
     String name,
     String color,
     String description,
-  ) => _unit([
+  ) => _unit(<String>[
     'label',
     'create',
     name,

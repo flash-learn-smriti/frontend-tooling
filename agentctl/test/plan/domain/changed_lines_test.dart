@@ -17,7 +17,7 @@ void main() {
   });
 
   test('a 5-line text against an empty one changes 5 lines (A10)', () {
-    const text = 'a\nb\nc\nd\ne';
+    const String text = 'a\nb\nc\nd\ne';
     expect(changedLines(text, ''), 5);
     expect(changedLines('', text), 5);
   });
@@ -26,17 +26,18 @@ void main() {
     expect(changedLines('a\nb', 'b\na'), 2);
   });
 
-  test('over 200 seeded random pairs the count is symmetric, 0 against '
-      'itself and at most both line counts summed (A10)', () {
-    final random = Random(7);
-    List<String> lines() =>
-        List.generate(random.nextInt(13), (_) => 'abcd'[random.nextInt(4)]);
-    for (var i = 0; i < 200; i++) {
-      final a = lines();
-      final b = lines();
-      final x = a.join('\n');
-      final y = b.join('\n');
-      final n = changedLines(x, y);
+  test('seeded random pairs: count is symmetric, 0 against itself, at most both sizes summed (A10)', () {
+    final Random random = Random(7);
+    List<String> lines() => List<String>.generate(
+      random.nextInt(13),
+      (_) => 'abcd'[random.nextInt(4)],
+    );
+    for (int i = 0; i < 200; i++) {
+      final List<String> a = lines();
+      final List<String> b = lines();
+      final String x = a.join('\n');
+      final String y = b.join('\n');
+      final int n = changedLines(x, y);
       expect(n, changedLines(y, x));
       expect(changedLines(x, x), 0);
       expect(n, lessThanOrEqualTo(a.length + b.length));

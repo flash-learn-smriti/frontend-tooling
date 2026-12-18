@@ -15,10 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$InProgress {
 
- String get chain;/// The unit of work, e.g. `01-03/green`, `chain-gate`, `review/spec/S2-fix`.
- String get key; String get role; int get rung; int get attempt; String get session; String get model; String get effort;/// When the session last showed a sign of life; the prompt cache outlives
-/// that by minutes only. Null in a record written before it existed.
- DateTime? get savedAt;
+ String get chain; String get key; String get role; int get rung; int get attempt; String get session; String get model; String get effort; DateTime? get savedAt;
 /// Create a copy of InProgress
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -227,7 +224,6 @@ class _InProgress extends InProgress {
   
 
 @override final  String chain;
-/// The unit of work, e.g. `01-03/green`, `chain-gate`, `review/spec/S2-fix`.
 @override final  String key;
 @override final  String role;
 @override final  int rung;
@@ -235,8 +231,6 @@ class _InProgress extends InProgress {
 @override final  String session;
 @override final  String model;
 @override final  String effort;
-/// When the session last showed a sign of life; the prompt cache outlives
-/// that by minutes only. Null in a record written before it existed.
 @override final  DateTime? savedAt;
 
 /// Create a copy of InProgress

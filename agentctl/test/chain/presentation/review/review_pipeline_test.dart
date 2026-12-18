@@ -13,7 +13,7 @@ import 'package:test/test.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _base = 'base1234';
+const String _kBase = 'base1234';
 
 Finding _finding(
   String id, {
@@ -22,7 +22,7 @@ Finding _finding(
   bool replied = false,
 }) => Finding(
   id: id,
-  data: {
+  data: <String, Object?>{
     'title': 'title $id',
     'file': 'packages/demo/lib/demo.dart',
     'line': 3,
@@ -48,7 +48,7 @@ void main() {
   late MockLessons lessons;
 
   setUpAll(() {
-    registerFallbackValue(ReviewBook(const ReviewState(findings: [])));
+    registerFallbackValue(ReviewBook(const ReviewState(findings: <Finding>[])));
     registerFallbackValue((ReviewState _) {});
     registerFallbackValue(_finding('S0'));
     registerFallbackValue(CommitScope(allowed: (_) => true));
@@ -72,7 +72,7 @@ void main() {
         .thenAnswer((_) async {});
     when(() => fixer.replyDeferred(any(), any(), any()))
         .thenAnswer((_) async {});
-    when(() => committer.chainBase()).thenAnswer((_) async => _base);
+    when(() => committer.chainBase()).thenAnswer((_) async => _kBase);
     when(
       () => committer.commitPhase(
         subject: any(named: 'subject'),
@@ -125,7 +125,7 @@ void main() {
           .thenAnswer((_) async => rung);
 
   ({Map<String, String> trailers, String body}) committed() {
-    final c = verify(
+    final List<dynamic> c = verify(
       () => committer.commitPhase(
         subject: any(named: 'subject'),
         trailers: captureAny(named: 'trailers'),
@@ -149,10 +149,9 @@ void main() {
     verifyZeroInteractions(reporter);
   });
 
-  test('a confirmed finding whose last commit is a human one is resolved by '
-      'hand: no fixer, the chain gate runs and its rung is the review '
-      "commit's rung trailer (A15)", () async {
-    seedReview([_finding('S1')]);
+  test('a confirmed finding last committed by a human is resolved by hand: '
+      'no fixer, rung from gate (A15)', () async {
+    seedReview(<Finding>[_finding('S1')]);
     u.commit('aaaaaaaa1', 'review/spec/S1', 'human');
     stubGate(2);
 
@@ -162,45 +161,43 @@ void main() {
     verify(
       () => chainGate.greenOrFix(
         'review/spec/gate',
-        GateCall.chainGate('topic', '01', base: _base).toArgs(),
+        const GateCall.chainGate('topic', '01', base: _kBase).toArgs(),
         'chain 01 after the spec review fixes',
       ),
     ).called(1);
     expect(committed().trailers['Rung'], '2');
   });
 
-  test(
-    'a finding with a review-fix or review-defer commit of the stage is '
-    'not fixed again, and a deferred unreplied one is answered (A15)',
-    () async {
-      final deferred = _finding('S2', deferred: true);
-      seedReview([_finding('S1'), deferred]);
-      u.commit(
+  test('findings with review-fix or review-defer are not fixed again; '
+      'unreplied deferrals answered (A15)', () async {
+    final Finding deferred = _finding('S2', deferred: true);
+    seedReview(<Finding>[_finding('S1'), deferred]);
+    u
+      ..commit(
         'aaaaaaaa1',
         '01-01',
         'review-fix',
         review: 'spec',
         finding: 'S1',
-      );
-      u.commit(
+      )
+      ..commit(
         'aaaaaaaa2',
         '01-01',
         'review-defer',
         review: 'spec',
         finding: 'S2',
       );
-      stubGate(0);
+    stubGate(0);
 
-      await build().runReview('spec');
+    await build().runReview('spec');
 
-      verifyNever(() => fixer.fixFinding(any(), any(), any(), any()));
-      verify(() => fixer.replyDeferred(deferred, any(), any())).called(1);
-    },
-  );
+    verifyNever(() => fixer.fixFinding(any(), any(), any(), any()));
+    verify(() => fixer.replyDeferred(deferred, any(), any())).called(1);
+  });
 
   test('with only deferrals no chain gate runs and the review commit has no '
       'rung trailer (A15)', () async {
-    seedReview([_finding('S1', deferred: true, replied: true)]);
+    seedReview(<Finding>[_finding('S1', deferred: true, replied: true)]);
     u.commit(
       'aaaaaaaa1',
       '01-01',
@@ -215,10 +212,9 @@ void main() {
     expect(committed().trailers, isNot(contains('Rung')));
   });
 
-  test('every unsettled confirmed finding goes to the fixer in order and '
-      'refuted ones never; the review commit body counts confirmed, refuted '
-      'and deferred, then GitHub is synced as running (A15)', () async {
-    seedReview([
+  test('fixer gets unsettled confirmed findings in order, not refuted; '
+      'body counts and GitHub sync (A15)', () async {
+    seedReview(<Finding>[
       _finding('S1'),
       _finding('S2', refuted: true),
       _finding('S3'),
@@ -234,23 +230,23 @@ void main() {
 
     await build().runReview('spec');
 
-    final fixed = verify(
+    final List<Finding> fixed = verify(
       () => fixer.fixFinding('spec', captureAny(), any(), any()),
     ).captured.cast<Finding>();
-    expect([for (final f in fixed) f.id], ['S1', 'S3']);
+    expect(<String>[for (final Finding f in fixed) f.id], <String>['S1', 'S3']);
     expect(committed().body, '3 confirmed, 1 refuted, 1 deferred.');
     verify(() => reporter.syncGitHub('running')).called(1);
   });
 
   test('an unposted review is posted once and saved as posted; a posted one '
       'is not posted again (A15)', () async {
-    seedReview([_finding('S1', refuted: true)], posted: false);
+    seedReview(<Finding>[_finding('S1', refuted: true)], posted: false);
 
     await build().runReview('spec');
     await build().runReview('spec');
 
     verify(() => poster.postReview('spec', any())).called(1);
-    final saved = jsonDecode(
+    final Map<String, Object?> saved = jsonDecode(
       u.files.read(u.paths.review('01', 'spec')).getRight().toNullable()!,
     ) as Map<String, Object?>;
     expect(saved['posted'], isTrue);

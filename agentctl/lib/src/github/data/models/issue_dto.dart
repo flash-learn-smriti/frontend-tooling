@@ -6,8 +6,6 @@ part 'issue_dto.g.dart';
 
 @freezed
 abstract class IssueDto with _$IssueDto {
-  const IssueDto._();
-
   const factory IssueDto({
     required int number,
     required String state,
@@ -17,6 +15,7 @@ abstract class IssueDto with _$IssueDto {
     @Default('') String body,
     Map<String, Object?>? milestone,
   }) = _IssueDto;
+  const IssueDto._();
 
   factory IssueDto.fromJson(Map<String, Object?> json) =>
       _$IssueDtoFromJson(json);

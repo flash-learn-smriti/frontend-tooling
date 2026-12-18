@@ -5,48 +5,48 @@ import 'package:yaml/yaml.dart';
 
 part 'forbid_rule.freezed.dart';
 
-/// A global `forbid_global:` rule of `tool/agentctl/config.yaml`: a regex that
-/// no `lib/` line of any step may add, and why.
 @Freezed(fromJson: false, toJson: false)
 abstract class ForbidRule with _$ForbidRule {
-  const ForbidRule._();
-
   const factory ForbidRule(String pattern, String why) = _ForbidRule;
+  const ForbidRule._();
 
   RegExp get regExp => RegExp(pattern);
 }
 
-/// Empty when [node] is null.
 Either<Failure, List<ForbidRule>> parseForbidGlobal(Object? node) {
-  const path = 'tool/agentctl/config.yaml';
-  if (node == null) return const Right([]);
-  if (node is! YamlList) {
-    return Left(Failure.parse(path, 'forbid_global is not a list'));
+  const String path = 'tool/agentctl/config.yaml';
+  if (node == null) {
+    return const Right<Failure, List<ForbidRule>>(<ForbidRule>[]);
   }
-  final rules = <ForbidRule>[];
-  for (final (index, entry) in node.indexed) {
+  if (node is! YamlList) {
+    return const Left<Failure, List<ForbidRule>>(
+      Failure.parse(path, 'forbid_global is not a list'),
+    );
+  }
+  final List<ForbidRule> rules = <ForbidRule>[];
+  for (final (int index, dynamic entry) in node.indexed) {
     String? field(String key) {
-      final v = entry is YamlMap ? entry[key] : null;
+      final dynamic v = entry is YamlMap ? entry[key] : null;
       return v is String && v.trim().isNotEmpty ? v : null;
     }
 
-    final pattern = field('pattern');
+    final String? pattern = field('pattern');
     if (pattern == null) {
-      return Left(
+      return Left<Failure, List<ForbidRule>>(
         Failure.parse(path, 'forbid_global[$index] needs a non-empty pattern'),
       );
     }
-    final why = field('why');
+    final String? why = field('why');
     if (why == null) {
-      return Left(
+      return Left<Failure, List<ForbidRule>>(
         Failure.parse(path, 'forbid_global[$index] needs a non-empty why'),
       );
     }
-    final rule = ForbidRule(pattern, why);
+    final ForbidRule rule = ForbidRule(pattern, why);
     try {
       rule.regExp;
     } on FormatException catch (e) {
-      return Left(
+      return Left<Failure, List<ForbidRule>>(
         Failure.parse(
           path,
           'forbid_global[$index] pattern does not compile: ${e.message}',
@@ -55,5 +55,7 @@ Either<Failure, List<ForbidRule>> parseForbidGlobal(Object? node) {
     }
     rules.add(rule);
   }
-  return rules.isEmpty ? const Right([]) : Right(List.unmodifiable(rules));
+  return rules.isEmpty
+      ? const Right<Failure, List<ForbidRule>>(<ForbidRule>[])
+      : Right<Failure, List<ForbidRule>>(List<ForbidRule>.unmodifiable(rules));
 }

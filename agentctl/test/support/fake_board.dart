@@ -4,27 +4,22 @@ import 'package:agentctl/src/github/domain/repositories/board_repository_interfa
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 
-/// The in-memory [BoardRepositoryInterface] of the tests. Every write is logged in [events].
 class FakeBoard extends Fake implements BoardRepositoryInterface {
-  /// Issue → its Status; an issue absent here is not on the board.
-  final statuses = <int, BoardStatus>{};
+  final Map<int, BoardStatus> statuses = <int, BoardStatus>{};
 
-  /// Issue → the planning fields written by [setFields].
-  final fields = <int, Map<String, Object?>>{};
+  final Map<int, Map<String, Object?>> fields = <int, Map<String, Object?>>{};
 
-  /// Status options the board has; drop one to simulate a missing `Draft`.
-  final options = <BoardStatus>{...BoardStatus.values};
-  final startDates = <int, DateTime>{};
+  final Set<BoardStatus> options = <BoardStatus>{...BoardStatus.values};
+  final Map<int, DateTime> startDates = <int, DateTime>{};
 
-  /// Item → its Priority option.
-  final priorities = <int, String>{};
-  final events = <String>[];
+  final Map<int, String> priorities = <int, String>{};
+  final List<String> events = <String>[];
 
   @override
   Future<Either<Failure, Unit>> ensureReady() async {
     events.add('ensureReady');
-    final missing = [
-      for (final s in BoardStatus.values)
+    final List<String> missing = <String>[
+      for (final BoardStatus s in BoardStatus.values)
         if (!options.contains(s)) s.name,
     ];
     if (missing.isNotEmpty) {
@@ -56,15 +51,26 @@ class FakeBoard extends Fake implements BoardRepositoryInterface {
     DateTime? target,
   }) async {
     events.add('setFields $issue');
-    final f = fields.putIfAbsent(issue, () => {});
-    if (priority != null) f['priority'] = priority;
-    if (size != null) f['size'] = size;
-    if (estimate != null) f['estimate'] = estimate;
+    final Map<String, Object?> f = fields.putIfAbsent(
+      issue,
+      () => <String, Object?>{},
+    );
+    if (priority != null) {
+      f['priority'] = priority;
+    }
+    if (size != null) {
+      f['size'] = size;
+    }
+    if (estimate != null) {
+      f['estimate'] = estimate;
+    }
     if (start != null) {
       f['start'] = start;
       startDates[issue] = start;
     }
-    if (target != null) f['target'] = target;
+    if (target != null) {
+      f['target'] = target;
+    }
     return right(unit);
   }
 

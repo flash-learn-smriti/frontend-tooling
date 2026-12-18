@@ -37,7 +37,8 @@ Look for:
    (check the code).
 6. **Implementer traps** — ambiguous Do bullets a Sonnet-class model would guess at; a **Don't**
    that could be a `forbid:` regex but isn't, or a `forbid:` regex that would also match
-   legitimate code.
+   legitimate code; a Do bullet that prescribes unreachable or defensive code ("unreachable",
+   "just in case", "defensive", catching an error the bullet says cannot occur).
 
 7. **Refactor and agentctl** — a `tdd: refactor` step with `tests:`, `stubs:`, `goldens:` or
    `passes_at_red:`, or one that adds behaviour; an agent step on `tool/agentctl` in a feature

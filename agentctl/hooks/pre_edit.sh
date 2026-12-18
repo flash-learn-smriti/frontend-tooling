@@ -42,11 +42,11 @@ if [[ -n "${AGENT_PACKAGES:-}" ]]; then
 fi
 
 is_test=0
-case "$rel" in */test/*|*_test.dart) is_test=1 ;; esac
+case "$rel" in */test/*|*/integration_test/*|*_test.dart) is_test=1 ;; esac
 case "$role" in
   test-writer)
     if [[ "$phase" == "red" ]]; then
-      case "$rel" in */test/*|*/lib/*|packages/*/dart_test.yaml|apps/*/dart_test.yaml) ;; *) deny "the test-writer writes tests, lib stubs and dart_test.yaml only" ;; esac
+      case "$rel" in */test/*|*/integration_test/*|*/lib/*|packages/*/dart_test.yaml|apps/*/dart_test.yaml) ;; *) deny "the test-writer writes tests, lib stubs and dart_test.yaml only" ;; esac
     else
       (( is_test )) || deny "only test files in this phase"
     fi ;;

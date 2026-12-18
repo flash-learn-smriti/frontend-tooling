@@ -1,11 +1,9 @@
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/github/data/repositories/github_issues.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:fpdart/fpdart.dart';
 
-import '../../../core/failure.dart';
-import '../../domain/entities/github_entities.dart';
-import '../../domain/repositories/git_hub_repository_interface.dart';
-import 'github_issues.dart';
-
-/// The issue half of [GitHubRepositoryInterface], forwarded to [issues].
 mixin IssueForwards implements GitHubRepositoryInterface {
   GitHubIssues get issues;
 
@@ -17,7 +15,7 @@ mixin IssueForwards implements GitHubRepositoryInterface {
   Future<Either<Failure, Issue>> createIssue({
     required String title,
     required String body,
-    List<String> labels = const [],
+    List<String> labels = const <String>[],
     bool assignMe = false,
   }) => issues.createIssue(
     title: title,

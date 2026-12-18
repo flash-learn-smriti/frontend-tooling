@@ -5,16 +5,13 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 String two(int n) => n.toString().padLeft(2, '0');
 
-final _sources = Expando<String>('step source');
+final Expando<String> _kSources = Expando<String>('step source');
 
-/// The source [planStep] parsed [step] from.
-String stepSource(Step step) => _sources[step]!;
+String stepSource(Step step) => _kSources[step]!;
 
-/// Writes [step]'s source to its path in [ws].
 void writeStep(Workspace ws, Step step) =>
     ws.write(step.path, stepSource(step));
 
-/// A note at `docs/specs/topic/notes/<name>.md`.
 LinkedNote noteOf({
   required String name,
   String? kind,
@@ -32,54 +29,58 @@ LinkedNote noteOf({
   specNote: specNote,
 );
 
-/// A parsed step of [chain] naming [pkg]; the optional fields add their
-/// front-matter lines.
 Step planStep(
   int chain,
   int n,
   String pkg, {
   String? version,
   String? tdd,
-  List<String> add = const [],
-  List<String> remove = const [],
-  List<String> upgrade = const [],
-  List<String> decisions = const [],
-  List<String> cases = const [],
+  List<String> add = const <String>[],
+  List<String> remove = const <String>[],
+  List<String> upgrade = const <String>[],
+  List<String> decisions = const <String>[],
+  List<String> cases = const <String>[],
 }) {
-  final c = two(chain);
-  final id = '$c-${two(n)}';
-  final path = 'docs/specs/topic/chains/$c-a/$id-a.md';
-  final v = version == null ? '' : 'version: $version\n';
-  final t = tdd == null ? '' : 'tdd: $tdd\n';
-  final deps = add.isEmpty && remove.isEmpty && upgrade.isEmpty
+  final String c = two(chain);
+  final String id = '$c-${two(n)}';
+  final String path = 'docs/specs/topic/chains/$c-a/$id-a.md';
+  final String v = version == null ? '' : 'version: $version\n';
+  final String t = tdd == null ? '' : 'tdd: $tdd\n';
+  final String deps = add.isEmpty && remove.isEmpty && upgrade.isEmpty
       ? ''
       : 'deps:\n'
-            '  add: [${add.map((e) => '"$e"').join(', ')}]\n'
+            '  add: [${add.map((String e) => '"$e"').join(', ')}]\n'
             '  remove: [${remove.join(', ')}]\n'
-            '  upgrade: [${upgrade.map((e) => '"$e"').join(', ')}]\n';
-  final d = decisions.isEmpty ? '' : 'decisions: [${decisions.join(', ')}]\n';
-  final tests = cases.isEmpty
+            '  upgrade: [${upgrade.map((String e) => '"$e"').join(', ')}]\n';
+  final String d = decisions.isEmpty
+      ? ''
+      : 'decisions: [${decisions.join(', ')}]\n';
+  final String tests = cases.isEmpty
       ? ''
       : 'tests:\n  - file: test/${id}_test.dart\n    cases:\n'
-            '${cases.map((e) => '      - "$e"\n').join()}';
-  final source =
+            '${cases.map((String e) => '      - "$e"\n').join()}';
+  final String source =
       '---\nid: $id\npackages: [$pkg]\n$t$v$d$tests$deps---\n# $id\n';
-  final step = Step.parse(path, source);
-  _sources[step] = source;
+  final Step step = Step.parse(path, source);
+  _kSources[step] = source;
   return step;
 }
 
 Plan planOf(List<List<Step>> chains, {int format = 3}) => Plan(
   'topic',
   'docs/specs/topic',
-  [
-    for (var i = 0; i < chains.length; i++)
+  <Chain>[
+    for (int i = 0; i < chains.length; i++)
       Chain(i + 1, 'docs/specs/topic/chains/${two(i + 1)}-a', chains[i]),
   ],
-  {},
-  [],
+  <String>{},
+  <String>[],
   format: format,
 );
 
-PackageBaseline baselineAt(String version) =>
-    PackageBaseline(version: version, deps: {}, devDeps: {}, flutter: true);
+PackageBaseline baselineAt(String version) => PackageBaseline(
+  version: version,
+  deps: <String>{},
+  devDeps: <String>{},
+  flutter: true,
+);

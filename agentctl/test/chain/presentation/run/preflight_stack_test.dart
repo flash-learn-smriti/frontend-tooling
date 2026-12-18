@@ -47,13 +47,13 @@ void main() {
   }
 
   Matcher gateError(Matcher message) =>
-      isA<GateError>().having((e) => e.message, 'message', message);
+      isA<GateError>().having((GateError e) => e.message, 'message', message);
 
-  test("chain 02 with chain 01's PR ready switches to feat-topic--02 from origin/feat-topic--01, opens its PR on feat-topic--01 and sets the stack line 'Stacked on chain 01 #1' (A17)", () async {
+  test("chain 02 with chain 01's PR ready switches to feat-topic--02 and stacks its PR on chain 01 (A17)", () async {
     await p.preflight.preflight();
 
     verify(
-      () => p.git.out([
+      () => p.git.out(<String>[
         'switch',
         '-c',
         'feat-topic--02',
@@ -85,11 +85,11 @@ void main() {
   test('preflight asks GitHub for the chain PRs once and never for a single PR (A17)', () async {
     await p.preflight.preflight();
 
-    expect(p.github.calls.where((c) => c == 'findPrs'), hasLength(1));
+    expect(p.github.calls.where((String c) => c == 'findPrs'), hasLength(1));
     expect(p.github.calls, isNot(contains('findPr')));
   });
 
-  test('a started chain behind its base only has its PR retargeted, logs that the next restack merges it, and merges nothing (A17)', () async {
+  test('a started chain behind its base has its PR retargeted and is never merged (A17)', () async {
     startChain();
     p.github.prs['feat-topic--01'] = chain01(state: 'MERGED');
     p.github.prs['feat-topic--02'] = const PullRequest(

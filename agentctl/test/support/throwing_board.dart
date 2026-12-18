@@ -5,8 +5,6 @@ import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-/// A [BoardRepository] that unwraps each `Either` with `orThrow()`, so tests
-/// can call it with plain returns and thrown errors.
 class ThrowingBoard {
   ThrowingBoard(Shell shell, String cwd, BoardConfig config)
     : _board = BoardRepository(

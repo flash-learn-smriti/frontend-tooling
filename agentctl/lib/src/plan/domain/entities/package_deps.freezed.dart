@@ -214,7 +214,7 @@ return $default(_that.add,_that.remove,_that.upgrade);case _:
 
 
 class _PackageDeps extends PackageDeps {
-  const _PackageDeps({ List<String> add = const [],  List<String> remove = const [],  List<String> upgrade = const []}): _add = add,_remove = remove,_upgrade = upgrade,super._();
+  const _PackageDeps({ List<String> add = const <String>[],  List<String> remove = const <String>[],  List<String> upgrade = const <String>[]}): _add = add,_remove = remove,_upgrade = upgrade,super._();
   
 
  final  List<String> _add;

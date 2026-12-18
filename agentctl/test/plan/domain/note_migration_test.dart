@@ -10,11 +10,11 @@ import 'package:test/test.dart';
 
 import '../../support/recording_shell.dart';
 
-const _dir = 'docs/specs/topic';
-const _notes = '$_dir/notes';
-const _stepPath = '$_dir/chains/01-a/01-01-a.md';
-const _a1Name = 'a1_given_a_deck_with_many_cards';
-const _a1Text =
+const String _kDir = 'docs/specs/topic';
+const String _kNotes = '$_kDir/notes';
+const String _kStepPath = '$_kDir/chains/01-a/01-01-a.md';
+const String _kA1Name = 'a1_given_a_deck_with_many_cards';
+const String _kA1Text =
     'Given a deck with many cards, when it opens, then the cards show in order.';
 
 Workspace _ws() => Workspace('/w', RecordingShell(), files: MemoryFileStore());
@@ -37,69 +37,69 @@ Workspace _spec({
   String? step,
   String planFront = 'topic: topic',
 }) {
-  final ws = _ws();
-  ws.write(
-    '$_dir/requirements.md',
-    _requirements(
-      bullets ??
-          '- **A1** — Given a deck, when it opens,\n'
-              '  then the cards show. ^a1\n'
-              '- **A2** — Then it saves.',
-    ),
-  );
-  ws.write(
-    '$_dir/plan.md',
-    _plan(
-      rows ??
-          '| D1 | Scope | Only the command. *(planner)* |\n'
-              r'| D2 | Links | Keep [[planning|guide]] and `a\|b`. (user) |',
-      front: planFront,
-    ),
-  );
-  ws.write(_stepPath, step ?? _step('# 01-01\n\nCites A1.\n'));
+  final Workspace ws = _ws()
+    ..write(
+      '$_kDir/requirements.md',
+      _requirements(
+        bullets ??
+            '- **A1** — Given a deck, when it opens,\n'
+                '  then the cards show. ^a1\n'
+                '- **A2** — Then it saves.',
+      ),
+    )
+    ..write(
+      '$_kDir/plan.md',
+      _plan(
+        rows ??
+            '| D1 | Scope | Only the command. *(planner)* |\n'
+                r'| D2 | Links | Keep [[planning|guide]] and `a\|b`. (user) |',
+        front: planFront,
+      ),
+    )
+    ..write(_kStepPath, step ?? _step('# 01-01\n\nCites A1.\n'));
   return ws;
 }
 
 NoteMigration _run(Workspace ws) => noteMigration(ws, Plan.load(ws, 'topic'));
 
 void _apply(Workspace ws, Map<String, String> writes) {
-  for (final e in writes.entries) {
+  for (final MapEntry<String, String> e in writes.entries) {
     ws.write(e.key, e.value);
   }
 }
 
 void main() {
-  test('writes a behaviour and a decision note and rewrites requirements.md and plan.md of an old spec (A1, A3)', () {
-    final ws = _spec();
-    final before = ws.read('$_dir/requirements.md');
+  test('writes behaviour and decision notes and rewrites requirements and plan of an old spec (A1, A3)', () {
+    final Workspace ws = _spec();
+    final String before = ws.read('$_kDir/requirements.md');
 
-    final migration = _run(ws);
+    final NoteMigration migration = _run(ws);
 
     expect(migration.conflicts, isEmpty);
-    expect(migration.writes.keys.toSet(), {
-      '$_notes/a1_given_a_deck.md',
-      '$_notes/a2_then_it_saves.md',
-      '$_notes/d1_scope.md',
-      '$_notes/d2_links.md',
-      '$_dir/requirements.md',
-      '$_dir/plan.md',
+    expect(migration.writes.keys.toSet(), <String>{
+      '$_kNotes/a1_given_a_deck.md',
+      '$_kNotes/a2_then_it_saves.md',
+      '$_kNotes/d1_scope.md',
+      '$_kNotes/d2_links.md',
+      '$_kDir/requirements.md',
+      '$_kDir/plan.md',
     });
     expect(
-      migration.writes['$_notes/a1_given_a_deck.md'],
+      migration.writes['$_kNotes/a1_given_a_deck.md'],
       '---\ntags:\n  - spec-note\ntopic: topic\nkind: behaviour\nid: A1\n---\n'
       '# A1 · Given a deck\n\nGiven a deck, when it opens,\n'
       'then the cards show.\n',
     );
     expect(
-      migration.writes['$_notes/d1_scope.md'],
+      migration.writes['$_kNotes/d1_scope.md'],
       endsWith('# D1 · Scope\n\nOnly the command. *(planner)*\n'),
     );
     expect(
-      migration.writes['$_notes/d2_links.md'],
+      migration.writes['$_kNotes/d2_links.md'],
       endsWith('\nKeep [[planning|guide]] and `a|b`. (user)\n'),
     );
 
-    final req = migration.writes['$_dir/requirements.md']!;
+    final String req = migration.writes['$_kDir/requirements.md']!;
     expect(req, isNot(equals(before)));
     expect(
       req,
@@ -111,7 +111,7 @@ void main() {
     );
     expect(req, isNot(contains('then the cards show.')));
 
-    final plan = migration.writes['$_dir/plan.md']!;
+    final String plan = migration.writes['$_kDir/plan.md']!;
     expect(plan, contains('format: 4'));
     expect(plan, contains('- [[specs/topic/notes/d1_scope|D1 — Scope]]'));
     expect(plan, contains('- [[specs/topic/notes/d2_links|D2 — Links]]'));
@@ -120,17 +120,17 @@ void main() {
   });
 
   test("links a step body's copied line and keeps the step's frontmatter byte for byte (A4)", () {
-    const copied = '  - $_a1Text';
-    final source = _step('# 01-01\n\nCites A1.\n\n$copied\n');
-    final ws = _spec(bullets: '- **A1** — $_a1Text', step: source);
+    const String copied = '  - $_kA1Text';
+    final String source = _step('# 01-01\n\nCites A1.\n\n$copied\n');
+    final Workspace ws = _spec(bullets: '- **A1** — $_kA1Text', step: source);
 
-    final migration = _run(ws);
+    final NoteMigration migration = _run(ws);
 
     expect(
-      migration.writes[_stepPath],
+      migration.writes[_kStepPath],
       source.replaceFirst(
         copied,
-        '  - [[specs/topic/notes/$_a1Name|A1 — Given a deck with many cards]]',
+        '  - [[specs/topic/notes/$_kA1Name|A1 — Given a deck with many cards]]',
       ),
     );
   });
@@ -138,87 +138,97 @@ void main() {
   test(
     'has no writes for its own applied result, nor for a format-4 spec (A6)',
     () {
-      final ws = _spec();
-      final first = _run(ws);
+      final Workspace ws = _spec();
+      final NoteMigration first = _run(ws);
       expect(first.writes, isNotEmpty);
       _apply(ws, first.writes);
 
-      final again = _run(ws);
+      final NoteMigration again = _run(ws);
       expect(again.writes, isEmpty);
       expect(again.conflicts, isEmpty);
 
-      final v4 = _spec(planFront: 'topic: topic\nformat: 4');
-      final untouched = _run(v4);
+      final Workspace v4 = _spec(planFront: 'topic: topic\nformat: 4');
+      final NoteMigration untouched = _run(v4);
       expect(untouched.writes, isEmpty);
       expect(untouched.conflicts, isEmpty);
     },
   );
 
   test('leaves out a target note that already holds the same content (A7)', () {
-    final ws = _spec();
-    final first = _run(ws);
-    final noteWrites = <String, String>{
-      for (final e in first.writes.entries)
-        if (e.key.startsWith('$_notes/')) e.key: e.value,
+    final Workspace ws = _spec();
+    final NoteMigration first = _run(ws);
+    final Map<String, String> noteWrites = <String, String>{
+      for (final MapEntry<String, String> e in first.writes.entries)
+        if (e.key.startsWith('$_kNotes/')) e.key: e.value,
     };
     expect(noteWrites, hasLength(4));
     _apply(ws, noteWrites);
 
-    final second = _run(ws);
+    final NoteMigration second = _run(ws);
 
     expect(second.conflicts, isEmpty);
-    expect(second.writes.keys.toSet(), {
-      '$_dir/requirements.md',
-      '$_dir/plan.md',
+    expect(second.writes.keys.toSet(), <String>{
+      '$_kDir/requirements.md',
+      '$_kDir/plan.md',
     });
   });
 
-  test('reports a conflict for an existing note declaring a migrated id and for a target file with other content (A7)', () {
-    final declaring = _spec();
-    declaring.write(
-      '$_notes/other_name.md',
-      '---\ntags:\n  - spec-note\ntopic: topic\nkind: behaviour\nid: A1\n---\n'
-          '# A1 · Other\n\nbody\n',
-    );
-    final byId = _run(declaring);
-    expect(byId.conflicts, ['$_notes/other_name.md: already declares A1']);
+  test('reports a conflict for a note already declaring a migrated id or a target with other content (A7)', () {
+    final Workspace declaring = _spec()
+      ..write(
+        '$_kNotes/other_name.md',
+        '---\ntags:\n  - spec-note\ntopic: topic\nkind: behaviour\nid: A1\n---\n'
+            '# A1 · Other\n\nbody\n',
+      );
+    final NoteMigration byId = _run(declaring);
+    expect(byId.conflicts, <String>[
+      '$_kNotes/other_name.md: already declares A1',
+    ]);
     expect(byId.writes, isEmpty);
 
-    final differing = _spec();
-    differing.write('$_notes/d1_scope.md', '# something else\n');
-    final byContent = _run(differing);
-    expect(byContent.conflicts, [
-      '$_notes/d1_scope.md: exists with other content',
+    final Workspace differing = _spec()
+      ..write('$_kNotes/d1_scope.md', '# something else\n');
+    final NoteMigration byContent = _run(differing);
+    expect(byContent.conflicts, <String>[
+      '$_kNotes/d1_scope.md: exists with other content',
     ]);
     expect(byContent.writes, isEmpty);
   });
 
   test('over 30 seeded random old specs format4Issues of the applied result is empty (A10)', () {
-    final random = Random(23);
-    const words = ['deck', 'card', 'opens', 'saves', 'shows', 'review'];
+    final Random random = Random(23);
+    const List<String> words = <String>[
+      'deck',
+      'card',
+      'opens',
+      'saves',
+      'shows',
+      'review',
+    ];
     String sentence(String lead) =>
-        '$lead ${List.generate(4 + random.nextInt(4), (_) => words[random.nextInt(words.length)]).join(' ')}';
+        '$lead ${List<String>.generate(4 + random.nextInt(4), (_) => words[random.nextInt(words.length)]).join(' ')}';
 
-    for (var i = 0; i < 30; i++) {
-      final bullets = 1 + random.nextInt(5);
-      final rows = 1 + random.nextInt(5);
-      final cited = 1 + random.nextInt(bullets);
-      final decided = 1 + random.nextInt(rows);
-      final ws = _spec(
-        bullets: [
-          for (var n = 1; n <= bullets; n++)
-            random.nextBool()
-                ? '- **A$n** — ${sentence('Given')}, then ${sentence('it')}.'
-                : '- **A$n** — ${sentence('Then')}.\n  ${sentence('and')}. ^a$n',
+    for (int i = 0; i < 30; i++) {
+      final int bullets = 1 + random.nextInt(5);
+      final int rows = 1 + random.nextInt(5);
+      final int cited = 1 + random.nextInt(bullets);
+      final int decided = 1 + random.nextInt(rows);
+      final Workspace ws = _spec(
+        bullets: <String>[
+          for (int n = 1; n <= bullets; n++)
+            if (random.nextBool())
+              '- **A$n** — ${sentence('Given')}, then ${sentence('it')}.'
+            else
+              '- **A$n** — ${sentence('Then')}.\n  ${sentence('and')}. ^a$n',
         ].join('\n'),
-        rows: [
-          for (var n = 1; n <= rows; n++)
+        rows: <String>[
+          for (int n = 1; n <= rows; n++)
             '| D$n | ${sentence('Topic')} | ${sentence('Decision')}. (user) |',
         ].join('\n'),
         step: _step('# 01-01\n\nCites A$cited.\n', decisions: 'D$decided'),
       );
 
-      final migration = _run(ws);
+      final NoteMigration migration = _run(ws);
       expect(migration.conflicts, isEmpty, reason: 'spec $i');
       expect(migration.writes, isNotEmpty, reason: 'spec $i');
       _apply(ws, migration.writes);

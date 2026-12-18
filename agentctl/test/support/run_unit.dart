@@ -18,8 +18,6 @@ import '../_fixture.dart';
 import 'fake_clock.dart';
 import 'recording_shell.dart';
 
-/// The shared setup of a solitary unit test of a chain-run collaborator: a
-/// run's context, state and state files over memory.
 class RunUnit {
   RunUnit({
     Plan? plan,
@@ -56,25 +54,28 @@ class RunUnit {
       root: root,
       board: board,
       supervisor: supervisor,
+      ledger: ledger,
       resolveDependencies: () async {},
-      checkSdk: () async => [],
+      checkSdk: () async => <String>[],
     );
     store = RunStateStore(
       RunState(
         baseRef: 'origin/feat-topic',
         prBase: 'feat-topic',
         plan: this.plan,
-        chain: this.plan.chains.firstWhere((c) => c.number == chainNumber),
+        chain: this.plan.chains.firstWhere(
+          (Chain c) => c.number == chainNumber,
+        ),
         pendingOverride: gateOverride,
       ),
     );
   }
 
   final Plan plan;
-  final files = MemoryFileStore();
-  final shell = RecordingShell();
-  final clock = FakeClock(start: DateTime.utc(2026, 10, 1, 9));
-  final log = <String>[];
+  final MemoryFileStore files = MemoryFileStore();
+  final RecordingShell shell = RecordingShell();
+  final FakeClock clock = FakeClock(start: DateTime.utc(2026, 10, 1, 9));
+  final List<String> log = <String>[];
   late final Workspace ws;
   late final StatePaths paths;
   late final Ledger ledger;
@@ -83,32 +84,30 @@ class RunUnit {
   late final RunStateStore store;
 
   static Plan _defaultPlan() {
-    const dir = 'docs/specs/topic/chains/01-first';
+    const String dir = 'docs/specs/topic/chains/01-first';
     Step step(String id) => Step.parse('$dir/$id-first.md', stepFile(id: id));
     return Plan(
       'topic',
       'docs/specs/topic',
-      [
-        Chain(1, dir, [step('01-01'), step('01-02')]),
+      <Chain>[
+        Chain(1, dir, <Step>[step('01-01'), step('01-02')]),
       ],
-      {},
-      [],
+      <String>{},
+      <String>[],
       format: 2,
     );
   }
 
-  /// The plan's step [id].
   Step step(String id) =>
-      [for (final c in plan.chains) ...c.steps].firstWhere((s) => s.id == id);
+      <Step>[for (final Chain c in plan.chains) ...c.steps]
+          .firstWhere((Step s) => s.id == id);
 
-  /// Writes [s]'s file and its package into the workspace.
   void seed(Step s, [String? text]) {
     files
       ..write('/w/${s.path}', text ?? stepFile(id: s.id))
       ..write('/w/packages/demo/pubspec.yaml', 'name: demo\nversion: 0.1.0\n');
   }
 
-  /// Appends a commit of [step] and [phase] to the store's commits.
   void commit(
     String sha,
     String step,
@@ -120,10 +119,10 @@ class RunUnit {
     DateTime? time,
   }) {
     store.update(
-      (s) => s.copyWith(
-        commits: [
+      (RunState s) => s.copyWith(
+        commits: <TrailerCommit>[
           ...s.commits,
-          TrailerCommit(sha, subject ?? '$step $phase', {
+          TrailerCommit(sha, subject ?? '$step $phase', <String, String>{
             'Topic': 'topic',
             'Chain': chain,
             'Step': step,

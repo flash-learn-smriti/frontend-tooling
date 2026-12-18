@@ -6,7 +6,7 @@ void main() {
     test(
       'parses collection:^1.19.0 into a name and a constraint, not dev (A10)',
       () {
-        final e = DepEntry.parse('collection:^1.19.0');
+        final DepEntry? e = DepEntry.parse('collection:^1.19.0');
         expect(e, isNotNull);
         expect(e!.name, 'collection');
         expect(e.constraint, '^1.19.0');
@@ -15,12 +15,12 @@ void main() {
     );
 
     test('parses dev:mocktail:^1.0.0 and a bare dev:fuzz_support as dev entries (A10)', () {
-      final withConstraint = DepEntry.parse('dev:mocktail:^1.0.0')!;
+      final DepEntry withConstraint = DepEntry.parse('dev:mocktail:^1.0.0')!;
       expect(withConstraint.name, 'mocktail');
       expect(withConstraint.constraint, '^1.0.0');
       expect(withConstraint.dev, isTrue);
 
-      final bare = DepEntry.parse('dev:fuzz_support')!;
+      final DepEntry bare = DepEntry.parse('dev:fuzz_support')!;
       expect(bare.name, 'fuzz_support');
       expect(bare.constraint, isNull);
       expect(bare.dev, isTrue);

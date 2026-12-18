@@ -2,8 +2,6 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 
-/// A [GitHubRepositoryInterface] that unwraps each `Either` with `orThrow()`,
-/// so tests can call it with plain returns and thrown errors.
 class ThrowingGitHub {
   ThrowingGitHub(this._gh);
 
@@ -28,8 +26,8 @@ class ThrowingGitHub {
   Future<void> editPr(
     int number, {
     String? body,
-    List<String> addLabels = const [],
-    List<String> removeLabels = const [],
+    List<String> addLabels = const <String>[],
+    List<String> removeLabels = const <String>[],
     String? base,
   }) => _gh
       .editPr(
@@ -66,7 +64,7 @@ class ThrowingGitHub {
   Future<Issue> createIssue({
     required String title,
     required String body,
-    List<String> labels = const [],
+    List<String> labels = const <String>[],
     bool assignMe = false,
   }) => _gh
       .createIssue(title: title, body: body, labels: labels, assignMe: assignMe)

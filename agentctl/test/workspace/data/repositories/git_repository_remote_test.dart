@@ -23,7 +23,7 @@ void main() {
   late GitRepository repo;
   late List<Duration> slept;
   late DateTime clock;
-  const offline = ProcResult(
+  const ProcResult offline = ProcResult(
     128,
     '',
     "fatal: unable to access 'https://github.com/x/y.git/': "
@@ -36,11 +36,11 @@ void main() {
     dir = Directory.systemTemp.createTempSync('git_repository_remote_');
     shell = RecordingShell();
     clock = DateTime.utc(2026, 10, 4);
-    slept = [];
+    slept = <Duration>[];
     repo = GitRepository(
       Workspace(dir.path, shell, files: const IoFileStore()),
       InfraRetry(
-        clock: FunctionClock(() => clock, (d) async {
+        clock: FunctionClock(() => clock, (Duration d) async {
           slept.add(d);
           clock = clock.add(d);
         }),
@@ -50,35 +50,50 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   Failure left<T>(Either<Failure, T> e) =>
-      e.match((l) => l, (r) => fail('expected Left, got Right: $r'));
+      e.match((Failure l) => l, (T r) => fail('expected Left, got Right: $r'));
 
   test('fetch retries an outage after 5s and then succeeds (A2)', () async {
-    shell.onEach((e, a) => verb(a, 'fetch'), [
+    shell.onEach((String e, List<String> a) => verb(a, 'fetch'), <ProcResult>[
       offline,
       const ProcResult(0, '', ''),
     ]);
-    final r = await repo.fetch();
+    final Either<Failure, Unit> r = await repo.fetch();
     expect(r.isRight(), isTrue);
     expect(shell.calls, hasLength(2));
-    expect(slept, [const Duration(seconds: 5)]);
+    expect(slept, <Duration>[const Duration(seconds: 5)]);
   });
 
   test('fetch returns Failure.infra naming git fetch once the budget is '
       'spent (A2)', () async {
-    shell.on((e, a) => verb(a, 'fetch'), offline);
-    final f = left(await repo.fetch());
-    expect(f, isA<RetriesExhausted>());
+    shell.on((String e, List<String> a) => verb(a, 'fetch'), offline);
+    final Failure f = left(await repo.fetch());
+    expect(
+      f,
+      isA<RetriesExhausted>().having(
+        (RetriesExhausted x) => x.what,
+        'what',
+        'git fetch',
+      ),
+    );
     expect(f.message, startsWith('git fetch: still failing after retries: '));
   });
 
   test('push of a rejected branch returns Failure.gate '
       "'push to <branch> rejected' without a retry", () async {
     shell.on(
-      (e, a) => verb(a, 'push'),
+      (String e, List<String> a) => verb(a, 'push'),
       const ProcResult(1, '', '! [rejected] HEAD -> feat-t (non-fast-forward)'),
     );
-    final f = left(await repo.push('feat-t'));
-    expect(f, isA<GateFailure>());
+    final Failure f = left(await repo.push('feat-t'));
+    expect(
+      f,
+      isA<GateFailure>().having(
+        (GateFailure x) => x.text,
+        'text',
+        'push to feat-t rejected: \n'
+            '! [rejected] HEAD -> feat-t (non-fast-forward)',
+      ),
+    );
     expect(f.message, startsWith('push to feat-t rejected: '));
     expect(f.transient, isFalse);
     expect(shell.calls, hasLength(1));
@@ -86,17 +101,17 @@ void main() {
   });
 
   test('push with force sends --force-with-lease on every attempt', () async {
-    shell.onEach((e, a) => verb(a, 'push'), [
+    shell.onEach((String e, List<String> a) => verb(a, 'push'), <ProcResult>[
       offline,
       const ProcResult(0, '', ''),
     ]);
-    final r = await repo.push('feat-t', force: true);
+    final Either<Failure, Unit> r = await repo.push('feat-t', force: true);
     expect(r.isRight(), isTrue);
     expect(shell.calls, hasLength(2));
     expect(
       shell.calls
-          .map((c) => c.$2)
-          .every((a) => a.contains('--force-with-lease')),
+          .map(((String, List<dynamic>) c) => c.$2)
+          .every((List<dynamic> a) => a.contains('--force-with-lease')),
       isTrue,
     );
   });
@@ -104,28 +119,42 @@ void main() {
   test('a git failure that is no outage returns a non-transient '
       'Failure.gate after one call', () async {
     shell.on(
-      (e, a) => verb(a, 'fetch'),
+      (String e, List<String> a) => verb(a, 'fetch'),
       const ProcResult(
         128,
         '',
         "fatal: 'origin' does not appear to be a git repository",
       ),
     );
-    final f = left(await repo.fetch());
-    expect(f, isA<GateFailure>());
+    final Failure f = left(await repo.fetch());
+    expect(
+      f,
+      isA<GateFailure>().having(
+        (GateFailure x) => x.text,
+        'text',
+        "git fetch --prune origin failed: fatal: 'origin' does not appear to be a git repository",
+      ),
+    );
     expect(f.transient, isFalse);
     expect(shell.calls, hasLength(1));
   });
 
   test('the container resolves GitRepositoryInterface to a GitRepository in '
       'a run scope (A7)', () {
-    final getIt = GetIt.asNewInstance();
+    final GetIt getIt = GetIt.asNewInstance();
     configureDependencies(getIt);
     pushRunScope(
       getIt,
       ws: Workspace(dir.path, shell, files: const IoFileStore()),
       retry: () => InfraRetry(clock: const SystemClock()),
     );
-    expect(getIt<GitRepositoryInterface>(), isA<GitRepository>());
+    expect(
+      getIt<GitRepositoryInterface>(),
+      isA<GitRepository>().having(
+        (GitRepository g) => g.ws.root,
+        'ws.root',
+        dir.path,
+      ),
+    );
   });
 }

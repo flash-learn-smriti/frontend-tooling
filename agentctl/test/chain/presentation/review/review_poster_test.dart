@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/review/review_poster.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
@@ -14,13 +15,13 @@ import '../../../support/fake_github.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _file = 'packages/demo/lib/demo.dart';
+const String _kFile = 'packages/demo/lib/demo.dart';
 
 Finding _finding() => const Finding(
   id: 'S1',
-  data: {
+  data: <String, Object?>{
     'title': 'off by one',
-    'file': _file,
+    'file': _kFile,
     'line': 1,
     'category': 'correctness',
     'body': 'b',
@@ -37,18 +38,19 @@ void main() {
   setUp(() {
     u = RunUnit();
     github = FakeGitHub();
-    for (final name in ['review-summary', 'review-finding']) {
+    for (final String name in <String>['review-summary', 'review-finding']) {
       u.files.write(
         '/w/tool/agentctl/templates/$name.md',
         File('templates/$name.md').readAsStringSync(),
       );
     }
     u.store.update(
-      (s) => s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
+      (RunState s) =>
+          s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
     );
-    final repo = Repo(
+    final Repo repo = Repo(
       u.ws,
-      environment: const {},
+      environment: const <String, String>{},
       git: MockGitRepositoryInterface(),
     );
     poster = ReviewPoster(
@@ -72,16 +74,16 @@ void main() {
   ReviewBook book(List<Finding> findings) =>
       ReviewBook(ReviewState(findings: findings));
 
-  List<String> reviews() => [
-    for (final e in github.events)
+  List<String> reviews() => <String>[
+    for (final String e in github.events)
       if (e.startsWith('review ')) e,
   ];
 
-  test('a confirmed finding that shows inline is posted once: one review with '
-      'the summary body and one comment at its file and line (A15)', () async {
-    await poster.postReview('spec', book([_finding()]));
+  test('a confirmed finding posts once: one review, the summary body and one '
+      'inline comment (A15)', () async {
+    await poster.postReview('spec', book(<Finding>[_finding()]));
 
-    expect(reviews(), ['review 1']);
+    expect(reviews(), <String>['review 1']);
     expect(github.posted.first, contains('Spec-compliance'));
     expect(github.posted.first, contains('1 finding(s) survived the skeptic'));
     expect(github.inlineComments, hasLength(1));
@@ -93,15 +95,17 @@ void main() {
       "finding's comment shows once (A15)", () async {
     github.dropInlineComments = 1;
 
-    await poster.postReview('spec', book([_finding()]));
+    await poster.postReview('spec', book(<Finding>[_finding()]));
 
-    expect(reviews(), ['review 1', 'review 1']);
+    expect(reviews(), <String>['review 1', 'review 1']);
     expect(
-      github.inlineComments.where((c) => c.startsWith('**S1 · ')),
+      github.inlineComments.where((String c) => c.startsWith('**S1 · ')),
       hasLength(1),
     );
     expect(
-      u.log.any((l) => l.contains('1 of 1 finding comments did not show')),
+      u.log.any(
+        (String l) => l.contains('1 of 1 finding comments did not show'),
+      ),
       isTrue,
     );
   });
@@ -110,24 +114,26 @@ void main() {
       'line and comment (A15)', () async {
     github.dropInlineComments = 2;
 
-    await poster.postReview('spec', book([_finding()]));
+    await poster.postReview('spec', book(<Finding>[_finding()]));
 
-    expect(reviews(), ['review 1', 'review 1', 'review 0']);
-    final body = github.posted.last;
-    expect(body, contains('$_file:1'));
+    expect(reviews(), <String>['review 1', 'review 1', 'review 0']);
+    final String body = github.posted.last;
+    expect(body, contains('$_kFile:1'));
     expect(body, contains('**S1 · correctness**'));
     expect(body, contains('off by one'));
   });
 
-  test('a review that cannot be read back is not posted again; the failure is '
-      'logged and needs-sync is written (A15)', () async {
+  test('a review that cannot be read back is not reposted; failure is logged '
+      'and needs-sync written (A15)', () async {
     github.failures['reviewComments'] = 1000;
 
-    await poster.postReview('spec', book([_finding()]));
+    await poster.postReview('spec', book(<Finding>[_finding()]));
 
-    expect(reviews(), ['review 1']);
+    expect(reviews(), <String>['review 1']);
     expect(
-      u.log.any((l) => l.contains('could not update the review comments')),
+      u.log.any(
+        (String l) => l.contains('could not update the review comments'),
+      ),
       isTrue,
     );
     expect(u.files.exists(u.paths.needsSync), isTrue);
@@ -136,9 +142,9 @@ void main() {
   test('a review with no confirmed finding is never read back (A15)', () async {
     github.failures['reviewComments'] = 1000;
 
-    await poster.postReview('spec', book(const []));
+    await poster.postReview('spec', book(const <Finding>[]));
 
-    expect(reviews(), ['review 0']);
+    expect(reviews(), <String>['review 0']);
     expect(github.calls, isNot(contains('reviewComments')));
     expect(u.files.exists(u.paths.needsSync), isFalse);
   });
@@ -146,10 +152,10 @@ void main() {
   test('posting the review runs outside the display budget (A15)', () async {
     github.dropInlineComments = 2;
 
-    await poster.postReview('spec', book([_finding()]));
+    await poster.postReview('spec', book(<Finding>[_finding()]));
 
-    expect(github.displayed, ['reviewComments', 'reviewComments']);
+    expect(github.displayed, <String>['reviewComments', 'reviewComments']);
     expect(github.displayed, isNot(contains('review')));
-    expect(github.calls.where((c) => c == 'review'), hasLength(3));
+    expect(github.calls.where((String c) => c == 'review'), hasLength(3));
   });
 }

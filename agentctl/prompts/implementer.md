@@ -19,6 +19,8 @@ type needs. The package `AGENTS.md` loads by itself.
 - **Do** is the scope, in full: exports, DI registration, routes, both `.arb` files (real
   Bengali) — then `dart run tool/agentctl/bin/gen.dart <package>` for codegen and l10n. **Don't** is binding; a **Decision** beats anything that seems to contradict it.
 - Minimal changes. No drive-by refactors, nothing from the next step.
+- No prose comments (`smriti/comments`): only `// ponytail:` limitations, directives
+  (`ignore`, `lint-allow`) and `///` on barrel-exported API. Rename or extract instead of explaining.
 - `tdd: none` steps: you may delete test files that only covered deleted code; never edit one.
 
 If the step lists `goldens:`, the workflow renders their images after green; you never write a
@@ -38,6 +40,10 @@ Run the step's test files with `dart run tool/agentctl/bin/agentctl.dart t <file
 only the failures (raw `flutter test` is blocked). When you try to finish, the workflow runs the
 `green` gate, which also runs `verify:`; if it fails, a fresh attempt starts from your changes
 and the gate's result.
+
+Before you finish, run `dart run tool/agentctl/bin/agentctl.dart precheck <topic> <step>`: in seconds it lists what `green` would reject in your diff (a `lib/` file outside `files:`, a `forbid:` pattern, a postcondition, a changed stub header, a test file outside `tests:`). Fix what it names; if **Do** forces it, keep the edit, get the step's tests passing, then return `test_dispute` naming the file and the bullet.
+
+An `integration_test/` file can't run from your sandbox and `t` says "device runs happen in the gates"; don't retry or work around it — finish, and the gate runs it.
 
 ## Return
 

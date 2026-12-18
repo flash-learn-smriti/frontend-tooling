@@ -12,7 +12,7 @@ import '../../../support/launcher_harness.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _key = '01-01/green';
+const String _kKey = '01-01/green';
 
 void main() {
   late RunUnit u;
@@ -20,7 +20,7 @@ void main() {
   late MockRunSupport support;
   late MockBudgetGuard guard;
   late AgentLauncher l;
-  final outcomes = <AgentOutcome>[];
+  final List<AgentOutcome> outcomes = <AgentOutcome>[];
 
   setUpAll(() {
     registerFallbackValue(Duration.zero);
@@ -45,15 +45,15 @@ void main() {
   }) {
     u = RunUnit(budgets: budgets);
     outcomes.clear();
-    final h = LauncherHarness(
+    final LauncherHarness h = LauncherHarness(
       u,
       handler ??
-          (spec) =>
+          (AgentSpec spec) =>
               outcomes.isEmpty ? doneIn(spec.sessionId) : outcomes.removeAt(0),
       custom: custom,
-      spent: (key) => u.ledger.agentRows
-          .where((r) => r.key == key)
-          .fold(0, (sum, r) => sum + r.usage.total),
+      spent: (String key) => u.ledger.agentRows
+          .where((AgentRow r) => r.key == key)
+          .fold(0, (int sum, AgentRow r) => sum + r.usage.total),
     );
     runner = h.runner;
     support = h.support;
@@ -61,15 +61,15 @@ void main() {
     return l = h.launcher;
   }
 
-  AgentSpec specOf() => implementerSpec(l, u, _key);
+  AgentSpec specOf() => implementerSpec(l, u);
 
   Future<AgentOutcome> run({int rung = 1, int attempt = 1}) =>
-      l.runAgent(specOf(), key: _key, rung: rung, attempt: attempt);
+      l.runAgent(specOf(), key: _kKey, rung: rung, attempt: attempt);
 
   void spend(int tokens) => u.ledger.record(
     LedgerRow.agent(
       launch: 'earlier',
-      key: _key,
+      key: _kKey,
       role: 'implementer',
       rung: 1,
       attempt: 1,
@@ -81,66 +81,69 @@ void main() {
     ),
   );
 
-  test('runAgent checks the budget first and launches nothing when that '
-      'throws; otherwise it records a launch row before the run and an '
-      'agent row with the same launch id, calls, context and tools after '
-      '(A12)', () async {
+  test('runAgent halts before launch when over budget, else records launch '
+      'then agent rows (A12)', () async {
     launcher();
-    when(() => guard.checkBudget(any())).thenThrow(Halt(_key, 'over budget'));
+    when(() => guard.checkBudget(any())).thenThrow(Halt(_kKey, 'over budget'));
     await expectLater(
       run(),
-      throwsA(isA<Halt>().having((h) => h.reason, 'reason', 'over budget')),
+      throwsA(
+        isA<Halt>().having((Halt h) => h.reason, 'reason', 'over budget'),
+      ),
     );
     expect(runner.calls, isEmpty);
     expect(u.ledger.rows(), isEmpty);
 
     late List<LedgerRow> beforeRun;
     launcher(
-      handler: (spec) {
+      handler: (AgentSpec spec) {
         beforeRun = u.ledger.rows();
         return const AgentOutcome(
           sessionId: 'ran-session',
           subtype: 'success',
-          structured: {'status': 'done'},
+          structured: <String, Object?>{'status': 'done'},
           calls: 7,
           firstContext: 100,
           peakContext: 300,
-          tools: {'Read': 2, 'Edit': 1},
+          tools: <String, int>{'Read': 2, 'Edit': 1},
         );
       },
     );
     await run();
 
-    expect(beforeRun.single, isA<LaunchRow>());
-    final rows = u.ledger.rows();
+    expect(
+      beforeRun.single,
+      isA<LaunchRow>().having((LaunchRow r) => r.key, 'key', _kKey),
+    );
+    final List<LedgerRow> rows = u.ledger.rows();
     expect(rows, hasLength(2));
-    final launch = rows[0] as LaunchRow;
-    final agent = rows[1] as AgentRow;
-    expect(launch.key, _key);
+    final LaunchRow launch = rows[0] as LaunchRow;
+    final AgentRow agent = rows[1] as AgentRow;
+    expect(launch.key, _kKey);
     expect(agent.launch, launch.launch);
     expect(agent.calls, 7);
     expect(agent.firstContext, 100);
     expect(agent.peakContext, 300);
-    expect(agent.tools, {'Read': 2, 'Edit': 1});
+    expect(agent.tools, <String, int>{'Read': 2, 'Edit': 1});
     expect(agent.session, 'ran-session');
   });
 
-  test('a runner that throws leaves the launch\'s in-progress record: key, '
-      'role, rung, attempt, session and savedAt (A12)', () async {
-    final thrower = MockAgentRunner();
+  test('a throwing runner leaves an in-progress record with its launch fields '
+      'and savedAt (A12)', () async {
+    final MockAgentRunner thrower = MockAgentRunner();
     launcher(custom: thrower);
     when(() => thrower.run(any())).thenThrow(StateError('killed'));
-    final spec = specOf();
+    final AgentSpec spec = specOf();
     await expectLater(
-      l.runAgent(spec, key: _key, rung: 2, attempt: 3),
+      l.runAgent(spec, key: _kKey, rung: 2, attempt: 3),
       throwsA(isA<StateError>()),
     );
-    final record = InProgress.load(
+    final InProgress record = InProgress.load(
       u.paths.inProgress,
       files: u.files,
       clock: u.clock,
     )!;
-    expect(record.key, _key);
+    expect(record.key, _kKey);
     expect(record.role, spec.role);
     expect(record.rung, 2);
     expect(record.attempt, 3);
@@ -148,29 +151,29 @@ void main() {
     expect(record.savedAt, u.clock.now());
   });
 
-  test('runAgent caps the token limit at what is left of the phase budget, '
-      'and with nothing left throws tooBig without running (A12)', () async {
+  test('runAgent caps the token limit at the phase budget left; with none left '
+      'it throws tooBig (A12)', () async {
     launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 1000));
     spend(800);
     await run();
     expect(runner.calls.single.tokenLimit, 200);
 
     launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 1000));
-    final tooBig = Halt(_key, 'step too big: spent');
+    final Halt tooBig = Halt(_kKey, 'step too big: spent');
     when(() => guard.tooBig(any(), any(), any())).thenReturn(tooBig);
     spend(1000);
     await expectLater(run(), throwsA(same(tooBig)));
     expect(runner.calls, isEmpty);
     verify(
       () => guard.tooBig(
-        _key,
+        _kKey,
         '01-01',
         any(that: contains('1000-token phase budget')),
       ),
     ).called(1);
   });
 
-  const killed = AgentOutcome(
+  const AgentOutcome killed = AgentOutcome(
     sessionId: 's',
     subtype: 'budget_exceeded',
     usage: Usage(input: 400),
@@ -179,7 +182,7 @@ void main() {
   test('a run killed at the rest of the phase budget throws tooBig naming '
       'the phase budget (A24)', () async {
     launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 1000));
-    final tooBig = Halt(_key, 'step too big: spent');
+    final Halt tooBig = Halt(_kKey, 'step too big: spent');
     when(() => guard.tooBig(any(), any(), any())).thenReturn(tooBig);
     spend(600);
     outcomes.add(killed);
@@ -187,26 +190,45 @@ void main() {
     expect(runner.calls.single.tokenLimit, 400);
     verify(
       () => guard.tooBig(
-        _key,
+        _kKey,
         '01-01',
         'its runs spent the 1000-token phase budget',
       ),
     ).called(1);
     expect(
-      u.ledger.agentRows.where((r) => r.subtype == 'budget_exceeded'),
+      u.ledger.agentRows.where((AgentRow r) => r.subtype == 'budget_exceeded'),
       hasLength(1),
     );
   });
 
-  test('runFixed of a run killed at the rest of the phase budget halts as '
-      'step too big, not as a missing result (A24)', () async {
+  test('runFixed of a run killed at the phase budget halts as too big, not as '
+      'missing result (A24)', () async {
     launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 1000));
-    final tooBig = Halt(_key, 'step too big: spent');
+    final Halt tooBig = Halt(_kKey, 'step too big: spent');
     when(() => guard.tooBig(any(), any(), any())).thenReturn(tooBig);
     spend(600);
     outcomes.add(killed);
     await expectLater(
-      l.runFixed(key: _key, role: roles['spec-reviewer']!, brief: 'BRIEF'),
+      l.runFixed(key: _kKey, role: roles['implementer']!, brief: 'BRIEF'),
+      throwsA(same(tooBig)),
+    );
+  });
+
+  test('a review run killed at the review budget halts as too big, not as '
+      'missing result (A24)', () async {
+    launcher(
+      budgets: const Budgets(
+        runTokens: 5000,
+        phaseTokens: 1000,
+        reviewTokens: 1000,
+      ),
+    );
+    final Halt tooBig = Halt(_kKey, 'step too big: spent');
+    when(() => guard.tooBig(any(), any(), any())).thenReturn(tooBig);
+    spend(600);
+    outcomes.add(killed);
+    await expectLater(
+      l.runFixed(key: _kKey, role: roles['spec-reviewer']!, brief: 'BRIEF'),
       throwsA(same(tooBig)),
     );
   });
@@ -215,7 +237,7 @@ void main() {
       '(A24)', () async {
     launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 100000));
     outcomes.add(killed);
-    final o = await run();
+    final AgentOutcome o = await run();
     expect(o.subtype, 'budget_exceeded');
     expect(runner.calls.single.tokenLimit, 5000);
     verifyNever(() => guard.tooBig(any(), any(), any()));
@@ -227,15 +249,17 @@ void main() {
     outcomes.add(const AgentOutcome(sessionId: 's', subtype: 'tool_leak'));
     await expectLater(
       run(),
-      throwsA(isA<Halt>().having((h) => h.reason, 'reason', contains('MCP'))),
+      throwsA(
+        isA<Halt>().having((Halt h) => h.reason, 'reason', contains('MCP')),
+      ),
     );
     expect(runner.calls, hasLength(1));
   });
 
-  test('a 529 outcome after API calls sleeps 30 seconds and relaunches '
-      'resumed with the token limit capped at what is left (A12)', () async {
+  test('a 529 after API calls sleeps 30s, then relaunches resumed with the '
+      'token limit capped (A12)', () async {
     launcher(budgets: const Budgets(runTokens: 5000, phaseTokens: 1000));
-    outcomes.addAll([
+    outcomes.addAll(<AgentOutcome>[
       const AgentOutcome(
         sessionId: 's',
         isError: true,
@@ -246,9 +270,9 @@ void main() {
       ),
       doneIn(),
     ]);
-    final result = await run();
+    final AgentOutcome result = await run();
     expect(result.status, 'done');
-    verify(() => support.sleep(const Duration(seconds: 30), key: _key))
+    verify(() => support.sleep(const Duration(seconds: 30), key: _kKey))
         .called(1);
     expect(runner.calls, hasLength(2));
     expect(runner.calls[0].tokenLimit, 1000);
@@ -257,11 +281,10 @@ void main() {
     expect(runner.calls[1].tokenLimit, 300);
   });
 
-  test('a usage-limit error sleeps until the reset plus 90 seconds and '
-      'relaunches a new session naming the limit; a success that quotes '
-      '\'usage limit\' does not sleep (A12)', () async {
+  test('usage-limit error sleeps to reset plus 90s and relaunches; a quoted '
+      'limit does not sleep (A12)', () async {
     launcher();
-    outcomes.addAll([
+    outcomes.addAll(<AgentOutcome>[
       AgentOutcome(
         sessionId: 's',
         isError: true,
@@ -272,10 +295,13 @@ void main() {
       doneIn(),
     ]);
     await run();
-    verify(() => support.sleep(const Duration(seconds: 690), key: _key))
+    verify(() => support.sleep(const Duration(seconds: 690), key: _kKey))
         .called(1);
-    final sleeps = u.ledger.rows().whereType<SleepRow>().toList();
-    expect(sleeps.single.key, _key);
+    final List<SleepRow> sleeps = u.ledger
+        .rows()
+        .whereType<SleepRow>()
+        .toList();
+    expect(sleeps.single.key, _kKey);
     expect(sleeps.single.seconds, 690);
     expect(runner.calls, hasLength(2));
     expect(runner.calls[1].sessionId, isNot('sess-1'));
@@ -288,7 +314,7 @@ void main() {
         sessionId: 's',
         subtype: 'success',
         text: 'I read about the usage limit in the docs',
-        structured: {'status': 'done'},
+        structured: <String, Object?>{'status': 'done'},
       ),
     );
     await run();

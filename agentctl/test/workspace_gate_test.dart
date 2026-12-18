@@ -10,8 +10,8 @@ import 'package:test/test.dart';
 import '_fixture.dart';
 import '_gate_workspace.dart';
 
-const _demo = 'int demo() {\n  var a = 1;\n  a++;\n  return a;\n}\n';
-const _demoLcov =
+const String _kDemo = 'int demo() {\n  var a = 1;\n  a++;\n  return a;\n}\n';
+const String _kDemoLcov =
     'SF:lib/demo.dart\nDA:1,1\nDA:2,1\nDA:3,0\nDA:4,1\nend_of_record\n';
 
 void main() {
@@ -20,22 +20,23 @@ void main() {
 
   setUp(() async {
     g = await GateWorkspace.create();
-    base = await g.git(['rev-parse', 'HEAD']);
+    base = await g.git(<String>['rev-parse', 'HEAD']);
   });
   tearDown(() => g.dispose());
 
   test('with cores 8 and 6 blocking packages, exactly 4 run at once and every '
       'package runs once (A14)', () async {
-    g.package('a');
-    g.package('b');
-    g.write(
-      'pubspec.yaml',
-      'name: frontend\nworkspace:\n  - packages/core\n  - packages/demo\n'
-          '  - packages/other\n  - packages/a\n  - packages/b\n'
-          '  - apps/smriti\n  - tool/agentctl\n',
-    );
+    g
+      ..package('a')
+      ..package('b')
+      ..write(
+        'pubspec.yaml',
+        'name: frontend\nworkspace:\n  - packages/core\n  - packages/demo\n'
+            '  - packages/other\n  - packages/a\n  - packages/b\n'
+            '  - apps/smriti\n  - tool/agentctl\n',
+      );
     await g.commit('more packages');
-    base = await g.git(['rev-parse', 'HEAD']);
+    base = await g.git(<String>['rev-parse', 'HEAD']);
     await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base, cores: 8);
 
     expect(g.shell.peakConcurrent, 4);
@@ -48,36 +49,40 @@ void main() {
       'never runs just test', () async {
     await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
-    expect(g.shell.packagesRun, [
+    expect(g.shell.packagesRun, <String>[
       'apps/smriti',
       'packages/core',
       'packages/demo',
       'packages/other',
     ]);
-    for (final c in g.shell.flutter) {
-      expect(c.env, {'CI': 'false'}, reason: c.package);
+    for (final FlutterCall c in g.shell.flutter) {
+      expect(c.env, <String, String>{'CI': 'false'}, reason: c.package);
       expect(
-        c.args,
-        containsAll(['test', '--no-pub', '--reporter', 'json']),
+        c.args.take(4),
+        orderedEquals(<dynamic>['test', '--no-pub', '--reporter', 'json']),
         reason: c.package,
       );
     }
     expect(
-      g.shell.others.where((c) => c.$1 == 'just' && c.$2.first == 'test'),
+      g.shell.others.where(
+        ((String, List<dynamic>) c) => c.$1 == 'just' && c.$2.first == 'test',
+      ),
       isEmpty,
     );
   });
 
   test('a touched package runs once, with coverage; an untouched one once, '
       'without', () async {
-    g.write('packages/demo/lib/demo.dart', _demo);
-    g.shell.lcov['packages/demo'] = _demoLcov;
+    g.write('packages/demo/lib/demo.dart', _kDemo);
+    g.shell.lcov['packages/demo'] = _kDemoLcov;
 
     await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
     expect(
-      {for (final c in g.shell.flutter) c.package: c.coverage},
-      {
+      <String, bool>{
+        for (final FlutterCall c in g.shell.flutter) c.package: c.coverage,
+      },
+      <String, bool>{
         'apps/smriti': false,
         'packages/core': false,
         'packages/demo': true,
@@ -88,15 +93,20 @@ void main() {
   });
 
   test('a failing package is named with its failing tests', () async {
-    g.shell.failing['packages/core'] = ['core adds', 'core subtracts'];
-    g.shell.failing['packages/other'] = [];
+    g.shell.failing['packages/core'] = <String>['core adds', 'core subtracts'];
+    g.shell.failing['packages/other'] = <String>[];
 
-    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+    final GateResult r = await workspaceGate(
+      g.ws,
+      gitFor(g.ws),
+      'chain-gate',
+      base,
+    );
 
     expect(r.ok, isFalse);
     expect(r.data['checks'], containsPair('test', false));
-    expect(r.data['failing_packages'], {
-      'packages/core': ['core adds', 'core subtracts'],
+    expect(r.data['failing_packages'], <String, List<String>>{
+      'packages/core': <String>['core adds', 'core subtracts'],
       'packages/other': <String>[],
     });
     expect(r.details['test'], isNotEmpty);
@@ -104,52 +114,73 @@ void main() {
   });
 
   test('diff coverage counts the lines the touched package hit', () async {
-    g.write('packages/demo/lib/demo.dart', _demo);
-    g.shell.lcov['packages/demo'] = _demoLcov;
+    g.write('packages/demo/lib/demo.dart', _kDemo);
+    g.shell.lcov['packages/demo'] = _kDemoLcov;
 
-    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+    final GateResult r = await workspaceGate(
+      g.ws,
+      gitFor(g.ws),
+      'chain-gate',
+      base,
+    );
 
     expect(r.data['diff_coverage'], '75% (3/4 lines)');
     expect(r.data['checks'], containsPair('coverage', false));
-    expect(r.data['uncovered'], ['packages/demo/lib/demo.dart: 3']);
+    expect(r.data['uncovered'], <String>['packages/demo/lib/demo.dart: 3']);
   });
 
   test(
     'an unloaded browser-only file is not uncovered, a plain one is',
     () async {
-      g.write(
-        'packages/demo/lib/web_demo.dart',
-        "import 'dart:js_interop';\n$_demo",
-      );
-      g.write('packages/demo/lib/demo.dart', _demo);
+      g
+        ..write(
+          'packages/demo/lib/web_demo.dart',
+          "import 'dart:js_interop';\n$_kDemo",
+        )
+        ..write('packages/demo/lib/demo.dart', _kDemo);
       g.shell.lcov['packages/demo'] = '';
 
-      final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+      final GateResult r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+      );
 
-      expect(r.data['uncovered'], ['packages/demo/lib/demo.dart: 1-4']);
+      expect(r.data['uncovered'], <String>['packages/demo/lib/demo.dart: 1-4']);
     },
   );
 
   test('a touched package whose tests fail is a coverage failure', () async {
-    g.write('packages/demo/lib/demo.dart', _demo);
-    g.shell.failing['packages/demo'] = ['demo works'];
+    g.write('packages/demo/lib/demo.dart', _kDemo);
+    g.shell.failing['packages/demo'] = <String>['demo works'];
 
-    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+    final GateResult r = await workspaceGate(
+      g.ws,
+      gitFor(g.ws),
+      'chain-gate',
+      base,
+    );
 
     expect(r.data['checks'], containsPair('coverage', false));
     expect(r.data['checks'], containsPair('test', false));
     expect(
-      (r.details['coverage']! as Map)['failures'].toString(),
+      (r.details['coverage']! as Map<String, Object?>)['failures'].toString(),
       contains('packages/demo: tests failed'),
     );
   });
 
   test('a clean workspace passes with the coverage it measured', () async {
-    g.write('packages/demo/lib/demo.dart', _demo);
+    g.write('packages/demo/lib/demo.dart', _kDemo);
     g.shell.lcov['packages/demo'] =
         'SF:lib/demo.dart\nDA:1,1\nDA:2,1\nDA:3,1\nDA:4,1\nend_of_record\n';
 
-    final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+    final GateResult r = await workspaceGate(
+      g.ws,
+      gitFor(g.ws),
+      'chain-gate',
+      base,
+    );
 
     expect(r.ok, isTrue, reason: r.summary);
     expect(r.summary, contains('100%'));
@@ -159,11 +190,11 @@ void main() {
   group('failures that predate the chain', () {
     TestRun run(List<String> failing) => TestRun(
       1,
-      [
-        for (final n in failing)
+      <TestOutcome>[
+        for (final String n in failing)
           TestOutcome(n, 'test/x_test.dart')..result = 'failure',
       ],
-      const [],
+      const <String>[],
       '',
     );
 
@@ -173,77 +204,78 @@ void main() {
 
     test('a failing test that also fails at base is under failing_at_base and '
         'the test check passes (A26)', () async {
-      g.shell.failing['packages/core'] = ['core adds'];
+      g.shell.failing['packages/core'] = <String>['core adds'];
 
-      final r = await gate(
-        atBase: (_) async => {
-          'packages/core': run(['core adds']),
+      final GateResult r = await gate(
+        atBase: (_) async => <String, TestRun>{
+          'packages/core': run(<String>['core adds']),
         },
       );
 
       expect(r.data['checks'], containsPair('test', true));
-      expect(r.data['failing_at_base'], {
-        'packages/core': ['core adds'],
+      expect(r.data['failing_at_base'], <String, List<String>>{
+        'packages/core': <String>['core adds'],
       });
       expect(r.data.containsKey('failing_packages'), isFalse);
     });
 
     test('one old and one new failure in a package leave only the new one '
         'failing (A26)', () async {
-      g.shell.failing['packages/core'] = ['core adds', 'core new'];
+      g.shell.failing['packages/core'] = <String>['core adds', 'core new'];
 
-      final r = await gate(
-        atBase: (_) async => {
-          'packages/core': run(['core adds']),
+      final GateResult r = await gate(
+        atBase: (_) async => <String, TestRun>{
+          'packages/core': run(<String>['core adds']),
         },
       );
 
       expect(r.data['checks'], containsPair('test', false));
-      expect(r.data['failing_packages'], {
-        'packages/core': ['core new'],
+      expect(r.data['failing_packages'], <String, List<String>>{
+        'packages/core': <String>['core new'],
       });
-      expect(r.data['failing_at_base'], {
-        'packages/core': ['core adds'],
+      expect(r.data['failing_at_base'], <String, List<String>>{
+        'packages/core': <String>['core adds'],
       });
     });
 
     test('a failing test that passes at base still fails the test check '
         '(A26)', () async {
-      g.shell.failing['packages/core'] = ['core adds'];
-      var asked = 0;
+      g.shell.failing['packages/core'] = <String>['core adds'];
+      int asked = 0;
 
-      final r = await gate(
+      final GateResult r = await gate(
         atBase: (_) async {
           asked++;
-          return {
-            'packages/core': run(['core other']),
+          return <String, TestRun>{
+            'packages/core': run(<String>['core other']),
           };
         },
       );
 
       expect(asked, 1);
       expect(r.data['checks'], containsPair('test', false));
-      expect(r.data['failing_packages'], {
-        'packages/core': ['core adds'],
+      expect(r.data['failing_packages'], <String, List<String>>{
+        'packages/core': <String>['core adds'],
       });
       expect(r.data.containsKey('failing_at_base'), isFalse);
     });
 
     test("atBase is asked only for the failing packages' failing test files "
         '(A26)', () async {
-      g.shell.failing['packages/core'] = ['core adds'];
-      final asked = <Map<String, List<String>>>[];
+      g.shell.failing['packages/core'] = <String>['core adds'];
+      final List<Map<String, List<String>>> asked =
+          <Map<String, List<String>>>[];
 
       await gate(
-        atBase: (files) async {
+        atBase: (Map<String, List<String>> files) async {
           asked.add(files);
-          return {};
+          return <String, TestRun>{};
         },
       );
 
-      expect(asked, [
-        {
-          'packages/core': ['test/x_test.dart'],
+      expect(asked, <Map<String, List<String>>>[
+        <String, List<String>>{
+          'packages/core': <String>['test/x_test.dart'],
         },
       ]);
     });
@@ -251,11 +283,11 @@ void main() {
     test(
       'a package that failed to compile at HEAD fails as today (A26)',
       () async {
-        g.shell.failing['packages/core'] = ['loading test/x_test.dart'];
+        g.shell.failing['packages/core'] = <String>['loading test/x_test.dart'];
 
-        final r = await gate(
-          atBase: (_) async => {
-            'packages/core': run(['core adds']),
+        final GateResult r = await gate(
+          atBase: (_) async => <String, TestRun>{
+            'packages/core': run(<String>['core adds']),
           },
         );
 
@@ -266,13 +298,13 @@ void main() {
     );
 
     test('without atBase nothing runs at base (A26)', () async {
-      g.shell.failing['packages/core'] = ['core adds'];
+      g.shell.failing['packages/core'] = <String>['core adds'];
 
-      final r = await gate();
+      final GateResult r = await gate();
 
       expect(r.data['checks'], containsPair('test', false));
-      expect(r.data['failing_packages'], {
-        'packages/core': ['core adds'],
+      expect(r.data['failing_packages'], <String, List<String>>{
+        'packages/core': <String>['core adds'],
       });
       expect(r.data.containsKey('failing_at_base'), isFalse);
     });
@@ -283,29 +315,40 @@ void main() {
         'when the chain changed it (A21)', () async {
       g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
 
-      final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+      final GateResult r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+      );
 
       expect(r.ok, isTrue, reason: r.summary);
-      expect(g.shell.analyzed, ['tool/agentctl']);
-      expect(g.shell.dartTests.map((c) => c.package), ['tool/agentctl']);
-      final call = g.shell.dartTests.single;
-      expect(call.args, [
+      expect(g.shell.analyzed, <String>['tool/agentctl']);
+      expect(g.shell.dartTests.map((FlutterCall c) => c.package), <String>[
+        'tool/agentctl',
+      ]);
+      final FlutterCall call = g.shell.dartTests.single;
+      expect(call.args, <String>[
         'test',
         '--reporter',
         'json',
+        '--concurrency=2',
         '--coverage-path=coverage/lcov.info',
       ]);
-      expect(call.env, {'CI': 'false'});
+      expect(call.env, <String, String>{'CI': 'false'});
       expect(r.data['packages_run'], 5);
       expect(
-        g.shell.others.where((c) => c.$1 == 'dart' && c.$2.first == 'analyze'),
+        g.shell.others.where(
+          ((String, List<dynamic>) c) =>
+              c.$1 == 'dart' && c.$2.first == 'analyze',
+        ),
         isEmpty,
       );
     });
 
     String lcovHit(int hit) {
-      final lines = [
-        for (var i = 1; i <= 1000; i++) 'DA:$i,${i <= hit ? 1 : 0}',
+      final List<String> lines = <String>[
+        for (int i = 1; i <= 1000; i++) 'DA:$i,${i <= hit ? 1 : 0}',
       ];
       return 'SF:lib/a.dart\n${lines.join('\n')}\nend_of_record\n';
     }
@@ -323,11 +366,11 @@ void main() {
     }
 
     Map<Object?, Object?> checksOf(GateResult r) =>
-        r.data['checks'] as Map<Object?, Object?>;
+        r.data['checks']! as Map<Object?, Object?>;
 
-    test('the agentctl suite runs with --coverage-path and the green summary '
-        'ends with its coverage and the floor (A5)', () async {
-      final r = await agentctlGate(883, floor: 88.7);
+    test('the agentctl suite runs with --coverage-path and a green summary '
+        'shows coverage and floor (A5)', () async {
+      final GateResult r = await agentctlGate(883, floor: 88.7);
 
       expect(r.ok, isTrue, reason: r.summary);
       expect(
@@ -341,13 +384,13 @@ void main() {
       );
     });
 
-    test('coverage at the floor minus 0.5 passes and below it fails '
-        'agentctl_coverage, naming hit, executable and floor (A5)', () async {
-      final r = await agentctlGate(882, floor: 88.7);
+    test('coverage at floor minus 0.5 passes; below it fails agentctl_coverage '
+        'naming the floor (A5)', () async {
+      final GateResult r = await agentctlGate(882, floor: 88.7);
       expect(r.ok, isTrue, reason: r.summary);
       expect(checksOf(r)['agentctl_coverage'], isTrue);
 
-      final low = await agentctlGate(881, floor: 88.7);
+      final GateResult low = await agentctlGate(881, floor: 88.7);
       expect(low.ok, isFalse);
       expect(low.summary, 'failed: agentctl_coverage');
       expect(
@@ -358,7 +401,7 @@ void main() {
 
     test('without a floor the agentctl coverage is reported and never fails '
         'the gate (A6)', () async {
-      final r = await agentctlGate(500);
+      final GateResult r = await agentctlGate(500);
 
       expect(r.ok, isTrue, reason: r.summary);
       expect(r.summary, endsWith('agentctl coverage 50.0%'));
@@ -366,42 +409,50 @@ void main() {
       expect(checksOf(r).containsKey('agentctl_coverage'), isFalse);
     });
 
-    test('a cached agentctl pass reports the coverage it stored, and one '
-        'without a stored lcov runs the suite again (A7)', () async {
-      final cacheDir = Directory.systemTemp.createTempSync('gate_cache_');
-      addTearDown(() => cacheDir.deleteSync(recursive: true));
-      g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
-      g.shell.lcov['tool/agentctl'] = lcovHit(883);
-      Future<GateResult> gate() => workspaceGate(
-        g.ws,
-        gitFor(g.ws),
-        'chain-gate',
-        base,
-        cache: GateCache(cacheDir.path, '01', files: g.ws.files),
-        coverageFloor: 88.7,
-      );
+    test(
+      'a cached agentctl pass reports its stored coverage, and no stored lcov '
+      'runs the suite again (A7)',
+      () async {
+        final Directory cacheDir = Directory.systemTemp.createTempSync(
+          'gate_cache_',
+        );
+        addTearDown(() => cacheDir.deleteSync(recursive: true));
+        g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
+        g.shell.lcov['tool/agentctl'] = lcovHit(883);
+        Future<GateResult> gate() => workspaceGate(
+          g.ws,
+          gitFor(g.ws),
+          'chain-gate',
+          base,
+          cache: GateCache(cacheDir.path, '01', files: g.ws.files),
+          coverageFloor: 88.7,
+        );
 
-      await gate();
-      expect(g.shell.dartTests, hasLength(1));
-      final second = await gate();
-      expect(g.shell.dartTests, hasLength(1));
-      expect(second.data['cached'], contains('tool/agentctl'));
-      expect(second.summary, endsWith('agentctl coverage 88.3% (floor 88.7%)'));
+        await gate();
+        expect(g.shell.dartTests, hasLength(1));
+        final GateResult second = await gate();
+        expect(g.shell.dartTests, hasLength(1));
+        expect(second.data['cached'], contains('tool/agentctl'));
+        expect(
+          second.summary,
+          endsWith('agentctl coverage 88.3% (floor 88.7%)'),
+        );
 
-      final stored = cacheDir
-          .listSync(recursive: true)
-          .whereType<File>()
-          .where((f) => f.path.endsWith('tool_agentctl.lcov'));
-      expect(stored, hasLength(1));
-      stored.single.deleteSync();
-      await gate();
-      expect(g.shell.dartTests, hasLength(2));
-    });
+        final Iterable<File> stored = cacheDir
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((File f) => f.path.endsWith('tool_agentctl.lcov'));
+        expect(stored, hasLength(1));
+        stored.single.deleteSync();
+        await gate();
+        expect(g.shell.dartTests, hasLength(2));
+      },
+    );
 
     test('a red agentctl suite is judged on its tests, with no '
         'agentctl_coverage check (A5)', () async {
-      g.shell.failing['tool/agentctl'] = ['agentctl adds'];
-      final r = await agentctlGate(883, floor: 88.7);
+      g.shell.failing['tool/agentctl'] = <String>['agentctl adds'];
+      final GateResult r = await agentctlGate(883, floor: 88.7);
 
       expect(r.ok, isFalse);
       expect(r.summary, contains('test'));
@@ -411,10 +462,10 @@ void main() {
 
     test('a chain that did not change tool/agentctl reports no agentctl '
         'coverage (A7)', () async {
-      g.write('packages/demo/lib/demo.dart', _demo);
-      g.shell.lcov['packages/demo'] = _demoLcov;
+      g.write('packages/demo/lib/demo.dart', _kDemo);
+      g.shell.lcov['packages/demo'] = _kDemoLcov;
 
-      final r = await workspaceGate(
+      final GateResult r = await workspaceGate(
         g.ws,
         gitFor(g.ws),
         'chain-gate',
@@ -428,8 +479,8 @@ void main() {
 
     test('the chain gate skips tool/agentctl when the chain did not change '
         'it (A21)', () async {
-      g.write('packages/demo/lib/demo.dart', _demo);
-      g.shell.lcov['packages/demo'] = _demoLcov;
+      g.write('packages/demo/lib/demo.dart', _kDemo);
+      g.shell.lcov['packages/demo'] = _kDemoLcov;
 
       await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
 
@@ -440,22 +491,34 @@ void main() {
     test('an agentctl failure under the flag is reported under its package '
         'for the fixer (A21)', () async {
       g.write('tool/agentctl/lib/a.dart', 'int a() => 1;\n');
-      g.shell.failing['tool/agentctl'] = ['agentctl adds'];
+      g.shell.failing['tool/agentctl'] = <String>['agentctl adds'];
 
-      final r = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+      final GateResult r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+      );
 
       expect(r.ok, isFalse);
       expect(r.data['checks'], containsPair('test', false));
-      expect(r.data['failing_packages'], {
-        'tool/agentctl': ['agentctl adds'],
+      expect(r.data['failing_packages'], <String, List<String>>{
+        'tool/agentctl': <String>['agentctl adds'],
       });
 
       g.shell.failing.clear();
       g.shell.analyzeFails.add('tool/agentctl');
-      final lint = await workspaceGate(g.ws, gitFor(g.ws), 'chain-gate', base);
+      final GateResult lint = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+      );
 
       expect(lint.ok, isFalse);
-      expect(lint.data['failing_packages'], {'tool/agentctl': <String>[]});
+      expect(lint.data['failing_packages'], <String, List<String>>{
+        'tool/agentctl': <String>[],
+      });
       expect(
         g.shell.dartTests,
         hasLength(1),
@@ -465,15 +528,19 @@ void main() {
     });
 
     test('an agentctl failure without the flag halts the chain (A21)', () {
-      const failing = {
-        'tool/agentctl': ['agentctl adds'],
-        'packages/core': ['core adds'],
+      const Map<String, List<String>> failing = <String, List<String>>{
+        'tool/agentctl': <String>['agentctl adds'],
+        'packages/core': <String>['core adds'],
       };
 
-      expect(humanOnlyFailures(failing, selfHosting: false), ['tool/agentctl']);
+      expect(humanOnlyFailures(failing, selfHosting: false), <String>[
+        'tool/agentctl',
+      ]);
       expect(humanOnlyFailures(failing, selfHosting: true), isEmpty);
       expect(
-        humanOnlyFailures({'packages/core': <String>[]}, selfHosting: false),
+        humanOnlyFailures(<String, List<String>>{
+          'packages/core': <String>[],
+        }, selfHosting: false),
         isEmpty,
       );
       expect(humanOnlyFailures(null, selfHosting: false), isEmpty);

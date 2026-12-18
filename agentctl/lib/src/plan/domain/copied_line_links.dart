@@ -1,28 +1,31 @@
-import 'copy_rules.dart';
-import 'entities/linked_note.dart';
+import 'package:agentctl/src/plan/domain/copy_rules.dart';
+import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
 
-final _lead = RegExp(r'^(\s*)((?:[-*]|\d+\.)\s)?');
+final RegExp _lead = RegExp(r'^(\s*)((?:[-*]|\d+\.)\s)?');
 
-/// [body] with each line repeating a prose line of a note replaced by a link.
 String linkCopiedLines(String body, String topic, List<LinkedNote> notes) {
-  final sets = [for (final n in notes) proseLines(n.body).toSet()];
-  final out = <String>[];
-  var fenced = false;
-  for (final raw in body.split('\n')) {
+  final List<Set<String>> sets = <Set<String>>[
+    for (final LinkedNote n in notes) proseLines(n.body).toSet(),
+  ];
+  final List<String> out = <String>[];
+  bool fenced = false;
+  for (final String raw in body.split('\n')) {
     if (raw.trim().startsWith('```')) {
       fenced = !fenced;
       out.add(raw);
       continue;
     }
-    final line = fenced ? null : proseLine(raw);
-    final at = line == null ? -1 : sets.indexWhere((s) => s.contains(line));
+    final String? line = fenced ? null : proseLine(raw);
+    final int at = line == null
+        ? -1
+        : sets.indexWhere((Set<String> s) => s.contains(line));
     if (at < 0) {
       out.add(raw);
       continue;
     }
-    final note = notes[at];
-    final lead = _lead.firstMatch(raw)!;
-    final marker = lead.group(2) == null
+    final LinkedNote note = notes[at];
+    final RegExpMatch lead = _lead.firstMatch(raw)!;
+    final String marker = lead.group(2) == null
         ? ''
         : '${lead.group(2)!.trimRight()} ';
     out.add(
@@ -33,7 +36,7 @@ String linkCopiedLines(String body, String topic, List<LinkedNote> notes) {
 }
 
 String _label(LinkedNote note) {
-  for (final line in note.body.split('\n')) {
+  for (final String line in note.body.split('\n')) {
     if (line.startsWith('# ')) {
       return line.substring(2).replaceAll(' · ', ' — ');
     }

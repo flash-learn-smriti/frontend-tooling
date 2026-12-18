@@ -3,10 +3,12 @@ import 'dart:convert';
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/review_batches.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
@@ -22,6 +24,7 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
 import 'package:agentctl/src/plan/domain/note_text.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_notes.dart';
@@ -33,8 +36,6 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
-/// Runs the spec and quality reviews of a chain: review, challenge, post,
-/// fix, then the chain gate over the fixes.
 @LazySingleton(scope: 'run')
 class ReviewPipeline with RunAccess {
   ReviewPipeline({
@@ -72,32 +73,37 @@ class ReviewPipeline with RunAccess {
   final Lessons lessons;
 
   Future<void> runReview(String stage) async {
-    if (has('review', review: stage)) return;
+    if (has('review', review: stage)) {
+      return;
+    }
     log('▶ review  $stage');
     void save(ReviewState state) => writeAtomic(
       paths.review(tag, stage),
       jsonEncode(state.toJson()),
       files: ws.files,
     );
-    final book = ReviewBook(
-      records.reviewState(stage) ?? const ReviewState(findings: []),
+    final ReviewBook book = ReviewBook(
+      records.reviewState(stage) ?? const ReviewState(findings: <Finding>[]),
     );
-    if (!book.state.complete) await conductReview(stage, book, save);
+    if (!book.state.complete) {
+      await conductReview(stage, book, save);
+    }
     await skeptic.challengeFindings(stage, book, save);
     if (!book.state.posted) {
       await poster.postReview(stage, book);
       book.markPosted();
       save(book.state);
     }
-    for (final f in book.state.confirmed) {
+    for (final Finding f in book.state.confirmed) {
       if (_settled(stage, f)) {
-        // A halt between the deferral's commit and its reply left the reply.
-        if (f.deferred && !f.replied) await fixer.replyDeferred(f, book, save);
+        if (f.deferred && !f.replied) {
+          await fixer.replyDeferred(f, book, save);
+        }
         continue;
       }
       await fixer.fixFinding(stage, f, book, save);
     }
-    var rung = 0;
+    int rung = 0;
     if (_fixedByCommit(stage)) {
       rung = await chainGate.greenOrFix(
         'review/$stage/gate',
@@ -121,45 +127,40 @@ class ReviewPipeline with RunAccess {
     await reporter.syncGitHub('running');
   }
 
-  /// Whether a commit already answers [f]: its fix, its deferral, or an
-  /// operator's fix after a halt on it (the chain gate after the review
-  /// verifies that one).
   bool _settled(String stage, Finding f) {
     if (has('review-fix', review: stage, finding: f.id) ||
         has('review-defer', review: stage, finding: f.id)) {
       return true;
     }
-    if (lastFor('review/$stage/${f.id}')?.phase != 'human') return false;
+    if (lastFor('review/$stage/${f.id}')?.phase != 'human') {
+      return false;
+    }
     log('  finding ${f.id}: resolved by hand');
     return true;
   }
 
-  /// Whether the review's fixes changed anything: a fix or a hand fix is on
-  /// the branch. A review that only deferred has nothing for the chain gate
-  /// to check.
   bool _fixedByCommit(String stage) => commits.any(
-    (c) =>
+    (TrailerCommit c) =>
         c.chain == tag &&
         ((c.phase == 'review-fix' && c.review == stage) ||
             (c.phase == 'human' &&
                 (c.step ?? '').startsWith('review/$stage/'))),
   );
 
-  /// The spec review runs once per step against that step's file and diff,
-  /// skipping `characterize` steps (their code predates the chain); the
-  /// quality review runs once over the chain. Progress is saved per reviewer.
   Future<void> conductReview(
     String stage,
     ReviewBook book,
     void Function(ReviewState) save,
   ) async {
     if (stage == 'spec') {
-      final steps = chain.steps;
-      for (final s in steps) {
+      final List<Step> steps = chain.steps;
+      for (final Step s in steps) {
         if (s.tdd == 'characterize' || book.state.reviewed.contains(s.id)) {
           continue;
         }
-        final own = commits.where((c) => c.chain == tag && c.step == s.id);
+        final Iterable<TrailerCommit> own = commits.where(
+          (TrailerCommit c) => c.chain == tag && c.step == s.id,
+        );
         if (own.isNotEmpty) {
           book.addFindings('S', await _reviewStep(s, steps, own), s.id);
         }
@@ -167,27 +168,29 @@ class ReviewPipeline with RunAccess {
         save(book.state);
       }
     } else {
-      final reviewer = role('quality-reviewer');
-      final base = await committer.chainBase();
-      final batches = await diffs.qualityBatches(base);
-      for (final (i, files) in batches.indexed) {
-        final id = 'B${i + 1}';
-        if (book.state.reviewed.contains(id)) continue;
+      final Role reviewer = role('quality-reviewer');
+      final String base = await committer.chainBase();
+      final List<List<String>> batches = await diffs.qualityBatches(base);
+      for (final (int i, List<String> files) in batches.indexed) {
+        final String id = 'B${i + 1}';
+        if (book.state.reviewed.contains(id)) {
+          continue;
+        }
         Future<AgentOutcome> launch(
           String key,
           String what,
           List<String> part, {
           bool overrunOk = false,
         }) async {
-          final packages = {
-            for (final f in part)
+          final Set<String> packages = <String>{
+            for (final String f in part)
               Workspace.owningPackage(f) ?? p.posix.dirname(f),
           };
           return agents.runFixed(
             key: 'review/$stage/$key',
             role: reviewer,
             overrunOk: overrunOk,
-            brief: sections([
+            brief: sections(<(String, String)>[
               (
                 '',
                 'You are the **${reviewer.name}** for chain $tag of '
@@ -201,40 +204,55 @@ class ReviewPipeline with RunAccess {
                     'Plan: `${plan.dir}/plan.md`.',
               ),
               ('The diff', await diffs.diffOf(base, part)),
+              ('Shipped rule ids', shippedRuleList()),
               ('Ground rules', groundRules(worktree: ws.root, writes: false)),
+              ('Untested hunks', _untestedHunks()),
               ('Lessons from earlier chains', lessons.forRole(reviewer)),
             ]),
           );
         }
 
-        final (first, second) = halves(files);
-        final parts = [('${id}a', first), ('${id}b', second)];
-        final marker = '$id-split';
-        final split =
+        final (List<String> first, List<String> second) = halves(files);
+        final List<(String, List<String>)> parts = <(String, List<String>)>[
+          ('${id}a', first),
+          ('${id}b', second),
+        ];
+        final String marker = '$id-split';
+        final bool split =
             book.state.reviewed.contains(marker) ||
-            parts.any((h) => book.state.reviewed.contains(h.$1));
+            parts.any(
+              ((String, List<String>) h) => book.state.reviewed.contains(h.$1),
+            );
         if (!split) {
-          final o = await launch(
+          final AgentOutcome o = await launch(
             id,
             'batch',
             files,
             overrunOk: files.length > 1,
           );
           if (o.structured != null || files.length < 2) {
-            book.addFindings('Q', o, id);
-            book.markReviewed(id);
+            book
+              ..addFindings('Q', o, id)
+              ..markReviewed(id);
             save(book.state);
             continue;
           }
           book.markReviewed(marker);
           save(book.state);
         }
-        for (final (half, part) in parts) {
-          if (book.state.reviewed.contains(half)) continue;
-          final letter = half.substring(half.length - 1);
-          final o = await launch(half, 'half $letter of batch', part);
-          book.addFindings('Q', o, half);
-          book.markReviewed(half);
+        for (final (String half, List<String> part) in parts) {
+          if (book.state.reviewed.contains(half)) {
+            continue;
+          }
+          final String letter = half.substring(half.length - 1);
+          final AgentOutcome o = await launch(
+            half,
+            'half $letter of batch',
+            part,
+          );
+          book
+            ..addFindings('Q', o, half)
+            ..markReviewed(half);
           save(book.state);
         }
         book.markReviewed(id);
@@ -245,17 +263,32 @@ class ReviewPipeline with RunAccess {
     save(book.state);
   }
 
+  String _untestedHunks() {
+    final List<String> notes = <String>[
+      ...store.value.mutationNotes,
+      for (final MutationRow r in Ledger(
+        paths.ledger(tag),
+        files: ws.files,
+        clock: records.clock,
+      ).rows().whereType<MutationRow>())
+        ...r.notes.where((String n) => !store.value.mutationNotes.contains(n)),
+    ];
+    return notes.isEmpty ? 'None' : notes.join('\n\n');
+  }
+
   Future<AgentOutcome> _reviewStep(
     Step s,
     List<Step> steps,
     Iterable<TrailerCommit> own,
   ) async {
-    final reviewer = role('spec-reviewer');
-    final later = steps.skipWhile((o) => o.id != s.id).skip(1);
+    final Role reviewer = role('spec-reviewer');
+    final Iterable<Step> later = steps
+        .skipWhile((Step o) => o.id != s.id)
+        .skip(1);
     return agents.runFixed(
       key: 'review/spec/${s.id}',
       role: reviewer,
-      brief: sections([
+      brief: sections(<(String, String)>[
         (
           '',
           'You are the **${reviewer.name}** for step ${s.id} of chain $tag '
@@ -268,19 +301,18 @@ class ReviewPipeline with RunAccess {
         ),
         (
           'The spec',
-          [
+          <String>[
             specPointer(
               plan,
               s,
-              plan.format >= 4 ? specNotes(ws, plan) : const [],
+              plan.format >= 4 ? specNotes(ws, plan) : const <LinkedNote>[],
               cited: citedExamples(ws.read(s.path)),
             ),
             if (later.isNotEmpty)
-              "Later steps of this chain do what their files say; don't "
-                  'report a gap one of them fills: '
-                  '${[for (final o in later) '${o.id} ${o.title} (`${o.path}`)'].join('; ')}.',
+              "Later steps of this chain do what their files say; don't report a gap one of them fills: ${<String>[for (final Step o in later) '${o.id} ${o.title} (`${o.path}`)'].join('; ')}.",
           ].join('\n\n'),
         ),
+        ('Shipped rule ids', shippedRuleList()),
         ('Ground rules', groundRules(worktree: ws.root, writes: false)),
         ('Lessons from earlier chains', lessons.forRole(reviewer)),
       ]),

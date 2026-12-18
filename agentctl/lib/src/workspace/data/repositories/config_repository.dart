@@ -1,3 +1,4 @@
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
@@ -16,43 +17,48 @@ class ConfigRepository implements ConfigRepositoryInterface {
   final FileStore files;
 
   Either<Failure, Object?> _root() {
-    if (!files.exists(configPath)) return const Right(null);
-    return files.read(configPath).flatMap((text) {
+    if (!files.exists(configPath)) {
+      return const Right<Failure, Object?>(null);
+    }
+    return files.read(configPath).flatMap((String text) {
       try {
-        return Right(loadYaml(text));
+        return Right<Failure, Object?>(loadYaml(text));
       } on YamlException catch (e) {
-        return Left(Failure.parse(_displayPath, e.message));
+        return Left<Failure, Object?>(Failure.parse(_displayPath, e.message));
       }
     });
   }
 
   @override
   Either<Failure, AgentctlConfig?> board() => _root().flatMap(
-    (root) => root == null
-        ? const Right(null)
-        : parseAgentctlConfig(root).map<AgentctlConfig?>((c) => c),
+    (Object? root) => root == null
+        ? const Right<Failure, AgentctlConfig?>(null)
+        : parseAgentctlConfig(root)
+              .map<AgentctlConfig?>((AgentctlConfig c) => c),
   );
 
   @override
-  Either<Failure, Budgets> budgets() =>
-      _root().flatMap((root) => parseBudgets(_section(root, 'budgets')));
+  Either<Failure, Budgets> budgets() => _root().flatMap(
+    (Object? root) => parseBudgets(_section(root, 'budgets')),
+  );
 
   @override
-  Either<Failure, LadderConfig> ladder() => _root().flatMap((root) {
+  Either<Failure, LadderConfig> ladder() => _root().flatMap((Object? root) {
     return parseLadder(_section(root, 'ladder')).flatMap(
-      (rungs) => parseRoles(
-        _section(root, 'roles'),
-        rungs.length,
-      ).map((roles) => LadderConfig(rungs: rungs, roles: roles)),
+      (List<Rung> rungs) =>
+          parseRoles(_section(root, 'roles'), rungs.length).map(
+            (Map<String, RoleRungs> roles) =>
+                LadderConfig(rungs: rungs, roles: roles),
+          ),
     );
   });
 
   @override
   Either<Failure, List<ForbidRule>> forbidGlobal() => _root().flatMap(
-    (root) => parseForbidGlobal(_section(root, 'forbid_global')),
+    (Object? root) => parseForbidGlobal(_section(root, 'forbid_global')),
   );
 
   Object? _section(Object? root, String key) => root is Map ? root[key] : null;
 }
 
-const _displayPath = 'tool/agentctl/config.yaml';
+const String _displayPath = 'tool/agentctl/config.yaml';

@@ -5,59 +5,61 @@ import 'package:test/test.dart';
 TestOutcome _outcome(String name, String file, String result) =>
     TestOutcome(name, file)..result = result;
 
-TestRun _run(List<TestOutcome> tests, {List<String> loadErrors = const []}) =>
-    TestRun(1, tests, loadErrors, '');
+TestRun _run(
+  List<TestOutcome> tests, {
+  List<String> loadErrors = const <String>[],
+}) => TestRun(1, tests, loadErrors, '');
 
-const _dir = 'packages/demo';
-const _file = '/w/packages/demo/test/a_test.dart';
+const String _kDir = 'packages/demo';
+const String _kFile = '/w/packages/demo/test/a_test.dart';
 
-List<String> _names(Map<String, List<TestOutcome>> r, String dir) => [
-  for (final t in r[dir] ?? <TestOutcome>[]) '${t.name}@${t.file}',
+List<String> _names(Map<String, List<TestOutcome>> r, String dir) => <String>[
+  for (final TestOutcome t in r[dir] ?? <TestOutcome>[]) '${t.name}@${t.file}',
 ];
 
 void main() {
   test('a test failing now and at base by name and file predates the chain '
       '(A26)', () {
-    final result = predatingFailures(
-      {
-        _dir: _run([_outcome('a', _file, 'failure')]),
+    final Map<String, List<TestOutcome>> result = predatingFailures(
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[_outcome('a', _kFile, 'failure')]),
       },
-      {
-        _dir: _run([_outcome('a', _file, 'error')]),
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[_outcome('a', _kFile, 'error')]),
       },
     );
 
-    expect(_names(result, _dir), ['a@$_file']);
+    expect(_names(result, _kDir), <String>['a@$_kFile']);
   });
 
   test('a test that passes at base does not predate the chain (A26)', () {
-    final result = predatingFailures(
-      {
-        _dir: _run([
-          _outcome('a', _file, 'failure'),
-          _outcome('b', _file, 'failure'),
+    final Map<String, List<TestOutcome>> result = predatingFailures(
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[
+          _outcome('a', _kFile, 'failure'),
+          _outcome('b', _kFile, 'failure'),
         ]),
       },
-      {
-        _dir: _run([
-          _outcome('a', _file, 'success'),
-          _outcome('b', _file, 'failure'),
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[
+          _outcome('a', _kFile, 'success'),
+          _outcome('b', _kFile, 'failure'),
         ]),
       },
     );
 
-    expect(_names(result, _dir), ['b@$_file']);
+    expect(_names(result, _kDir), <String>['b@$_kFile']);
   });
 
   test('a test of the same name in another file does not predate the chain '
       '(A26)', () {
-    const other = '/w/packages/demo/test/b_test.dart';
-    final result = predatingFailures(
-      {
-        _dir: _run([_outcome('a', _file, 'failure')]),
+    const String other = '/w/packages/demo/test/b_test.dart';
+    final Map<String, List<TestOutcome>> result = predatingFailures(
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[_outcome('a', _kFile, 'failure')]),
       },
-      {
-        _dir: _run([_outcome('a', other, 'failure')]),
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[_outcome('a', other, 'failure')]),
       },
     );
 
@@ -66,28 +68,31 @@ void main() {
 
   test("files compare below the package dir, whatever the worktree's root "
       '(A26)', () {
-    const baseFile = '/state/gate-cache/base-02/packages/demo/test/a_test.dart';
-    final result = predatingFailures(
-      {
-        _dir: _run([_outcome('a', _file, 'failure')]),
+    const String baseFile =
+        '/state/gate-cache/base-02/packages/demo/test/a_test.dart';
+    final Map<String, List<TestOutcome>> result = predatingFailures(
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[_outcome('a', _kFile, 'failure')]),
       },
-      {
-        _dir: _run([_outcome('a', baseFile, 'failure')]),
+      <String, TestRun>{
+        _kDir: _run(<TestOutcome>[_outcome('a', baseFile, 'failure')]),
       },
     );
 
-    expect(_names(result, _dir), ['a@$_file']);
+    expect(_names(result, _kDir), <String>['a@$_kFile']);
   });
 
   test('a package whose base run did not compile, or that has none, has no '
       'predating test (A26)', () {
-    final failing = _run([_outcome('a', _file, 'failure')]);
-    final result = predatingFailures(
-      {_dir: failing, 'packages/other': failing},
-      {
-        _dir: _run(
-          [_outcome('a', _file, 'failure')],
-          loadErrors: ['test/a_test.dart'],
+    final TestRun failing = _run(<TestOutcome>[
+      _outcome('a', _kFile, 'failure'),
+    ]);
+    final Map<String, List<TestOutcome>> result = predatingFailures(
+      <String, TestRun>{_kDir: failing, 'packages/other': failing},
+      <String, TestRun>{
+        _kDir: _run(
+          <TestOutcome>[_outcome('a', _kFile, 'failure')],
+          loadErrors: <String>['test/a_test.dart'],
         ),
       },
     );

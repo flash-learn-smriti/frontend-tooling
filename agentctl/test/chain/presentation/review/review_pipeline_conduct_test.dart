@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/agents/domain/rule_ids.dart';
+import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/chain/presentation/review/review_pipeline.dart';
@@ -15,10 +17,10 @@ import '../../../_fixture.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _base = 'base1234';
-const _dir = 'docs/specs/topic/chains/01-first';
+const String _kBase = 'base1234';
+const String _kDir = 'docs/specs/topic/chains/01-first';
 
-Map<String, Object?> _finding(String title) => {
+Map<String, Object?> _finding(String title) => <String, Object?>{
   'title': title,
   'file': 'packages/demo/lib/demo.dart',
   'line': 3,
@@ -43,19 +45,19 @@ void main() {
   late Set<String> overrunKeys;
 
   setUpAll(() {
-    registerFallbackValue(ReviewBook(const ReviewState(findings: [])));
+    registerFallbackValue(ReviewBook(const ReviewState(findings: <Finding>[])));
     registerFallbackValue((ReviewState _) {});
     registerFallbackValue(role('spec-reviewer'));
     registerFallbackValue(CommitScope(allowed: (_) => true));
   });
 
   Step stepOf(String id, {String tdd = 'strict'}) => Step.parse(
-    '$_dir/$id-first.md',
+    '$_kDir/$id-first.md',
     stepFile(id: id, tdd: tdd, stubs: tdd == 'strict' ? 'int answer();' : ''),
   );
 
   setUp(() {
-    final steps = [
+    final List<Step> steps = <Step>[
       stepOf('01-01'),
       stepOf('01-02'),
       stepOf('01-03', tdd: 'characterize'),
@@ -64,9 +66,9 @@ void main() {
       plan: Plan(
         'topic',
         'docs/specs/topic',
-        [Chain(1, _dir, steps)],
-        {},
-        [],
+        <Chain>[Chain(1, _kDir, steps)],
+        <String>{},
+        <String>[],
         format: 2,
       ),
     );
@@ -80,16 +82,18 @@ void main() {
     committer = MockCommitter();
     reporter = MockGitHubReporter();
     lessons = MockLessons();
-    saved = [];
-    findingsByKey = {};
-    roleNames = [];
-    overrunKeys = {};
-    when(() => committer.chainBase()).thenAnswer((_) async => _base);
+    saved = <ReviewState>[];
+    findingsByKey = <String, List<Map<String, Object?>>>{};
+    roleNames = <String>[];
+    overrunKeys = <String>{};
+    when(() => committer.chainBase()).thenAnswer((_) async => _kBase);
     when(() => lessons.forRole(any())).thenReturn('LESSONS');
-    when(() => diffs.inlineDiff(any(), any()))
-        .thenAnswer((i) async => 'INLINE ${i.positionalArguments.join('..')}');
+    when(() => diffs.inlineDiff(any(), any())).thenAnswer(
+      (Invocation i) async => 'INLINE ${i.positionalArguments.join('..')}',
+    );
     when(() => diffs.diffOf(any(), any())).thenAnswer(
-      (i) async => 'DIFF ${(i.positionalArguments[1] as List).join(',')}',
+      (Invocation i) async =>
+          'DIFF ${(i.positionalArguments[1] as List<dynamic>).join(',')}',
     );
     when(
       () => agents.runFixed(
@@ -99,8 +103,8 @@ void main() {
         inlined: any(named: 'inlined'),
         overrunOk: any(named: 'overrunOk'),
       ),
-    ).thenAnswer((i) async {
-      final key = i.namedArguments[#key] as String;
+    ).thenAnswer((Invocation i) async {
+      final String key = i.namedArguments[#key] as String;
       roleNames.add((i.namedArguments[#role] as Role).name);
       if (overrunKeys.contains(key)) {
         if (i.namedArguments[#overrunOk] != true) {
@@ -110,7 +114,9 @@ void main() {
       }
       return AgentOutcome(
         sessionId: 's',
-        structured: {'findings': findingsByKey[key] ?? const []},
+        structured: <String, Object?>{
+          'findings': findingsByKey[key] ?? const <dynamic>[],
+        },
       );
     });
     when(() => skeptic.challengeFindings(any(), any(), any()))
@@ -151,14 +157,15 @@ void main() {
   );
 
   Future<ReviewBook> conduct(String stage, [ReviewState? from]) async {
-    final book = ReviewBook(from ?? const ReviewState(findings: []));
+    final ReviewBook book = ReviewBook(
+      from ?? const ReviewState(findings: <Finding>[]),
+    );
     await build().conductReview(stage, book, saved.add);
     return book;
   }
 
-  /// The `key:` and `brief:` of every `runFixed` call, in order.
   List<(String, String)> launched() {
-    final c = verify(
+    final List<dynamic> c = verify(
       () => agents.runFixed(
         key: captureAny(named: 'key'),
         role: any(named: 'role'),
@@ -167,8 +174,8 @@ void main() {
         overrunOk: any(named: 'overrunOk'),
       ),
     ).captured;
-    return [
-      for (var i = 0; i < c.length; i += 2)
+    return <(String, String)>[
+      for (int i = 0; i < c.length; i += 2)
         (c[i] as String, c[i + 1] as String),
     ];
   }
@@ -180,70 +187,104 @@ void main() {
       ..commit('bbbbbbb1', '01-02', 'impl');
   }
 
-  test('the spec review launches spec-reviewer review/spec/<id> only for steps '
-      'with commits in this chain, skips characterize steps, marks every step '
-      'reviewed and the book complete (A15)', () async {
+  test('spec review launches only chain-committed steps, skips characterize, '
+      'marks all reviewed (A15)', () async {
     u
       ..commit('aaaaaaa1', '01-01', 'impl')
       ..commit('ccccccc1', '01-03', 'impl')
       ..commit('ddddddd1', '01-02', 'impl', chain: '02');
 
-    final book = await conduct('spec');
+    final ReviewBook book = await conduct('spec');
 
-    expect([for (final c in launched()) c.$1], ['review/spec/01-01']);
-    expect(roleNames, ['spec-reviewer']);
-    expect(book.state.reviewed, ['01-01', '01-02']);
+    expect(
+      <String>[for (final (String, String) c in launched()) c.$1],
+      <String>['review/spec/01-01'],
+    );
+    expect(roleNames, <String>['spec-reviewer']);
+    expect(book.state.reviewed, <String>['01-01', '01-02']);
     expect(book.state.complete, isTrue);
     expect(saved.last.complete, isTrue);
   });
 
-  test("a spec-reviewer brief carries the step file's text, the step's inline "
-      "diff and the later steps' ids and paths (A15)", () async {
+  test('a spec-reviewer brief carries the step text, inline diff and later '
+      "steps' ids and paths (A15)", () async {
     commitBoth();
 
     await conduct('spec');
 
-    final brief = launched().first.$2;
+    final String brief = launched().first.$2;
     expect(brief, contains(stepFile(id: '01-01')));
     expect(brief, contains('INLINE aaaaaaa1^..aaaaaaa2'));
-    expect(brief, contains('01-02 Step 01-02 (`$_dir/01-02-first.md`)'));
-    expect(brief, contains('01-03 Step 01-03 (`$_dir/01-03-first.md`)'));
+    expect(brief, contains('01-02 Step 01-02 (`$_kDir/01-02-first.md`)'));
+    expect(brief, contains('01-03 Step 01-03 (`$_kDir/01-03-first.md`)'));
     expect(brief, isNot(contains('01-01 Step 01-01 (`')));
   });
 
-  test('a saved state with 01-01 reviewed launches only review/spec/01-02, and '
-      'save gets the state after each step (A15)', () async {
+  test('a spec-reviewer brief lists the shipped rule ids (A15)', () async {
     commitBoth();
 
-    await conduct('spec', const ReviewState(findings: [], reviewed: ['01-01']));
+    await conduct('spec');
 
-    expect([for (final c in launched()) c.$1], ['review/spec/01-02']);
-    expect(saved.map((s) => s.reviewed), [
-      ['01-01', '01-02'],
-      ['01-01', '01-02'],
-    ]);
-    expect(saved.map((s) => s.complete), [false, true]);
+    final String brief = launched().first.$2;
+    expect(brief, contains('Shipped rule ids'));
+    expect(brief, contains(shippedRuleList()));
   });
 
-  test('the quality review launches quality-reviewer review/quality/B<n> per '
-      "batch, each brief with that batch's diff, skipping reviewed batches "
+  test('a spec-reviewer brief lists the shipped rule ids before the ground '
+      'rules (A15)', () async {
+    commitBoth();
+
+    await conduct('spec');
+
+    final String brief = launched().first.$2;
+    expect(brief.indexOf('Shipped rule ids'), isNonNegative);
+    expect(
+      brief.indexOf('Shipped rule ids'),
+      lessThan(brief.indexOf('Ground rules')),
+    );
+  });
+
+  test('a saved state with 01-01 reviewed launches only 01-02 and saves each '
+      'step (A15)', () async {
+    commitBoth();
+
+    await conduct(
+      'spec',
+      const ReviewState(findings: <Finding>[], reviewed: <String>['01-01']),
+    );
+
+    expect(
+      <String>[for (final (String, String) c in launched()) c.$1],
+      <String>['review/spec/01-02'],
+    );
+    expect(saved.map((ReviewState s) => s.reviewed), <List<String>>[
+      <String>['01-01', '01-02'],
+      <String>['01-01', '01-02'],
+    ]);
+    expect(saved.map((ReviewState s) => s.complete), <bool>[false, true]);
+  });
+
+  test('quality review launches a reviewer per unreviewed batch with its diff '
       '(A15)', () async {
-    when(() => diffs.qualityBatches(_base)).thenAnswer(
-      (_) async => [
-        ['packages/demo/lib/a.dart'],
-        ['packages/demo/lib/b.dart'],
-        ['packages/demo/lib/c.dart'],
+    when(() => diffs.qualityBatches(_kBase)).thenAnswer(
+      (_) async => <List<String>>[
+        <String>['packages/demo/lib/a.dart'],
+        <String>['packages/demo/lib/b.dart'],
+        <String>['packages/demo/lib/c.dart'],
       ],
     );
 
-    await conduct('quality', const ReviewState(findings: [], reviewed: ['B2']));
-
-    final calls = launched();
-    expect(
-      [for (final c in calls) c.$1],
-      ['review/quality/B1', 'review/quality/B3'],
+    await conduct(
+      'quality',
+      const ReviewState(findings: <Finding>[], reviewed: <String>['B2']),
     );
-    expect(roleNames, ['quality-reviewer', 'quality-reviewer']);
+
+    final List<(String, String)> calls = launched();
+    expect(
+      <String>[for (final (String, String) c in calls) c.$1],
+      <String>['review/quality/B1', 'review/quality/B3'],
+    );
+    expect(roleNames, <String>['quality-reviewer', 'quality-reviewer']);
     expect(calls[0].$2, contains('DIFF packages/demo/lib/a.dart'));
     expect(calls[0].$2, isNot(contains('lib/c.dart')));
     expect(calls[1].$2, contains('DIFF packages/demo/lib/c.dart'));
@@ -253,69 +294,78 @@ void main() {
   test('findings are added as S<n> with the step as source, or Q<n> with the '
       'batch as source (A15)', () async {
     commitBoth();
-    findingsByKey['review/spec/01-01'] = [_finding('a'), _finding('b')];
+    findingsByKey['review/spec/01-01'] = <Map<String, Object?>>[
+      _finding('a'),
+      _finding('b'),
+    ];
 
-    final spec = await conduct('spec');
+    final ReviewBook spec = await conduct('spec');
 
     expect(
-      [for (final f in spec.state.findings) (f.id, f.source)],
-      [('S1', '01-01'), ('S2', '01-01')],
+      <(String, String)>[
+        for (final Finding f in spec.state.findings) (f.id, f.source),
+      ],
+      <(String, String)>[('S1', '01-01'), ('S2', '01-01')],
     );
 
-    when(() => diffs.qualityBatches(_base)).thenAnswer(
-      (_) async => [
-        ['packages/demo/lib/a.dart'],
-        ['packages/demo/lib/b.dart'],
+    when(() => diffs.qualityBatches(_kBase)).thenAnswer(
+      (_) async => <List<String>>[
+        <String>['packages/demo/lib/a.dart'],
+        <String>['packages/demo/lib/b.dart'],
       ],
     );
-    findingsByKey['review/quality/B1'] = [_finding('c')];
-    findingsByKey['review/quality/B2'] = [_finding('d')];
+    findingsByKey['review/quality/B1'] = <Map<String, Object?>>[_finding('c')];
+    findingsByKey['review/quality/B2'] = <Map<String, Object?>>[_finding('d')];
 
-    final quality = await conduct('quality');
+    final ReviewBook quality = await conduct('quality');
 
     expect(
-      [for (final f in quality.state.findings) (f.id, f.source)],
-      [('Q1', 'B1'), ('Q2', 'B2')],
+      <(String, String)>[
+        for (final Finding f in quality.state.findings) (f.id, f.source),
+      ],
+      <(String, String)>[('Q1', 'B1'), ('Q2', 'B2')],
     );
   });
 
-  const a = 'packages/demo/lib/a.dart';
-  const b = 'packages/demo/lib/b.dart';
-  const c = 'packages/demo/lib/c.dart';
+  const String a = 'packages/demo/lib/a.dart';
+  const String b = 'packages/demo/lib/b.dart';
+  const String c = 'packages/demo/lib/c.dart';
 
   void threeFileBatch2() {
-    when(() => diffs.qualityBatches(_base)).thenAnswer(
-      (_) async => [
-        ['packages/demo/lib/x.dart'],
-        [a, b, c],
+    when(() => diffs.qualityBatches(_kBase)).thenAnswer(
+      (_) async => <List<String>>[
+        <String>['packages/demo/lib/x.dart'],
+        <String>[a, b, c],
       ],
     );
   }
 
-  List<String> keys() => [for (final l in launched()) l.$1];
+  List<String> keys() => <String>[
+    for (final (String, String) l in launched()) l.$1,
+  ];
 
-  test('a quality batch whose reviewer overruns is reviewed again as B<n>a '
-      "and B<n>b, each with its half's diff (A28)", () async {
+  test('a quality batch whose reviewer overruns is re-reviewed as B<n>a and '
+      'B<n>b (A28)', () async {
     threeFileBatch2();
-    overrunKeys = {'review/quality/B2'};
+    overrunKeys = <String>{'review/quality/B2'};
 
     await conduct('quality');
 
-    final calls = launched();
+    final List<(String, String)> calls = launched();
     expect(
-      [for (final l in calls) l.$1],
-      [
+      <String>[for (final (String, String) l in calls) l.$1],
+      <String>[
         'review/quality/B1',
         'review/quality/B2',
         'review/quality/B2a',
         'review/quality/B2b',
       ],
     );
-    final first = calls[2].$2;
+    final String first = calls[2].$2;
     expect(first, contains('half a of batch 2 of 2'));
     expect(first, contains('DIFF $a,$b'));
     expect(first, isNot(contains('lib/c.dart')));
-    final second = calls[3].$2;
+    final String second = calls[3].$2;
     expect(second, contains('half b of batch 2 of 2'));
     expect(second, contains('DIFF $c'));
     expect(second, isNot(contains('lib/a.dart')));
@@ -324,17 +374,22 @@ void main() {
   test("the halves' findings carry their half as source, and B<n> is marked "
       'reviewed after both (A28)', () async {
     threeFileBatch2();
-    overrunKeys = {'review/quality/B2'};
-    findingsByKey['review/quality/B2a'] = [_finding('p')];
-    findingsByKey['review/quality/B2b'] = [_finding('q')];
+    overrunKeys = <String>{'review/quality/B2'};
+    findingsByKey['review/quality/B2a'] = <Map<String, Object?>>[_finding('p')];
+    findingsByKey['review/quality/B2b'] = <Map<String, Object?>>[_finding('q')];
 
-    final book = await conduct('quality');
+    final ReviewBook book = await conduct('quality');
 
     expect(
-      [for (final f in book.state.findings) (f.id, f.source)],
-      [('Q1', 'B2a'), ('Q2', 'B2b')],
+      <(String, String)>[
+        for (final Finding f in book.state.findings) (f.id, f.source),
+      ],
+      <(String, String)>[('Q1', 'B2a'), ('Q2', 'B2b')],
     );
-    expect(book.state.reviewed, containsAll(['B2a', 'B2b', 'B2']));
+    expect(
+      book.state.reviewed,
+      orderedEquals(<String>['B1', 'B2-split', 'B2a', 'B2b', 'B2']),
+    );
     expect(
       book.state.reviewed.indexOf('B2'),
       greaterThan(book.state.reviewed.indexOf('B2b')),
@@ -343,11 +398,11 @@ void main() {
 
   test('a half whose reviewer overruns halts as today (A28)', () async {
     threeFileBatch2();
-    overrunKeys = {'review/quality/B2', 'review/quality/B2a'};
+    overrunKeys = <String>{'review/quality/B2', 'review/quality/B2a'};
 
     await expectLater(conduct('quality'), throwsA(isA<Halt>()));
 
-    expect(keys(), [
+    expect(keys(), <String>[
       'review/quality/B1',
       'review/quality/B2',
       'review/quality/B2a',
@@ -358,32 +413,35 @@ void main() {
     'a one-file batch whose reviewer overruns halts as today (A28)',
     () async {
       threeFileBatch2();
-      overrunKeys = {'review/quality/B1'};
+      overrunKeys = <String>{'review/quality/B1'};
 
       await expectLater(conduct('quality'), throwsA(isA<Halt>()));
 
-      expect(keys(), ['review/quality/B1']);
+      expect(keys(), <String>['review/quality/B1']);
     },
   );
 
-  test('a saved state with B2a reviewed, or with B2-split, launches only the '
-      'halves still due for batch 2 (A28)', () async {
+  test('a saved state with B2a reviewed, or B2-split, launches only the halves '
+      'still due (A28)', () async {
     threeFileBatch2();
 
     await conduct(
       'quality',
-      const ReviewState(findings: [], reviewed: ['B1', 'B2a']),
+      const ReviewState(findings: <Finding>[], reviewed: <String>['B1', 'B2a']),
     );
 
-    expect(keys(), ['review/quality/B2b']);
+    expect(keys(), <String>['review/quality/B2b']);
 
     clearInteractions(agents);
     await conduct(
       'quality',
-      const ReviewState(findings: [], reviewed: ['B1', 'B2-split']),
+      const ReviewState(
+        findings: <Finding>[],
+        reviewed: <String>['B1', 'B2-split'],
+      ),
     );
 
-    expect(keys(), ['review/quality/B2a', 'review/quality/B2b']);
+    expect(keys(), <String>['review/quality/B2a', 'review/quality/B2b']);
   });
 
   test('runReview with a saved complete state launches no reviewer and goes on '
@@ -392,8 +450,8 @@ void main() {
       u.paths.review('01', 'spec'),
       jsonEncode(
         const ReviewState(
-          findings: [],
-          reviewed: ['01-01', '01-02'],
+          findings: <Finding>[],
+          reviewed: <String>['01-01', '01-02'],
           complete: true,
         ).toJson(),
       ),

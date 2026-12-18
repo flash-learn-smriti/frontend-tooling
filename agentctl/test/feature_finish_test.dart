@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/state_paths.dart';
@@ -14,7 +15,7 @@ void main() {
   late Fixture f;
   late StatePaths state;
   late FakeGitHub gh;
-  final said = <String>[];
+  final List<String> said = <String>[];
 
   setUp(() async {
     f = await Fixture.create();
@@ -74,8 +75,9 @@ void main() {
   test('leaves the committed note of a finished chain alone', () async {
     stateFile('runs/chain-01.md');
     stateFile('chain-01.jsonl');
-    f.write('docs/specs/topic/runs/chain-01.md', 'committed\n');
-    f.write('docs/specs/topic/runs/assets/chain-01.jsonl', 'committed\n');
+    f
+      ..write('docs/specs/topic/runs/chain-01.md', 'committed\n')
+      ..write('docs/specs/topic/runs/assets/chain-01.jsonl', 'committed\n');
     await finish();
     expect(f.ws.read('docs/specs/topic/runs/chain-01.md'), 'committed\n');
     expect(
@@ -91,8 +93,57 @@ void main() {
     expect(f.ws.exists('docs/specs/topic/runs/assets/chain-02.jsonl'), isTrue);
   });
 
+  test('writes a compact per-gate failure summary into the spec runs dir '
+      'before the gate reports go', () async {
+    final File
+    report = File(p.join(f.dir.path, '.agent/runs/topic/polish.json'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'gate': 'polish',
+          'ok': false,
+          'summary': '1 custom lint violation(s)',
+          'key': '01-02',
+          'custom_lint': <String>[
+            'packages/x/test/a_test.dart:12 smriti/test-mirror: no mirror (g)',
+          ],
+          'details': <String, Object?>{},
+        }),
+      );
+    File(p.join(f.dir.path, '.agent/runs/topic/plan-check.json'))
+        .writeAsStringSync(
+          jsonEncode(<String, Object?>{
+            'gate': 'plan-check',
+            'ok': true,
+            'summary': 'clean',
+          }),
+        );
+    await finish();
+    final String summary = f.ws.read('docs/specs/topic/runs/gate-failures.md');
+    expect(summary, contains('polish'));
+    expect(summary, contains('01-02'));
+    expect(summary, contains('smriti/test-mirror'));
+    expect(summary, contains('packages/x/test/a_test.dart'));
+    expect(summary, isNot(contains('plan-check')));
+    expect(report.existsSync(), isFalse);
+  });
+
+  test('writes no gate-failures file when every report passed', () async {
+    File(p.join(f.dir.path, '.agent/runs/topic/plan-check.json'))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(
+        jsonEncode(<String, Object?>{
+          'gate': 'plan-check',
+          'ok': true,
+          'summary': 'clean',
+        }),
+      );
+    await finish();
+    expect(f.ws.exists('docs/specs/topic/runs/gate-failures.md'), isFalse);
+  });
+
   test('feature-finish removes the trusted worktree', () async {
-    await f.git([
+    await f.git(<String>[
       'worktree',
       'add',
       '-q',
@@ -105,7 +156,7 @@ void main() {
     expect(Directory(state.trustedDir).existsSync(), isFalse);
     expect(Directory(state.dir).existsSync(), isFalse);
     expect(
-      await f.git(['worktree', 'list', '--porcelain']),
+      await f.git(<String>['worktree', 'list', '--porcelain']),
       isNot(contains('trusted')),
     );
   });

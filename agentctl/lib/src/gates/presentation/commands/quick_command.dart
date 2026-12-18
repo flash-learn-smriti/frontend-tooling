@@ -2,11 +2,10 @@ import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/quick_gate.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `quick [topic] --since=sha [--require-new-test=dir]
-/// [--allow-removed=file]`.
 @Injectable(as: AgentctlCommand)
 class QuickCommand extends GateCommand {
   QuickCommand() {
@@ -26,8 +25,8 @@ class QuickCommand extends GateCommand {
 
   @override
   Future<GateResult> gate() async {
-    final ws = workspace;
-    final allow = argResults!.option('allow-removed');
+    final Workspace ws = workspace;
+    final String? allow = argResults!.option('allow-removed');
     return quick(
       ws,
       GetIt.instance<GitRepositoryInterface>(),
@@ -35,7 +34,7 @@ class QuickCommand extends GateCommand {
           (throw GateError('$name: missing --since=<value>\n$usage')),
       requireNewTest: argResults!.option('require-new-test'),
       allowRemoved: allow == null
-          ? const {}
+          ? const <String>{}
           : readAllowRemoved(allow, files: ws.files),
     );
   }

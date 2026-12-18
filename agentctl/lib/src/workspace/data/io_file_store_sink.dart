@@ -3,14 +3,17 @@ part of 'io_file_store.dart';
 extension on IoFileStore {
   Either<Failure, LineSink> _openAppend(String path) {
     if (FileSystemEntity.typeSync(path) == FileSystemEntityType.directory) {
-      return Left(Failure.fileSystem(path, 'Is a directory'));
+      return Left<Failure, LineSink>(
+        Failure.fileSystem(path, 'Is a directory'),
+      );
     }
     try {
       Directory(p.dirname(path)).createSync(recursive: true);
-      final sink = File(path).openWrite(mode: FileMode.append);
-      return Right(_IoLineSink(sink));
+      // ignore: close_sinks
+      final IOSink sink = File(path).openWrite(mode: FileMode.append);
+      return Right<Failure, LineSink>(_IoLineSink(sink));
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, LineSink>(_failure(path, e));
     }
   }
 }

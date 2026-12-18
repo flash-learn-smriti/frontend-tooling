@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+/// The environment variable carrying the running build's hash; never passed on.
+const String buildHashVariable = 'WS_BUILD_HASH';
+
 class ProcessOutput {
   const ProcessOutput(this.exitCode, this.output);
 
@@ -28,19 +31,21 @@ class IoProcessRunner implements ProcessRunner {
     required String workingDirectory,
     Map<String, String>? environment,
   }) async {
-    final process = await Process.start(
+    final Process process = await Process.start(
       executable,
       arguments,
       workingDirectory: workingDirectory,
-      environment: environment,
+      environment: <String, String>{...Platform.environment, ...?environment}
+        ..remove(buildHashVariable),
+      includeParentEnvironment: false,
       runInShell: Platform.isWindows,
     );
-    final buffer = StringBuffer();
-    final done = Future.wait([
+    final StringBuffer buffer = StringBuffer();
+    final Future<List<void>> done = Future.wait(<Future<void>>[
       process.stdout.transform(utf8.decoder).forEach(buffer.write),
       process.stderr.transform(utf8.decoder).forEach(buffer.write),
     ]);
-    final code = await process.exitCode;
+    final int code = await process.exitCode;
     await done;
     return ProcessOutput(code, buffer.toString());
   }

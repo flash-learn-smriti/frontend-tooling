@@ -1,7 +1,6 @@
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/workspace/domain/entities/lock_record.dart';
 import 'package:fpdart/fpdart.dart';
-
-import '../../core/failure.dart';
-import 'entities/lock_record.dart';
 
 abstract interface class HeldLock {
   String get path;

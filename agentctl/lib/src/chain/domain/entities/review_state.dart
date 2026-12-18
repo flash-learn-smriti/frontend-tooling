@@ -3,40 +3,41 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'review_state.freezed.dart';
 
-/// One review stage's findings and progress, saved as `review-<stage>.json`.
+const List<String> reviewStateStages = <String>['spec', 'quality', 'clone'];
+
 @Freezed(fromJson: false, toJson: false)
 abstract class ReviewState with _$ReviewState {
   const factory ReviewState({
     required List<Finding> findings,
     @Default(false) bool posted,
 
-    /// Every reviewer has returned; [reviewed] lists the steps that have.
     @Default(false) bool complete,
-    @Default([]) List<String> reviewed,
+    @Default(<String>[]) List<String> reviewed,
   }) = _ReviewState;
 
   const ReviewState._();
 
-  /// A file from before per-step reviews holds a finished review.
   factory ReviewState.fromJson(Map<String, Object?> j) => ReviewState(
-    findings: [
-      for (final f in (j['findings']! as List).cast<Map<String, Object?>>())
+    findings: <Finding>[
+      for (final Map<String, Object?> f
+          in (j['findings']! as List<Object?>).cast<Map<String, Object?>>())
         Finding.fromJson(f),
     ],
     posted: j['posted'] == true,
     complete: j['complete'] != false,
-    reviewed: [...?(j['reviewed'] as List?)?.cast<String>()],
+    reviewed: <String>[...?(j['reviewed'] as List<Object?>?)?.cast<String>()],
   );
 
-  Iterable<Finding> get confirmed => findings.where((f) => !f.refuted);
+  Iterable<Finding> get confirmed => findings.where((Finding f) => !f.refuted);
 
-  /// Confirmed findings left to the human reviewer.
-  Iterable<Finding> get deferred => confirmed.where((f) => f.deferred);
+  Iterable<Finding> get deferred => confirmed.where((Finding f) => f.deferred);
 
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson() => <String, Object?>{
     'posted': posted,
     'complete': complete,
     'reviewed': reviewed,
-    'findings': [for (final f in findings) f.toJson()],
+    'findings': <Map<String, Object?>>[
+      for (final Finding f in findings) f.toJson(),
+    ],
   };
 }

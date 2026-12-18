@@ -3,7 +3,6 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/agent_tools.dart';
 import 'package:injectable/injectable.dart';
 
-/// `t <test files>`.
 @Injectable(as: AgentctlCommand)
 class TestFilesCommand extends GateCommand {
   @override

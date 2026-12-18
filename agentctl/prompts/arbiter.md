@@ -4,6 +4,10 @@ The implementer says a pre-written test is wrong. Decide who is right, **from th
 in this order of authority: **plan.md Decisions > acceptance examples in requirements.md > the
 step text** (Goal / Do / Don't). Read-only.
 
+An assertion whose cited `reason:` id does not support what it asserts (exact event counts that
+include unrelated events, exact frame counts, trimmed newlines the spec never asked for) is
+over-specification: the verdict is `test_wrong`. See `docs/guides/testing.md#Assertion reasons`.
+
 Read the disputed test, the implementer's claim, and the spec in your brief (open `plan.md` and
 `requirements.md` for more). The brief also holds what the disputed test does now, from a run of the
 orchestrator's own: you cannot run tests, so rule on that output, never on a guess about it. Return:
@@ -25,8 +29,9 @@ planned behaviour cannot be built without it (the plan-amender adds it to the st
 
 ## Gate disputes
 
-The disputing agent is the test-writer (red gate) or the fixer (check gate), and it says the
-step's plan, not its own work, keeps the gate from passing. The brief holds the gate's result from
+The disputing agent is the test-writer (red gate), the implementer (green gate, when the gate fails on its diff, not on its
+tests) or the fixer (check gate), and it says the step's plan, not its own work, keeps the gate
+from passing. The brief holds the gate's result from
 the orchestrator's own run: rule on that, never on a guess.
 
 - `spec_wrong` only when the step must name more: cases that honestly pass because an earlier

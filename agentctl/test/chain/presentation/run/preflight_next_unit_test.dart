@@ -16,7 +16,7 @@ void main() {
     expect(p.u.log, contains('  next: 01-01/red'));
   });
 
-  test("this chain's current.json for a key that is not the next unit throws naming the interrupted phase and the next unit (A17)", () async {
+  test('a current.json for a non-next unit key throws naming the interrupted phase and next unit (A17)', () async {
     p = PreflightUnit()..happy();
     const InProgress(
       chain: '01',
@@ -33,7 +33,7 @@ void main() {
       p.preflight.preflight(),
       throwsA(
         isA<GateError>().having(
-          (e) => e.message,
+          (GateError e) => e.message,
           'message',
           allOf(
             contains('the interrupted phase is 01-02/green'),
@@ -46,7 +46,7 @@ void main() {
 
   test('a chain PR already found is reused, not opened again (A17)', () async {
     p = PreflightUnit()..happy();
-    p.github.prs['feat-topic--01'] = PullRequest(
+    p.github.prs['feat-topic--01'] = const PullRequest(
       9,
       'https://pr/feat-topic--01',
       'OPEN',
@@ -60,7 +60,7 @@ void main() {
   });
 
   test('a valid override deletes the halt record and becomes the pending override (A17)', () async {
-    final override = GateOverride('01-01/red', 'flaky');
+    final GateOverride override = GateOverride('01-01/red', 'flaky');
     p = PreflightUnit(gateOverride: override)..happy();
     await p.saveHalt();
 

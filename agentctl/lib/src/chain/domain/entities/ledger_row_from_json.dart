@@ -4,54 +4,54 @@ String _s(Map<String, Object?> j, String k) =>
     j.containsKey(k) ? '${j[k]}' : '';
 
 int _i(Map<String, Object?> j, String k) {
-  final v = j[k];
+  final Object? v = j[k];
   return v is num ? v.toInt() : 0;
 }
 
 bool _b(Map<String, Object?> j, String k) => j[k] == true;
 
 double _d(Map<String, Object?> j, String k) {
-  final v = j[k];
+  final Object? v = j[k];
   return v is num ? v.toDouble() : 0;
 }
 
 int? _ni(Map<String, Object?> j, String k) {
-  final v = j[k];
+  final Object? v = j[k];
   return v is num ? v.toInt() : null;
 }
 
 List<String> _l(Map<String, Object?> j, String k) {
-  final v = j[k];
-  return v is List ? [for (final x in v) '$x'] : <String>[];
+  final Object? v = j[k];
+  return v is List ? <String>[for (final Object? x in v) '$x'] : <String>[];
 }
 
 Map<String, int> _tools(Map<String, Object?> j) {
-  final v = j['tools'];
+  final Object? v = j['tools'];
   return v is Map
-      ? {
-          for (final e in v.entries)
+      ? <String, int>{
+          for (final MapEntry<dynamic, dynamic> e in v.entries)
             if (e.value is int) '${e.key}': e.value as int,
         }
       : <String, int>{};
 }
 
 Usage _usage(Map<String, Object?> j) {
-  final v = j['usage'];
+  final Object? v = j['usage'];
   return v is Map ? Usage.fromJson(v.cast<String, Object?>()) : const Usage();
 }
 
 int _ctx(Map<String, Object?> j, String k) {
-  final v = j['context'];
+  final Object? v = j['context'];
   return v is Map ? _i(v.cast<String, Object?>(), k) : 0;
 }
 
 Map<String, Object?> _entry(Map<String, Object?> j) {
-  final v = j['entry'];
+  final Object? v = j['entry'];
   return v is Map ? v.cast<String, Object?>() : <String, Object?>{};
 }
 
 LedgerRow _rowFromJson(Map<String, Object?> j) {
-  final ts = DateTime.tryParse('${j['ts']}');
+  final DateTime? ts = DateTime.tryParse('${j['ts']}');
   return switch (j['kind']) {
     'run_start' => LedgerRow.runStart(ts: ts),
     'run_end' => LedgerRow.runEnd(ts: ts, exit: _ni(j, 'exit')),
@@ -137,6 +137,15 @@ LedgerRow _rowFromJson(Map<String, Object?> j) {
       packagesRun: _ni(j, 'packages_run'),
       packagesCached: _ni(j, 'packages_cached'),
     ),
+    'mutation' => LedgerRow.mutation(
+      ts: ts,
+      key: _s(j, 'key'),
+      hunksTried: _i(j, 'hunks_tried'),
+      survivors: _i(j, 'survivors'),
+      seconds: _i(j, 'seconds'),
+      skipped: (j['skipped'] as num?)?.toInt() ?? 0,
+      notes: _l(j, 'notes'),
+    ),
     'halt' => LedgerRow.halt(
       ts: ts,
       where: _s(j, 'where'),
@@ -155,12 +164,18 @@ LedgerRow _rowFromJson(Map<String, Object?> j) {
       id: _s(j, 'id'),
       refuted: _b(j, 'refuted'),
       source: _s(j, 'source'),
+      category: _s(j, 'category'),
+      title: _s(j, 'title'),
+      file: _s(j, 'file'),
+      rule: _s(j, 'rule'),
     ),
     'deferred' => LedgerRow.deferred(
       ts: ts,
       stage: _s(j, 'stage'),
       id: _s(j, 'id'),
       reason: _s(j, 'reason'),
+      rule: _s(j, 'rule'),
+      file: _s(j, 'file'),
     ),
     'lesson_dropped' => LedgerRow.lessonDropped(
       ts: ts,
@@ -179,6 +194,17 @@ LedgerRow _rowFromJson(Map<String, Object?> j) {
       where: _s(j, 'where'),
       names: _l(j, 'names'),
     ),
-    _ => LedgerRow.unknown(ts: ts, raw: {...j}..remove('ts')),
+    'amendment' => LedgerRow.amendment(
+      ts: ts,
+      step: _s(j, 'step'),
+      sha: _s(j, 'sha'),
+      summary: _s(j, 'summary'),
+    ),
+    'warning' => LedgerRow.warning(
+      ts: ts,
+      where: _s(j, 'where'),
+      message: _s(j, 'message'),
+    ),
+    _ => LedgerRow.unknown(ts: ts, raw: <String, Object?>{...j}..remove('ts')),
   };
 }

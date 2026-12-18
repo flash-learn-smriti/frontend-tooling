@@ -1,8 +1,7 @@
 import 'dart:io';
 
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:injectable/injectable.dart';
-
-import '../domain/host_environment.dart';
 
 @LazySingleton(as: HostEnvironment)
 class IoHostEnvironment implements HostEnvironment {

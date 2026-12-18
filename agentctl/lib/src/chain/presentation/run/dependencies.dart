@@ -12,8 +12,6 @@ import 'package:agentctl/src/workspace/domain/sdk_manifest.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The run's dependency resolution: `flutter pub get` outside the sandbox,
-/// and the SDK check before it.
 @LazySingleton(scope: 'run')
 class Dependencies with RunAccess {
   Dependencies({
@@ -41,16 +39,14 @@ class Dependencies with RunAccess {
   final GitRepositoryInterface git;
   final Clock clock;
 
-  /// `flutter pub get` outside the sandbox, so sandboxed gates resolve offline.
+  /// ponytail: Runs `flutter pub get` outside the sandbox, since the sandbox is
+  /// offline and sandboxed gates resolve packages offline.
   late final Future<void> Function() resolveDependencies;
 
-  /// The SDK executables that differ from their manifest ([verifySdk]).
   late final Future<List<String>> Function() checkSdk;
 
-  /// [resolveDependencies] runs the SDK outside any sandbox: only one that
-  /// matches its manifest.
   Future<void> resolve(String where) async {
-    final changed = await checkSdk();
+    final List<String> changed = await checkSdk();
     if (changed.isNotEmpty) {
       throw Halt(
         where,
@@ -62,7 +58,7 @@ class Dependencies with RunAccess {
   }
 
   Future<void> pubGet() => infra.run('flutter pub get', () async {
-    final r = await deps(
+    final GateResult r = await deps(
       ws,
       sdk: sdk,
       selfHosting: selfHosting,
@@ -70,20 +66,23 @@ class Dependencies with RunAccess {
       git: git,
       clock: clock,
     );
-    if (r.ok) return;
-    final problems = r.data['problems'];
-    if (problems is List) throw dependencyHalt('dependencies', problems);
+    if (r.ok) {
+      return;
+    }
+    final Object? problems = r.data['problems'];
+    if (problems is List) {
+      throw dependencyHalt('dependencies', problems);
+    }
     throw GateError(
       'flutter pub get failed:\n${r.data['tail']}',
       transient: r.data['transient'] == true,
     );
   });
 
-  /// A pubspec names a source agents may not add: a human decides, nothing
-  /// fetches it.
   Halt dependencyHalt(String where, List<Object?> problems) => Halt(
     where,
     'a pubspec declares a dependency source agents may not add',
-    details: [for (final problem in problems) '- $problem'].join('\n'),
+    details: <String>[for (final Object? problem in problems) '- $problem']
+        .join('\n'),
   );
 }

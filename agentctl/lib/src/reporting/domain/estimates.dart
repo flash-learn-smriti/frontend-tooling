@@ -1,24 +1,20 @@
-/// A feature's measured pace and how it compares with the plan and the
-/// milestone estimate; the rules are in the spec note `estimates`.
 library;
 
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/plan/domain/spec.dart'
+    show frontmatterNumber, specsRoot;
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
-
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import '../../plan/domain/spec.dart' show frontmatterNumber, specsRoot;
-import '../../workspace/domain/repo.dart';
-import '../../workspace/domain/trailers.dart';
-import '../../workspace/domain/workspace.dart';
 
 class Actuals {
   const Actuals({required this.days, required this.stepsPerDay});
 
-  /// Rounded to 0.1.
   final double days;
 
-  /// Rounded to 0.1.
   final double stepsPerDay;
 }
 
@@ -32,7 +28,7 @@ Actuals actualsFor({
   required DateTime end,
   required int plannedSteps,
 }) {
-  final days = _tenth(end.difference(start).inMinutes / 60 / 24);
+  final double days = _tenth(end.difference(start).inMinutes / 60 / 24);
   return Actuals(
     days: days,
     stepsPerDay: _tenth(plannedSteps / (days == 0 ? 0.1 : days)),
@@ -40,16 +36,18 @@ Actuals actualsFor({
 }
 
 String driftReport({
-  int? estimateSteps,
-  int? estimateDays,
   required int plannedSteps,
   required int plannedDays,
   required Actuals actual,
+  int? estimateSteps,
+  int? estimateDays,
 }) {
-  final estimated = estimateSteps != null || estimateDays != null;
-  final ahead = _tenth(plannedDays - actual.days);
-  final scope = estimateSteps == null ? null : plannedSteps - estimateSteps;
-  return [
+  final bool estimated = estimateSteps != null || estimateDays != null;
+  final double ahead = _tenth(plannedDays - actual.days);
+  final int? scope = estimateSteps == null
+      ? null
+      : plannedSteps - estimateSteps;
+  return <String>[
     '| | Steps | Days |',
     '| --- | --- | --- |',
     if (estimated)
@@ -68,48 +66,56 @@ String driftReport({
 }
 
 Future<DateTime?> featureStartedAt(Repo repo, String topic) async {
-  final log = await repo.gitRepository.out([
+  final String log = await repo.gitRepository.out(<String>[
     'log',
     '--all',
     '--format=%cI%x1f%B%x1e',
   ]).orThrow();
   DateTime? earliest;
-  for (final record in log.split('\x1e')) {
-    final parts = record.trim().split('\x1f');
-    if (parts.length < 2) continue;
-    final t = parseTrailers(parts[1]);
-    if (t['Topic'] != topic || t['Phase'] != 'start') continue;
-    final at = DateTime.parse(parts[0]).toUtc();
-    if (earliest == null || at.isBefore(earliest)) earliest = at;
+  for (final String record in log.split('\x1e')) {
+    final List<String> parts = record.trim().split('\x1f');
+    if (parts.length < 2) {
+      continue;
+    }
+    final Map<String, String> t = parseTrailers(parts[1]);
+    if (t['Topic'] != topic || t['Phase'] != 'start') {
+      continue;
+    }
+    final DateTime at = DateTime.parse(parts[0]).toUtc();
+    if (earliest == null || at.isBefore(earliest)) {
+      earliest = at;
+    }
   }
   return earliest;
 }
 
-/// The median `steps_per_day_actual` over the finished features' specs; from
-/// three on it is what to plan with, before that [configured] stands.
 GateResult estimates(Workspace ws, {required int configured}) {
-  final found = <double>[];
+  final List<double> found = <double>[];
   if (ws.exists(specsRoot)) {
-    final dirs = ws.files
+    final Iterable<FileEntry> dirs = ws.files
         .list(ws.abs(specsRoot))
         .orThrow()
-        .where((e) => e.type == EntryType.directory);
-    for (final dir in dirs) {
-      final rel = '$specsRoot/${p.basename(dir.path)}/requirements.md';
-      if (!ws.exists(rel)) continue;
-      final v = frontmatterNumber(ws.read(rel), 'steps_per_day_actual');
-      if (v != null) found.add(v);
+        .where((FileEntry e) => e.type == EntryType.directory);
+    for (final FileEntry dir in dirs) {
+      final String rel = '$specsRoot/${p.basename(dir.path)}/requirements.md';
+      if (!ws.exists(rel)) {
+        continue;
+      }
+      final double? v = frontmatterNumber(ws.read(rel), 'steps_per_day_actual');
+      if (v != null) {
+        found.add(v);
+      }
     }
   }
   found.sort();
-  final n = found.length;
-  final median = n == 0
+  final int n = found.length;
+  final double? median = n == 0
       ? null
       : _tenth(
           n.isOdd ? found[n ~/ 2] : (found[n ~/ 2 - 1] + found[n ~/ 2]) / 2,
         );
-  final recommend = median != null && n >= 3;
-  final noun = n == 1 ? 'feature' : 'features';
+  final bool recommend = median != null && n >= 3;
+  final String noun = n == 1 ? 'feature' : 'features';
   return GateResult(
     'estimates',
     ok: true,
@@ -117,7 +123,7 @@ GateResult estimates(Workspace ws, {required int configured}) {
         ? 'no finished features yet — keep $configured'
         : '$n finished $noun, median ${_n(median)} steps/day — '
               '${recommend ? 'recommended ${median.toStringAsFixed(1)} (configured $configured)' : 'keep $configured until 3 are finished'}',
-    data: {
+    data: <String, Object?>{
       'median': median,
       'finished': n,
       'recommended': recommend ? median : configured,

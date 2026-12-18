@@ -3,12 +3,14 @@ import 'dart:math' hide log;
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
+import 'package:agentctl/src/chain/presentation/gates/clone_stage.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
@@ -24,7 +26,6 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The chain gate, its fixer and the report-only benchmark.
 @LazySingleton(scope: 'run')
 class ChainGate with RunAccess {
   ChainGate({
@@ -38,6 +39,8 @@ class ChainGate with RunAccess {
     required this.committer,
     required this.support,
     required this.lessons,
+    required this.clones,
+    required this.ledger,
   });
 
   @override
@@ -52,16 +55,21 @@ class ChainGate with RunAccess {
   final Committer committer;
   final RunSupport support;
   final Lessons lessons;
+  final CloneStage clones;
+  final Ledger ledger;
 
   Future<void> runChainGate() async {
-    if (has('chain-gate')) return;
+    if (has('chain-gate')) {
+      return;
+    }
+    await clones.run();
     log('▶ chain gate  whole chain diff');
-    final gate = GateCall.chainGate(
+    final List<String> gate = GateCall.chainGate(
       topic,
       tag,
       base: await committer.chainBase(),
     ).toArgs();
-    final rung = await greenOrFix('chain-gate', gate, 'chain $tag');
+    final int rung = await greenOrFix('chain-gate', gate, 'chain $tag');
     await committer.commitPhase(
       subject: 'chore($topic): chain $tag green',
       trailers: trailersFor('chain-gate', rung: rung),
@@ -69,20 +77,22 @@ class ChainGate with RunAccess {
     );
   }
 
-  /// Report-only benchmark medians for the PR body. Kept in the state dir, not
-  /// committed: a timing is a fact about this machine, not about the code.
   Future<void> runBench() async {
-    if (ws.files.exists(paths.bench(tag))) return;
+    if (ws.files.exists(paths.bench(tag))) {
+      return;
+    }
     log('▶ bench  report-only timings');
-    final g = await gateRunner.runGate(GateCall.bench(topic).toArgs());
-    if (g.broken) return;
+    final GateOutcome g = await gateRunner.runGate(
+      GateCall.bench(topic).toArgs(),
+    );
+    if (g.broken) {
+      return;
+    }
     writeAtomic(paths.bench(tag), jsonEncode(g.json), files: ws.files);
   }
 
-  /// Runs [gate]; while it's red, the fixer climbs the ladder. Returns the
-  /// rung that got it green (0 when it already was).
   Future<int> greenOrFix(String key, List<String> gate, String what) async {
-    final record = InProgress.load(
+    final InProgress? record = InProgress.load(
       paths.inProgress,
       files: ws.files,
       clock: support.clock,
@@ -91,8 +101,10 @@ class ChainGate with RunAccess {
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
       g = await gateRunner.runGate(gate, key: key);
-      if (g.ok) return 0;
-      final human = humanOnlyFailures(
+      if (g.ok) {
+        return 0;
+      }
+      final List<String> human = humanOnlyFailures(
         g.json['failing_packages'],
         selfHosting: selfHosting,
       );
@@ -104,21 +116,25 @@ class ChainGate with RunAccess {
         );
       }
     }
-    var head = await git.head().orThrow();
+    String head = await git.head().orThrow();
     if (g != null && _onlyTestsFail(g)) {
-      final rung = await _fixPackages(key, g, what);
+      final int rung = await _fixPackages(key, g, what);
       g = await gateRunner.runGate(gate, key: key);
-      if (g.ok) return rung;
+      if (g.ok) {
+        return rung;
+      }
       head = await git.head().orThrow();
     }
-    final r = await ladder.climb(
+    final LadderResult r = await ladder.climb(
       key: key,
       role: role('fixer'),
       gate: gate,
       phase: 'fix',
       step: key,
-      prior: [?g],
-      brief: (rung, failures, notes) => sections([
+      prior: <GateOutcome>[?g],
+      brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
+        (String, String)
+      >[
         ('', 'You are the **fixer** for $what of **$topic**.'),
         (
           'Your task',
@@ -128,8 +144,8 @@ class ChainGate with RunAccess {
               'assertions; never delete a test, weaken an assertion or add '
               '`//'
               ' ignore:`. Coverage below 90 %: add tests for the uncovered '
-              'lines listed. `agentctl_coverage` red: tool/agentctl\'s line '
-              'coverage fell below its floor (`coverage_floor` in the spec\'s '
+              "lines listed. `agentctl_coverage` red: tool/agentctl's line "
+              "coverage fell below its floor (`coverage_floor` in the spec's "
               'requirements.md); add unit tests for the code this chain added '
               'or left untested. Never lower `coverage_floor`. A failure this chain did not cause: say so in '
               '`notes` and leave it.',
@@ -145,41 +161,58 @@ class ChainGate with RunAccess {
         ('What the gate reports', failuresSection(failures)),
         ('Chain', 'Steps: `${chain.dir}/`. Plan: `${plan.dir}/plan.md`.'),
         ('Lessons from earlier chains', lessons.forRole(role('fixer'))),
+        ('Deferred polish items', _deferredPolish()),
         ('Diagnosis of earlier failures', notes ?? ''),
       ]),
     );
     return r.rung;
   }
 
-  /// Whether [g], a workspace gate, failed only on tests it could pin to
-  /// packages.
+  String _deferredPolish() {
+    final List<String> items = <String>[
+      for (final DeferredRow d in ledger.rows().whereType<DeferredRow>())
+        if (d.stage == 'polish')
+          '- step ${d.id}: `${d.rule}` in `${d.file}`: ${d.reason}',
+    ];
+    return items.isEmpty
+        ? ''
+        : 'Polish deferred these diagnostics because tests or later steps '
+              'froze the code. Resolve each now, or say in `notes` why it '
+              'stays.\n${items.join('\n')}';
+  }
+
   static bool _onlyTestsFail(GateOutcome g) {
-    final checks = g.json['checks'];
-    final failing = g.json['failing_packages'];
+    final Object? checks = g.json['checks'];
+    final Object? failing = g.json['failing_packages'];
     return checks is Map &&
         failing is Map &&
         failing.isNotEmpty &&
-        checks.entries.every((e) => e.value == true || e.key == 'test');
+        checks.entries.every(
+          (MapEntry<dynamic, dynamic> e) => e.value == true || e.key == 'test',
+        );
   }
 
-  /// One fixer per package [g] names, each told only that package's failing
-  /// tests: a scoped brief instead of one fixer facing the whole workspace.
-  /// Returns the highest rung used.
   Future<int> _fixPackages(String key, GateOutcome g, String what) async {
-    var top = 0;
-    final failing = (g.json['failing_packages']! as Map)
-        .cast<String, Object?>();
-    for (final MapEntry(key: dir, value: tests) in failing.entries) {
-      final head = await git.head().orThrow();
-      final names = [...?(tests as List?)?.map((t) => '- $t')];
-      final r = await ladder.climb(
+    int top = 0;
+    final Map<String, Object?> failing =
+        (g.json['failing_packages']! as Map<String, Object?>)
+            .cast<String, Object?>();
+    for (final MapEntry<String, Object?>(key: String dir, value: Object? tests)
+        in failing.entries) {
+      final String head = await git.head().orThrow();
+      final List<String> names = <String>[
+        ...?(tests as List<Object?>?)?.map((Object? t) => '- $t'),
+      ];
+      final LadderResult r = await ladder.climb(
         key: '$key/${dir.split('/').last}',
         role: role('fixer'),
         gate: GateCall.quick(topic, since: head).toArgs(),
         phase: 'fix',
         step: key,
         packages: dir,
-        brief: (rung, failures, notes) => sections([
+        brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
+          (String, String)
+        >[
           (
             '',
             'You are the **fixer** for $what of **$topic**: package `$dir`.',

@@ -2,23 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/agent_runner.dart';
+import 'package:agentctl/src/agents/domain/stream_parser.dart';
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/process_control.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:fpdart/fpdart.dart';
 
-import '../../core/failure.dart';
-import '../../core/failure_bridge.dart';
-import '../../workspace/domain/clock.dart';
-import '../../workspace/domain/file_store.dart';
-import '../../workspace/domain/process_control.dart';
-import '../../workspace/domain/supervisor.dart';
-import '../domain/agent_runner.dart';
-import '../domain/stream_parser.dart';
-
-/// Runs `claude -p` in the worktree, streaming a one-line summary of each tool
-/// call to [log] and the raw transcript to [transcriptPath].
-///
-/// The agent runs in its own process group (`setsid`), so a kill reaches the
-/// Bash commands it started too. A watchdog kills it when its stream is silent
-/// for [idleLimit] or the launch outlasts [maxLimit].
 class ClaudeCli implements AgentRunner {
   ClaudeCli({
     required this.worktree,
@@ -44,28 +37,22 @@ class ClaudeCli implements AgentRunner {
   final FileStore files;
   final void Function(String line)? log;
 
-  /// The program to launch; tests point it at a script.
   final String executable;
   final Duration? idleLimit;
   final Duration? maxLimit;
   final Supervisor? supervisor;
 
-  /// Called for every line the agent writes: a sign of life.
   final void Function()? onActivity;
 
-  /// How often the watchdog looks at the clock.
   final Duration watchEvery;
 
-  /// Auto-compaction stays on: a long run summarizes its context instead of
-  /// overflowing it.
   static Map<String, String> agentEnv(
     Map<String, String> base,
     Map<String, String> spec,
   ) =>
-      {
+      <String, String>{
           ...base,
           ...spec,
-          // The Flutter tool reports to google-analytics.com; agents are offline.
           'FLUTTER_SUPPRESS_ANALYTICS': 'true',
           'DO_NOT_TRACK': '1',
         }
@@ -76,35 +63,39 @@ class ClaudeCli implements AgentRunner {
   @override
   Future<Either<Failure, AgentOutcome>> run(AgentSpec spec) async {
     supervisor?.guard();
-    final env = agentEnv(baseEnv, spec.env);
+    final Map<String, String> env = agentEnv(baseEnv, spec.env);
     final Process process;
     try {
       process = await Process.start(
         'setsid',
-        ['--wait', executable, ...spec.args()],
+        <String>['--wait', executable, ...spec.args()],
         workingDirectory: worktree,
         environment: env,
         includeParentEnvironment: false,
       );
     } on ProcessException catch (e) {
-      return Left(Failure.process(executable, 127, e.message));
+      return Left<Failure, AgentOutcome>(
+        Failure.process(executable, 127, e.message),
+      );
     }
     supervisor?.register(process.pid);
     unawaited(process.stdin.close());
-    final sink = files.openAppend(transcriptPath(spec.sessionId)).orThrow();
-    final parser = StreamParser(
+    final LineSink sink = files
+        .openAppend(transcriptPath(spec.sessionId))
+        .orThrow();
+    final StreamParser parser = StreamParser(
       spec.sessionId,
       root: worktree,
-      onEvent: (s) => log?.call('      · $s'),
+      onEvent: (String s) => log?.call('      · $s'),
     );
-    final stderr = StringBuffer();
-    final errDone = process.stderr
+    final StringBuffer stderr = StringBuffer();
+    final Future<void> errDone = process.stderr
         .transform(utf8.decoder)
         .forEach(stderr.write);
     String? killedFor;
     String? limitHit;
-    final started = clock.now();
-    var lastLine = started;
+    final DateTime started = clock.now();
+    DateTime lastLine = started;
     void kill(String reason) {
       killedFor = reason;
       log?.call(
@@ -113,10 +104,13 @@ class ClaudeCli implements AgentRunner {
       unawaited(control.killGroup(process.pid));
     }
 
-    final watchdog = Timer.periodic(watchEvery, (_) {
-      if (killedFor != null) return;
-      final t = clock.now();
-      final idle = idleLimit, max = maxLimit;
+    final Timer watchdog = Timer.periodic(watchEvery, (_) {
+      if (killedFor != null) {
+        return;
+      }
+      final DateTime t = clock.now();
+      final Duration? idle = idleLimit;
+      final Duration? max = maxLimit;
       if (idle != null && t.difference(lastLine) > idle) {
         limitHit = 'idle';
       } else if (max != null && t.difference(started) > max) {
@@ -126,17 +120,19 @@ class ClaudeCli implements AgentRunner {
       }
       kill('timeout');
     });
-    final limit = spec.tokenLimit;
+    final int? limit = spec.tokenLimit;
     try {
       await process.stdout
           .transform(utf8.decoder)
           .transform(const LineSplitter())
-          .forEach((line) {
+          .forEach((String line) {
             lastLine = clock.now();
             onActivity?.call();
             sink.writeln(line);
             parser.add(line);
-            if (killedFor != null) return;
+            if (killedFor != null) {
+              return;
+            }
             if (parser.leakedTools.isNotEmpty) {
               kill('tool_leak');
             } else if (limit != null && parser.streamed.total > limit) {
@@ -144,10 +140,14 @@ class ClaudeCli implements AgentRunner {
             }
           });
       await errDone;
-      final code = await process.exitCode;
-      if (stderr.isNotEmpty) sink.writeln('# stderr: $stderr');
+      final int code = await process.exitCode;
+      if (stderr.isNotEmpty) {
+        sink.writeln('# stderr: $stderr');
+      }
       await sink.close();
-      return Right(parser.outcome(code, killedFor: killedFor, limit: limitHit));
+      return Right<Failure, AgentOutcome>(
+        parser.outcome(code, killedFor: killedFor, limit: limitHit),
+      );
     } finally {
       watchdog.cancel();
       supervisor?.unregister(process.pid);

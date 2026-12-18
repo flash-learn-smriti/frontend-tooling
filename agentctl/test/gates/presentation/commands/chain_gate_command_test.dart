@@ -19,7 +19,10 @@ void main() {
 
   test("chain-gate without --base exits 2 with 'chain-gate: missing "
       "--base=<value>' (A18)", () async {
-    expect(await harness.dispatch(ChainGateCommand(), ['topic', '1']), 2);
+    expect(
+      await harness.dispatch(ChainGateCommand(), <String>['topic', '1']),
+      2,
+    );
     expect(harness.firstErrorLine, 'chain-gate: missing --base=<value>');
   });
 }

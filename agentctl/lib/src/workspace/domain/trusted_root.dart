@@ -1,14 +1,12 @@
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
-import '../../core/failure_bridge.dart';
-import '../../core/result.dart';
-import 'file_store.dart';
-import 'repositories/git_repository_interface.dart';
-import 'shell.dart';
-import 'workspace.dart';
-
-/// The trusted root is not at the merge-base the run needs: exit 75, so the
-/// launcher moves it.
 class RestartNeeded implements Exception {
   RestartNeeded(this.reason);
 
@@ -18,9 +16,6 @@ class RestartNeeded implements Exception {
   String toString() => reason;
 }
 
-/// Where a run reads agentctl's own files from: the worktree, or under
-/// self hosting a clean checkout of the merge-base of `HEAD` with `origin/dev`
-/// that `tool/agentctl_trusted.sh` prepared. Dart only verifies it.
 class TrustedRoot {
   TrustedRoot(this.dir, this.ref, {required this.files});
 
@@ -28,10 +23,8 @@ class TrustedRoot {
 
   final FileStore files;
 
-  /// The merge-base commit [dir] is at; null without self hosting.
   final String? ref;
 
-  /// The text of a repository-relative file.
   String read(String rel) => files.read(p.join(dir, rel)).orThrow();
 
   static Future<TrustedRoot> resolve(
@@ -40,8 +33,8 @@ class TrustedRoot {
     required Map<String, String> env,
     required GitFor gitFor,
   }) async {
-    final dir = env['AGENT_TRUSTED_ROOT'];
-    final given = dir != null && dir.isNotEmpty;
+    final String? dir = env['AGENT_TRUSTED_ROOT'];
+    final bool given = dir != null && dir.isNotEmpty;
     if (!selfHosting) {
       if (given) {
         throw GateError(
@@ -53,14 +46,17 @@ class TrustedRoot {
     if (!given) {
       throw GateError('a self-hosted run starts through just chain');
     }
-    final ref = (await gitFor(ws).mergeBase('HEAD', 'origin/dev')).getOrElse(
-      (f) => throw GateError(
-        'no merge-base of HEAD with origin/dev:\n${tail(f.message, 5)}',
-      ),
+    final String ref = (await gitFor(ws).mergeBase('HEAD', 'origin/dev'))
+        .getOrElse(
+          (Failure f) => throw GateError(
+            'no merge-base of HEAD with origin/dev:\n${tail(f.message, 5)}',
+          ),
+        );
+    final GitRepositoryInterface trusted = gitFor(
+      Workspace(dir, ws.shell, files: ws.files),
     );
-    final trusted = gitFor(Workspace(dir, ws.shell, files: ws.files));
-    final at = (await trusted.head()).getOrElse(
-      (f) => throw GateError(
+    final String at = (await trusted.head()).getOrElse(
+      (Failure f) => throw GateError(
         'AGENT_TRUSTED_ROOT $dir is not a git checkout:\n'
         '${tail(f.message, 5)}',
       ),
@@ -70,8 +66,8 @@ class TrustedRoot {
         'the trusted root is at $at, not the merge-base $ref',
       );
     }
-    final dirt = (await trusted.dirty()).getOrElse(
-      (f) => throw GateError(
+    final List<String> dirt = (await trusted.dirty()).getOrElse(
+      (Failure f) => throw GateError(
         'the trusted root $dir is not clean:\n${tail(f.message, 10)}',
       ),
     );

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
@@ -22,17 +23,16 @@ import '../../../support/fake_github.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-/// A [FakeGitHub] that also keeps the labels each PR edit added and removed.
 class _LabelGitHub extends FakeGitHub {
-  final added = <String>[];
-  final removed = <String>[];
+  final List<String> added = <String>[];
+  final List<String> removed = <String>[];
 
   @override
   Future<Either<Failure, Unit>> editPr(
     int number, {
     String? body,
-    List<String> addLabels = const [],
-    List<String> removeLabels = const [],
+    List<String> addLabels = const <String>[],
+    List<String> removeLabels = const <String>[],
     String? base,
   }) {
     added.addAll(addLabels);
@@ -47,13 +47,13 @@ class _LabelGitHub extends FakeGitHub {
   }
 }
 
-const _checklist =
+const String _kChecklist =
     '- [ ] [`01-01`](a)\n'
     '- [ ] [`01-02`](b)';
 
 Finding _finding(String id, {bool deferred = false}) => Finding(
   id: id,
-  data: {
+  data: <String, Object?>{
     'title': 'title $id',
     'file': 'packages/demo/lib/$id.dart',
     'line': 42,
@@ -71,15 +71,15 @@ void main() {
   void build([RunUnit? unit]) {
     u = unit ?? RunUnit();
     github = _LabelGitHub();
-    final git = MockGitRepositoryInterface();
-    for (final name in ['chain-pr', 'cost-report']) {
+    final MockGitRepositoryInterface git = MockGitRepositoryInterface();
+    for (final String name in <String>['chain-pr', 'cost-report']) {
       u.files.write(
         '/w/tool/agentctl/templates/$name.md',
         File('templates/$name.md').readAsStringSync(),
       );
     }
     u.store.update(
-      (s) => s.copyWith(
+      (RunState s) => s.copyWith(
         pr: const PullRequest(7, 'https://pr/7', 'OPEN'),
         chainIssue: const Issue(11, 'https://issue/11', 'OPEN'),
         stackLine: 'Targets `feat-topic` · feature PR #20',
@@ -95,12 +95,16 @@ void main() {
       11,
       'https://issue/11',
       'OPEN',
-      body: _checklist,
+      body: _kChecklist,
     );
-    when(() => git.out(['remote', 'get-url', 'origin']))
+    when(() => git.out(<String>['remote', 'get-url', 'origin']))
         .thenAnswer((_) async => right('git@github.com:owner/repo.git'));
-    final repo = Repo(u.ws, environment: const {}, git: git);
-    final records = RunRecords(
+    final Repo repo = Repo(
+      u.ws,
+      environment: const <String, String>{},
+      git: git,
+    );
+    final RunRecords records = RunRecords(
       ctx: u.ctx,
       store: u.store,
       ws: u.ws,
@@ -132,18 +136,17 @@ void main() {
     );
   }
 
-  void saveReview(List<Finding> findings) => writeAtomic(
-    u.paths.review('01', 'quality'),
-    jsonEncode(ReviewState(findings: findings).toJson()),
-    files: u.files,
-  );
+  void saveReview(List<Finding> findings, {String stage = 'quality'}) =>
+      writeAtomic(
+        u.paths.review('01', stage),
+        jsonEncode(ReviewState(findings: findings).toJson()),
+        files: u.files,
+      );
 
   setUp(build);
 
-  test('syncGitHub ready for review ticks this chain\'s done steps in the '
-      'chain issue and moves that issue\'s card to In review, never the '
-      'PR\'s (A16)', () async {
-    final board = FakeBoard();
+  test('syncGitHub ready for review ticks steps and moves the chain issue card, not PR (A16)', () async {
+    final FakeBoard board = FakeBoard();
     build(RunUnit(board: board));
     u
       ..commit('aaaaaaaa1', '01-01', 'done')
@@ -153,46 +156,55 @@ void main() {
     await reporter.syncGitHub('ready for review');
 
     expect(github.issues[11]!.body, '- [x] [`01-01`](a)\n- [x] [`01-02`](b)');
-    expect(board.statuses, {11: BoardStatus.inReview});
+    expect(board.statuses, <int, BoardStatus>{11: BoardStatus.inReview});
     expect(board.statuses, isNot(contains(7)));
   });
 
+  test('syncGitHub ready for review with a deferred finding swaps agent labels (A16)', () async {
+    saveReview(<Finding>[_finding('F1', deferred: true)]);
+
+    await reporter.syncGitHub('ready for review');
+
+    expect(
+      github.added,
+      orderedEquals(<String>['agent:ready', 'agent:deferred']),
+    );
+    expect(
+      github.removed,
+      orderedEquals(<String>['agent:halted', 'agent:running']),
+    );
+  });
+
   test(
-    'syncGitHub ready for review with a deferred finding adds agent:ready '
-    'and agent:deferred and removes agent:running and agent:halted (A16)',
+    'a deferred clone finding gets the label and is in the PR body',
     () async {
-      saveReview([_finding('F1', deferred: true)]);
+      saveReview(<Finding>[_finding('C1', deferred: true)], stage: 'clone');
 
       await reporter.syncGitHub('ready for review');
+      final String body = await reporter.renderBody('ready for review');
 
-      expect(github.added, unorderedEquals(['agent:ready', 'agent:deferred']));
-      expect(
-        github.removed,
-        unorderedEquals(['agent:halted', 'agent:running']),
-      );
+      expect(github.added, contains('agent:deferred'));
+      expect(body, contains('**Clone check:** 1 confirmed'));
+      expect(body.split('Deferred findings').last, contains('title C1'));
     },
   );
 
-  test(
-    'renderBody lists a deferred finding under Deferred findings with its '
-    'title, file and line and reason, and leaves a fixed one out (A16)',
-    () async {
-      saveReview([_finding('F1', deferred: true), _finding('F2')]);
+  test('renderBody lists a deferred finding under Deferred findings, not fixed ones (A16)', () async {
+    saveReview(<Finding>[_finding('F1', deferred: true), _finding('F2')]);
 
-      final body = await reporter.renderBody('ready for review');
+    final String body = await reporter.renderBody('ready for review');
 
-      final section = body.split('Deferred findings').last;
-      expect(section, contains('title F1'));
-      expect(section, contains('`packages/demo/lib/F1.dart:42`'));
-      expect(section, contains('rung 2 could not fix it'));
-      expect(section, isNot(contains('| F2 |')));
-      expect(section, isNot(contains('| title F2 |')));
-    },
-  );
+    final String section = body.split('Deferred findings').last;
+    expect(section, contains('title F1'));
+    expect(section, contains('`packages/demo/lib/F1.dart:42`'));
+    expect(section, contains('rung 2 could not fix it'));
+    expect(section, isNot(contains('| F2 |')));
+    expect(section, isNot(contains('| title F2 |')));
+  });
 
-  test('renderBody says \'Closes #11\' for chain issue 11 and carries the '
+  test("renderBody says 'Closes #11' for chain issue 11 and carries the "
       'stack line (A16)', () async {
-    final body = await reporter.renderBody('running');
+    final String body = await reporter.renderBody('running');
 
     expect(body, contains('Closes #11'));
     expect(body, contains('Targets `feat-topic` · feature PR #20'));
@@ -215,7 +227,7 @@ void main() {
 
     await reporter.syncGitHub('running');
 
-    expect(u.log, anyElement(contains('could not update the PR')));
+    expect(u.log, <String>['  (could not update the PR: network down)']);
     expect(u.files.exists(u.paths.needsSync), isTrue);
   });
 }

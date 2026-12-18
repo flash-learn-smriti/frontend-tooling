@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/presentation/plan_check.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
@@ -9,9 +10,9 @@ import 'package:test/test.dart';
 
 import '../../_fixture.dart';
 
-const _chain = 'docs/specs/topic/chains/01-first';
+const String _kChain = 'docs/specs/topic/chains/01-first';
 
-final _plan3 = plan2.replaceFirst('format: 2', 'format: 3');
+final String _kPlan3 = kPlan2.replaceFirst('format: 2', 'format: 3');
 
 String _versions(String to) =>
     '\n## Versions\n\n| Package | From | To | Step |\n| --- | --- | --- | --- |\n'
@@ -24,12 +25,19 @@ void main() {
   setUp(() async {
     f = await Fixture.create();
     origin = Directory.systemTemp.createTempSync('agentctl_origin_');
-    await f.git(['init', '-q', '--bare', origin.path]);
-    // receive-pack's detached `git maintenance --auto` would race the delete.
-    await f.git(['-C', origin.path, 'config', 'receive.autogc', 'false']);
-    await f.git(['remote', 'add', 'origin', origin.path]);
-    await f.git(['push', '-q', 'origin', 'HEAD:dev']);
-    await f.git(['fetch', '-q', 'origin']);
+    await f.git(<String>['init', '-q', '--bare', origin.path]);
+    // ponytail: Disables receive-pack's detached `git maintenance --auto`,
+    // which would race the delete.
+    await f.git(<String>[
+      '-C',
+      origin.path,
+      'config',
+      'receive.autogc',
+      'false',
+    ]);
+    await f.git(<String>['remote', 'add', 'origin', origin.path]);
+    await f.git(<String>['push', '-q', 'origin', 'HEAD:dev']);
+    await f.git(<String>['fetch', '-q', 'origin']);
   });
   tearDown(() {
     f.dispose();
@@ -37,20 +45,24 @@ void main() {
   });
 
   Future<void> planAndBump(String version, {required String branchAt}) async {
-    f.write('docs/specs/topic/plan.md', '$_plan3${_versions(version)}');
-    f.write('$_chain/01-01-a.md', stepFile2(fields: {'version': version}));
-    f.write(
-      'packages/demo/pubspec.yaml',
-      'name: demo\nversion: $branchAt\n$flutterPackageDeps',
-    );
-    await f.git(['add', '.']);
-    await f.git(['commit', '-q', '-m', 'chain 01 deps']);
+    f
+      ..write('docs/specs/topic/plan.md', '$_kPlan3${_versions(version)}')
+      ..write(
+        '$_kChain/01-01-a.md',
+        stepFile2(fields: <String, String>{'version': version}),
+      )
+      ..write(
+        'packages/demo/pubspec.yaml',
+        'name: demo\nversion: $branchAt\n$kFlutterPackageDeps',
+      );
+    await f.git(<String>['add', '.']);
+    await f.git(<String>['commit', '-q', '-m', 'chain 01 deps']);
   }
 
   test("accepts chain 01's version after chain 01 bumped the pubspec on the "
       'feature branch (A16)', () async {
     await planAndBump('0.2.0', branchAt: '0.2.0');
-    final r = await planCheck(
+    final GateResult r = await planCheck(
       f.ws,
       GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
       'topic',
@@ -63,7 +75,7 @@ void main() {
   test('reports a version that is not one step from the merge-base (A13, '
       'A16)', () async {
     await planAndBump('0.3.0', branchAt: '0.2.0');
-    final r = await planCheck(
+    final GateResult r = await planCheck(
       f.ws,
       GitRepository(f.ws, InfraRetry(clock: const SystemClock())),
       'topic',
@@ -76,12 +88,16 @@ void main() {
   test(
     'skips the exemplar size check for a step with a commit on HEAD',
     () async {
-      const exemplar = 'packages/demo/test/shape_test.dart';
-      f.write('docs/specs/topic/plan.md', plan2);
-      f.write(exemplar, List.filled(201, '// x').join('\n'));
-      f.write('$_chain/01-01-a.md', stepFile2(fields: {'exemplar': exemplar}));
-      await f.git(['add', '.']);
-      await f.git(['commit', '-q', '-m', 'plan']);
+      const String exemplar = 'packages/demo/test/shape_test.dart';
+      f
+        ..write('docs/specs/topic/plan.md', kPlan2)
+        ..write(exemplar, List<String>.filled(201, '// x').join('\n'))
+        ..write(
+          '$_kChain/01-01-a.md',
+          stepFile2(fields: <String, String>{'exemplar': exemplar}),
+        );
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-q', '-m', 'plan']);
       Future<List<Object?>> issues() async =>
           (await planCheck(
                 f.ws,
@@ -92,7 +108,7 @@ void main() {
               as List<Object?>;
       expect(await issues(), contains(contains('exemplar')));
 
-      await f.git([
+      await f.git(<String>[
         'commit',
         '-q',
         '--allow-empty',
@@ -101,7 +117,7 @@ void main() {
       ]);
       expect(await issues(), contains(contains('exemplar')));
 
-      await f.git([
+      await f.git(<String>[
         'commit',
         '-q',
         '--allow-empty',

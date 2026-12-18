@@ -12,8 +12,12 @@ void main() {
   setUp(() async => f = await Fixture.create());
   tearDown(() => f.dispose());
 
-  Future<HaltState> read() =>
-      HaltState.read(f.ws, repoFor(f.ws), Chain(1, 'chains/01-x', []), 'k');
+  Future<HaltState> read() => HaltState.read(
+    f.ws,
+    repoFor(f.ws),
+    Chain(1, 'chains/01-x', <Step>[]),
+    'k',
+  );
 
   test(
     'an untracked directory or symlink to one hashes by path only',
@@ -23,7 +27,7 @@ void main() {
       Link('${f.dir.path}/link').createSync('target');
       f.write('target/file.txt', 'x');
 
-      final first = await read();
+      final HaltState first = await read();
 
       expect((await read()).tree, first.tree);
     },

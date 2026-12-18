@@ -17,7 +17,7 @@ void main() {
   late List<String> said;
 
   void pr(int chain, String state, {bool draft = false}) {
-    final tag = chain.toString().padLeft(2, '0');
+    final String tag = chain.toString().padLeft(2, '0');
     gh.prs['feat-topic--$tag'] = PullRequest(
       chain,
       'https://pr/$chain',
@@ -26,27 +26,27 @@ void main() {
     );
   }
 
-  /// With [finishes], a chain that exits 0 leaves its PR ready, as a wrap-up
-  /// does.
-  Future<int> run({Map<int, int> codes = const {}, bool finishes = false}) =>
-      featureRun(
-        f.ws,
-        'topic',
-        gh: gh,
-        board: board,
-        say: said.add,
-        runChain: (n) async {
-          ran.add(n);
-          final rc = codes[n] ?? 0;
-          if (finishes && rc == 0) pr(n, 'OPEN');
-          return rc;
-        },
-      );
+  Future<int> run({
+    Map<int, int> codes = const <int, int>{},
+    bool finishes = false,
+  }) => featureRun(
+    f.ws,
+    'topic',
+    gh: gh,
+    board: board,
+    say: said.add,
+    runChain: (int n) async {
+      ran.add(n);
+      final int rc = codes[n] ?? 0;
+      if (finishes && rc == 0) {
+        pr(n, 'OPEN');
+      }
+      return rc;
+    },
+  );
 
-  /// requirements.md names feature issue #7, and `publish-plan`'s feature PR
-  /// into dev is open, a draft unless [draft] is false.
   void feature({bool draft = true, String frontmatter = ''}) {
-    const path = 'docs/specs/topic/requirements.md';
+    const String path = 'docs/specs/topic/requirements.md';
     f.write(
       path,
       f.ws
@@ -67,9 +67,12 @@ void main() {
     f = await Fixture.create();
     gh = FakeGitHub();
     board = FakeBoard();
-    ran = [];
-    said = [];
-    for (final (n, name) in [(2, 'second'), (3, 'third')]) {
+    ran = <int>[];
+    said = <String>[];
+    for (final (int n, String name) in <(int, String)>[
+      (2, 'second'),
+      (3, 'third'),
+    ]) {
       f.write(
         'docs/specs/topic/chains/0$n-$name/0$n-01-c.md',
         stepFile(id: '0$n-01'),
@@ -82,15 +85,15 @@ void main() {
     'runs every chain that is not ready or merged, in order (A15)',
     () async {
       expect(await run(), 0);
-      expect(ran, [1, 2, 3]);
+      expect(ran, <int>[1, 2, 3]);
     },
   );
 
   test(
     'stops at the first failing chain and never starts the next (A15)',
     () async {
-      expect(await run(codes: {2: 1}), 1);
-      expect(ran, [1, 2]);
+      expect(await run(codes: <int, int>{2: 1}), 1);
+      expect(ran, <int>[1, 2]);
     },
   );
 
@@ -98,12 +101,12 @@ void main() {
     pr(1, 'MERGED');
     pr(2, 'OPEN', draft: true);
     expect(await run(), 0);
-    expect(ran, [2, 3]);
+    expect(ran, <int>[2, 3]);
 
     ran.clear();
     pr(2, 'OPEN');
     expect(await run(), 0);
-    expect(ran, [3]);
+    expect(ran, <int>[3]);
   });
 
   test(
@@ -123,8 +126,8 @@ void main() {
       stepFile(id: '02-01', extra: 'runner: human\n'),
     );
     expect(await run(), 1);
-    expect(ran, [1]);
-    expect(said, ['chain 02 is run by hand — finish it, then re-run']);
+    expect(ran, <int>[1]);
+    expect(said, <String>['chain 02 is run by hand — finish it, then re-run']);
   });
 
   group('an infrastructure exit (3)', () {
@@ -134,38 +137,40 @@ void main() {
       gh: gh,
       board: board,
       say: said.add,
-      runChain: (n) async {
+      runChain: (int n) async {
         ran.add(n);
-        final rc = codes.isEmpty ? 0 : codes.removeAt(0);
-        if (rc == 0) pr(n, 'OPEN');
+        final int rc = codes.isEmpty ? 0 : codes.removeAt(0);
+        if (rc == 0) {
+          pr(n, 'OPEN');
+        }
         return rc;
       },
     );
 
     test('is retried once, and the run goes on when that works', () async {
-      expect(await runWith([3, 0]), 0);
-      expect(ran, [1, 1, 2, 3]);
+      expect(await runWith(<int>[3, 0]), 0);
+      expect(ran, <int>[1, 1, 2, 3]);
     });
 
     test('stops when the retry ends in 3 as well', () async {
-      expect(await runWith([3, 3]), 3);
-      expect(ran, [1, 1]);
+      expect(await runWith(<int>[3, 3]), 3);
+      expect(ran, <int>[1, 1]);
     });
 
     test('is not retried when the retry ends in a halt', () async {
-      expect(await runWith([3, 1]), 1);
-      expect(ran, [1, 1]);
+      expect(await runWith(<int>[3, 1]), 1);
+      expect(ran, <int>[1, 1]);
     });
 
     test('is retried once per chain, not once per run', () async {
-      expect(await runWith([3, 0, 3, 0, 0]), 0);
-      expect(ran, [1, 1, 2, 2, 3]);
+      expect(await runWith(<int>[3, 0, 3, 0, 0]), 0);
+      expect(ran, <int>[1, 1, 2, 2, 3]);
     });
   });
 
   test('passes a restart code through unchanged', () async {
-    expect(await run(codes: {1: 75}), 75);
-    expect(ran, [1]);
+    expect(await run(codes: <int, int>{1: 75}), 75);
+    expect(ran, <int>[1]);
   });
 
   group('the feature PR, the bottom of the stack', () {
@@ -184,7 +189,7 @@ void main() {
     test('turns ready after the run finishes the last chain', () async {
       feature();
       expect(await run(finishes: true), 0);
-      expect(ran, [1, 2, 3]);
+      expect(ran, <int>[1, 2, 3]);
       expect(gh.prs['feat-topic']!.ready, isTrue);
       expect(board.statuses[7], BoardStatus.inReview);
     });
@@ -207,7 +212,7 @@ void main() {
 
     test('stays a draft when a chain fails', () async {
       feature();
-      expect(await run(codes: {2: 1}, finishes: true), 1);
+      expect(await run(codes: <int, int>{2: 1}, finishes: true), 1);
       expect(gh.events, isNot(contains('ready 20')));
       expect(board.events, isEmpty);
     });
@@ -215,7 +220,6 @@ void main() {
     test(
       'stays a draft while a chain run without a wrap-up is not ready',
       () async {
-        // runChain exits 0 but leaves chain 03's PR a draft.
         feature();
         pr(1, 'OPEN');
         pr(2, 'OPEN');
@@ -286,8 +290,8 @@ void main() {
       () async {
         expect(await run(finishes: true), 0);
 
-        expect(ran, [1, 2, 3]);
-        expect(gh.calls.where((c) => c == 'findPrs'), hasLength(2));
+        expect(ran, <int>[1, 2, 3]);
+        expect(gh.calls.where((String c) => c == 'findPrs'), hasLength(2));
         expect(gh.calls, isNot(contains('findPr')));
       },
     );
@@ -307,7 +311,7 @@ void main() {
           await everyChainReady(gh, Plan.load(f.ws, 'topic'), except: 0),
           isFalse,
         );
-        expect(gh.calls, ['findPrs', 'findPrs']);
+        expect(gh.calls, <String>['findPrs', 'findPrs']);
       },
     );
 
@@ -318,7 +322,7 @@ void main() {
         pr(2, 'OPEN');
         pr(3, 'OPEN');
         expect(
-          await featureRun(f.ws, 'topic', gh: gh, runChain: (n) async => 0),
+          await featureRun(f.ws, 'topic', gh: gh, runChain: (int n) async => 0),
           0,
         );
         expect(gh.events, isEmpty);

@@ -15,14 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Finding {
 
- String get id; Map<String, Object?> get data; bool get refuted; String get skeptic;/// Whether its skeptic has run; the state is saved after every agent, so a
-/// halt mid-review loses nothing already paid for.
- bool get challenged;/// The reviewer run it came from: the step id (spec) or `B1`… (quality). A
-/// finding saved without one is challenged alone.
- String get source;/// The fixer could not fix it by the review's last rung: it stays on the PR
-/// for the human reviewer, with [deferReason].
- bool get deferred; String get deferReason;/// Whether the "not fixed" reply is on the PR.
- bool get replied;
+ String get id; Map<String, Object?> get data; bool get refuted; String get skeptic; bool get challenged; String get source; bool get deferred; String get deferReason; bool get replied;
 /// Create a copy of Finding
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -240,17 +233,10 @@ class _Finding extends Finding {
 
 @override@JsonKey() final  bool refuted;
 @override@JsonKey() final  String skeptic;
-/// Whether its skeptic has run; the state is saved after every agent, so a
-/// halt mid-review loses nothing already paid for.
 @override@JsonKey() final  bool challenged;
-/// The reviewer run it came from: the step id (spec) or `B1`… (quality). A
-/// finding saved without one is challenged alone.
 @override@JsonKey() final  String source;
-/// The fixer could not fix it by the review's last rung: it stays on the PR
-/// for the human reviewer, with [deferReason].
 @override@JsonKey() final  bool deferred;
 @override@JsonKey() final  String deferReason;
-/// Whether the "not fixed" reply is on the PR.
 @override@JsonKey() final  bool replied;
 
 /// Create a copy of Finding

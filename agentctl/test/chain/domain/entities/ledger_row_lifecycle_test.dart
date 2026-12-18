@@ -55,8 +55,8 @@ void main() {
 
   test('two Usages with the same four counts are equal and hash alike '
       '(A10)', () {
-    const a = Usage(input: 1, output: 2, cacheRead: 3, cacheWrite: 4);
-    const b = Usage(input: 1, output: 2, cacheRead: 3, cacheWrite: 4);
+    const Usage a = Usage(input: 1, output: 2, cacheRead: 3, cacheWrite: 4);
+    const Usage b = Usage(input: 1, output: 2, cacheRead: 3, cacheWrite: 4);
     expect(a == b, isTrue);
     expect(a.hashCode, b.hashCode);
     expect(a == const Usage(input: 1, output: 2, cacheRead: 3), isFalse);

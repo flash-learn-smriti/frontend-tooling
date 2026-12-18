@@ -29,6 +29,7 @@ When the arbiter rules that a step's spec is wrong ([[workflow_disputes]]), the 
 ## Limits
 
 - **one amendment per step.** A step with an `amend` commit already is not amended again; the second `spec_wrong` is refused.
+- **scope-only exemption (`auto_amend_scope`).** With `budgets.auto_amend_scope: true` in `config.yaml` (the default), the one-per-step refusal moves after the proposal: an amendment that only widens `files:`, `tests:` (same files, every old case kept) or `removes:` of steps in the chain, with the body and every other key unchanged (`isScopeOnlyAmendment`, `PlanAmender.isScopeOnly`), is applied even when the step was amended before. It records an `amendment` ledger row and a log line, and the run note lists it under `## Amendments` for review at chain end. Any other second amendment still halts; with `auto_amend_scope: false` the old behaviour holds and none is proposed.
 - **Paths:** the disputed step's file, or the file of a later step of the same chain.
 - **Keys:** only the keys in `amendableKeys` may change (`tests`, `deps`, `files`, `passes_at_red`). Every other frontmatter key keeps its value.
 - **Tests:** the `file:` list of `tests:` is unchanged; only `cases:` may change.
@@ -38,7 +39,7 @@ When the arbiter rules that a step's spec is wrong ([[workflow_disputes]]), the 
 - **Size:** all edits together change at most `amendLineLimit` lines.
 - **plan-check:** it must pass after the edit; else the edit is reverted and the amendment refused.
 
-The exact wording of each refusal is in [[specs/agentctl_amend_spec/notes/amendment_limits|the limits note]].
+The exact wording of each refusal is in the limits note.
 
 ## What it commits
 
@@ -58,5 +59,5 @@ The amendment is refused when the step was already amended, the plan-amender say
 
 ## Why
 
-- A wrong spec is cheaper to fix in place than to halt on, but an agent that rewrites its own spec without bounds could weaken it, so the limits keep the edit small and keep tests, outline and identity out of reach ([[specs/agentctl_amend_spec/notes/amendment_limits|limits]]).
+- A wrong spec is cheaper to fix in place than to halt on, but an agent that rewrites its own spec without bounds could weaken it, so the limits keep the edit small and keep tests, outline and identity out of reach (limits).
 - One per step stops a loop of disputes and amendments; the second is for a human.

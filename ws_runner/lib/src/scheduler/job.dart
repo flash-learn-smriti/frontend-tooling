@@ -8,7 +8,12 @@ class JobResult {
 
 /// A unit of work: [run] is opaque to the scheduler.
 class Job {
-  Job({required this.id, required this.run, this.after = const {}, this.cost});
+  Job({
+    required this.id,
+    required this.run,
+    this.after = const <String>{},
+    this.cost,
+  });
 
   final String id;
   final Future<JobResult> Function() run;

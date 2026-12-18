@@ -20,135 +20,187 @@ class GitRepository implements GitRepositoryInterface {
 
   @override
   Future<Either<Failure, String>> out(List<String> args) async {
-    final r = await ws.git(args);
+    final ProcResult r = await ws.git(args);
     if (!r.ok) {
-      return Left(Failure.gate('git ${args.join(' ')} failed: ${r.stderr}'));
+      return Left<Failure, String>(
+        Failure.gate('git ${args.join(' ')} failed: ${r.stderr}'),
+      );
     }
-    return Right(r.stdout.trim());
+    return Right<Failure, String>(r.stdout.trim());
   }
 
   @override
   Future<Either<Failure, ProcResult>> run(
     List<String> args, {
     String? cwd,
-  }) async => Right(await ws.git(args, cwd: cwd));
+  }) async => Right<Failure, ProcResult>(await ws.git(args, cwd: cwd));
 
   @override
   Future<Either<Failure, String>> topLevel() async {
-    final r = await ws.git(['rev-parse', '--show-toplevel']);
-    if (!r.ok) return Left(Failure.gate('not inside a git repository'));
-    return Right(r.stdout.trim());
+    final ProcResult r = await ws.git(<String>['rev-parse', '--show-toplevel']);
+    if (!r.ok) {
+      return const Left<Failure, String>(
+        Failure.gate('not inside a git repository'),
+      );
+    }
+    return Right<Failure, String>(r.stdout.trim());
   }
 
   @override
   Future<Either<Failure, String?>> showFile(String rev, String path) async {
-    final r = await ws.git(['show', '$rev:$path']);
-    return Right(r.ok ? r.stdout : null);
+    final ProcResult r = await ws.git(<String>['show', '$rev:$path']);
+    return Right<Failure, String?>(r.ok ? r.stdout : null);
   }
 
   @override
   Future<Either<Failure, String>> mergeBase(String a, String b) async {
-    final r = await ws.git(['merge-base', a, b]);
+    final ProcResult r = await ws.git(<String>['merge-base', a, b]);
     if (!r.ok) {
-      return Left(Failure.gate('${r.stdout}${r.stderr}'.trim()));
+      return Left<Failure, String>(
+        Failure.gate('${r.stdout}${r.stderr}'.trim()),
+      );
     }
-    return Right(r.stdout.trim());
+    return Right<Failure, String>(r.stdout.trim());
   }
 
   @override
   Future<Either<Failure, List<TrailerCommit>>> commitsOn(String rev) async {
-    final r = await ws.git(['log', '--format=%H%x1f%s%x1f%B%x1e', rev]);
-    if (!r.ok) return Left(Failure.gate('git log $rev failed: ${r.stderr}'));
-    return Right(parseLog(r.stdout));
+    final ProcResult r = await ws.git(<String>[
+      'log',
+      '--format=%H%x1f%s%x1f%B%x1e',
+      rev,
+    ]);
+    if (!r.ok) {
+      return Left<Failure, List<TrailerCommit>>(
+        Failure.gate('git log $rev failed: ${r.stderr}'),
+      );
+    }
+    return Right<Failure, List<TrailerCommit>>(parseLog(r.stdout));
   }
 
   @override
   Future<Either<Failure, List<String>>> listFiles(List<String> paths) async {
-    final r = await ws.git([
+    final ProcResult r = await ws.git(<String>[
       'ls-files',
       '-z',
       '--cached',
       '--others',
       '--exclude-standard',
-      if (paths.isNotEmpty) ...['--', ...paths],
+      if (paths.isNotEmpty) ...<String>['--', ...paths],
     ]);
-    if (!r.ok) return Left(Failure.gate('git ls-files failed: ${r.stderr}'));
-    return Right(r.stdout.split('\u0000').where((e) => e.isNotEmpty).toList());
+    if (!r.ok) {
+      return Left<Failure, List<String>>(
+        Failure.gate('git ls-files failed: ${r.stderr}'),
+      );
+    }
+    return Right<Failure, List<String>>(
+      r.stdout.split('\u0000').where((String e) => e.isNotEmpty).toList(),
+    );
   }
 
   @override
   Future<Either<Failure, String?>> mainWorktree() async {
-    final r = await ws.git(['worktree', 'list', '--porcelain']);
-    for (final line in r.stdout.split('\n')) {
+    final ProcResult r = await ws.git(<String>[
+      'worktree',
+      'list',
+      '--porcelain',
+    ]);
+    for (final String line in r.stdout.split('\n')) {
       if (line.startsWith('worktree ')) {
-        return Right(line.substring('worktree '.length).trim());
+        return Right<Failure, String?>(
+          line.substring('worktree '.length).trim(),
+        );
       }
     }
-    return const Right(null);
+    return const Right<Failure, String?>(null);
   }
 
   @override
-  Future<Either<Failure, String>> commonDir() async =>
-      Right((await ws.git(['rev-parse', '--git-common-dir'])).stdout.trim());
+  Future<Either<Failure, String>> commonDir() async => Right<Failure, String>(
+    (await ws.git(<String>['rev-parse', '--git-common-dir'])).stdout.trim(),
+  );
 
   @override
   Future<Either<Failure, String?>> configValue(String key) async {
-    final value = (await ws.git(['config', '--get', key])).stdout.trim();
-    return Right(value.isEmpty ? null : value);
+    final String value = (await ws.git(<String>['config', '--get', key])).stdout
+        .trim();
+    return Right<Failure, String?>(value.isEmpty ? null : value);
   }
 
   @override
   Future<Either<Failure, String>> branch() =>
-      out(['rev-parse', '--abbrev-ref', 'HEAD']);
+      out(<String>['rev-parse', '--abbrev-ref', 'HEAD']);
 
   @override
-  Future<Either<Failure, String>> head() => out(['rev-parse', 'HEAD']);
+  Future<Either<Failure, String>> head() => out(<String>['rev-parse', 'HEAD']);
 
   @override
-  Future<Either<Failure, bool>> branchExists(String name) async => Right(
-    (await ws.git(['rev-parse', '--verify', '--quiet', 'refs/heads/$name'])).ok,
-  );
+  Future<Either<Failure, bool>> branchExists(String name) async =>
+      Right<Failure, bool>(
+        (await ws.git(<String>[
+          'rev-parse',
+          '--verify',
+          '--quiet',
+          'refs/heads/$name',
+        ])).ok,
+      );
 
   @override
   Future<Either<Failure, List<String>>> dirty() async {
-    // NUL-separated, so paths with spaces or unicode arrive unquoted.
-    final r = await ws.git(['status', '--porcelain=v1', '-z', '-uall']);
-    if (!r.ok) return Left(Failure.gate('git status failed: ${r.stderr}'));
-    final entries = r.stdout.split('\x00');
-    final paths = <String>[];
-    for (var i = 0; i < entries.length; i++) {
-      final e = entries[i];
-      if (e.length < 4) continue;
-      paths.add(e.substring(3));
-      if (e[0] == 'R' || e[0] == 'C') i++; // the rename's source path follows
+    // ponytail: Git output is read NUL-separated because paths with spaces or
+    // unicode would otherwise arrive quoted.
+    final ProcResult r = await ws.git(<String>[
+      'status',
+      '--porcelain=v1',
+      '-z',
+      '-uall',
+    ]);
+    if (!r.ok) {
+      return Left<Failure, List<String>>(
+        Failure.gate('git status failed: ${r.stderr}'),
+      );
     }
-    return Right(paths.where((path) => !isGateIgnored(path)).toList());
+    final List<String> entries = r.stdout.split('\x00');
+    final List<String> paths = <String>[];
+    for (int i = 0; i < entries.length; i++) {
+      final String e = entries[i];
+      if (e.length < 4) {
+        continue;
+      }
+      paths.add(e.substring(3));
+      if (e[0] == 'R' || e[0] == 'C') {
+        i++;
+      }
+    }
+    return Right<Failure, List<String>>(
+      paths.where((String path) => !isGateIgnored(path)).toList(),
+    );
   }
 
   List<Change> _parseStatus(String text) {
-    final parts = text.split('\x00');
-    return [
-      for (var i = 0; i + 1 < parts.length; i += 2)
+    final List<String> parts = text.split('\x00');
+    return <Change>[
+      for (int i = 0; i + 1 < parts.length; i += 2)
         if (parts[i].isNotEmpty) Change(parts[i].substring(0, 1), parts[i + 1]),
     ];
   }
 
   @override
   Future<Either<Failure, List<Change>>> changesSince(String rev) async {
-    final diff = await out([
+    final Either<Failure, String> diff = await out(<String>[
       'diff',
       '--no-renames',
       '--name-status',
       '-z',
       rev,
     ]);
-    final fresh = await untracked();
+    final Either<Failure, List<Change>> fresh = await untracked();
     return diff.flatMap(
-      (text) => fresh.map(
-        (files) => [
+      (String text) => fresh.map(
+        (List<Change> files) => <Change>[
           ..._parseStatus(text),
           ...files,
-        ].where((c) => !isGateIgnored(c.path)).toList(),
+        ].where((Change c) => !isGateIgnored(c.path)).toList(),
       ),
     );
   }
@@ -158,7 +210,7 @@ class GitRepository implements GitRepositoryInterface {
 
   @override
   Future<Either<Failure, List<Change>>> changesIn(String commit) async =>
-      (await out([
+      (await out(<String>[
         'diff-tree',
         '--root',
         '--no-commit-id',
@@ -170,22 +222,29 @@ class GitRepository implements GitRepositoryInterface {
       ])).map(_parseStatus);
 
   @override
-  Future<Either<Failure, List<Change>>> trackedChanges() async => (await out([
-    'diff',
-    '--no-renames',
-    '--name-status',
-    '-z',
-    'HEAD',
-  ])).map((t) => _parseStatus(t).where((c) => !isGateIgnored(c.path)).toList());
+  Future<Either<Failure, List<Change>>> trackedChanges() async =>
+      (await out(<String>[
+        'diff',
+        '--no-renames',
+        '--name-status',
+        '-z',
+        'HEAD',
+      ])).map(
+        (String t) =>
+            _parseStatus(t)
+                .where((Change c) => !isGateIgnored(c.path))
+                .toList(),
+      );
 
   @override
   Future<Either<Failure, List<Change>>> untracked() async =>
-      (await out(['ls-files', '--others', '--exclude-standard', '-z'])).map(
-        (text) => [
-          for (final path in text.split('\x00'))
-            if (path.isNotEmpty) Change('A', path),
-        ],
-      );
+      (await out(<String>['ls-files', '--others', '--exclude-standard', '-z']))
+          .map(
+            (String text) => <Change>[
+              for (final String path in text.split('\x00'))
+                if (path.isNotEmpty) Change('A', path),
+            ],
+          );
 
   @override
   Future<Either<Failure, List<String>>> addedLines(
@@ -194,12 +253,13 @@ class GitRepository implements GitRepositoryInterface {
     bool Function(String path)? where,
   }) async {
     bool inScope(String path) =>
-        (dirs == null || dirs.any((d) => path.startsWith('$d/'))) &&
+        (dirs == null || dirs.any((String d) => path.startsWith('$d/'))) &&
         (where == null || where(path));
 
-    // Explicit prefixes: a caller's diff.mnemonicprefix/diff.noprefix config
-    // would otherwise change what `+++ ` lines look like.
-    final diff = await out([
+    // ponytail: Passes explicit diff prefixes because a caller's
+    // diff.mnemonicprefix or diff.noprefix config would otherwise change what
+    // `+++ ` lines look like.
+    final Either<Failure, String> diff = await out(<String>[
       'diff',
       '--no-renames',
       '--src-prefix=a/',
@@ -207,28 +267,32 @@ class GitRepository implements GitRepositoryInterface {
       '-U0',
       rev,
     ]);
-    final fresh = await untracked();
+    final Either<Failure, List<Change>> fresh = await untracked();
     return diff.flatMap(
-      (text) => fresh.map((files) {
-        final lines = <String>[];
-        var skip = false;
-        for (final line in text.split('\n')) {
+      (String text) => fresh.map((List<Change> files) {
+        final List<String> lines = <String>[];
+        bool skip = false;
+        for (final String line in text.split('\n')) {
           if (line.startsWith('+++ ')) {
-            final path = line.substring(4).replaceFirst(RegExp('^b/'), '');
+            final String path = line
+                .substring(4)
+                .replaceFirst(RegExp('^b/'), '');
             skip = isGenerated(path) || !inScope(path);
             continue;
           }
-          if (skip || !line.startsWith('+') || line.startsWith('+++')) continue;
+          if (skip || !line.startsWith('+') || line.startsWith('+++')) {
+            continue;
+          }
           lines.add(line.substring(1));
         }
-        for (final change in files) {
+        for (final Change change in files) {
           if (isGateIgnored(change.path) ||
               isGenerated(change.path) ||
               !inScope(change.path) ||
               !ws.exists(change.path)) {
             continue;
           }
-          final text = ws.read(change.path);
+          final String text = ws.read(change.path);
           lines.addAll(
             (text.endsWith('\n') ? text.substring(0, text.length - 1) : text)
                 .split('\n'),
@@ -239,30 +303,34 @@ class GitRepository implements GitRepositoryInterface {
     );
   }
 
-  List<String> _trailerArgs(Map<String, String> trailers) => [
+  List<String> _trailerArgs(Map<String, String> trailers) => <String>[
     '--extended-regexp',
     '--all-match',
-    for (final e in trailers.entries) '--grep=^Agent-${e.key}: (${e.value})\$',
+    for (final MapEntry<String, String> e in trailers.entries)
+      '--grep=^Agent-${e.key}: (${e.value})\$',
   ];
 
   @override
   Future<Either<Failure, String?>> findTrailerCommit(
     Map<String, String> trailers,
-  ) async =>
-      (await out(['log', '-1', '--format=%H', ..._trailerArgs(trailers)]))
-          .map((sha) => sha.isEmpty ? null : sha);
+  ) async => (await out(<String>[
+    'log',
+    '-1',
+    '--format=%H',
+    ..._trailerArgs(trailers),
+  ])).map((String sha) => sha.isEmpty ? null : sha);
 
   @override
   Future<Either<Failure, List<String>>> trailerCommits(
     Map<String, String> trailers,
   ) async =>
-      (await out(['log', '--format=%H', ..._trailerArgs(trailers)]))
-          .map((text) => text.isEmpty ? <String>[] : text.split('\n'));
+      (await out(<String>['log', '--format=%H', ..._trailerArgs(trailers)]))
+          .map((String text) => text.isEmpty ? <String>[] : text.split('\n'));
 
   @override
   Future<Either<Failure, List<TrailerCommit>>> commitsSince(
     String base,
-  ) async => (await out([
+  ) async => (await out(<String>[
     'log',
     '--reverse',
     '--format=%H%x1f%s%x1f%B%x1f%cI%x1e',
@@ -271,8 +339,8 @@ class GitRepository implements GitRepositoryInterface {
 
   @override
   Future<Either<Failure, bool>> remoteBranchExists(String branch) async =>
-      Right(
-        (await ws.git([
+      Right<Failure, bool>(
+        (await ws.git(<String>[
           'rev-parse',
           '--verify',
           '--quiet',
@@ -282,14 +350,16 @@ class GitRepository implements GitRepositoryInterface {
 
   @override
   Future<Either<Failure, bool>> isAncestor(String a, String b) async =>
-      Right((await ws.git(['merge-base', '--is-ancestor', a, b])).ok);
+      Right<Failure, bool>(
+        (await ws.git(<String>['merge-base', '--is-ancestor', a, b])).ok,
+      );
 
   @override
   Future<Either<Failure, MergeOutcome>> merge(
     String ref, {
     required String message,
   }) async {
-    final r = await ws.git([
+    final ProcResult r = await ws.git(<String>[
       'merge',
       '--no-ff',
       '--no-edit',
@@ -298,14 +368,14 @@ class GitRepository implements GitRepositoryInterface {
       ref,
     ]);
     if (r.ok) {
-      return Right(
+      return Right<Failure, MergeOutcome>(
         r.stdout.contains('Already up to date')
             ? MergeOutcome.upToDate
             : MergeOutcome.merged,
       );
     }
-    await ws.git(['merge', '--abort']);
-    return const Right(MergeOutcome.conflict);
+    await ws.git(<String>['merge', '--abort']);
+    return const Right<Failure, MergeOutcome>(MergeOutcome.conflict);
   }
 
   @override

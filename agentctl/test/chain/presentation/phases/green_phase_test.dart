@@ -3,6 +3,7 @@ import 'package:agentctl/src/agents/domain/roles.dart' show Role, role;
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/phases/green_phase.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/run/run_records.dart';
@@ -46,6 +47,8 @@ void main() {
   late MockCommitter committer;
   late GreenPhase phase;
   late MockSpecDisputes specDisputes;
+  late MockGateDisputes gateDisputes;
+  late MockGateRunner gateRunner;
   late Step step;
   late List<_Climb> climbs;
   late List<String> events;
@@ -57,21 +60,35 @@ void main() {
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
     registerFallbackValue(const LadderResult(rung: 0));
-    registerFallbackValue(GateOutcome(0, {}, ''));
+    registerFallbackValue(GateOutcome(0, <String, Object?>{}, ''));
     registerFallbackValue(RunUnit().step('01-01'));
   });
 
-  LadderResult dispute(int rung) => LadderResult(
+  LadderResult dispute(
+    int rung, {
+    String testFile = 't.dart',
+    GateOutcome? lastFailure,
+  }) => LadderResult(
     rung: rung,
-    dispute: const AgentOutcome(
+    lastFailure: lastFailure,
+    dispute: AgentOutcome(
       sessionId: 's',
-      structured: {
-        'dispute': {'claim': 'the case is wrong', 'test_file': 't.dart'},
+      structured: <String, Object?>{
+        'dispute': <String, String>{
+          'claim': 'the case is wrong',
+          'test_file': testFile,
+        },
       },
     ),
   );
 
-  Map<String, Object?> ruling(String verdict) => {
+  GateOutcome staticFailure(String key, List<String> values) => GateOutcome(
+    1,
+    <String, Object?>{'summary': '$key violation', key: values},
+    '',
+  );
+
+  Map<String, Object?> ruling(String verdict) => <String, Object?>{
     'verdict': verdict,
     'authority': 'spec',
     'reasoning': 'because',
@@ -79,34 +96,42 @@ void main() {
   };
 
   void build({
+    required List<LadderResult> results,
     String tdd = 'strict',
     Budgets budgets = const Budgets(),
-    required List<LadderResult> results,
-    List<Map<String, Object?>> rulings = const [],
+    List<Map<String, Object?>> rulings = const <Map<String, Object?>>[],
+    bool selfHosting = false,
+    GateOutcome? atDispute,
   }) {
-    final base = RunUnit();
-    final text = tdd == 'strict'
+    final RunUnit base = RunUnit(selfHosting: selfHosting);
+    final String? text = tdd == 'strict'
         ? null
         : stepFile(id: '01-01', tdd: tdd, stubs: '');
     step = text == null
         ? base.step('01-01')
         : Step.parse(base.step('01-01').path, text);
     u = RunUnit(
-      plan: planOf([
-        [step, base.step('01-02')],
+      plan: planOf(<List<Step>>[
+        <Step>[step, base.step('01-02')],
       ]),
       budgets: budgets,
-    );
-    u.seed(step, text);
+      selfHosting: selfHosting,
+    )..seed(step, text);
     ladder = MockLadder();
     arbiter = MockArbiter();
     committer = MockCommitter();
-    climbs = [];
-    events = [];
-    scopes = [];
-    trailers = [];
-    final queue = [...results];
-    final verdicts = [...rulings];
+    gateRunner = MockGateRunner();
+    when(() => gateRunner.runGate(any(), key: any(named: 'key'))).thenAnswer(
+      (_) async => atDispute ?? GateOutcome(0, <String, Object?>{}, ''),
+    );
+    climbs = <_Climb>[];
+    events = <String>[];
+    scopes = <CommitScope>[];
+    trailers = <Map<String, String>>[];
+    final List<LadderResult> queue = <LadderResult>[...results];
+    final List<Map<String, Object?>> verdicts = <Map<String, Object?>>[
+      ...rulings,
+    ];
     when(
       () => ladder.climb(
         key: any(named: 'key'),
@@ -120,9 +145,10 @@ void main() {
         packages: any(named: 'packages'),
         arbitrated: any(named: 'arbitrated'),
         inlined: any(named: 'inlined'),
+        haltIf: any(named: 'haltIf'),
       ),
-    ).thenAnswer((i) async {
-      final n = i.namedArguments;
+    ).thenAnswer((Invocation i) async {
+      final Map<Symbol, dynamic> n = i.namedArguments;
       climbs.add(
         _Climb(
           n[#key] as String,
@@ -146,13 +172,14 @@ void main() {
         trailers: any(named: 'trailers'),
         scope: any(named: 'scope'),
       ),
-    ).thenAnswer((i) async {
+    ).thenAnswer((Invocation i) async {
       events.add('commit ${i.namedArguments[#subject]}');
       trailers.add(i.namedArguments[#trailers] as Map<String, String>);
       scopes.add(i.namedArguments[#scope] as CommitScope);
       return 'abcdef123456';
     });
     specDisputes = MockSpecDisputes();
+    gateDisputes = MockGateDisputes();
     phase = GreenPhase(
       ctx: u.ctx,
       store: u.store,
@@ -169,31 +196,43 @@ void main() {
         clock: u.clock,
       ),
       specDisputes: specDisputes,
+      gateDisputes: gateDisputes,
+      gateRunner: gateRunner,
+      paths: u.paths,
     );
   }
 
-  const amendment = {'sha': 'abc12345deadbeef', 'summary': 's'};
-  final disputeMap = {'claim': 'the case is wrong', 'test_file': 't.dart'};
+  const Map<String, String> amendment = <String, String>{
+    'sha': 'abc12345deadbeef',
+    'summary': 's',
+  };
+  final Map<String, String> disputeMap = <String, String>{
+    'claim': 'the case is wrong',
+    'test_file': 't.dart',
+  };
 
-  /// Stubs `amend` to answer the entry, with 01-01 replaced by an `Amended` one.
   Map<String, Object?> stubAmend() {
-    final entry = {
-      'dispute': disputeMap,
-      'ruling': ruling('spec_wrong'),
-      'amendment': amendment,
-    };
+    final Map<String, Map<String, Object?>> entry =
+        <String, Map<String, Object?>>{
+          'dispute': disputeMap,
+          'ruling': ruling('spec_wrong'),
+          'amendment': amendment,
+        };
     when(
       () => specDisputes.amend(any(), any(), any(), phase: any(named: 'phase')),
     ).thenAnswer((_) async {
       events.add('amend');
-      final text = stepFile2(fields: {'title': 'Amended'});
-      final amended = Step.parse(step.path, text);
+      final String text = stepFile2(
+        fields: <String, String>{'title': 'Amended'},
+      );
+      final Step amended = Step.parse(step.path, text);
       u.seed(amended, text);
-      u.store.update((v) {
-        final c = v.chain!;
+      u.store.update((RunState v) {
+        final Chain c = v.chain!;
         return v.copyWith(
-          chain: Chain(c.number, c.dir, [
-            for (final x in c.steps) x.id == amended.id ? amended : x,
+          chain: Chain(c.number, c.dir, <Step>[
+            for (final Step x in c.steps)
+              if (x.id == amended.id) amended else x,
           ]),
         );
       });
@@ -202,33 +241,54 @@ void main() {
     return entry;
   }
 
-  test("a passing arbitrated climb of 01-01/green commits 'feat(demo): 01-01 green' with phase green and the rung (A13)", () async {
-    build(results: [const LadderResult(rung: 2)]);
+  test("a passing arbitrated climb commits 'feat(demo): 01-01 green' with phase green and the rung (A13)", () async {
+    build(results: <LadderResult>[const LadderResult(rung: 2)]);
     await phase.run(step);
 
     expect(climbs, hasLength(1));
     expect(climbs.single.key, '01-01/green');
     expect(climbs.single.role, 'implementer');
-    expect(climbs.single.gate, ['green', 'topic', '01-01']);
-    expect(events, ['climb 01-01/green', 'commit feat(demo): 01-01 green']);
+    expect(climbs.single.gate, <String>['green', 'topic', '01-01']);
+    expect(events, <String>[
+      'climb 01-01/green',
+      'commit feat(demo): 01-01 green',
+    ]);
     expect(trailers.single, containsPair('Phase', 'green'));
     expect(trailers.single, containsPair('Step', '01-01'));
     expect(trailers.single, containsPair('Rung', '2'));
     verifyNever(() => arbiter.arbitrate(any(), any()));
   });
 
-  test("a test_wrong ruling climbs 01-01/green/red-fix as test-writer with red --fix, commits 'test(demo): 01-01 correct a pinned test' staging only test files, records the ruling and the dispute, then climbs green again (A13)", () async {
+  test(
+    'under self hosting the green gate gets the trusted --config flag (A13)',
+    () async {
+      build(
+        results: <LadderResult>[const LadderResult(rung: 1)],
+        selfHosting: true,
+      );
+      await phase.run(step);
+
+      expect(climbs.single.gate, <String>[
+        'green',
+        'topic',
+        '01-01',
+        '--config=/state/bin/config.yaml',
+      ]);
+    },
+  );
+
+  test('a test_wrong ruling runs a test-writer red-fix, commits the test fix, then climbs green (A13)', () async {
     build(
-      results: [
+      results: <LadderResult>[
         dispute(2),
         const LadderResult(rung: 1),
         const LadderResult(rung: 2),
       ],
-      rulings: [ruling('test_wrong')],
+      rulings: <Map<String, Object?>>[ruling('test_wrong')],
     );
     await phase.run(step);
 
-    expect(events, [
+    expect(events, <String>[
       'climb 01-01/green',
       'arbitrate',
       'climb 01-01/green/red-fix',
@@ -236,132 +296,616 @@ void main() {
       'climb 01-01/green',
       'commit feat(demo): 01-01 green',
     ]);
-    final fix = climbs[1];
+    final _Climb fix = climbs[1];
     expect(fix.role, 'test-writer');
-    expect(fix.gate, ['red', 'topic', '01-01', '--fix']);
+    expect(fix.gate, <String>['red', 'topic', '01-01', '--fix']);
     expect(trailers.first, containsPair('Phase', 'red-fix'));
-    final include = scopes.first.include!;
+    final bool Function(Change change) include = scopes.first.include!;
     expect(
       include(const Change('M', 'packages/demo/test/a_test.dart')),
       isTrue,
     );
     expect(include(const Change('M', 'packages/demo/lib/demo.dart')), isFalse);
 
-    final rows = u.ledger.rows().whereType<RulingRow>().toList();
+    final List<RulingRow> rows = u.ledger
+        .rows()
+        .whereType<RulingRow>()
+        .toList();
     expect(rows, hasLength(1));
     expect(rows.single.step, '01-01');
     expect(rows.single.verdict, 'test_wrong');
-    final saved = RunRecords(
+    final Map<String, Object?> saved = RunRecords(
       ctx: u.ctx,
       store: u.store,
       ws: u.ws,
       paths: u.paths,
       clock: u.clock,
     ).disputes();
-    expect(saved['01-01'], [
-      {
-        'dispute': {'claim': 'the case is wrong', 'test_file': 't.dart'},
+    expect(saved['01-01'], <Map<String, Map<String, Object?>>>[
+      <String, Map<String, Object?>>{
+        'dispute': <String, String>{
+          'claim': 'the case is wrong',
+          'test_file': 't.dart',
+        },
         'ruling': ruling('test_wrong'),
       },
     ]);
   });
 
-  test('an implementer_wrong ruling climbs again from the disputed rung with the ruling in the brief, and only the first climb gets gateFirst (A13)', () async {
+  test(
+    'an all-test-side green failure reaches red-fix with its errors (#905)',
+    () async {
+      const String error = "MissingStubError: 'lookup' was called with no stub";
+      build(
+        results: <LadderResult>[
+          LadderResult(
+            rung: 0,
+            testFailure: GateOutcome(1, <String, Object?>{
+              'failing_errors': <String>[error],
+            }, ''),
+          ),
+          const LadderResult(rung: 1),
+          const LadderResult(rung: 2),
+        ],
+      );
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'climb 01-01/green/red-fix',
+        'commit test(demo): 01-01 correct a pinned test',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      expect(climbs.map((_Climb c) => c.key), <String>[
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+      ]);
+      expect(climbs[1].role, 'test-writer');
+      expect(climbs[1].brief(1, <GateOutcome>[], null), contains(error));
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+
+      final List<GateRow> rows = u.ledger
+          .rows()
+          .whereType<GateRow>()
+          .where((GateRow r) => r.gate == 'green/auto-red-fix')
+          .toList();
+      expect(rows, hasLength(1));
+      expect(rows.single.ok, isFalse);
+      expect(rows.single.key, '01-01/green');
+      expect(u.ledger.rows().whereType<RulingRow>(), isEmpty);
+    },
+  );
+
+  test('a test-side failure after an implementer rung red-fixes tests only and resumes green from that rung', () async {
     build(
-      results: [dispute(2), const LadderResult(rung: 2)],
-      rulings: [ruling('implementer_wrong')],
+      results: <LadderResult>[
+        LadderResult(
+          rung: 2,
+          testFailure: GateOutcome(1, <String, Object?>{
+            'failing_errors': <String>[
+              "MissingStubError: 'lookup' was called with no stub",
+            ],
+          }, ''),
+        ),
+        const LadderResult(rung: 1),
+        const LadderResult(rung: 2),
+      ],
+    );
+    await phase.run(step);
+
+    expect(events, <String>[
+      'climb 01-01/green',
+      'climb 01-01/green/red-fix',
+      'commit test(demo): 01-01 correct a pinned test',
+      'climb 01-01/green',
+      'commit feat(demo): 01-01 green',
+    ]);
+    expect(climbs[0].startRung, isNull);
+    expect(climbs[1].role, 'test-writer');
+    expect(
+      climbs[1].brief(1, <GateOutcome>[], null),
+      contains("The implementer's work in `lib/` stays as it is."),
+    );
+    expect(climbs[2].startRung, 2);
+
+    final bool Function(Change change) include = scopes.first.include!;
+    expect(include(const Change('M', 'packages/demo/lib/demo.dart')), isFalse);
+    final List<dynamic> subjects = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+      ),
+    ).captured;
+    expect(subjects, hasLength(2));
+    expect(
+      subjects.join('\n'),
+      isNot(anyOf(contains('revert'), contains('reset'), contains('checkout'))),
+    );
+    verifyNever(() => arbiter.arbitrate(any(), any()));
+  });
+
+  LadderResult testSideFailure() => LadderResult(
+    rung: 0,
+    testFailure: GateOutcome(1, <String, Object?>{
+      'failing_errors': <String>[
+        "MissingStubError: 'lookup' was called with no stub",
+      ],
+    }, ''),
+  );
+
+  test(
+    'repeated test-side green failures halt past disputes_per_step (#905)',
+    () async {
+      build(
+        budgets: const Budgets(disputesPerStep: 2),
+        results: <LadderResult>[
+          testSideFailure(),
+          const LadderResult(rung: 1),
+          testSideFailure(),
+          const LadderResult(rung: 1),
+          testSideFailure(),
+          const LadderResult(rung: 2),
+        ],
+      );
+
+      await expectLater(phase.run(step), throwsA(isA<Halt>()));
+
+      expect(climbs.map((_Climb c) => c.key), <String>[
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+      ]);
+      expect(events.where((String e) => e.startsWith('commit')), <String>[
+        'commit test(demo): 01-01 correct a pinned test',
+        'commit test(demo): 01-01 correct a pinned test',
+      ]);
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+    },
+  );
+
+  test(
+    'the auto red-fix cap follows a custom disputes_per_step budget (#905)',
+    () async {
+      build(
+        budgets: const Budgets(disputesPerStep: 1),
+        results: <LadderResult>[
+          testSideFailure(),
+          const LadderResult(rung: 1),
+          testSideFailure(),
+          const LadderResult(rung: 2),
+        ],
+      );
+
+      await expectLater(phase.run(step), throwsA(isA<Halt>()));
+
+      expect(climbs.map((_Climb c) => c.key), <String>[
+        '01-01/green',
+        '01-01/green/red-fix',
+        '01-01/green',
+      ]);
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+    },
+  );
+
+  test(
+    'a green failure with a product error keeps the arbiter path (#905)',
+    () async {
+      build(
+        results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],
+        rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+      );
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'arbitrate',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      expect(
+        u.ledger.rows().whereType<GateRow>().where(
+          (GateRow r) => r.gate == 'green/auto-red-fix',
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('implementer_wrong re-climbs from the disputed rung and only the first climb gets gateFirst (A13)', () async {
+    build(
+      results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],
+      rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
     );
     await phase.run(step, gateFirst: true);
 
-    expect(climbs.map((c) => c.key), ['01-01/green', '01-01/green']);
-    expect(climbs.map((c) => c.gateFirst), [true, false]);
-    expect(climbs.map((c) => c.startRung), [null, 2]);
-    final again = climbs[1].brief(1, [], null);
+    expect(climbs.map((_Climb c) => c.key), <String>[
+      '01-01/green',
+      '01-01/green',
+    ]);
+    expect(climbs.map((_Climb c) => c.gateFirst), <bool>[true, false]);
+    expect(climbs.map((_Climb c) => c.startRung), <int?>[null, 2]);
+    final String again = climbs[1].brief(1, <GateOutcome>[], null);
     expect(again, contains('Arbiter ruling on your test dispute'));
     expect(again, contains('**implementer_wrong** (spec): because'));
     expect(again, contains('do it'));
-    expect(events.where((e) => e.startsWith('commit')), [
+    expect(events.where((String e) => e.startsWith('commit')), <String>[
       'commit feat(demo): 01-01 green',
     ]);
   });
 
-  test("with disputes_per_step 2 the third dispute throws 'test dispute 3 in one step' after two arbitrations, and with 1 the second does (A13)", () async {
+  test('dispute limits throw on the dispute past disputes_per_step, after its arbitrations (A13)', () async {
     build(
-      results: [dispute(1), dispute(1), dispute(1)],
-      rulings: [ruling('implementer_wrong'), ruling('implementer_wrong')],
+      results: <LadderResult>[
+        dispute(1),
+        const LadderResult(rung: 1),
+        dispute(1),
+        const LadderResult(rung: 1),
+        dispute(1),
+        const LadderResult(rung: 1),
+        dispute(1),
+      ],
+      rulings: <Map<String, Object?>>[
+        ruling('test_wrong'),
+        ruling('test_wrong'),
+        ruling('test_wrong'),
+      ],
     );
     await expectLater(
       phase.run(step),
       throwsA(
         isA<Halt>().having(
-          (h) => h.reason,
+          (Halt h) => h.reason,
           'reason',
-          contains('test dispute 3 in one step'),
+          contains('test dispute 4 in one step'),
         ),
       ),
     );
-    verify(() => arbiter.arbitrate(any(), any())).called(2);
-
-    build(
-      budgets: const Budgets(disputesPerStep: 1),
-      results: [dispute(1), dispute(1)],
-      rulings: [ruling('implementer_wrong')],
-    );
-    await expectLater(
-      phase.run(step),
-      throwsA(
-        isA<Halt>().having(
-          (h) => h.reason,
-          'reason',
-          contains('test dispute 2 in one step'),
-        ),
-      ),
-    );
-    verify(() => arbiter.arbitrate(any(), any())).called(1);
+    verify(() => arbiter.arbitrate(any(), any())).called(3);
   });
 
+  test(
+    'dispute limit follows a custom disputes_per_step budget (A13)',
+    () async {
+      build(
+        budgets: const Budgets(disputesPerStep: 1),
+        results: <LadderResult>[
+          dispute(1),
+          const LadderResult(rung: 1),
+          dispute(1),
+        ],
+        rulings: <Map<String, Object?>>[ruling('test_wrong')],
+      );
+      await expectLater(
+        phase.run(step),
+        throwsA(
+          isA<Halt>().having(
+            (Halt h) => h.reason,
+            'reason',
+            contains('test dispute 2 in one step'),
+          ),
+        ),
+      );
+      verify(() => arbiter.arbitrate(any(), any())).called(1);
+    },
+  );
+
+  test(
+    'implementer_wrong rulings do not count toward disputes_per_step (E3)',
+    () async {
+      build(
+        budgets: const Budgets(disputesPerStep: 1),
+        results: <LadderResult>[
+          dispute(1),
+          dispute(1),
+          dispute(1),
+          dispute(1),
+          const LadderResult(rung: 2),
+        ],
+        rulings: <Map<String, Object?>>[
+          ruling('implementer_wrong'),
+          ruling('implementer_wrong'),
+          ruling('implementer_wrong'),
+          ruling('implementer_wrong'),
+        ],
+      );
+
+      await phase.run(step);
+
+      verify(() => arbiter.arbitrate(any(), any())).called(4);
+      expect(events.last, 'commit feat(demo): 01-01 green');
+    },
+  );
+
   test('appliesTo is false only for a characterize step; isDone once a green commit of the step exists (A13)', () {
-    build(results: []);
-    final base = RunUnit();
-    for (final tdd in ['strict', 'behaviour', 'refactor', 'none']) {
-      final s = Step.parse(
+    build(results: <LadderResult>[]);
+    final RunUnit base = RunUnit();
+    for (final String tdd in <String>[
+      'strict',
+      'behaviour',
+      'refactor',
+      'none',
+    ]) {
+      final Step s = Step.parse(
         base.step('01-01').path,
         stepFile(id: '01-01', tdd: tdd, stubs: ''),
       );
       expect(phase.appliesTo(s), isTrue, reason: tdd);
     }
-    final characterize = Step.parse(
+    final Step characterize = Step.parse(
       base.step('01-01').path,
       stepFile(id: '01-01', tdd: 'characterize', stubs: ''),
     );
     expect(phase.appliesTo(characterize), isFalse);
 
     expect(phase.isDone(step), isFalse);
-    u.commit('aaaaaaaa1', '01-01', 'red');
-    u.commit('bbbbbbbb2', '01-02', 'green');
+    u
+      ..commit('aaaaaaaa1', '01-01', 'red')
+      ..commit('bbbbbbbb2', '01-02', 'green');
     expect(phase.isDone(step), isFalse);
     u.commit('cccccccc3', '01-01', 'green');
     expect(phase.isDone(step), isTrue);
   });
 
   test('the refactor green brief allows moving and splitting tests and forbids changing an assertion (A13)', () async {
-    build(tdd: 'refactor', results: [const LadderResult(rung: 1)]);
+    build(
+      tdd: 'refactor',
+      results: <LadderResult>[const LadderResult(rung: 1)],
+    );
     await phase.run(step);
 
-    final text = climbs.single.brief(1, [], null);
+    final String text = climbs.single.brief(1, <GateOutcome>[], null);
     expect(text, contains('you may move and split code and test files'));
     expect(text, contains('Every test case keeps its exact name'));
     expect(text, contains('never change, weaken or delete an assertion'));
   });
 
+  void stubSettle() {
+    when(
+      () => gateDisputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    ).thenAnswer((_) async {
+      events.add('settle');
+      return 'undo the change to lib/x.dart';
+    });
+  }
+
+  test(
+    'a dispute after an earlier static failure settles as a gate dispute (A33)',
+    () async {
+      build(
+        results: <LadderResult>[
+          dispute(
+            2,
+            lastFailure: staticFailure('outside_files', <String>[
+              'M packages/demo/lib/x.dart',
+            ]),
+          ),
+          const LadderResult(rung: 2),
+        ],
+      );
+      stubSettle();
+      await phase.run(step);
+
+      verify(
+        () => gateDisputes.settle(
+          step,
+          any(),
+          phase: 'green',
+          gate: any(named: 'gate', that: isNotEmpty),
+        ),
+      ).called(1);
+      verifyNever(() => arbiter.arbitrate(any(), any()));
+      verifyNever(() => gateRunner.runGate(any(), key: any(named: 'key')));
+      expect(climbs.map((_Climb c) => c.role), <String>[
+        'implementer',
+        'implementer',
+      ]);
+      expect(climbs.map((_Climb c) => c.gateFirst), <bool>[false, false]);
+      expect(climbs.map((_Climb c) => c.startRung), <int?>[null, 2]);
+      expect(
+        climbs[1].brief(1, <GateOutcome>[], null),
+        contains('undo the change to lib/x.dart'),
+      );
+    },
+  );
+
+  for (final String key in <String>[
+    'outside_files',
+    'forbidden',
+    'postconditions',
+    'stub_drift',
+    'outside_tests',
+  ]) {
+    test(
+      'a dispute on a test file settles as a gate dispute on a fresh $key (A33)',
+      () async {
+        build(
+          results: <LadderResult>[
+            dispute(2, testFile: 'packages/demo/test/x_test.dart'),
+            const LadderResult(rung: 2),
+          ],
+          atDispute: staticFailure(key, <String>['packages/demo/lib/x.dart']),
+        );
+        stubSettle();
+        await phase.run(step);
+
+        verify(() => gateRunner.runGate(any(), key: '01-01/green/dispute'))
+            .called(1);
+        verify(
+          () => gateDisputes.settle(
+            step,
+            any(),
+            phase: 'green',
+            gate: any(named: 'gate', that: isNotEmpty),
+          ),
+        ).called(1);
+        verifyNever(() => arbiter.arbitrate(any(), any()));
+        expect(climbs.where((_Climb c) => c.role == 'test-writer'), isEmpty);
+      },
+    );
+  }
+
+  test(
+    'a lib file dispute on failing tests takes the arbiter path (A33)',
+    () async {
+      build(
+        results: <LadderResult>[
+          dispute(2, testFile: 'packages/demo/lib/x.dart'),
+          const LadderResult(rung: 2),
+        ],
+        rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+        atDispute: GateOutcome(1, <String, Object?>{
+          'summary': '1 planned test(s) fail',
+          'failing_tests': <String>['a'],
+        }, ''),
+      );
+      stubSettle();
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'arbitrate',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      verifyNever(
+        () => gateDisputes.settle(
+          any(),
+          any(),
+          phase: any(named: 'phase'),
+          gate: any(named: 'gate'),
+        ),
+      );
+    },
+  );
+
+  test('a dispute after an earlier attempt that failed on tests takes the arbiter path (A33)', () async {
+    final GateOutcome testsFailed = GateOutcome(1, <String, Object?>{
+      'summary': '1 planned test(s) fail',
+      'failing_tests': <String>['a'],
+    }, '');
+    build(
+      results: <LadderResult>[
+        dispute(2, lastFailure: testsFailed),
+        const LadderResult(rung: 2),
+      ],
+      rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+      atDispute: testsFailed,
+    );
+    stubSettle();
+    await phase.run(step);
+
+    expect(events, <String>[
+      'climb 01-01/green',
+      'arbitrate',
+      'climb 01-01/green',
+      'commit feat(demo): 01-01 green',
+    ]);
+    verifyNever(
+      () => gateDisputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    );
+  });
+
+  test(
+    'a test dispute with a stray static violation stays on the arbiter (A33)',
+    () async {
+      build(
+        results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],
+        rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+        atDispute: GateOutcome(1, <String, Object?>{
+          'summary': '1 planned test(s) fail',
+          'failing_tests': <String>['a'],
+        }, ''),
+      );
+      stubSettle();
+      await phase.run(step);
+
+      expect(events, <String>[
+        'climb 01-01/green',
+        'arbitrate',
+        'climb 01-01/green',
+        'commit feat(demo): 01-01 green',
+      ]);
+      verifyNever(
+        () => gateDisputes.settle(
+          any(),
+          any(),
+          phase: any(named: 'phase'),
+          gate: any(named: 'gate'),
+        ),
+      );
+    },
+  );
+
+  test('a diff verdict key that is present but empty does not route a dispute to the gate (A33)', () async {
+    build(
+      results: <LadderResult>[dispute(2), const LadderResult(rung: 2)],
+      rulings: <Map<String, Object?>>[ruling('implementer_wrong')],
+      atDispute: GateOutcome(1, <String, Object?>{
+        'summary': 'verify failed',
+        'outside_files': <String>[],
+        'forbidden': <String>[],
+        'postconditions': <String>[],
+        'stub_drift': <String>[],
+        'outside_tests': <String>[],
+      }, ''),
+    );
+    stubSettle();
+    await phase.run(step);
+
+    expect(events, <String>[
+      'climb 01-01/green',
+      'arbitrate',
+      'climb 01-01/green',
+      'commit feat(demo): 01-01 green',
+    ]);
+  });
+
+  test('a display-unavailable fresh gate run at dispute halts before the arbiter or a gate settle (A33)', () async {
+    build(
+      results: <LadderResult>[dispute(2)],
+      atDispute: GateOutcome(1, <String, Object?>{
+        'summary': 'display unavailable: x',
+        'display_unavailable': <String>['x'],
+      }, ''),
+    );
+    stubSettle();
+
+    await expectLater(phase.run(step), throwsA(isA<Halt>()));
+
+    verifyNever(() => arbiter.arbitrate(any(), any()));
+    verifyNever(
+      () => gateDisputes.settle(
+        any(),
+        any(),
+        phase: any(named: 'phase'),
+        gate: any(named: 'gate'),
+      ),
+    );
+  });
+
   test('a spec_wrong ruling hands the dispute to SpecDisputes for the green phase (A1)', () async {
     build(
-      results: [
+      results: <LadderResult>[
         dispute(2),
         const LadderResult(rung: 1),
         const LadderResult(rung: 2),
       ],
-      rulings: [ruling('spec_wrong')],
+      rulings: <Map<String, Object?>>[ruling('spec_wrong')],
     );
     stubAmend();
     await phase.run(step);
@@ -378,23 +922,23 @@ void main() {
 
   test("after an amendment the red-fix runs on the amended step with the entry's ruling text (A4)", () async {
     build(
-      results: [
+      results: <LadderResult>[
         dispute(2),
         const LadderResult(rung: 1),
         const LadderResult(rung: 2),
       ],
-      rulings: [ruling('spec_wrong')],
+      rulings: <Map<String, Object?>>[ruling('spec_wrong')],
     );
-    final entry = stubAmend();
+    final Map<String, Object?> entry = stubAmend();
     await phase.run(step);
 
-    expect(events.take(4), [
+    expect(events.take(4), <String>[
       'climb 01-01/green',
       'arbitrate',
       'amend',
       'climb 01-01/green/red-fix',
     ]);
-    final brief = climbs[1].brief(1, [], null);
+    final String brief = climbs[1].brief(1, <GateOutcome>[], null);
     expect(climbs[1].role, 'test-writer');
     expect(brief, contains('title: Amended'));
     expect(brief, contains(rulingText(entry)));
@@ -402,19 +946,19 @@ void main() {
     expect(events, contains('commit test(demo): 01-01 correct a pinned test'));
   });
 
-  test("after the amendment's red-fix green climbs again from the disputed rung with the ruling text and the corrected note (A4)", () async {
+  test("after the amendment's red-fix, green re-climbs from the disputed rung with ruling and note (A4)", () async {
     build(
-      results: [
+      results: <LadderResult>[
         dispute(2),
         const LadderResult(rung: 1),
         const LadderResult(rung: 2),
       ],
-      rulings: [ruling('spec_wrong')],
+      rulings: <Map<String, Object?>>[ruling('spec_wrong')],
     );
-    final entry = stubAmend();
+    final Map<String, Object?> entry = stubAmend();
     await phase.run(step);
 
-    expect(climbs.map((c) => c.key), [
+    expect(climbs.map((_Climb c) => c.key), <String>[
       '01-01/green',
       '01-01/green/red-fix',
       '01-01/green',
@@ -422,7 +966,7 @@ void main() {
     expect(climbs[2].startRung, 2);
     expect(climbs[2].gateFirst, isFalse);
     expect(
-      climbs[2].brief(1, [], null),
+      climbs[2].brief(1, <GateOutcome>[], null),
       contains('${rulingText(entry)}\n\n$correctedNote'),
     );
     expect(events.last, 'commit feat(demo): 01-01 green');
@@ -431,8 +975,11 @@ void main() {
   test(
     'a halt from SpecDisputes stops green before any red-fix (A13)',
     () async {
-      build(results: [dispute(2)], rulings: [ruling('spec_wrong')]);
-      final h = Halt('01-01 green', 'the arbiter ruled the spec wrong');
+      build(
+        results: <LadderResult>[dispute(2)],
+        rulings: <Map<String, Object?>>[ruling('spec_wrong')],
+      );
+      final Halt h = Halt('01-01 green', 'the arbiter ruled the spec wrong');
       when(
         () =>
             specDisputes.amend(any(), any(), any(), phase: any(named: 'phase')),
@@ -440,7 +987,7 @@ void main() {
 
       await expectLater(phase.run(step), throwsA(same(h)));
 
-      expect(climbs.map((c) => c.key), ['01-01/green']);
+      expect(climbs.map((_Climb c) => c.key), <String>['01-01/green']);
       verifyNever(
         () => committer.commitPhase(
           subject: any(named: 'subject'),
@@ -455,17 +1002,20 @@ void main() {
     'test_wrong and implementer_wrong rulings never reach SpecDisputes (A14)',
     () async {
       build(
-        results: [
+        results: <LadderResult>[
           dispute(2),
           const LadderResult(rung: 1),
           dispute(2),
           const LadderResult(rung: 2),
         ],
-        rulings: [ruling('test_wrong'), ruling('implementer_wrong')],
+        rulings: <Map<String, Object?>>[
+          ruling('test_wrong'),
+          ruling('implementer_wrong'),
+        ],
       );
       await phase.run(step);
 
-      expect(events.where((e) => e == 'arbitrate'), hasLength(2));
+      expect(events.where((String e) => e == 'arbitrate'), hasLength(2));
       verifyNever(
         () =>
             specDisputes.amend(any(), any(), any(), phase: any(named: 'phase')),
@@ -481,64 +1031,79 @@ void main() {
     clock: u.clock,
   );
 
-  Map<String, Object?> entryOf(String verdict, {bool amended = false}) => {
-    'dispute': disputeMap,
-    'ruling': ruling(verdict),
-    if (amended) 'amendment': amendment,
-  };
+  Map<String, Object?> entryOf(String verdict, {bool amended = false}) =>
+      <String, Object?>{
+        'dispute': disputeMap,
+        'ruling': ruling(verdict),
+        if (amended) 'amendment': amendment,
+      };
 
-  /// The ruling section of the brief the first climb is given.
   String? rulingSection() {
-    final brief = climbs.first.brief(1, [], null);
-    final m = RegExp(
+    final String brief = climbs.first.brief(1, <GateOutcome>[], null);
+    final RegExpMatch? m = RegExp(
       r'## Arbiter ruling on your test dispute\n\n([\s\S]*?)\n\n## ',
     ).firstMatch(brief);
     return m?.group(1);
   }
 
-  test("a step whose last commit is amend red-fixes with the last entry's ruling text before the first climb (A16)", () async {
-    build(results: [const LadderResult(rung: 1), const LadderResult(rung: 2)]);
-    final first = entryOf('implementer_wrong');
-    final last = entryOf('spec_wrong', amended: true);
-    recordsOf().saveDisputes({
-      '01-01': [first, last],
+  test("amend as last commit red-fixes with the last entry's ruling before the first climb (A16)", () async {
+    build(
+      results: <LadderResult>[
+        const LadderResult(rung: 1),
+        const LadderResult(rung: 2),
+      ],
+    );
+    final Map<String, Object?> first = entryOf('implementer_wrong');
+    final Map<String, Object?> last = entryOf('spec_wrong', amended: true);
+    recordsOf().saveDisputes(<String, Object?>{
+      '01-01': <Map<String, Object?>>[first, last],
     });
-    u.commit('aaaaaaaa1', '01-01', 'red');
-    u.commit('bbbbbbbb2', '01-01', 'amend');
+    u
+      ..commit('aaaaaaaa1', '01-01', 'red')
+      ..commit('bbbbbbbb2', '01-01', 'amend');
 
     await phase.run(step);
 
-    expect(events, [
+    expect(events, <String>[
       'climb 01-01/green/red-fix',
       'commit test(demo): 01-01 correct a pinned test',
       'climb 01-01/green',
       'commit feat(demo): 01-01 green',
     ]);
-    expect(climbs.first.brief(1, [], null), contains(rulingText(last)));
+    expect(
+      climbs.first.brief(1, <GateOutcome>[], null),
+      contains(rulingText(last)),
+    );
   });
 
   test("with no dispute entry the pending red-fix's text names the amend commit's sha8 (A16)", () async {
-    build(results: [const LadderResult(rung: 1), const LadderResult(rung: 2)]);
-    u.commit('aaaaaaaa1', '01-01', 'red');
-    u.commit('abc12345deadbeef', '01-01', 'amend');
+    build(
+      results: <LadderResult>[
+        const LadderResult(rung: 1),
+        const LadderResult(rung: 2),
+      ],
+    );
+    u
+      ..commit('aaaaaaaa1', '01-01', 'red')
+      ..commit('abc12345deadbeef', '01-01', 'amend');
 
     await phase.run(step);
 
     expect(climbs.first.key, '01-01/green/red-fix');
     expect(
-      climbs.first.brief(1, [], null),
+      climbs.first.brief(1, <GateOutcome>[], null),
       contains('The step was amended in abc12345; correct the tests to it.'),
     );
   });
 
-  test("a resumed green seeds its ruling with the last entry's text and the corrected note for test_wrong and an amended spec_wrong (A17)", () async {
-    for (final entry in [
+  test("a resumed green seeds the last entry's ruling and note for each verdict kind (A17)", () async {
+    for (final Map<String, Object?> entry in <Map<String, Object?>>[
       entryOf('test_wrong'),
       entryOf('spec_wrong', amended: true),
     ]) {
-      build(results: [const LadderResult(rung: 2)]);
-      recordsOf().saveDisputes({
-        '01-01': [entryOf('implementer_wrong'), entry],
+      build(results: <LadderResult>[const LadderResult(rung: 2)]);
+      recordsOf().saveDisputes(<String, Object?>{
+        '01-01': <Map<String, Object?>>[entryOf('implementer_wrong'), entry],
       });
       u.commit('aaaaaaaa1', '01-01', 'red');
 
@@ -550,10 +1115,13 @@ void main() {
   });
 
   test('for implementer_wrong and a refused spec_wrong the seeded ruling has no corrected note (A17)', () async {
-    for (final entry in [entryOf('implementer_wrong'), entryOf('spec_wrong')]) {
-      build(results: [const LadderResult(rung: 2)]);
-      recordsOf().saveDisputes({
-        '01-01': [entry],
+    for (final Map<String, Object?> entry in <Map<String, Object?>>[
+      entryOf('implementer_wrong'),
+      entryOf('spec_wrong'),
+    ]) {
+      build(results: <LadderResult>[const LadderResult(rung: 2)]);
+      recordsOf().saveDisputes(<String, Object?>{
+        '01-01': <Map<String, Object?>>[entry],
       });
       u.commit('aaaaaaaa1', '01-01', 'red');
 
@@ -566,27 +1134,31 @@ void main() {
   test(
     'a step with no dispute entry starts with an empty ruling section (A17)',
     () async {
-      build(results: [const LadderResult(rung: 2)]);
+      build(results: <LadderResult>[const LadderResult(rung: 2)]);
       u.commit('aaaaaaaa1', '01-01', 'red');
 
       await phase.run(step);
 
       expect(
-        climbs.single.brief(1, [], null),
+        climbs.single.brief(1, <GateOutcome>[], null),
         isNot(contains('Arbiter ruling')),
       );
     },
   );
 
   test("a green entry followed by a later gate entry seeds the green entry's ruling text (A32)", () async {
-    build(results: [const LadderResult(rung: 2)]);
-    final green = entryOf('implementer_wrong');
-    final gate = {
-      'dispute': {...disputeMap, 'gate': 'check'},
-      'ruling': {...ruling('test_wrong'), 'reasoning': 'gate reasoning'},
-    };
-    recordsOf().saveDisputes({
-      '01-01': [green, gate],
+    build(results: <LadderResult>[const LadderResult(rung: 2)]);
+    final Map<String, Object?> green = entryOf('implementer_wrong');
+    final Map<String, Map<String, Object?>> gate =
+        <String, Map<String, Object?>>{
+          'dispute': <String, String>{...disputeMap, 'gate': 'check'},
+          'ruling': <String, Object?>{
+            ...ruling('test_wrong'),
+            'reasoning': 'gate reasoning',
+          },
+        };
+    recordsOf().saveDisputes(<String, Object?>{
+      '01-01': <Map<String, Object?>>[green, gate],
     });
     u.commit('aaaaaaaa1', '01-01', 'red');
 

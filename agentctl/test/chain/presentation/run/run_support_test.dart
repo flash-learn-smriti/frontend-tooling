@@ -1,3 +1,4 @@
+import 'package:agentctl/src/chain/domain/entities/status_record.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
@@ -34,17 +35,21 @@ void main() {
     repo = MockRepo();
   });
 
-  test("requireProtected throws a Halt 'a protected path was modified' at the key, with the step, whose details list each change (A17)", () async {
-    protectedIs(['justfile', 'run.sh']);
+  test("requireProtected halts 'a protected path was modified' with the step and changed paths (A17)", () async {
+    protectedIs(<String>['justfile', 'run.sh']);
     await expectLater(
       support().requireProtected('01-01/green', step: '01-01'),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01/green')
-            .having((h) => h.reason, 'reason', 'a protected path was modified')
-            .having((h) => h.step, 'step', '01-01')
+            .having((Halt h) => h.where, 'where', '01-01/green')
             .having(
-              (h) => h.details,
+              (Halt h) => h.reason,
+              'reason',
+              'a protected path was modified',
+            )
+            .having((Halt h) => h.step, 'step', '01-01')
+            .having(
+              (Halt h) => h.details,
               'details',
               allOf(contains('- `justfile`'), contains('- `run.sh`')),
             ),
@@ -52,17 +57,17 @@ void main() {
     );
   });
 
-  test("requireProtected asks for the protected changes with the run's selfHosting and returns when there are none (A17)", () async {
+  test("requireProtected asks for protected changes with the run's selfHosting, returns when none (A17)", () async {
     u = RunUnit(selfHosting: true);
-    protectedIs([]);
+    protectedIs(<String>[]);
     await support().requireProtected('01-01/green');
     verify(() => repo.protectedChanges(selfHosting: true)).called(1);
   });
 
-  test('sleep writes status sleeping with chain, key and the time it sleeps until, then sleeps that long on the clock (A17)', () async {
-    final before = u.clock.now();
+  test('sleep writes sleeping status with chain, key and wake time, then sleeps that long (A17)', () async {
+    final DateTime before = u.clock.now();
     await support().sleep(const Duration(minutes: 5), key: '01-01/green');
-    final record = StatusFile.load(
+    final StatusRecord record = StatusFile.load(
       u.paths.status,
       files: u.files,
       clock: u.clock,
@@ -71,11 +76,11 @@ void main() {
     expect(record.chain, u.ctx.tag);
     expect(record.key, '01-01/green');
     expect(record.until, before.add(const Duration(minutes: 5)));
-    expect(u.clock.slept, [const Duration(minutes: 5)]);
+    expect(u.clock.slept, <Duration>[const Duration(minutes: 5)]);
   });
 
-  test('display of a write that throws a GateError returns false, logs that it could not update, and writes needs-sync (A17)', () async {
-    final ok = await support().display(
+  test('display of a GateError write returns false, logs it could not update, writes needs-sync (A17)', () async {
+    final bool ok = await support().display(
       'the PR body',
       () async => throw GateError('boom'),
     );
@@ -85,8 +90,8 @@ void main() {
   });
 
   test('display runs the write inside the display budget and returns true, leaving needs-sync absent (A17)', () async {
-    var inside = false;
-    final ok = await support().display('the PR body', () async {
+    bool inside = false;
+    final bool ok = await support().display('the PR body', () async {
       inside = InfraRetry.inDisplay;
     });
     expect(ok, isTrue);
@@ -99,7 +104,7 @@ void main() {
     "markGatePhase writes the gate's in-progress record through ws.files (A17)",
     () {
       support().markGatePhase('chain-gate');
-      final record = InProgress.load(
+      final InProgress record = InProgress.load(
         u.paths.inProgress,
         files: u.files,
         clock: u.clock,

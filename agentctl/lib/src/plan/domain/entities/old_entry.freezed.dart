@@ -15,7 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$OldEntry {
 
- String get id; String? get topic; String get text; int get start; int get end;
+ String get id; String get text; int get start; int get end; String? get topic;
 /// Create a copy of OldEntry
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -27,20 +27,20 @@ $OldEntryCopyWith<OldEntry> get copyWith => _$OldEntryCopyWithImpl<OldEntry>(thi
 @override
 bool operator ==(Object other) {
   final _this = this as OldEntry;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is OldEntry&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.topic, _this.topic) || other.topic == _this.topic)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.start, _this.start) || other.start == _this.start)&&(identical(other.end, _this.end) || other.end == _this.end));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is OldEntry&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.text, _this.text) || other.text == _this.text)&&(identical(other.start, _this.start) || other.start == _this.start)&&(identical(other.end, _this.end) || other.end == _this.end)&&(identical(other.topic, _this.topic) || other.topic == _this.topic));
 }
 
 
 @override
 int get hashCode {
   final _this = this as OldEntry;
-  return Object.hash(runtimeType,_this.id,_this.topic,_this.text,_this.start,_this.end);
+  return Object.hash(runtimeType,_this.id,_this.text,_this.start,_this.end,_this.topic);
 }
 
 @override
 String toString() {
   final _this = this as OldEntry;
-  return 'OldEntry(id: ${_this.id}, topic: ${_this.topic}, text: ${_this.text}, start: ${_this.start}, end: ${_this.end})';
+  return 'OldEntry(id: ${_this.id}, text: ${_this.text}, start: ${_this.start}, end: ${_this.end}, topic: ${_this.topic})';
 }
 
 
@@ -51,7 +51,7 @@ abstract mixin class $OldEntryCopyWith<$Res>  {
   factory $OldEntryCopyWith(OldEntry value, $Res Function(OldEntry) _then) = _$OldEntryCopyWithImpl;
 @useResult
 $Res call({
- String id, String? topic, String text, int start, int end
+ String id, String text, int start, int end, String? topic
 });
 
 
@@ -68,14 +68,14 @@ class _$OldEntryCopyWithImpl<$Res>
 
 /// Create a copy of OldEntry
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? topic = freezed,Object? text = null,Object? start = null,Object? end = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? text = null,Object? start = null,Object? end = null,Object? topic = freezed,}) {
   return _then(OldEntry(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
-as String,topic: freezed == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
-as String?,text: null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
+as String,text: null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
 as String,start: null == start ? _self.start : start // ignore: cast_nullable_to_non_nullable
 as int,end: null == end ? _self.end : end // ignore: cast_nullable_to_non_nullable
-as int,
+as int,topic: freezed == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 
@@ -160,10 +160,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String? topic,  String text,  int start,  int end)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String text,  int start,  int end,  String? topic)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _OldEntry() when $default != null:
-return $default(_that.id,_that.topic,_that.text,_that.start,_that.end);case _:
+return $default(_that.id,_that.text,_that.start,_that.end,_that.topic);case _:
   return orElse();
 
 }
@@ -181,10 +181,10 @@ return $default(_that.id,_that.topic,_that.text,_that.start,_that.end);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String? topic,  String text,  int start,  int end)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String text,  int start,  int end,  String? topic)  $default,) {final _that = this;
 switch (_that) {
 case _OldEntry():
-return $default(_that.id,_that.topic,_that.text,_that.start,_that.end);case _:
+return $default(_that.id,_that.text,_that.start,_that.end,_that.topic);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -201,10 +201,10 @@ return $default(_that.id,_that.topic,_that.text,_that.start,_that.end);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String? topic,  String text,  int start,  int end)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String text,  int start,  int end,  String? topic)?  $default,) {final _that = this;
 switch (_that) {
 case _OldEntry() when $default != null:
-return $default(_that.id,_that.topic,_that.text,_that.start,_that.end);case _:
+return $default(_that.id,_that.text,_that.start,_that.end,_that.topic);case _:
   return null;
 
 }
@@ -216,14 +216,14 @@ return $default(_that.id,_that.topic,_that.text,_that.start,_that.end);case _:
 
 
 class _OldEntry implements OldEntry {
-  const _OldEntry({required this.id, this.topic, required this.text, required this.start, required this.end});
+  const _OldEntry({required this.id, required this.text, required this.start, required this.end, this.topic});
   
 
 @override final  String id;
-@override final  String? topic;
 @override final  String text;
 @override final  int start;
 @override final  int end;
+@override final  String? topic;
 
 /// Create a copy of OldEntry
 /// with the given fields replaced by the non-null parameter values.
@@ -235,18 +235,18 @@ _$OldEntryCopyWith<_OldEntry> get copyWith => __$OldEntryCopyWithImpl<_OldEntry>
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OldEntry&&(identical(other.id, id) || other.id == id)&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.text, text) || other.text == text)&&(identical(other.start, start) || other.start == start)&&(identical(other.end, end) || other.end == end));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _OldEntry&&(identical(other.id, id) || other.id == id)&&(identical(other.text, text) || other.text == text)&&(identical(other.start, start) || other.start == start)&&(identical(other.end, end) || other.end == end)&&(identical(other.topic, topic) || other.topic == topic));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,topic,text,start,end);
+    return Object.hash(runtimeType,id,text,start,end,topic);
 }
 
 @override
 String toString() {
-    return 'OldEntry(id: $id, topic: $topic, text: $text, start: $start, end: $end)';
+    return 'OldEntry(id: $id, text: $text, start: $start, end: $end, topic: $topic)';
 }
 
 
@@ -257,7 +257,7 @@ abstract mixin class _$OldEntryCopyWith<$Res> implements $OldEntryCopyWith<$Res>
   factory _$OldEntryCopyWith(_OldEntry value, $Res Function(_OldEntry) _then) = __$OldEntryCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String? topic, String text, int start, int end
+ String id, String text, int start, int end, String? topic
 });
 
 
@@ -274,14 +274,14 @@ class __$OldEntryCopyWithImpl<$Res>
 
 /// Create a copy of OldEntry
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? topic = freezed,Object? text = null,Object? start = null,Object? end = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? text = null,Object? start = null,Object? end = null,Object? topic = freezed,}) {
   return _then(_OldEntry(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
-as String,topic: freezed == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
-as String?,text: null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
+as String,text: null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
 as String,start: null == start ? _self.start : start // ignore: cast_nullable_to_non_nullable
 as int,end: null == end ? _self.end : end // ignore: cast_nullable_to_non_nullable
-as int,
+as int,topic: freezed == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 

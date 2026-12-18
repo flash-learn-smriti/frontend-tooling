@@ -15,8 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$ReviewState {
 
- List<Finding> get findings; bool get posted;/// Every reviewer has returned; [reviewed] lists the steps that have.
- bool get complete; List<String> get reviewed;
+ List<Finding> get findings; bool get posted; bool get complete; List<String> get reviewed;
 /// Create a copy of ReviewState
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -216,7 +215,7 @@ return $default(_that.findings,_that.posted,_that.complete,_that.reviewed);case 
 
 
 class _ReviewState extends ReviewState {
-  const _ReviewState({required  List<Finding> findings, this.posted = false, this.complete = false,  List<String> reviewed = const []}): _findings = findings,_reviewed = reviewed,super._();
+  const _ReviewState({required  List<Finding> findings, this.posted = false, this.complete = false,  List<String> reviewed = const <String>[]}): _findings = findings,_reviewed = reviewed,super._();
   
 
  final  List<Finding> _findings;
@@ -227,7 +226,6 @@ class _ReviewState extends ReviewState {
 }
 
 @override@JsonKey() final  bool posted;
-/// Every reviewer has returned; [reviewed] lists the steps that have.
 @override@JsonKey() final  bool complete;
  final  List<String> _reviewed;
 @override@JsonKey() List<String> get reviewed {

@@ -9,9 +9,9 @@ Step _step(
   int chain,
   int n,
   String pkg, {
-  List<String> add = const [],
-  List<String> remove = const [],
-  List<String> upgrade = const [],
+  List<String> add = const <String>[],
+  List<String> remove = const <String>[],
+  List<String> upgrade = const <String>[],
   String tdd = 'strict',
 }) => planStep(
   chain,
@@ -23,21 +23,24 @@ Step _step(
   tdd: tdd,
 );
 
-Plan _plan(List<Step> steps) => planOf([steps]);
+Plan _plan(List<Step> steps) => planOf(<List<Step>>[steps]);
 
 void main() {
-  final baselines = {
-    'demo': PackageBaseline(
+  final Map<String, PackageBaseline> baselines = <String, PackageBaseline>{
+    'demo': const PackageBaseline(
       version: '0.1.0',
-      deps: {'collection', 'fpdart', 'local'},
-      devDeps: {},
+      deps: <String>{'collection', 'fpdart', 'local'},
+      devDeps: <String>{},
       flutter: true,
-      constraints: {'collection': '^1.19.0', 'fpdart': '^1.2.0'},
+      constraints: <String, String>{
+        'collection': '^1.19.0',
+        'fpdart': '^1.2.0',
+      },
     ),
-    'tool/agentctl': PackageBaseline(
+    'tool/agentctl': const PackageBaseline(
       version: '0.1.0',
-      deps: {},
-      devDeps: {},
+      deps: <String>{},
+      devDeps: <String>{},
       flutter: false,
     ),
   };
@@ -45,124 +48,116 @@ void main() {
   group('dependency state rules', () {
     test('rejects adding a package the baseline already depends on, '
         'pointing at upgrade: (A3)', () {
-      final issues = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', add: ['fpdart:^1.3.0']),
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', add: <String>['fpdart:^1.3.0']),
         ]),
         baselines,
       );
-      expect(issues, [
-        'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo already '
-            'depends on fpdart; change its constraint with upgrade:',
+      expect(issues, <String>[
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo already depends on fpdart; change its constraint with upgrade:',
       ]);
     });
 
     test('rejects adding a package an earlier step added, pointing at '
         'upgrade: (A3)', () {
-      final issues = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', add: ['equatable:^2.0.0']),
-          _step(1, 2, 'demo', add: ['equatable:^2.0.0']),
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', add: <String>['equatable:^2.0.0']),
+          _step(1, 2, 'demo', add: <String>['equatable:^2.0.0']),
         ]),
         baselines,
       );
-      expect(issues, [
-        'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo already '
-            'depends on equatable; change its constraint with upgrade:',
+      expect(issues, <String>[
+        'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo already depends on equatable; change its constraint with upgrade:',
       ]);
     });
 
     test('accepts an upgrade to a new constraint and rejects one equal '
         'to the current constraint (A3)', () {
-      final accepted = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', upgrade: ['fpdart:^1.3.0']),
+      final List<String> accepted = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', upgrade: <String>['fpdart:^1.3.0']),
         ]),
         baselines,
       );
       expect(accepted, isEmpty);
 
-      final rejected = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', upgrade: ['fpdart:>=1.2.0 <2.0.0']),
+      final List<String> rejected = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', upgrade: <String>['fpdart:>=1.2.0 <2.0.0']),
         ]),
         baselines,
       );
-      expect(rejected, [
-        'docs/specs/topic/chains/01-a/01-01-a.md: deps: upgrade: fpdart '
-            'is already ^1.2.0 in demo',
+      expect(rejected, <String>[
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: upgrade: fpdart is already ^1.2.0 in demo',
       ]);
     });
 
     test('rejects an upgrade of a package not depended on, including one '
         'an earlier step removed (A3)', () {
-      final unknown = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', upgrade: ['dartz:^0.10.0']),
+      final List<String> unknown = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', upgrade: <String>['dartz:^0.10.0']),
         ]),
         baselines,
       );
-      expect(unknown, [
-        'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo does not '
-            'depend on dartz',
+      expect(unknown, <String>[
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo does not depend on dartz',
       ]);
 
-      final removed = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', remove: ['fpdart']),
-          _step(1, 2, 'demo', upgrade: ['fpdart:^1.3.0']),
+      final List<String> removed = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', remove: <String>['fpdart']),
+          _step(1, 2, 'demo', upgrade: <String>['fpdart:^1.3.0']),
         ]),
         baselines,
       );
-      expect(removed, [
-        'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo does not '
-            'depend on fpdart',
+      expect(removed, <String>[
+        'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo does not depend on fpdart',
       ]);
     });
 
     test('rejects an upgrade of a dependency with no pub.dev constraint '
         '(A3)', () {
-      final issues = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', upgrade: ['local:^1.0.0']),
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', upgrade: <String>['local:^1.0.0']),
         ]),
         baselines,
       );
-      expect(issues, [
-        'docs/specs/topic/chains/01-a/01-01-a.md: deps: upgrade: demo '
-            'does not depend on local from pub.dev',
+      expect(issues, <String>[
+        'docs/specs/topic/chains/01-a/01-01-a.md: deps: upgrade: demo does not depend on local from pub.dev',
       ]);
     });
 
     test("an earlier step's upgrade or add sets the constraint a later "
         'upgrade is compared with (A3)', () {
-      final upgraded = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', upgrade: ['fpdart:^1.3.0']),
-          _step(1, 2, 'demo', upgrade: ['fpdart:^1.3.0']),
+      final List<String> upgraded = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', upgrade: <String>['fpdart:^1.3.0']),
+          _step(1, 2, 'demo', upgrade: <String>['fpdart:^1.3.0']),
         ]),
         baselines,
       );
-      expect(upgraded, [
-        'docs/specs/topic/chains/01-a/01-02-a.md: deps: upgrade: fpdart '
-            'is already ^1.3.0 in demo',
+      expect(upgraded, <String>[
+        'docs/specs/topic/chains/01-a/01-02-a.md: deps: upgrade: fpdart is already ^1.3.0 in demo',
       ]);
 
-      final added = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', add: ['equatable:^2.0.0']),
-          _step(1, 2, 'demo', upgrade: ['equatable:^2.0.5']),
+      final List<String> added = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', add: <String>['equatable:^2.0.0']),
+          _step(1, 2, 'demo', upgrade: <String>['equatable:^2.0.5']),
         ]),
         baselines,
       );
       expect(added, isEmpty);
     });
 
-    test('rejects removing a package that is no dependency and accepts '
-        'removing one an earlier step added (A11)', () {
-      final rejected = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', remove: ['equatable']),
+    test('rejects removing a package that is no dependency and accepts removing an earlier-added one (A11)', () {
+      final List<String> rejected = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', remove: <String>['equatable']),
         ]),
         baselines,
       );
@@ -175,10 +170,10 @@ void main() {
         ),
       );
 
-      final accepted = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', add: ['equatable:^2.0.0']),
-          _step(1, 2, 'demo', remove: ['equatable']),
+      final List<String> accepted = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', add: <String>['equatable:^2.0.0']),
+          _step(1, 2, 'demo', remove: <String>['equatable']),
         ]),
         baselines,
       );
@@ -186,9 +181,9 @@ void main() {
     });
 
     test('skips malformed remove entries instead of reporting them', () {
-      final issues = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', remove: ['"{x}"', '"foo:bar"']),
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', remove: <String>['"{x}"', '"foo:bar"']),
         ]),
         baselines,
       );
@@ -197,8 +192,8 @@ void main() {
 
     test('rejects a characterize step in a Flutter package without '
         'fuzz_support (A12)', () {
-      final issues = depStateIssues(
-        _plan([_step(1, 1, 'demo', tdd: 'characterize')]),
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[_step(1, 1, 'demo', tdd: 'characterize')]),
         baselines,
       );
       expect(issues, hasLength(1));
@@ -213,17 +208,23 @@ void main() {
 
     test('accepts a characterize step that adds dev:fuzz_support or follows '
         'a step that did (A12)', () {
-      final own = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', tdd: 'characterize', add: ['dev:fuzz_support']),
+      final List<String> own = depStateIssues(
+        _plan(<Step>[
+          _step(
+            1,
+            1,
+            'demo',
+            tdd: 'characterize',
+            add: <String>['dev:fuzz_support'],
+          ),
         ]),
         baselines,
       );
       expect(own, isEmpty);
 
-      final earlier = depStateIssues(
-        _plan([
-          _step(1, 1, 'demo', add: ['dev:fuzz_support']),
+      final List<String> earlier = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', add: <String>['dev:fuzz_support']),
           _step(1, 2, 'demo', tdd: 'characterize'),
         ]),
         baselines,
@@ -232,8 +233,8 @@ void main() {
     });
 
     test('exempts a characterize step in a pure Dart package (A12)', () {
-      final issues = depStateIssues(
-        _plan([_step(1, 1, 'tool/agentctl', tdd: 'characterize')]),
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[_step(1, 1, 'tool/agentctl', tdd: 'characterize')]),
         baselines,
       );
       expect(issues, isEmpty);

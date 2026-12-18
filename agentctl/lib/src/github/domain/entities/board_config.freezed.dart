@@ -15,9 +15,7 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$BoardConfig {
 
- String get owner; int get number;/// `status`, `priority`, `size`, `estimate`, `start`, `target` → field name.
- Map<String, String> get fields;/// Status → its option name on the board.
- Map<BoardStatus, String> get statuses;
+ String get owner; int get number; Map<String, String> get fields; Map<BoardStatus, String> get statuses;
 /// Create a copy of BoardConfig
 /// with the given fields replaced by the non-null parameter values.
 @JsonKey(includeFromJson: false, includeToJson: false)
@@ -222,18 +220,14 @@ class _BoardConfig implements BoardConfig {
 
 @override final  String owner;
 @override final  int number;
-/// `status`, `priority`, `size`, `estimate`, `start`, `target` → field name.
  final  Map<String, String> _fields;
-/// `status`, `priority`, `size`, `estimate`, `start`, `target` → field name.
 @override Map<String, String> get fields {
   if (_fields is EqualUnmodifiableMapView) return _fields;
   // ignore: implicit_dynamic_type
   return EqualUnmodifiableMapView(_fields);
 }
 
-/// Status → its option name on the board.
  final  Map<BoardStatus, String> _statuses;
-/// Status → its option name on the board.
 @override Map<BoardStatus, String> get statuses {
   if (_statuses is EqualUnmodifiableMapView) return _statuses;
   // ignore: implicit_dynamic_type

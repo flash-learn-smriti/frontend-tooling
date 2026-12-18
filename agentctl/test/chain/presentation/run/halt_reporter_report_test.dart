@@ -1,12 +1,15 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/halt_memory.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/run/halt_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/reporting/domain/run_notes.dart';
+import 'package:agentctl/src/reporting/domain/run_stats.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
@@ -28,12 +31,21 @@ void main() {
   late MockRunRecords records;
   late HaltReporter halts;
 
-  const key = '01-01/green';
+  const String key = '01-01/green';
 
-  void answer(String args, String stdout) => when(
-    () =>
-        git.run(any(that: predicate<List<String>>((a) => a.join(' ') == args))),
-  ).thenAnswer((_) async => Right(ProcResult(0, stdout, '')));
+  void answer(String args, String stdout) =>
+      when(
+        () => git.run(
+          any(
+            that: predicate<List<String>>(
+              (List<String> a) => a.join(' ') == args,
+            ),
+          ),
+        ),
+      ).thenAnswer(
+        (Invocation _) async =>
+            Right<Failure, ProcResult>(ProcResult(0, stdout, '')),
+      );
 
   Halt halt({bool infra = false}) => Halt(
     '01-01 green',
@@ -46,7 +58,8 @@ void main() {
   );
 
   void withPr() => u.store.update(
-    (s) => s.copyWith(pr: PullRequest(7, 'https://pr/7', 'OPEN')),
+    (RunState s) =>
+        s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
   );
 
   setUp(() {
@@ -56,7 +69,7 @@ void main() {
     git = MockGitRepositoryInterface();
     reporter = MockGitHubReporter();
     records = MockRunRecords();
-    for (final name in [
+    for (final String name in <String>[
       'halt-report',
       'halt-report-infra',
       'cost-report',
@@ -68,15 +81,17 @@ void main() {
       );
     }
     u.seed(u.step('01-01'));
-    u.store.update((s) => s.copyWith(currentKey: key));
+    u.store.update((RunState s) => s.copyWith(currentKey: key));
     when(() => repo.templates).thenReturn(Templates(u.ws));
     when(() => repo.gitRepository).thenReturn(git);
-    when(() => git.head()).thenAnswer((_) async => const Right('abc123'));
+    when(() => git.head()).thenAnswer(
+      (Invocation _) async => const Right<Failure, String>('abc123'),
+    );
     answer('status --porcelain=v1 -z -uall', ' M a.dart\x00');
     answer('diff HEAD --binary', '+one');
     answer('ls-files --others --exclude-standard -z', '');
     when(() => reporter.syncGitHub(any())).thenAnswer((_) async {});
-    when(() => records.reviewTallies()).thenReturn({});
+    when(() => records.reviewTallies()).thenReturn(<String, ReviewTally>{});
     halts = HaltReporter(
       ctx: u.ctx,
       store: u.store,
@@ -102,10 +117,9 @@ void main() {
     );
   });
 
-  test('a halt a human must fix deletes current.json and saves the chain\'s '
-      'halt record with the current key, where, reason, exhausted, '
-      'overridable, the report and the halt state (A16)', () async {
-    InProgress(
+  test('a halt a human must fix deletes current.json and saves the '
+      'halt record (A16)', () async {
+    const InProgress(
       chain: '01',
       key: key,
       role: 'green',
@@ -119,12 +133,17 @@ void main() {
     await halts.reportHalt(halt());
 
     expect(u.files.exists(u.paths.inProgress), isFalse);
-    final record = HaltRecord.load(
+    final HaltRecord record = HaltRecord.load(
       u.paths.halt('01'),
       files: u.files,
       clock: u.clock,
     )!;
-    final state = await HaltState.read(u.ws, repo, u.store.value.chain!, key);
+    final HaltState state = await HaltState.read(
+      u.ws,
+      repo,
+      u.store.value.chain!,
+      key,
+    );
     expect(record.key, key);
     expect(record.where, '01-01 green');
     expect(record.reason, 'the gate failed');
@@ -140,7 +159,7 @@ void main() {
   test(
     'an infra halt keeps current.json and saves no halt record (A16)',
     () async {
-      InProgress(
+      const InProgress(
         chain: '01',
         key: key,
         role: 'green',
@@ -162,24 +181,24 @@ void main() {
       'state dir (A16)', () async {
     await halts.reportHalt(halt());
 
-    final rows = u.ledger.rows().whereType<HaltRow>().toList();
+    final List<HaltRow> rows = u.ledger.rows().whereType<HaltRow>().toList();
     expect(rows, hasLength(1));
     expect(rows.single.where, '01-01 green');
     expect(rows.single.reason, 'the gate failed');
     expect(rows.single.step, '01-01');
     expect(rows.single.infra, isFalse);
-    final note = u.files.read(u.paths.runNote('01')).toNullable();
+    final String? note = u.files.read(u.paths.runNote('01')).toNullable();
     expect(note, isNotNull);
     expect(note, contains('the gate failed'));
   });
 
-  test('with a PR, reportHalt comments the report followed by the collapsed '
-      'telemetry and syncs GitHub as halted at where (A16)', () async {
+  test('with a PR, reportHalt comments the report and telemetry and '
+      'syncs GitHub as halted (A16)', () async {
     withPr();
 
     await halts.reportHalt(halt());
 
-    final comment = github.posted.single;
+    final String comment = github.posted.single;
     expect(comment, contains('the gate failed'));
     expect(comment, contains('three tests'));
     expect(comment, endsWith(haltTelemetry(u.ledger.rows())));
@@ -200,8 +219,8 @@ void main() {
     },
   );
 
-  test('a comment that fails is logged, needs-sync is written, the status '
-      'ends halted and reportHalt returns (A16)', () async {
+  test('a failed PR comment is logged, writes needs-sync and leaves the status '
+      'halted (A16)', () async {
     withPr();
     github.failures['commentPr'] = 1;
 

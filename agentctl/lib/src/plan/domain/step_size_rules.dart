@@ -1,30 +1,29 @@
-import '../../agents/domain/step_brief.dart'
+import 'package:agentctl/src/agents/domain/step_brief.dart'
     show briefTokens, testWriterBriefTokens;
-import '../../chain/domain/entities/budgets.dart';
-import '../../core/dart_source.dart' show isGenerated;
-import '../../workspace/domain/workspace.dart';
-import 'spec.dart';
-import 'spec_text.dart' show markdownSection;
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/core/dart_source.dart' show isGenerated;
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart' show markdownSection;
+import 'package:agentctl/src/workspace/domain/test_paths.dart'
+    show FlutterTestRun, flutterTestRun, isIntegrationTest, testValueOptions;
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-/// A step's limits: what keeps it inside one agent run's budget.
-const maxCases = 6;
-const maxFiles = 3;
-const maxDoBullets = 6;
+const int maxCases = 6;
+const int maxIntegrationCases = 4;
+const int maxFiles = 3;
+const int maxDoBullets = 6;
 
-/// Longest test file a step's `exemplar:` may name.
-const maxExemplarLines = 200;
+const int maxExemplarLines = 200;
 
-/// Whole files a `read:` entry may inline; larger ones name a `#Heading`.
-const maxReadFileChars = 8000;
+const int maxReadFileChars = 8000;
 
-/// A step small enough for one Sonnet run: one package, one test
-/// file, a short Do list, file-scoped verify commands, a listed set of `lib/`
-/// files, and an implementer brief inside [budgets]' `briefTokens`.
 List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
-  final out = <String>[];
+  final List<String> out = <String>[];
   void add(String m) => out.add('${step.path}: $m');
 
-  if (step.fields.containsKey('goal')) add('format 2 has no goals: drop goal:');
+  if (step.fields.containsKey('goal')) {
+    add('format 2 has no goals: drop goal:');
+  }
   if (step.packages.length != 1) {
     add('${step.packages.length} packages: a step changes exactly one package');
   }
@@ -32,29 +31,48 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
     add('tool/agentctl needs self_hosting: true in requirements.md');
   }
 
-  final tests = step.tests;
-  final cases = tests.fold(0, (n, t) => n + t.cases.length);
+  final List<TestSpec> tests = step.tests;
+  final int cases = tests.fold(0, (int n, TestSpec t) => n + t.cases.length);
   if (step.tdd == 'characterize') {
-    if (cases > maxCases) add('$cases cases: at most $maxCases');
+    if (cases > maxCases) {
+      add('$cases cases: at most $maxCases');
+    }
   } else {
-    if (tests.length > 1) add('${tests.length} test files: at most one');
-    if (cases > maxCases) add('$cases cases: at most $maxCases');
+    if (tests.length > 1) {
+      add('${tests.length} test files: at most one');
+    }
+    if (cases > maxCases) {
+      add('$cases cases: at most $maxCases');
+    }
   }
 
-  final dir = step.packages.length == 1
+  for (final TestSpec t in tests) {
+    if (isIntegrationTest(t.file) && t.cases.length > maxIntegrationCases) {
+      add(
+        '${t.cases.length} cases in ${t.file}: an integration_test file '
+        'takes at most $maxIntegrationCases',
+      );
+    }
+  }
+
+  final String? dir = step.packages.length == 1
       ? ws.packageDir(step.packages.single)
       : null;
-  final files = step.files;
+  final List<String> files = step.files;
   if (step.fields['files'] != null && step.fields['files'] is! List) {
     add('files must be a list');
   }
   if (files.isEmpty && step.tdd != 'characterize') {
     add('files: is empty: list the lib/ files the step creates or changes');
   }
-  if (files.length > maxFiles) {
-    add('${files.length} files: at most $maxFiles hand-written lib/ files');
+  final int counted = files.where((String f) => f != '$dir/AGENTS.md').length;
+  if (counted > maxFiles) {
+    add('$counted files: at most $maxFiles hand-written lib/ files');
   }
-  for (final file in files) {
+  for (final String file in files) {
+    if (dir != null && _isExemptFile(dir, file)) {
+      continue;
+    }
     if (dir == _agentctlDir) {
       if (!_isAgentctlSource(file)) {
         add('files: $file is not a hand-written non-test file under $dir');
@@ -67,7 +85,7 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
     }
   }
 
-  for (final command in step.verify) {
+  for (final String command in step.verify) {
     if (_codegen.hasMatch(command)) {
       add(
         'verify "$command" runs codegen: the implementer runs '
@@ -80,23 +98,29 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
         'files',
       );
     }
+    _deviceIssues(command).forEach(add);
   }
 
-  final doSection = markdownSection(step.body, 'Do') ?? '';
-  final bullets = RegExp(r'^- ', multiLine: true).allMatches(doSection).length;
+  final String doSection = markdownSection(step.body, 'Do') ?? '';
+  final int bullets = RegExp(
+    '^- ',
+    multiLine: true,
+  ).allMatches(doSection).length;
   if (bullets > maxDoBullets) {
     add('$bullets Do bullets: at most $maxDoBullets');
   }
-  if (RegExp(r'^ {4,}- ', multiLine: true).hasMatch(doSection)) {
+  if (RegExp('^ {4,}- ', multiLine: true).hasMatch(doSection)) {
     add('Do is nested more than one level');
   }
-  if (!RegExp(r"^## Don't", multiLine: true).hasMatch(step.body)) {
+  if (!RegExp("^## Don't", multiLine: true).hasMatch(step.body)) {
     add('body has no "## Don\'t" section');
   }
 
-  for (final entry in step.read) {
-    if (entry.contains('#') || !ws.exists(entry)) continue;
-    final size = ws.read(entry).length;
+  for (final String entry in step.read) {
+    if (entry.contains('#') || !ws.exists(entry)) {
+      continue;
+    }
+    final int size = ws.read(entry).length;
     if (size > maxReadFileChars) {
       add(
         'read: $entry is $size characters: name the sections it needs '
@@ -106,7 +130,7 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
   }
 
   if (out.isEmpty) {
-    for (final (name, tokens) in [
+    for (final (String name, int tokens) in <(String, int)>[
       ('brief', briefTokens(ws, plan, step, budgets: budgets)),
       (
         'test-writer brief',
@@ -124,36 +148,43 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
   return out;
 }
 
-const _agentctlDir = 'tool/agentctl';
+const String _agentctlDir = 'tool/agentctl';
 
-/// A file `tool/agentctl` steps may list: anything hand-written under it that
-/// is not a test or a manifest.
+bool _isExemptFile(String dir, String file) =>
+    file == '$dir/AGENTS.md' || file.startsWith('$dir/test/support/');
+
 bool _isAgentctlSource(String file) =>
     file.startsWith('$_agentctlDir/') &&
     !file.startsWith('$_agentctlDir/test/') &&
     file != '$_agentctlDir/pubspec.yaml' &&
     file != '$_agentctlDir/analysis_options.yaml';
 
-final _codegen = RegExp(r'\bbuild_runner\b|\bjust\s+(codegen|l10n)\b');
+final RegExp _codegen = RegExp(r'\bbuild_runner\b|\bjust\s+(codegen|l10n)\b');
 
-/// Whether [command] runs the whole agentctl suite, or `flutter test` or
-/// `dart test` without naming a `.dart` file.
 bool _runsWholeTree(String command) {
-  if (_agentctlSuite.hasMatch(command)) return true;
-  for (final runner in [_flutterTest, _dartTest]) {
-    final args = runner.firstMatch(command)?[1];
-    if (args != null && _namesNoTestFile(args)) return true;
+  if (_agentctlSuite.hasMatch(command)) {
+    return true;
+  }
+  for (final RegExp runner in <RegExp>[_flutterTest, _dartTest]) {
+    final String? args = runner.firstMatch(command)?[1];
+    if (args != null && _namesNoTestFile(args)) {
+      return true;
+    }
   }
   return false;
 }
 
 bool _namesNoTestFile(String args) {
-  final words = args.split(RegExp(r'[\s;&|]+')).where((w) => w.isNotEmpty);
+  final Iterable<String> words = args
+      .split(RegExp(r'[\s;&|]+'))
+      .where((String w) => w.isNotEmpty);
   String? previous;
-  var named = false;
-  for (final w in words) {
+  bool named = false;
+  for (final String w in words) {
     if (!w.startsWith('-') && !_valueOptions.contains(previous)) {
-      if (!w.endsWith('.dart')) return true;
+      if (!w.endsWith('.dart')) {
+        return true;
+      }
       named = true;
     }
     previous = w;
@@ -161,34 +192,56 @@ bool _namesNoTestFile(String args) {
   return !named;
 }
 
-final _cdInto = RegExp(r'\bcd\s+(\S+)');
-final _flutterTest = RegExp(r'\bflutter\s+test\b(.*)');
-final _dartTest = RegExp(r'\bdart\s+test\b(.*)');
-final _agentctlSuite = RegExp(r'\bjust\s+agentctl-test\b');
-const _valueOptions = {
-  '-t',
-  '--tags',
-  '-n',
-  '--name',
-  '--plain-name',
-  '-r',
-  '--reporter',
-};
+final RegExp _cdInto = RegExp(r'\bcd\s+(\S+)');
+final RegExp _flutterTest = RegExp(r'\bflutter\s+test\b(.*)');
+final RegExp _dartTest = RegExp(r'\bdart\s+test\b(.*)');
+final RegExp _agentctlSuite = RegExp(r'\bjust\s+agentctl-test\b');
 
-/// Whether [command] runs `flutter test` over a package's golden tests from
-/// [goldens]. Green runs before snap re-renders them, so it would compare
-/// against stale images.
+List<String> _deviceIssues(String command) {
+  final FlutterTestRun? run = flutterTestRun(command);
+  if (run == null) {
+    return const <String>[];
+  }
+  final String? device = run.device;
+  final List<String> named = run.files;
+  if (device != null && device != 'linux') {
+    return <String>[
+      'verify "$command" runs on device $device: only -d linux is supported',
+    ];
+  }
+  if (device == null) {
+    return <String>[
+      for (final String f in named)
+        if (isIntegrationTest(f))
+          'verify "$command" runs an integration_test file without -d linux',
+    ];
+  }
+  return <String>[
+    for (final String f in named)
+      if (!isIntegrationTest(f))
+        'verify "$command" runs $f on a device: -d linux takes integration_test files only',
+  ];
+}
+
+const Set<String> _valueOptions = testValueOptions;
+
 bool runsGoldens(String command, List<String> goldens) {
-  final dir = _cdInto.firstMatch(command)?[1];
-  final args = _flutterTest.firstMatch(command)?[1];
-  if (dir == null || args == null) return false;
-  if (!goldens.any((g) => g.startsWith('$dir/test/'))) return false;
-  final words = args.split(RegExp(r'[\s;&|]+')).where((w) => w.isNotEmpty);
-  final paths = <String>[];
+  final String? dir = _cdInto.firstMatch(command)?[1];
+  final String? args = _flutterTest.firstMatch(command)?[1];
+  if (dir == null || args == null) {
+    return false;
+  }
+  if (!goldens.any((String g) => g.startsWith('$dir/test/'))) {
+    return false;
+  }
+  final Iterable<String> words = args
+      .split(RegExp(r'[\s;&|]+'))
+      .where((String w) => w.isNotEmpty);
+  final List<String> paths = <String>[];
   String? previous;
-  for (final w in words) {
-    final excluded = previous == '-x' || previous == '--exclude-tags';
-    final tags = excluded ? w : w.replaceFirst('--exclude-tags=', '');
+  for (final String w in words) {
+    final bool excluded = previous == '-x' || previous == '--exclude-tags';
+    final String tags = excluded ? w : w.replaceFirst('--exclude-tags=', '');
     if ((excluded || tags != w) && tags.split(',').contains('golden')) {
       return false;
     }
@@ -198,5 +251,7 @@ bool runsGoldens(String command, List<String> goldens) {
     previous = w;
   }
   return paths.isEmpty ||
-      paths.any((path) => path == 'test' || path.startsWith('test/goldens'));
+      paths.any(
+        (String path) => path == 'test' || path.startsWith('test/goldens'),
+      );
 }

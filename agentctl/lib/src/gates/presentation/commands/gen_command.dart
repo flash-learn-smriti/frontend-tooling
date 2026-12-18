@@ -5,7 +5,6 @@ import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `gen <package>`.
 @Injectable(as: AgentctlCommand)
 class GenCommand extends GateCommand {
   @override

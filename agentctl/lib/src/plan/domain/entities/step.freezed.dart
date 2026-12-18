@@ -286,9 +286,278 @@ as List<String>,
 }
 
 /// @nodoc
+mixin _$CarriedDiagnostic {
+
+ String get rule; String get file; String get clearedBy;
+/// Create a copy of CarriedDiagnostic
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$CarriedDiagnosticCopyWith<CarriedDiagnostic> get copyWith => _$CarriedDiagnosticCopyWithImpl<CarriedDiagnostic>(this as CarriedDiagnostic, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+  final _this = this as CarriedDiagnostic;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is CarriedDiagnostic&&(identical(other.rule, _this.rule) || other.rule == _this.rule)&&(identical(other.file, _this.file) || other.file == _this.file)&&(identical(other.clearedBy, _this.clearedBy) || other.clearedBy == _this.clearedBy));
+}
+
+
+@override
+int get hashCode {
+  final _this = this as CarriedDiagnostic;
+  return Object.hash(runtimeType,_this.rule,_this.file,_this.clearedBy);
+}
+
+@override
+String toString() {
+  final _this = this as CarriedDiagnostic;
+  return 'CarriedDiagnostic(rule: ${_this.rule}, file: ${_this.file}, clearedBy: ${_this.clearedBy})';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $CarriedDiagnosticCopyWith<$Res>  {
+  factory $CarriedDiagnosticCopyWith(CarriedDiagnostic value, $Res Function(CarriedDiagnostic) _then) = _$CarriedDiagnosticCopyWithImpl;
+@useResult
+$Res call({
+ String rule, String file, String clearedBy
+});
+
+
+
+
+}
+/// @nodoc
+class _$CarriedDiagnosticCopyWithImpl<$Res>
+    implements $CarriedDiagnosticCopyWith<$Res> {
+  _$CarriedDiagnosticCopyWithImpl(this._self, this._then);
+
+  final CarriedDiagnostic _self;
+  final $Res Function(CarriedDiagnostic) _then;
+
+/// Create a copy of CarriedDiagnostic
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? rule = null,Object? file = null,Object? clearedBy = null,}) {
+  return _then(CarriedDiagnostic(
+rule: null == rule ? _self.rule : rule // ignore: cast_nullable_to_non_nullable
+as String,file: null == file ? _self.file : file // ignore: cast_nullable_to_non_nullable
+as String,clearedBy: null == clearedBy ? _self.clearedBy : clearedBy // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+}
+
+
+/// Adds pattern-matching-related methods to [CarriedDiagnostic].
+extension CarriedDiagnosticPatterns on CarriedDiagnostic {
+/// A variant of `map` that fallback to returning `orElse`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>(TResult Function( _CarriedDiagnostic value)?  $default,{required TResult orElse(),}){
+final _that = this;
+switch (_that) {
+case _CarriedDiagnostic() when $default != null:
+return $default(_that);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// Callbacks receives the raw object, upcasted.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case final Subclass2 value:
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult map<TResult extends Object?>(TResult Function( _CarriedDiagnostic value)  $default,){
+final _that = this;
+switch (_that) {
+case _CarriedDiagnostic():
+return $default(_that);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `map` that fallback to returning `null`.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case final Subclass value:
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>(TResult? Function( _CarriedDiagnostic value)?  $default,){
+final _that = this;
+switch (_that) {
+case _CarriedDiagnostic() when $default != null:
+return $default(_that);case _:
+  return null;
+
+}
+}
+/// A variant of `when` that fallback to an `orElse` callback.
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return orElse();
+/// }
+/// ```
+
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String rule,  String file,  String clearedBy)?  $default,{required TResult orElse(),}) {final _that = this;
+switch (_that) {
+case _CarriedDiagnostic() when $default != null:
+return $default(_that.rule,_that.file,_that.clearedBy);case _:
+  return orElse();
+
+}
+}
+/// A `switch`-like method, using callbacks.
+///
+/// As opposed to `map`, this offers destructuring.
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case Subclass2(:final field2):
+///     return ...;
+/// }
+/// ```
+
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String rule,  String file,  String clearedBy)  $default,) {final _that = this;
+switch (_that) {
+case _CarriedDiagnostic():
+return $default(_that.rule,_that.file,_that.clearedBy);case _:
+  throw StateError('Unexpected subclass');
+
+}
+}
+/// A variant of `when` that fallback to returning `null`
+///
+/// It is equivalent to doing:
+/// ```dart
+/// switch (sealedClass) {
+///   case Subclass(:final field):
+///     return ...;
+///   case _:
+///     return null;
+/// }
+/// ```
+
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String rule,  String file,  String clearedBy)?  $default,) {final _that = this;
+switch (_that) {
+case _CarriedDiagnostic() when $default != null:
+return $default(_that.rule,_that.file,_that.clearedBy);case _:
+  return null;
+
+}
+}
+
+}
+
+/// @nodoc
+
+
+class _CarriedDiagnostic implements CarriedDiagnostic {
+  const _CarriedDiagnostic({required this.rule, required this.file, required this.clearedBy});
+  
+
+@override final  String rule;
+@override final  String file;
+@override final  String clearedBy;
+
+/// Create a copy of CarriedDiagnostic
+/// with the given fields replaced by the non-null parameter values.
+@override @JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+_$CarriedDiagnosticCopyWith<_CarriedDiagnostic> get copyWith => __$CarriedDiagnosticCopyWithImpl<_CarriedDiagnostic>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _CarriedDiagnostic&&(identical(other.rule, rule) || other.rule == rule)&&(identical(other.file, file) || other.file == file)&&(identical(other.clearedBy, clearedBy) || other.clearedBy == clearedBy));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,rule,file,clearedBy);
+}
+
+@override
+String toString() {
+    return 'CarriedDiagnostic(rule: $rule, file: $file, clearedBy: $clearedBy)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class _$CarriedDiagnosticCopyWith<$Res> implements $CarriedDiagnosticCopyWith<$Res> {
+  factory _$CarriedDiagnosticCopyWith(_CarriedDiagnostic value, $Res Function(_CarriedDiagnostic) _then) = __$CarriedDiagnosticCopyWithImpl;
+@override @useResult
+$Res call({
+ String rule, String file, String clearedBy
+});
+
+
+
+
+}
+/// @nodoc
+class __$CarriedDiagnosticCopyWithImpl<$Res>
+    implements _$CarriedDiagnosticCopyWith<$Res> {
+  __$CarriedDiagnosticCopyWithImpl(this._self, this._then);
+
+  final _CarriedDiagnostic _self;
+  final $Res Function(_CarriedDiagnostic) _then;
+
+/// Create a copy of CarriedDiagnostic
+/// with the given fields replaced by the non-null parameter values.
+@override @pragma('vm:prefer-inline') $Res call({Object? rule = null,Object? file = null,Object? clearedBy = null,}) {
+  return _then(_CarriedDiagnostic(
+rule: null == rule ? _self.rule : rule // ignore: cast_nullable_to_non_nullable
+as String,file: null == file ? _self.file : file // ignore: cast_nullable_to_non_nullable
+as String,clearedBy: null == clearedBy ? _self.clearedBy : clearedBy // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
 mixin _$Step {
 
-/// Repository-relative path of the step file.
  String get path; Map<String, Object?> get fields; String get body; List<String> get issues;
 /// Create a copy of Step
 /// with the given fields replaced by the non-null parameter values.
@@ -492,7 +761,6 @@ class _Step extends Step {
   const _Step({required this.path, required  Map<String, Object?> fields, required this.body, required  List<String> issues}): _fields = fields,_issues = issues,super._();
   
 
-/// Repository-relative path of the step file.
 @override final  String path;
  final  Map<String, Object?> _fields;
 @override Map<String, Object?> get fields {

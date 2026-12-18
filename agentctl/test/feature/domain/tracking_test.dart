@@ -13,8 +13,13 @@ import '../../support/chain_run_harness.dart' show chainFixture;
 import '../../support/fake_board.dart';
 import '../../support/fake_github.dart';
 
-const _config = AgentctlConfig(
-  board: BoardConfig(owner: 'o', number: 1, fields: {}, statuses: {}),
+const AgentctlConfig _kConfig = AgentctlConfig(
+  board: BoardConfig(
+    owner: 'o',
+    number: 1,
+    fields: <String, String>{},
+    statuses: <BoardStatus, String>{},
+  ),
   stepsPerDay: 10,
 );
 
@@ -38,8 +43,8 @@ void main() {
         'issue', () async {
       expect(await linkPr(gh, open(), 8), isTrue);
 
-      expect(gh.events, ['retarget 1 main', 'retarget 1 feat-topic']);
-      expect(gh.prs['feat-topic--01']!.linkedIssues, [8]);
+      expect(gh.events, <String>['retarget 1 main', 'retarget 1 feat-topic']);
+      expect(gh.prs['feat-topic--01']!.linkedIssues, <int>[8]);
       expect(gh.prs['feat-topic--01']!.base, 'feat-topic');
     });
 
@@ -47,7 +52,7 @@ void main() {
       await linkPr(gh, open(body: 'Chain 01'), 8);
 
       expect(gh.prs['feat-topic--01']!.body, 'Chain 01\n\nCloses #8\n');
-      expect(gh.prs['feat-topic--01']!.linkedIssues, [8]);
+      expect(gh.prs['feat-topic--01']!.linkedIssues, <int>[8]);
     });
 
     test('leaves the PR on [base] when given', () async {
@@ -57,11 +62,11 @@ void main() {
     });
 
     test('does nothing to a linked, merged or closed PR', () async {
-      final pr = open();
-      for (final p in [
-        PullRequest(1, 'u', 'OPEN', base: 'b', linkedIssues: const [8]),
-        PullRequest(1, 'u', 'MERGED', base: 'b'),
-        PullRequest(1, 'u', 'CLOSED', base: 'b'),
+      final PullRequest pr = open();
+      for (final PullRequest p in <PullRequest>[
+        const PullRequest(1, 'u', 'OPEN', base: 'b', linkedIssues: <int>[8]),
+        const PullRequest(1, 'u', 'MERGED', base: 'b'),
+        const PullRequest(1, 'u', 'CLOSED', base: 'b'),
       ]) {
         expect(await linkPr(gh, p, 8), isFalse);
       }
@@ -98,20 +103,25 @@ void main() {
 
   test('scheduleChains lays chains of 10, 8 and 5 steps inside the '
       "feature's three days", () {
-    final start = DateTime.utc(2026, 10, 1);
+    final DateTime start = DateTime.utc(2026, 10);
 
-    final slots = scheduleChains([10, 8, 5], start, 10);
+    final List<ChainSlot> slots = scheduleChains(<int>[10, 8, 5], start, 10);
 
     expect(
-      [for (final s in slots) (s.start.day, s.target.day, s.days)],
-      [(1, 1, 1), (2, 2, 1), (2, 3, 2)],
+      <(int, int, int)>[
+        for (final ChainSlot s in slots) (s.start.day, s.target.day, s.days),
+      ],
+      <(int, int, int)>[(1, 1, 1), (2, 2, 1), (2, 3, 2)],
     );
-    expect([for (final s in slots) s.size], ['S', 'S', 'XS']);
-    expect(scheduleChains([25], start, 10).single.size, 'L');
+    expect(
+      <String>[for (final ChainSlot s in slots) s.size],
+      <String>['S', 'S', 'XS'],
+    );
+    expect(scheduleChains(<int>[25], start, 10).single.size, 'L');
   });
 
   test('tickSteps ticks exactly the done steps', () {
-    const body =
+    const String body =
         '## Steps\n\n'
         '- [ ] [`01-01`](u) a (G1)\n'
         '- [x] [`01-02`](u) b (G1)\n'
@@ -119,7 +129,7 @@ void main() {
         '- [ ] not a step\n';
 
     expect(
-      tickSteps(body, {'01-01', '01-03'}),
+      tickSteps(body, <String>{'01-01', '01-03'}),
       '## Steps\n\n'
       '- [x] [`01-01`](u) a (G1)\n'
       '- [ ] [`01-02`](u) b (G1)\n'
@@ -160,12 +170,9 @@ void main() {
     late FakeGitHub gh;
     late FakeBoard board;
 
-    /// Feature issue #7 in milestone M1 with Priority P1 and Start Oct 1;
-    /// chain issues #11 and #12; chain 01 has a done step 01-01 on its
-    /// pushed branch and a ready, unlinked PR #1; chain 02 has no PR.
     setUp(() async {
       (f, origin) = await chainFixture();
-      const path = 'docs/specs/topic/requirements.md';
+      const String path = 'docs/specs/topic/requirements.md';
       f.write(
         path,
         f.ws
@@ -179,21 +186,20 @@ void main() {
         'docs/specs/topic/chains/02-second/02-01-c.md',
         stepFile(id: '02-01'),
       );
-      await f.git(['add', '.']);
-      await f.git(['commit', '-q', '-m', 'plan']);
-      await f.git(['push', '-q', 'origin', 'feat-topic']);
-      await f.git(['switch', '-q', '-c', 'feat-topic--01']);
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-q', '-m', 'plan']);
+      await f.git(<String>['push', '-q', 'origin', 'feat-topic']);
+      await f.git(<String>['switch', '-q', '-c', 'feat-topic--01']);
       f.write('one.txt', 'one\n');
-      await f.git(['add', '.']);
-      await f.git([
+      await f.git(<String>['add', '.']);
+      await f.git(<String>[
         'commit',
         '-q',
         '-m',
-        'feat: step one\n\nAgent-Topic: topic\nAgent-Chain: 01\n'
-            'Agent-Step: 01-01\nAgent-Phase: done',
+        'feat: step one\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: done',
       ]);
-      await f.git(['push', '-q', '-u', 'origin', 'feat-topic--01']);
-      await f.git(['switch', '-q', 'feat-topic']);
+      await f.git(<String>['push', '-q', '-u', 'origin', 'feat-topic--01']);
+      await f.git(<String>['switch', '-q', 'feat-topic']);
 
       gh = FakeGitHub()
         ..milestones[3] = const Milestone(3, 'M1')
@@ -235,7 +241,7 @@ void main() {
       board = FakeBoard()
         ..statuses[7] = BoardStatus.inProgress
         ..priorities[7] = 'P1'
-        ..startDates[7] = DateTime.utc(2026, 10, 1);
+        ..startDates[7] = DateTime.utc(2026, 10);
     });
     tearDown(() {
       f.dispose();
@@ -248,22 +254,22 @@ void main() {
       gh,
       (_) {},
       board: board,
-      config: _config,
+      config: _kConfig,
       repoFor: repoFor,
       clock: const SystemClock(),
     );
 
     test('links, nests and blocks every chain', () async {
-      final r = await sync();
+      final GateResult r = await sync();
 
       expect(r.ok, isTrue);
-      expect(gh.subIssues[7], {11, 12});
-      expect(gh.blockedByLinks, {
-        12: {11},
+      expect(gh.subIssues[7], <int>{11, 12});
+      expect(gh.blockedByLinks, <int, Set<int>>{
+        12: <int>{11},
       });
-      expect(gh.prs['feat-topic--01']!.linkedIssues, [11]);
+      expect(gh.prs['feat-topic--01']!.linkedIssues, <int>[11]);
       expect(gh.prs['feat-topic--01']!.base, 'feat-topic');
-      expect(gh.prs['feat-topic']!.linkedIssues, [7]);
+      expect(gh.prs['feat-topic']!.linkedIssues, <int>[7]);
     });
 
     test('keeps chain issues and every PR out of the milestone', () async {
@@ -271,10 +277,13 @@ void main() {
 
       expect(gh.issues[11]!.milestoneNumber, isNull);
       expect(gh.issues[12]!.milestoneNumber, isNull);
-      expect(gh.events.where((e) => e.startsWith('setMilestone')), isEmpty);
+      expect(
+        gh.events.where((String e) => e.startsWith('setMilestone')),
+        isEmpty,
+      );
     });
 
-    test('puts chain issues on the board at their PR\'s status and leaves '
+    test("puts chain issues on the board at their PR's status and leaves "
         'every PR off it', () async {
       await sync();
 
@@ -285,16 +294,16 @@ void main() {
     });
 
     test(
-      'gives chain issues the feature\'s Priority and their own slot',
+      "gives chain issues the feature's Priority and their own slot",
       () async {
         await sync();
 
-        expect(board.fields[11], {
+        expect(board.fields[11], <String, Object>{
           'priority': 'P1',
           'size': 'XS',
           'estimate': 1,
-          'start': DateTime.utc(2026, 10, 1),
-          'target': DateTime.utc(2026, 10, 1),
+          'start': DateTime.utc(2026, 10),
+          'target': DateTime.utc(2026, 10),
         });
         expect(board.fields[12]!['priority'], 'P1');
       },
@@ -308,17 +317,17 @@ void main() {
 
     test('a second run changes nothing', () async {
       await sync();
-      final events = gh.events.length;
-      final boardEvents = board.events
-          .where((e) => e.startsWith('setStatus'))
+      final int events = gh.events.length;
+      final int boardEvents = board.events
+          .where((String e) => e.startsWith('setStatus'))
           .length;
 
-      final r = await sync();
+      final GateResult r = await sync();
 
       expect(r.summary, 'GitHub is in sync');
       expect(gh.events.skip(events), isEmpty);
       expect(
-        board.events.where((e) => e.startsWith('setStatus')).length,
+        board.events.where((String e) => e.startsWith('setStatus')).length,
         boardEvents,
       );
     });
@@ -327,15 +336,15 @@ void main() {
         'chain before it', () async {
       gh.issues.remove(12);
 
-      final r = await sync();
+      final GateResult r = await sync();
 
       expect(gh.events, contains('issue [topic] Chain 02: Second'));
-      final created = gh.issues.values.singleWhere(
-        (i) => i.title == '[topic] Chain 02: Second',
+      final Issue created = gh.issues.values.singleWhere(
+        (Issue i) => i.title == '[topic] Chain 02: Second',
       );
       expect(created.body, contains('[`02-01`]'));
       expect(gh.subIssues[7], contains(created.number));
-      expect(gh.blockedByLinks[created.number], {11});
+      expect(gh.blockedByLinks[created.number], <int>{11});
       expect(r.summary, contains('chain 02: created #${created.number}'));
     });
 
@@ -375,7 +384,8 @@ void main() {
 
     test("links before it sets the issue's card, so the board's link "
         'workflow cannot leave it In progress', () async {
-      gh.onLink = (_, issue) => board.statuses[issue] = BoardStatus.inProgress;
+      gh.onLink = (_, int issue) =>
+          board.statuses[issue] = BoardStatus.inProgress;
 
       await sync();
 
@@ -390,7 +400,7 @@ void main() {
         base: 'feat-topic',
       );
 
-      final r = await sync();
+      final GateResult r = await sync();
 
       expect(r.summary, contains('https://pr/1 is merged and unlinked'));
       expect(board.statuses[11], BoardStatus.done);

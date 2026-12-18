@@ -1,0 +1,86 @@
+import 'package:ws_runner/src/lint/change_rule.dart';
+import 'package:ws_runner/src/lint/change_set.dart';
+import 'package:ws_runner/src/lint/lint_rule.dart';
+
+final RegExp _declaration = RegExp(
+  r'''^\s*(?:testWidgets|goldenTest|blocTest|group|test)(?:<[^(]*>)?\(\s*(['"])((?:\\.|(?!\1).)*)\1''',
+);
+
+final RegExp _literal = RegExp(r'''\s*(['"])((?:\\.|(?!\1).)*)\1''');
+
+/// `smriti/deleted-tests`: a removed test or group must come back somewhere
+/// in the change, or be listed under the step's `removes.tests`.
+///
+/// ponytail: only a declaration whose string-literal name starts on the same
+/// line as its call is seen; adjacent literals after it are joined, on that
+/// line and on the changed lines that directly follow.
+class DeletedTestsRule extends ChangeRule {
+  @override
+  String get id => 'smriti/deleted-tests';
+
+  @override
+  String get guide => 'docs/guides/testing.md#Lint rules';
+
+  @override
+  List<String> get covers => const <String>['smriti/deleted-tests'];
+
+  @override
+  List<LintViolation> check(ChangeSet change) {
+    final Set<String> kept = <String>{
+      ...?change.step?.tests,
+      for (final FileChange file in change.files)
+        if (_isTestFile(file.path))
+          for (final (_, String name) in _names(file.added)) name,
+    };
+    return <LintViolation>[
+      for (final FileChange file in change.files)
+        if (_isTestFile(file.path) && !_wholeFileRemoved(file, change.step))
+          for (final (int line, String name) in _names(file.removed))
+            if (!kept.contains(name))
+              violation(
+                file.path,
+                line,
+                'test "$name" was deleted; restore it, or list it under the '
+                "step's removes.tests",
+              ),
+    ];
+  }
+
+  static bool _wholeFileRemoved(FileChange file, StepAllowances? step) =>
+      file.deleted &&
+      (step?.removesFiles.contains(file.path) == true ||
+          step?.removesFiles.contains(file.oldPath) == true);
+
+  static bool _isTestFile(String path) =>
+      path.endsWith('.dart') &&
+      (path.startsWith('test/') ||
+          path.startsWith('integration_test/') ||
+          path.contains('/test/') ||
+          path.contains('/integration_test/'));
+
+  static List<(int, String)> _names(List<ChangedLine> lines) => <(int, String)>[
+    for (int i = 0; i < lines.length; i++)
+      if (_declaration.firstMatch(lines[i].text) case final RegExpMatch m)
+        (lines[i].line, _joined(lines, i, m)),
+  ];
+
+  static String _joined(List<ChangedLine> lines, int index, RegExpMatch first) {
+    final StringBuffer name = StringBuffer(first.group(2)!);
+    int i = index;
+    int at = first.end;
+    while (true) {
+      if (_literal.matchAsPrefix(lines[i].text, at) case final RegExpMatch m) {
+        name.write(m.group(2));
+        at = m.end;
+      } else if (lines[i].text.substring(at).trim().isEmpty &&
+          i + 1 < lines.length &&
+          lines[i + 1].line == lines[i].line + 1 &&
+          _literal.matchAsPrefix(lines[i + 1].text) != null) {
+        i++;
+        at = 0;
+      } else {
+        return name.toString();
+      }
+    }
+  }
+}

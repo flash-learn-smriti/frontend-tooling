@@ -2,17 +2,12 @@ import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:fpdart/fpdart.dart';
 
-/// Everything the workflow does on GitHub. Only the orchestrator talks to
-/// GitHub; agents have no `gh` and no network route to it.
 abstract interface class GitHubRepositoryInterface {
   Future<Either<Failure, PullRequest?>> findPr({
     required String head,
     String? base,
   });
 
-  /// One query for every PR whose head branch starts with [headPrefix], keyed
-  /// by head branch; an open or merged PR wins over a closed one of the same
-  /// branch.
   Future<Either<Failure, Map<String, PullRequest>>> findPrs({
     required String headPrefix,
   });
@@ -26,30 +21,24 @@ abstract interface class GitHubRepositoryInterface {
   Future<Either<Failure, Unit>> editPr(
     int number, {
     String? body,
-    List<String> addLabels = const [],
-    List<String> removeLabels = const [],
+    List<String> addLabels = const <String>[],
+    List<String> removeLabels = const <String>[],
     String? base,
   });
   Future<Either<Failure, Unit>> markReady(int number);
 
-  /// The branch keywords like `Closes #N` link a PR from.
   Future<Either<Failure, String>> defaultBranch();
   Future<Either<Failure, Unit>> commentPr(int number, String body);
   Future<Either<Failure, Unit>> commentIssue(int number, String body);
 
-  /// A `COMMENT` review; comments GitHub rejects (a line outside the diff)
-  /// are folded into the review body instead.
   Future<Either<Failure, Unit>> review(
     int number,
     String body,
     List<ReviewComment> comments,
   );
 
-  /// The bodies of the inline comments on PR [number]'s diff.
   Future<Either<Failure, List<String>>> reviewComments(int number);
 
-  /// A reply under the inline comment of review finding [id] on PR [number]
-  /// (the one whose body starts `**<id> ·`); a PR comment when none shows.
   Future<Either<Failure, Unit>> replyToFinding(
     int number,
     String id,
@@ -60,7 +49,7 @@ abstract interface class GitHubRepositoryInterface {
   Future<Either<Failure, Issue>> createIssue({
     required String title,
     required String body,
-    List<String> labels = const [],
+    List<String> labels = const <String>[],
     bool assignMe = false,
   });
   Future<Either<Failure, Issue>> issue(int number);
@@ -79,7 +68,6 @@ abstract interface class GitHubRepositoryInterface {
   Future<Either<Failure, List<Issue>>> milestoneIssues(String title);
   Future<Either<Failure, Unit>> closeMilestone(int number);
 
-  /// Works for a PR too; [milestone] is the milestone's number.
   Future<Either<Failure, Unit>> setMilestone(int issueOrPr, int milestone);
   Future<Either<Failure, List<Issue>>> blockedBy(int issue);
   Future<Either<Failure, Unit>> addBlockedBy(int issue, int blocker);

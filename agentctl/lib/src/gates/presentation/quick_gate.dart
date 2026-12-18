@@ -20,106 +20,109 @@ Future<List<String>> _analyzeAndTest(
   Map<String, Object?> details,
   List<Change> changes,
 ) async {
-  final problems = <String>[];
-  final diagnostics = await analyze(ws, dirs);
+  final List<String> problems = <String>[];
+  final List<Diagnostic> diagnostics = await analyze(ws, dirs);
   if (diagnostics.isNotEmpty) {
     problems.add('${diagnostics.length} analyzer diagnostic(s)');
-    details['diagnostics'] = [for (final d in diagnostics.take(40)) '$d'];
+    details['diagnostics'] = <String>[
+      for (final Diagnostic d in diagnostics.take(40)) '$d',
+    ];
   }
-  for (final dir in dirs) {
-    if (!ws.exists('$dir/test')) continue;
+  for (final String dir in dirs) {
+    if (!ws.exists('$dir/test')) {
+      continue;
+    }
     // ponytail: a package without the Flutter SDK runs only the test files
     // changed since `since`; its whole suite belongs to the chain gate.
-    final files = usesFlutter(ws, dir)
+    final List<String> files = usesFlutter(ws, dir)
         ? const <String>[]
         : _changedTests(ws, dir, changes);
-    if (!usesFlutter(ws, dir) && files.isEmpty) continue;
-    final run = await runFlutterTests(ws, dir, files);
+    if (!usesFlutter(ws, dir) && files.isEmpty) {
+      continue;
+    }
+    final TestRun run = await runFlutterTests(ws, dir, files);
     if (!run.allPassed) {
       problems.add(
         run.compiled
             ? '$dir: ${run.failing.length} test(s) fail'
             : '$dir: tests do not compile',
       );
-      details['$dir.failing'] = [for (final t in run.failing.take(20)) t.name];
+      details['$dir.failing'] = <String>[
+        for (final TestOutcome t in run.failing.take(20)) t.name,
+      ];
       details['$dir.output'] = run.rawTail;
     }
   }
   return problems;
 }
 
-/// The test files of [dir] among [changes] that still exist, package-relative.
-List<String> _changedTests(Workspace ws, String dir, List<Change> changes) => [
-  for (final c in changes)
-    if (c.status != 'D' &&
-        c.path.startsWith('$dir/test/') &&
-        c.path.endsWith('_test.dart') &&
-        ws.exists(c.path))
-      p.posix.relative(c.path, from: dir),
-]..sort();
+List<String> _changedTests(Workspace ws, String dir, List<Change> changes) =>
+    <String>[
+      for (final Change c in changes)
+        if (c.status != 'D' &&
+            c.path.startsWith('$dir/test/') &&
+            c.path.endsWith('_test.dart') &&
+            ws.exists(c.path))
+          p.posix.relative(c.path, from: dir),
+    ]..sort();
 
-/// The test declarations of [snapshot] as `(file, declaration)` pairs.
-Iterable<(String, String)> _declarations(Map<String, Object?> snapshot) => [
-  for (final MapEntry(:key, :value) in snapshot.entries)
-    for (final d
-        in ((value! as Map<String, Object?>)['tests']! as List).cast<String>())
-      (key, d),
-];
+Iterable<(String, String)> _declarations(Map<String, Object?> snapshot) =>
+    <(String, String)>[
+      for (final MapEntry<String, Object?>(:String key, :Object? value)
+          in snapshot.entries)
+        for (final String d
+            in ((value! as Map<String, Object?>)['tests']! as List<Object?>)
+                .cast<String>())
+          (key, d),
+    ];
 
-/// Whether [now] declares a test that [before] does not, by name: a new case
-/// in an old file counts, and so does one in a new file.
 bool _gainedTest(Map<String, Object?> before, Map<String, Object?> now) {
-  final known = {for (final (_, d) in _declarations(before)) _name(d)};
-  return _declarations(now).any((e) => !known.contains(_name(e.$2)));
+  final Set<String> known = <String>{
+    for (final (_, String d) in _declarations(before)) _name(d),
+  };
+  return _declarations(now)
+      .any(((String, String) e) => !known.contains(_name(e.$2)));
 }
 
-/// The test names and test file paths a finding's `remove_tests` allows
-/// removing, from the JSON list the orchestrator wrote at [path].
 Set<String> readAllowRemoved(String path, {required FileStore files}) {
   if (!files.exists(path)) {
     throw GateError('--allow-removed: $path does not exist');
   }
   try {
-    final json = jsonDecode(files.read(path).orThrow());
-    if (json is List && json.every((e) => e is String)) {
+    final Object? json = jsonDecode(files.read(path).orThrow());
+    if (json is List && json.every((Object? e) => e is String)) {
       return json.cast<String>().toSet();
     }
-  } on FormatException {
-    // Reported below with the other shapes it is not.
-  }
+  } on FormatException catch (_) {}
   throw GateError('--allow-removed: $path is not a JSON list of strings');
 }
 
-/// The fixer's quick check: every package changed since [since] analyzes
-/// clean and passes its tests, and no test was removed or weakened except the
-/// ones [allowRemoved] names. With [requireNewTest] (a package dir), that
-/// package must also have gained a test since [since].
 Future<GateResult> quick(
   Workspace ws,
   GitRepositoryInterface git,
   String since, {
   String? requireNewTest,
-  Set<String> allowRemoved = const {},
+  Set<String> allowRemoved = const <String>{},
 }) async {
-  final changes = await git.changesSince(since).orThrow();
-  final dirs = {
-    for (final c in changes) ?Workspace.owningPackage(c.path),
+  final List<Change> changes = await git.changesSince(since).orThrow();
+  final List<String> dirs = <String>{
+    for (final Change c in changes) ?Workspace.owningPackage(c.path),
   }.toList()..sort();
-  final details = <String, Object?>{};
-  final drift = snapshotRegressions(
+  final Map<String, Object?> details = <String, Object?>{};
+  final List<String> drift = snapshotRegressions(
     await snapshotAt(git, since, dirs),
     snapshotNow(ws, dirs),
     allowAdditions: true,
     allowRemoved: allowRemoved,
   );
-  var missingTest = false;
+  bool missingTest = false;
   if (requireNewTest != null) {
     missingTest = !_gainedTest(
-      await snapshotAt(git, since, [requireNewTest]),
-      snapshotNow(ws, [requireNewTest]),
+      await snapshotAt(git, since, <String>[requireNewTest]),
+      snapshotNow(ws, <String>[requireNewTest]),
     );
   }
-  final problems = [
+  final List<String> problems = <String>[
     if (drift.isNotEmpty) 'tests removed or weakened',
     if (missingTest) 'no test was added for the fix',
     ...await _analyzeAndTest(ws, dirs, details, changes),
@@ -130,6 +133,6 @@ Future<GateResult> quick(
     summary: problems.isEmpty
         ? 'quick: ${dirs.isEmpty ? 'nothing changed' : dirs.join(', ')} green'
         : problems.join('; '),
-    data: {'packages': dirs, 'test_drift': drift, ...details},
+    data: <String, Object?>{'packages': dirs, 'test_drift': drift, ...details},
   );
 }

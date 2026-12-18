@@ -1,19 +1,18 @@
-import '../../chain/domain/chain_titles.dart'
+import 'package:agentctl/src/chain/domain/chain_titles.dart'
     show chainIssueTitle, titleOfChain;
-import '../../chain/domain/state_paths.dart';
-import '../../core/failure_bridge.dart';
-import '../../github/domain/entities/github_entities.dart' show Issue;
-import '../../github/domain/repositories/git_hub_repository_interface.dart';
-import '../../plan/domain/note_text.dart';
-import '../../plan/domain/spec.dart';
-import '../../plan/domain/spec_notes.dart';
-import '../../plan/domain/spec_text.dart';
-import '../../workspace/domain/templates.dart';
-import '../../workspace/domain/workspace.dart';
-import 'local_env.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/feature/domain/local_env.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart'
+    show Issue;
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/note_text.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/plan/domain/spec_notes.dart';
+import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/templates.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-/// Opens [chain]'s sub-issue from the `chain-issue` template, assigned to
-/// you; its links point at files on the feature branch.
 Future<Issue> createChainIssue(
   Workspace ws,
   Plan plan,
@@ -23,16 +22,16 @@ Future<Issue> createChainIssue(
   required RepoFor repoFor,
   String Function(String rel)? read,
 }) async {
-  final links = Links(
+  final Links links = Links(
     await repoFor(ws).gitRepository
-        .out(['remote', 'get-url', 'origin'])
+        .out(<String>['remote', 'get-url', 'origin'])
         .orThrow(),
     featureBranch(plan.topic),
   );
   return gh
       .createIssue(
         title: chainIssueTitle(plan.topic, chain.tag, titleOfChain(chain)),
-        body: Templates(ws, read: read).render('chain-issue', {
+        body: Templates(ws, read: read).render('chain-issue', <String, String>{
           'chain': chain.tag,
           'topic': plan.topic,
           'issue': '$feature',
@@ -40,8 +39,8 @@ Future<Issue> createChainIssue(
           'chain_dir_url': links.tree(chain.dir),
           'plan_url': links.blob('${plan.dir}/plan.md'),
           'requirements_url': links.blob(plan.requirements),
-          'steps': [
-            for (final s in chain.steps)
+          'steps': <String>[
+            for (final Step s in chain.steps)
               '- [ ] [`${s.id}`](${links.blob(s.path)}) ${s.title}',
           ].join('\n'),
           'acceptance': chainAcceptance(ws, plan, chain),
@@ -51,14 +50,14 @@ Future<Issue> createChainIssue(
       .orThrow();
 }
 
-/// The chain's acceptance examples: the bodies of the behaviour notes its
-/// steps cite at format 4, the requirements.md bullets below it.
 String chainAcceptance(Workspace ws, Plan plan, Chain chain) {
-  final ids = {
-    for (final s in chain.steps)
+  final Set<String> ids = <String>{
+    for (final Step s in chain.steps)
       if (ws.exists(s.path)) ...citedExamples(ws.read(s.path)),
   };
-  if (plan.format < 4) return acceptanceLines(ws.read(plan.requirements), ids);
+  if (plan.format < 4) {
+    return acceptanceLines(ws.read(plan.requirements), ids);
+  }
   return noteSections(notesWithIds(specNotes(ws, plan), ids));
 }
 
@@ -66,7 +65,7 @@ class Links {
   Links(String remote, this.branch) : base = _repoUrl(remote);
 
   static String? _repoUrl(String remote) {
-    final m = RegExp(r'github\.com[:/]([^/]+)/(.+?)(\.git)?$')
+    final RegExpMatch? m = RegExp(r'github\.com[:/]([^/]+)/(.+?)(\.git)?$')
         .firstMatch(remote);
     return m == null ? null : 'https://github.com/${m[1]}/${m[2]}';
   }

@@ -1,67 +1,66 @@
 import 'dart:io' show stderr, stdout;
 
+import 'package:agentctl/src/agents/data/claude_cli.dart';
+import 'package:agentctl/src/agents/domain/agent_env.dart';
+import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
+import 'package:agentctl/src/chain/domain/entities/budgets.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
+import 'package:agentctl/src/chain/domain/entities/run_context.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/gate_override.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/domain/run_env.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/chain/domain/status_file.dart';
+import 'package:agentctl/src/chain/presentation/chain_run.dart';
+import 'package:agentctl/src/chain/presentation/run/chain_run_scope.dart';
+import 'package:agentctl/src/chain/presentation/run/run_config.dart';
+import 'package:agentctl/src/core/di/injection.dart';
+import 'package:agentctl/src/core/di/run_scope.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/secrets.dart';
+import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
+import 'package:agentctl/src/gates/domain/gate_tooling.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/github/data/repositories/board_repository.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart' show selfHostingAtHead;
+import 'package:agentctl/src/workspace/data/io_lock_store.dart';
+import 'package:agentctl/src/workspace/data/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/host_tools.dart';
+import 'package:agentctl/src/workspace/domain/locks.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/sdk_manifest.dart';
+import 'package:agentctl/src/workspace/domain/supervisor.dart';
+import 'package:agentctl/src/workspace/domain/trusted_root.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 
-import '../../agents/data/claude_cli.dart';
-import '../../agents/domain/agent_env.dart';
-import '../../chain/domain/entities/run_context.dart';
-import '../../chain/domain/entities/run_state.dart';
-import '../../chain/domain/gate_override.dart';
-import '../../chain/domain/ledger.dart';
-import '../../chain/domain/run_env.dart';
-import '../../chain/domain/state_paths.dart';
-import '../../chain/domain/status_file.dart';
-import '../../chain/presentation/chain_run.dart';
-import '../../chain/presentation/run/chain_run_scope.dart';
-import '../../chain/presentation/run/run_config.dart';
-import '../../feature/domain/secrets.dart';
-import '../../gates/data/run_sh_launcher.dart';
-import '../../gates/domain/gate_tooling.dart';
-import '../../gates/domain/gates.dart';
-import '../../github/data/repositories/board_repository.dart';
-import '../../github/domain/repositories/git_hub_repository_interface.dart';
-import '../../plan/domain/spec.dart' show selfHostingAtHead;
-import '../../workspace/data/io_lock_store.dart';
-import '../../workspace/data/io_process_control.dart';
-import '../../workspace/data/io_shell.dart';
-import '../../workspace/data/repositories/git_repository.dart';
-import '../../workspace/data/repositories/io_config_files.dart';
-import '../../workspace/data/system_clock.dart';
-import '../../workspace/domain/clock.dart';
-import '../../workspace/domain/host_environment.dart';
-import '../../workspace/domain/host_tools.dart';
-import '../../workspace/domain/locks.dart';
-import '../../workspace/domain/repo.dart';
-import '../../workspace/domain/repositories/git_repository_interface.dart';
-import '../../workspace/domain/retry.dart';
-import '../../workspace/domain/sdk_manifest.dart';
-import '../../workspace/domain/supervisor.dart';
-import '../../workspace/domain/trusted_root.dart';
-import '../../workspace/domain/workspace.dart';
-import '../result.dart';
-import 'injection.dart';
-import 'run_scope.dart';
-
-/// Runs chain [chain] of [topic]. Holds the topic's lock and the machine lock
-/// meanwhile: two runs may never share a worktree or the machine (W42).
-/// [retry] runs on although nothing changed since the chain's last halt.
-/// [gateOverride] replaces one halted gate's verdict, once.
-/// [paths] and [machineLockPath] are for tests.
 Future<int> runChainCommand(
   Workspace checkout,
   String topic,
   int chain, {
+  required HostEnvironment host,
   bool retry = false,
   GateOverride? gateOverride,
   StatePaths? paths,
   String? machineLockPath,
-  required HostEnvironment host,
 }) async {
-  final state =
+  final StatePaths state =
       paths ?? StatePaths.forTopic(topic, host: host, files: checkout.files);
-  // First, before any git, GitHub or agent: the OS frees these with the process.
-  final locks = RunLock.acquireAll(
-    [state.runLock, machineLockPath ?? StatePaths.machineLock(host: host)],
+  final List<RunLock> locks = RunLock.acquireAll(
+    <String>[
+      state.runLock,
+      machineLockPath ?? StatePaths.machineLock(host: host),
+    ],
     locks: const IoLockStore(),
     clock: const SystemClock(),
   );
@@ -76,7 +75,7 @@ Future<int> runChainCommand(
       host: host,
     );
   } finally {
-    for (final lock in locks) {
+    for (final RunLock lock in locks) {
       lock.release();
     }
   }
@@ -88,33 +87,38 @@ Future<int> _runChain(
   int chain,
   StatePaths paths, {
   required bool retryHalt,
-  GateOverride? gateOverride,
   required HostEnvironment host,
+  GateOverride? gateOverride,
 }) async {
-  final supervisor = Supervisor(control: const IoProcessControl(SystemClock()));
-  // Before anything runs git, a script or a compiler in the worktree.
-  final ws = pinGitDir(
+  final Supervisor supervisor = Supervisor(
+    control: const IoProcessControl(SystemClock()),
+  );
+  final Workspace ws = pinGitDir(
     Workspace(
       checkout.root,
       IoShell(supervisor: supervisor),
       files: checkout.files,
     ),
   );
-  final git = GitRepository(ws, InfraRetry(clock: const SystemClock()));
-  final selfHosting = await selfHostingAtHead(git, topic);
+  final GitRepository git = GitRepository(
+    ws,
+    InfraRetry(clock: const SystemClock()),
+  );
+  final bool selfHosting = await selfHostingAtHead(git, topic);
   final TrustedRoot root;
   try {
     root = await TrustedRoot.resolve(
       ws,
       selfHosting: selfHosting,
       env: host.all,
-      gitFor: (w) => GitRepository(w, InfraRetry(clock: const SystemClock())),
+      gitFor: (Workspace w) =>
+          GitRepository(w, InfraRetry(clock: const SystemClock())),
     );
   } on RestartNeeded catch (e) {
     stderr.writeln('${e.reason}; restarting from the trusted root');
     return ChainRun.restartCode;
   }
-  final changed = await Repo(
+  final List<String> changed = await Repo(
     ws,
     git: git,
     environment: host.all,
@@ -127,10 +131,14 @@ Future<int> _runChain(
     );
   }
   paths.ensure();
-  final launcher = RunShLauncher(ws.shell, paths);
+  final RunShLauncher launcher = RunShLauncher(ws.shell, paths);
   await snapshotTooling(ws, paths, root: root);
   await requireTools(ws);
-  final sdk = await resolveFlutterSdk(ws.shell, files: ws.files, host: host);
+  final String sdk = await resolveFlutterSdk(
+    ws.shell,
+    files: ws.files,
+    host: host,
+  );
   await requireSdkUnchanged(ws.shell, sdk, host: host, files: ws.files);
   await requireGateSandbox(ws, sdk, launcher);
   await compileAgentctl(ws, paths, root: root);
@@ -147,7 +155,7 @@ Future<int> _runChain(
     selfHosting: selfHosting,
   );
 
-  final common = commonEnv(
+  final Map<String, String> common = commonEnv(
     topic: topic,
     chain: chain,
     worktree: ws.root,
@@ -155,18 +163,21 @@ Future<int> _runChain(
     paths: paths,
     selfHosting: selfHosting,
   );
-  final env = agentBaseEnv(sdk, common, host: host);
-  final (board: config, :budgets, :ladder) = loadRunConfig(
+  final Map<String, String> env = agentBaseEnv(sdk, common, host: host);
+  final (
+    board: AgentctlConfig? config,
+    :Budgets budgets,
+    :LadderConfig ladder,
+  ) = loadRunConfig(
     ws,
     root,
     configFiles: IoConfigFiles(ws.files),
   );
-  // Everything sent to GitHub passes this; Repo.commit scans with the same set.
-  final secrets = SecretSet.load(ws, environment: host.all);
-  final getIt = GetIt.instance;
+  final SecretSet secrets = SecretSet.load(ws, environment: host.all);
+  final GetIt getIt = GetIt.instance;
   configureDependencies(getIt);
-  final clock = getIt<Clock>();
-  final status = StatusFile(
+  final Clock clock = getIt<Clock>();
+  final StatusFile status = StatusFile(
     paths.status,
     clock: clock,
     files: ws.files,
@@ -177,10 +188,13 @@ Future<int> _runChain(
       clock: clock,
     ),
   );
-  final tag = chain.toString().padLeft(2, '0');
-  final ledger = Ledger(paths.ledger(tag), files: ws.files, clock: clock);
-  // gh retries an outage the same way ChainRun's git and pub get do.
-  final retry = InfraRetry(
+  final String tag = chain.toString().padLeft(2, '0');
+  final Ledger ledger = Ledger(
+    paths.ledger(tag),
+    files: ws.files,
+    clock: clock,
+  );
+  final InfraRetry retry = InfraRetry(
     clock: clock,
     budget: budgets.infraRetry,
     log: stdout.writeln,
@@ -193,7 +207,7 @@ Future<int> _runChain(
     paths: paths,
     ledger: ledger,
     body: () async {
-      final ctx = RunContext(
+      final RunContext ctx = RunContext(
         topic: topic,
         chainNumber: chain,
         selfHosting: selfHosting,
@@ -210,6 +224,7 @@ Future<int> _runChain(
             ? null
             : BoardRepository(ws, config.board, retry: retry),
         supervisor: supervisor,
+        ledger: ledger,
       );
       pushChainRunScope(
         getIt,
@@ -250,14 +265,17 @@ Future<int> _runChain(
           ws,
           launcher: launcher,
           bin: paths.agentctlBin,
-          env: {...common, 'AGENT_CACHE_DIR': paths.gateCacheDir},
+          env: <String, String>{
+            ...common,
+            'AGENT_CACHE_DIR': paths.gateCacheDir,
+          },
           budgets: budgets,
         ),
         launcher: launcher,
         status: status,
         clock: clock,
       );
-      final run = getIt<ChainRun>();
+      final ChainRun run = getIt<ChainRun>();
       return await runInterruptible(
         supervisor: supervisor,
         body: run.run,

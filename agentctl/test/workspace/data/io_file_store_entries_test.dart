@@ -12,7 +12,7 @@ void main() {
   late String file;
   late String sub;
   late String link;
-  const store = IoFileStore();
+  const IoFileStore store = IoFileStore();
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('agentctl_fse_');
@@ -26,8 +26,8 @@ void main() {
   });
   tearDown(() => dir.deleteSync(recursive: true));
 
-  List<String> paths(Either<Failure, List<FileEntry>> r) => [
-    for (final e in r.getOrElse((_) => const [])) e.path,
+  List<String> paths(Either<Failure, List<FileEntry>> r) => <String>[
+    for (final FileEntry e in r.getOrElse((_) => const <FileEntry>[])) e.path,
   ];
 
   test('type answers file, directory and notFound (A4)', () {
@@ -45,23 +45,29 @@ void main() {
 
   test("list returns the directory's entries with their types sorted by "
       'path (A4)', () {
-    final result = store.list(dir.path, followLinks: false);
+    final Either<Failure, List<FileEntry>> result = store.list(
+      dir.path,
+      followLinks: false,
+    );
     expect(result.isRight(), isTrue);
-    expect(result.getOrElse((_) => const []), [
-      (path: file, type: EntryType.file),
-      (path: link, type: EntryType.link),
-      (path: sub, type: EntryType.directory),
-    ]);
+    expect(
+      result.getOrElse((_) => const <FileEntry>[]),
+      <({String path, EntryType type})>[
+        (path: file, type: EntryType.file),
+        (path: link, type: EntryType.link),
+        (path: sub, type: EntryType.directory),
+      ],
+    );
   });
 
   test('list with recursive descends and list of a missing directory is a '
       'Left (A4)', () {
-    final inner = p.join(sub, 'inner.txt');
+    final String inner = p.join(sub, 'inner.txt');
     expect(paths(store.list(dir.path)), isNot(contains(inner)));
-    final deep = paths(store.list(dir.path, recursive: true));
+    final List<String> deep = paths(store.list(dir.path, recursive: true));
     expect(deep, contains(inner));
-    expect(deep, [...deep]..sort());
-    final missing = p.join(dir.path, 'nope');
+    expect(deep, <String>[...deep]..sort());
+    final String missing = p.join(dir.path, 'nope');
     expect(
       store.list(missing),
       Left<Failure, List<FileEntry>>(
@@ -72,24 +78,27 @@ void main() {
 
   test('stat gives type, modified and size, and notFound for a missing '
       'path (A4)', () {
-    final s = store.stat(file);
+    final EntryStat s = store.stat(file);
     expect(s.type, EntryType.file);
     expect(s.size, 5);
     expect(s.modified, File(file).statSync().modified);
     expect(store.stat(sub).type, EntryType.directory);
-    final gone = store.stat(p.join(dir.path, 'missing'));
+    final EntryStat gone = store.stat(p.join(dir.path, 'missing'));
     expect(gone.type, EntryType.notFound);
     expect(gone.size, -1);
   });
 
   test('setModified changes the mtime stat reports (A4)', () {
-    final time = DateTime.utc(2020, 1, 2, 3, 4, 5);
+    final DateTime time = DateTime.utc(2020, 1, 2, 3, 4, 5);
     expect(store.stat(file).modified, isNot(time));
     expect(store.setModified(file, time), const Right<Failure, Unit>(unit));
     expect(store.stat(file).modified.toUtc(), time);
+    final String missing = p.join(dir.path, 'missing');
     expect(
-      store.setModified(p.join(dir.path, 'missing'), time).isLeft(),
-      isTrue,
+      store.setModified(missing, time),
+      Left<Failure, Unit>(
+        Failure.fileSystem(missing, 'No such file or directory'),
+      ),
     );
   });
 }

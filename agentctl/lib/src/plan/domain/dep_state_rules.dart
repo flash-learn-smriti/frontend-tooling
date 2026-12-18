@@ -1,47 +1,49 @@
 import 'package:agentctl/src/plan/domain/entities/dep_entry.dart';
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
+import 'package:agentctl/src/plan/domain/entities/package_deps.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/version_constraints.dart';
 
-/// In plan order from [baselines], tracking each package's dependencies as
-/// name → pub.dev constraint (null when it has none): within a step,
-/// removes, then upgrades, then adds. No add of a package already depended
-/// on, no remove or upgrade of one that isn't, no upgrade of a dependency
-/// without a pub.dev constraint or to the constraint it already has, and a
-/// characterize step in a Flutter package without `fuzz_support` adds
-/// `dev:fuzz_support`.
 List<String> depStateIssues(Plan plan, Map<String, PackageBaseline> baselines) {
-  final issues = <String>[];
-  final state = <String, Map<String, String?>>{};
-  for (final chain in plan.chains) {
-    for (final step in chain.steps) {
-      for (final pkg in step.packages) {
-        final names = state.putIfAbsent(pkg, () {
-          final b = baselines[pkg];
-          if (b == null) return <String, String?>{};
-          return {
-            for (final n in {...b.deps, ...b.devDeps}) n: b.constraints[n],
+  final List<String> issues = <String>[];
+  final Map<String, Map<String, String?>> state =
+      <String, Map<String, String?>>{};
+  for (final Chain chain in plan.chains) {
+    for (final Step step in chain.steps) {
+      for (final String pkg in step.packages) {
+        final Map<String, String?> names = state.putIfAbsent(pkg, () {
+          final PackageBaseline? b = baselines[pkg];
+          if (b == null) {
+            return <String, String?>{};
+          }
+          return <String, String?>{
+            for (final String n in <String>{...b.deps, ...b.devDeps})
+              n: b.constraints[n],
           };
         });
-        final deps = step.deps[pkg];
-        for (final raw in deps?.remove ?? const <String>[]) {
-          final name = DepEntry.parse(raw)?.name;
-          if (name == null) continue;
+        final PackageDeps? deps = step.deps[pkg];
+        for (final String raw in deps?.remove ?? const <String>[]) {
+          final String? name = DepEntry.parse(raw)?.name;
+          if (name == null) {
+            continue;
+          }
           if (!names.containsKey(name)) {
             issues.add('${step.path}: deps: $pkg does not depend on $name');
           }
           names.remove(name);
         }
-        for (final raw in deps?.upgrade ?? const <String>[]) {
-          final entry = DepEntry.parse(raw);
-          final next = entry?.constraint;
-          if (entry == null || next == null) continue;
-          final name = entry.name;
+        for (final String raw in deps?.upgrade ?? const <String>[]) {
+          final DepEntry? entry = DepEntry.parse(raw);
+          final String? next = entry?.constraint;
+          if (entry == null || next == null) {
+            continue;
+          }
+          final String name = entry.name;
           if (!names.containsKey(name)) {
             issues.add('${step.path}: deps: $pkg does not depend on $name');
             continue;
           }
-          final current = names[name];
+          final String? current = names[name];
           if (current == null) {
             issues.add(
               '${step.path}: deps: upgrade: $pkg does not depend on $name '
@@ -55,9 +57,11 @@ List<String> depStateIssues(Plan plan, Map<String, PackageBaseline> baselines) {
             names[name] = next;
           }
         }
-        for (final raw in deps?.add ?? const <String>[]) {
-          final entry = DepEntry.parse(raw);
-          if (entry == null) continue;
+        for (final String raw in deps?.add ?? const <String>[]) {
+          final DepEntry? entry = DepEntry.parse(raw);
+          if (entry == null) {
+            continue;
+          }
           if (names.containsKey(entry.name)) {
             issues.add(
               '${step.path}: deps: $pkg already depends on ${entry.name}; '

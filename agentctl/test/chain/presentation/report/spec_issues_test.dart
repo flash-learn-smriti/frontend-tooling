@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/report/spec_issues.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:fpdart/fpdart.dart';
@@ -11,13 +13,13 @@ import 'package:test/test.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _dispute = {
+const Map<String, String> _kDispute = <String, String>{
   'test_file': 'test/a_test.dart',
   'case': 'a case',
   'claim': 'the claim',
   'spec_quote': 'the quote',
 };
-const _verdict = {
+const Map<String, String> _kVerdict = <String, String>{
   'reasoning': 'the reasoning',
   'authority': 'D3',
   'instructions': 'fix it',
@@ -37,10 +39,10 @@ void main() {
       '/w/tool/agentctl/templates/spec-defect-issue.md',
       File('templates/spec-defect-issue.md').readAsStringSync(),
     );
-    u.store.update((s) => s.copyWith(featureIssue: 9));
-    when(
-      () => reporter.blobUrl(any()),
-    ).thenAnswer((i) async => 'https://blob/${i.positionalArguments.single}');
+    u.store.update((RunState s) => s.copyWith(featureIssue: 9));
+    when(() => reporter.blobUrl(any())).thenAnswer(
+      (Invocation i) async => 'https://blob/${i.positionalArguments.single}',
+    );
     when(
       () => github.createIssue(
         title: any(named: 'title'),
@@ -58,7 +60,7 @@ void main() {
       store: u.store,
       repo: Repo(
         u.ws,
-        environment: const {},
+        environment: const <String, String>{},
         git: MockGitRepositoryInterface(),
       ),
       github: github,
@@ -67,8 +69,8 @@ void main() {
   });
 
   Map<String, String> todayValues(String authority) {
-    final s = u.step('01-01');
-    return {
+    final Step s = u.step('01-01');
+    return <String, String>{
       'step': s.id,
       'chain': u.ctx.tag,
       'topic': u.ctx.topic,
@@ -100,11 +102,11 @@ void main() {
           ).captured.single
           as String;
 
-  test('without notAmended the body has today\'s sections and no '
+  test("without notAmended the body has today's sections and no "
       'Not amended line (A13)', () async {
-    await issues.openSpecDefect(u.step('01-01'), _dispute, _verdict);
+    await issues.openSpecDefect(u.step('01-01'), _kDispute, _kVerdict);
 
-    final body = capturedBody();
+    final String body = capturedBody();
     expect(body, Templates.fill(template(), todayValues('D3')));
     expect(body, isNot(contains('Not amended')));
   });
@@ -113,12 +115,12 @@ void main() {
       '(A13)', () async {
     await issues.openSpecDefect(
       u.step('01-01'),
-      _dispute,
-      _verdict,
+      _kDispute,
+      _kVerdict,
       notAmended: 'one amendment per step',
     );
 
-    final body = capturedBody();
+    final String body = capturedBody();
     expect(
       body,
       Templates.fill(
@@ -131,15 +133,15 @@ void main() {
 
   test('the spec-defect issue is titled and labelled as today and linked '
       'under the feature issue (A13)', () async {
-    final s = u.step('01-01');
+    final Step s = u.step('01-01');
 
-    await issues.openSpecDefect(s, _dispute, _verdict);
+    await issues.openSpecDefect(s, _kDispute, _kVerdict);
 
     verify(
       () => github.createIssue(
         title: '[${u.ctx.topic}] Spec defect in ${s.id}: ${s.title}',
         body: any(named: 'body'),
-        labels: ['spec-defect'],
+        labels: <String>['spec-defect'],
         assignMe: true,
       ),
     ).called(1);
@@ -147,11 +149,10 @@ void main() {
   });
 
   group('openAmended', () {
-    const sha = 'abc1234567890abcdef1234567890abcdef12345';
+    const String sha = 'abc1234567890abcdef1234567890abcdef12345';
 
     setUp(() {
-      // The template is the implementation's; until it exists the stub fails.
-      final file = File('templates/spec-amendment-issue.md');
+      final File file = File('templates/spec-amendment-issue.md');
       u.files.write(
         '/w/tool/agentctl/templates/spec-amendment-issue.md',
         file.existsSync() ? file.readAsStringSync() : '',
@@ -161,8 +162,8 @@ void main() {
 
     Future<void> open() => issues.openAmended(
       u.step('01-01'),
-      _dispute,
-      _verdict,
+      _kDispute,
+      _kVerdict,
       sha: sha,
       summary: 'the summary',
     );
@@ -171,7 +172,7 @@ void main() {
         'issue (A3)', () async {
       await open();
 
-      verifyInOrder([
+      verifyInOrder(<Future<void> Function()>[
         () => reporter.ensureLabel('amended'),
         () => github.createIssue(
           title: any(named: 'title'),
@@ -184,7 +185,7 @@ void main() {
 
     test('the amended issue is titled Spec amended and labelled spec-defect '
         'and amended (A3)', () async {
-      final s = u.step('01-01');
+      final Step s = u.step('01-01');
 
       await open();
 
@@ -192,7 +193,7 @@ void main() {
         () => github.createIssue(
           title: '[${u.ctx.topic}] Spec amended in ${s.id}: ${s.title}',
           body: any(named: 'body'),
-          labels: ['spec-defect', 'amended'],
+          labels: <String>['spec-defect', 'amended'],
           assignMe: true,
         ),
       ).called(1);
@@ -202,7 +203,7 @@ void main() {
         'reasoning (A3)', () async {
       await open();
 
-      final body = capturedBody();
+      final String body = capturedBody();
       expect(body, contains(sha));
       expect(body, contains('the summary'));
       expect(body, contains('the claim'));
@@ -214,7 +215,7 @@ void main() {
       await open();
       verify(() => github.addSubIssue(9, 31)).called(1);
 
-      u.store.update((s) => s.copyWith(featureIssue: null));
+      u.store.update((RunState s) => s.copyWith(featureIssue: null));
       await open();
       verifyNever(() => github.addSubIssue(any(), any()));
     });

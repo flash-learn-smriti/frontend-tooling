@@ -4,9 +4,9 @@ import 'package:agentctl/src/chain/domain/entities/status_record.dart';
 import 'package:test/test.dart';
 
 void main() {
-  final since = DateTime.utc(2026, 10, 14, 8);
-  final last = DateTime.utc(2026, 10, 14, 9);
-  final until = DateTime.utc(2026, 10, 14, 10);
+  final DateTime since = DateTime.utc(2026, 10, 14, 8);
+  final DateTime last = DateTime.utc(2026, 10, 14, 9);
+  final DateTime until = DateTime.utc(2026, 10, 14, 10);
 
   StatusRecord full() => StatusRecord(
     pid: 42,
@@ -32,7 +32,11 @@ void main() {
   });
 
   test('toJson omits every null field (A15)', () {
-    final record = StatusRecord(pid: 7, since: since, lastEvent: last);
+    final StatusRecord record = StatusRecord(
+      pid: 7,
+      since: since,
+      lastEvent: last,
+    );
     expect(
       jsonEncode(record.toJson()),
       '{"pid":7,"since":"2026-10-14T08:00:00.000Z",'
@@ -41,23 +45,27 @@ void main() {
   });
 
   test('dates are written as UTC ISO strings (A15)', () {
-    final local = DateTime.parse('2026-10-14T08:00:00+06:00');
-    final json = StatusRecord(pid: 1, since: local, lastEvent: local).toJson();
+    final DateTime local = DateTime.parse('2026-10-14T08:00:00+06:00');
+    final Map<String, Object?> json = StatusRecord(
+      pid: 1,
+      since: local,
+      lastEvent: local,
+    ).toJson();
     expect(json['since'], '2026-10-14T02:00:00.000Z');
     expect(json['last_event'], '2026-10-14T02:00:00.000Z');
   });
 
   test('fromJson reads a full record and round-trips (A15)', () {
-    final json = full().toJson();
-    final read = StatusRecord.fromJson(json);
+    final Map<String, Object?> json = full().toJson();
+    final StatusRecord read = StatusRecord.fromJson(json);
     expect(read, full());
     expect(read.toJson(), json);
   });
 
   test('fromJson tolerates missing pid, dates and fields with defaults '
       '(A15)', () {
-    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-    final read = StatusRecord.fromJson(<String, Object?>{});
+    final DateTime epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    final StatusRecord read = StatusRecord.fromJson(<String, Object?>{});
     expect(read.pid, 0);
     expect(read.since, epoch);
     expect(read.lastEvent, epoch);

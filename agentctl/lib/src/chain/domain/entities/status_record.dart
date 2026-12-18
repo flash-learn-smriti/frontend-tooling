@@ -2,11 +2,8 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'status_record.freezed.dart';
 
-/// The content of `status.json`.
 @Freezed(fromJson: false, toJson: false)
 abstract class StatusRecord with _$StatusRecord {
-  const StatusRecord._();
-
   const factory StatusRecord({
     required int pid,
     required DateTime since,
@@ -18,9 +15,10 @@ abstract class StatusRecord with _$StatusRecord {
     String? state,
     DateTime? until,
   }) = _StatusRecord;
+  const StatusRecord._();
 
   factory StatusRecord.fromJson(Map<String, Object?> j) {
-    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    final DateTime epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
     return StatusRecord(
       pid: (j['pid'] as num?)?.toInt() ?? 0,
       since: DateTime.tryParse('${j['since']}') ?? epoch,
@@ -34,9 +32,7 @@ abstract class StatusRecord with _$StatusRecord {
     );
   }
 
-  /// pid, since, chain, key, role, model, state, until, last_event — nulls
-  /// omitted.
-  Map<String, Object?> toJson() => {
+  Map<String, Object?> toJson() => <String, Object?>{
     'pid': pid,
     'since': since.toUtc().toIso8601String(),
     if (chain != null) 'chain': chain,

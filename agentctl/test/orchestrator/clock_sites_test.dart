@@ -18,6 +18,7 @@ import '../_fixture.dart';
 import '../support/fake_board.dart';
 import '../support/fake_clock.dart';
 
+// lint-allow: smriti/test-mirror — FakeClock injection across several modules' clock call sites
 void main() {
   late Directory dir;
   late FakeClock clock;
@@ -29,38 +30,38 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   test("readJson quarantines a damaged file under the FakeClock's microseconds (A8)", () {
-    final path = p.join(dir.path, 'state.json');
+    final String path = p.join(dir.path, 'state.json');
     File(path).writeAsStringSync('{"n": ');
     expect(
       readJson(
         path,
-        (j) => j['n'],
+        (Map<String, Object?> j) => j['n'],
         clock: clock,
         files: const IoFileStore(),
         log: (_) {},
       ),
       isNull,
     );
-    final stamp = DateTime.utc(2026, 3, 4, 5, 6, 7).microsecondsSinceEpoch;
+    final int stamp = DateTime.utc(2026, 3, 4, 5, 6, 7).microsecondsSinceEpoch;
     expect(File(path).existsSync(), isFalse);
     expect(File('$path.corrupt-$stamp').readAsStringSync(), '{"n": ');
   });
 
   test('RunLock.acquire writes started from the FakeClock (A8)', () {
-    final path = p.join(dir.path, 'run.lock');
-    final lock = RunLock.acquire(
+    final String path = p.join(dir.path, 'run.lock');
+    final RunLock lock = RunLock.acquire(
       path,
       locks: const IoLockStore(),
       clock: clock,
     );
     addTearDown(lock.release);
-    final record =
+    final Map<String, Object?> record =
         jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
     expect(record['started'], '2026-03-04T05:06:07.000Z');
   });
 
   test('InProgress.refresh writes savedAt from the given now (A8)', () {
-    final path = p.join(dir.path, 'current.json');
+    final String path = p.join(dir.path, 'current.json');
     InProgress(
       chain: '01',
       key: '01-01/green',
@@ -86,14 +87,19 @@ void main() {
 
   test("the default chain start in tracking is the FakeClock's day at UTC "
       'midnight (A8)', () async {
-    final f = await Fixture.create();
+    final Fixture f = await Fixture.create();
     addTearDown(() => f.dir.deleteSync(recursive: true));
-    final (slots, _) = await chainFields(
+    final (List<ChainSlot>? slots, _) = await chainFields(
       FakeBoard(),
       Plan.load(f.ws, 'topic'),
       7,
       const AgentctlConfig(
-        board: BoardConfig(owner: 'o', number: 1, fields: {}, statuses: {}),
+        board: BoardConfig(
+          owner: 'o',
+          number: 1,
+          fields: <String, String>{},
+          statuses: <BoardStatus, String>{},
+        ),
         stepsPerDay: 100,
       ),
       clock: clock,
@@ -104,9 +110,9 @@ void main() {
   test(
     "deps markResolved sets the lock's mtime to the FakeClock's now (A8)",
     () async {
-      final f = await Fixture.create();
+      final Fixture f = await Fixture.create();
       addTearDown(() => f.dir.deleteSync(recursive: true));
-      final lock = File(f.ws.abs('pubspec.lock'))..writeAsStringSync('');
+      final File lock = File(f.ws.abs('pubspec.lock'))..writeAsStringSync('');
       markResolved(f.ws, clock: clock);
       expect(
         lock.lastModifiedSync().toUtc(),

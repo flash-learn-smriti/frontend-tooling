@@ -468,7 +468,7 @@ later change had to be made and tested twice.
 
 Agent-written code is treated as hostile, so nothing it could write runs outside a sandbox.
 The gate sandbox mounts `protectedPaths` and the worktree's `.git` read-only (only
-`tool/agentctl/.dart_tool` and `build` are bound read-write again) and hides `/home`, `/mnt`,
+`tool/agentctl/.dart_tool`, `build` and `coverage` are bound read-write again) and hides `/home`, `/mnt`,
 `/media` and `/srv`. `run-chain` refuses a `.git` pointer into the worktree and pins every
 orchestrator git call to the git dir it resolved, with `core.fsmonitor` and `core.hooksPath`
 off. It refuses to start while a protected path differs from `HEAD`, then runs `run.sh` and the
@@ -508,7 +508,9 @@ pubspec lists, a few bytes per request; closing that needs an offline mirror.
 
 The gate sandbox mounts the SDK with `--overlay-src` and `--tmp-overlay`, so its writes die with
 the sandbox, and binds `~/.pub-cache` read-only; `~/.dartServer`, `~/.dart-tool` and
-`~/.config/flutter` are empty tmpfs mounts. It needs bubblewrap 0.11 or newer: preflight runs
+`~/.config/flutter` are empty tmpfs mounts. The one persistent analyzer cache is
+`post_edit.sh`'s (`<state dir>/analysis-cache`, bound read-write only when that hook asks):
+the hook runs nothing but `dart analyze`, so agent code never writes it, and a gate never reads it. It needs bubblewrap 0.11 or newer: preflight runs
 `flutter --version` inside it and stops when that fails, with no fallback to a writable bind.
 In the agent sandbox the pub cache is readable only. The SDK stays in `allowWrite`, because a
 write hole under a read-allowed parent is read-only (findings 3 and 28), and every SDK entry
@@ -711,7 +713,7 @@ real runs. Before the arbiter launches, `ChainRun.arbitrate` runs `t` on the dis
 when the dispute names none, or names a file the step does not own) and puts the verdict in the brief: the arbiter
 cannot run tests, and was ruling on failures it could not see.
 
-A step may have `disputes_per_step` (default 2, `budgets:` in `config.yaml`) arbitrated disputes; the next one halts.
+A step may have `disputes_per_step` (default 3, `budgets:` in `config.yaml`) arbitrated disputes, not counting `implementer_wrong` rulings; the next one halts.
 Three halts came from a second, different flaw in the same step's tests, each needing only another red-fix.
 
 **Why:** a false rejection burns a ladder and a false acceptance costs what it costs today, so an unrecognised error is
@@ -915,7 +917,7 @@ were invisible, and a chain that never reached wrap-up left no note at all.
 
 - **Ledger records.** `ChainRun.run` writes `run_start` first and `run_end` (with `exit`) last; a kill leaves no `run_end`, and
   the span then ends at the last record before the next start. The arbiter's verdict is a `ruling` record
-  (`step`, `verdict`); a lesson entry `appendLessons` cannot place is a `lesson_dropped` record with its reason. Gate records
+  (`step`, `verdict`); a lesson entry `appendLessons` cannot place, or one a shipped lint rule's `covers` keyword matches (the rule already enforces it, and ws_runner's lesson-coverage test would fail), or one holding a phrase `retiredLessonPhrases` retires for its audience (a planner lesson asking for `removes.tests`, which agentctl derives), is a `lesson_dropped` record with its reason. Gate records
   already carry seconds and packages run and cached; the skeptic's `verdict` records came with [[workflow_decisions#W69: One skeptic per reviewer run|W69]].
 - **The note** (`chainRunNote`, from `run_stats.dart`) gains the token split, the run times, `gate_minutes`,
   `deferred_findings`, `overrides` and the Launches, Gates, Review and Disputes tables. Every old key and column stays; `max_rung`
@@ -957,7 +959,7 @@ the dependency state (D3–D10). The orchestrator applies them in a deps phase b
 commits them (`Agent-Phase: deps`); a human step does the same with `step-deps` (D2, D11). No
 agent writes a `pubspec.yaml`, `pubspec_overrides.yaml` or `pubspec.lock`: both hooks deny it,
 `check` halts on one in the agents' diff, and a missing dependency is a `test_dispute` (D12–D14).
-Format 2 plans validate as before (D5). See [[specs/agentctl_dep/plan|agentctl_dep]].
+Format 2 plans validate as before (D5). See agentctl_dep.
 
 **Why:** an agent that edited a pubspec could pull any dependency in and bump versions
 inconsistently; a plan that names both is reviewable before any agent runs.
@@ -966,6 +968,45 @@ inconsistently; a plan that names both is reviewable before any agent runs.
 
 *U · accepted · 2026-11-09*
 
-A step's `deps:` takes an `upgrade:` list of bare `name:constraint` entries for an existing pub.dev dependency; its section is kept and it never shares a name with `add:` or `remove:` (D4). `plan-check` compares the constraint semantically, in plan order. The deps phase runs `pub remove`, then one `pub add` with upgrades and adds; a version-solving failure halts as a plan defect naming the pinning pubspecs (D18). A workspace-wide `pub upgrade` stays out of scope. See [[specs/agentctl_constraints/plan|the plan]].
+A step's `deps:` takes an `upgrade:` list of bare `name:constraint` entries for an existing pub.dev dependency; its section is kept and it never shares a name with `add:` or `remove:` (D4). `plan-check` compares the constraint semantically, in plan order. The deps phase runs `pub remove`, then one `pub add` with upgrades and adds; a version-solving failure halts as a plan defect naming the pinning pubspecs (D18). A workspace-wide `pub upgrade` stays out of scope. See the plan.
 
 **Why:** a plan that owns dependencies must be able to move a constraint it set; otherwise a newer API needs a hand edit outside the workflow.
+
+## W77: A Haiku rung under the ladder; Opus only where it ever passed
+
+*U · accepted · 2026-12-02*
+
+The ladder gains a Haiku medium rung at the bottom and keeps Sonnet low → high → Opus medium →
+high above it (six rungs). The lint-fixer starts on Haiku. The implementer starts on Haiku as a
+trial for one feature, and goes back to start rung 2 (Sonnet low) unless its pass rate and
+review findings hold up. The fixer starts on Sonnet low and the test-writer on Sonnet medium, as
+before. The fixer, lint-fixer and test-writer stop at Sonnet high (rung 4), so the diagnosis
+runs before their last rung. `review_max_rung` moves to 3 so review fixes still stop at Sonnet
+medium. A hard phase for the lesson-scribe is one that passed above the rung it started on, not
+rung 3 or higher.
+
+**Why:** across 199 ledgers (5,828 runs), each role's first rung passed 80–94% of launches.
+Every launch above a role's start rung cost about 3.5% of spend, and rung 5 never ran. Opus
+medium passed 0 of 21 test-writer, 2 of 33 fixer and 0 of 5 lint-fixer launches, most ending in
+disputes no model could settle. The money is in the first rungs, where Haiku costs about a
+twentieth of Sonnet per token.
+
+## W78: Run cost is priced from Anthropic's list prices
+
+*U · accepted · 2026-12-02*
+
+agentctl prices each run itself from the published pay-per-token prices, held in
+`modelPrices` (`tool/agentctl/lib/src/agents/domain/pricing.dart`), not from the CLI's
+`total_cost_usd`. Each API call's prompt is charged at its model's rates: base input, cache
+reads at the model's own rate, 5-minute cache writes at 1.25x input and 1-hour writes at 2x.
+Haiku 5.5's long-prompt prices apply to each call whose prompt passes 100,000 tokens. Output
+comes from the result's per-model count. A model missing from the table is charged what the
+CLI reports for it. A run killed before its result, and an `interrupted` run the ledger
+reconciles, are charged their streamed calls instead of $0.
+
+**Why:** 110 killed or interrupted runs were recorded at $0 although they spent at least $27
+(roughly 3% of spend). Earlier Haiku rows carried ten times the Haiku 5.5 price, because the
+CLI of the day priced them as Haiku 4.5. Replaying the 137 transcripts on disk gives the same
+dollars as the current CLI, so completed runs keep their cost. A stream's per-call output is
+counted when the call starts, so a killed run's output is still undercounted.
+

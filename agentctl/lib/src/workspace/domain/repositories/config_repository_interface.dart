@@ -5,10 +5,7 @@ import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/gates/domain/entities/forbid_rule.dart';
 import 'package:fpdart/fpdart.dart';
 
-/// Reads `tool/agentctl/config.yaml` once per call and hands each section to
-/// its parser.
 abstract interface class ConfigRepositoryInterface {
-  /// Right(null) when the file is absent.
   Either<Failure, AgentctlConfig?> board();
 
   Either<Failure, Budgets> budgets();

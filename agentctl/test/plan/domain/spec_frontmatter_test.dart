@@ -65,7 +65,11 @@ void main() {
   });
 
   test('coverageFloorOf is null without the file or the key (A4)', () {
-    final ws = Workspace('/w', RecordingShell(), files: MemoryFileStore());
+    final Workspace ws = Workspace(
+      '/w',
+      RecordingShell(),
+      files: MemoryFileStore(),
+    );
     expect(coverageFloorOf(ws, 't'), isNull);
     ws.write('docs/specs/t/requirements.md', '---\ntopic: t\n---\n# x\n');
     expect(coverageFloorOf(ws, 't'), isNull);

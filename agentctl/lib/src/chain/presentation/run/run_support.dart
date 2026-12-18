@@ -14,8 +14,6 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// Small helpers every part of a run shares: best-effort writes, the status
-/// file's sleep, the protected-path check and agentctl's own files.
 @LazySingleton(scope: 'run')
 class RunSupport with RunAccess {
   RunSupport({
@@ -40,10 +38,8 @@ class RunSupport with RunAccess {
   final StatusFile status;
   final Clock clock;
 
-  /// Reads a file of agentctl's own (prompt, template) from the trusted root.
   String readAgentctl(String rel) => (root?.read ?? ws.read)(rel);
 
-  /// [body], with any failure only logged.
   Future<void> quiet(String what, FutureOr<void> Function() body) async {
     try {
       await body();
@@ -52,7 +48,6 @@ class RunSupport with RunAccess {
     }
   }
 
-  /// A sleep the status file explains, so nobody takes it for a hang.
   Future<void> sleep(Duration d, {required String key}) {
     status.update(
       chain: tag,
@@ -63,21 +58,20 @@ class RunSupport with RunAccess {
     return clock.sleep(d);
   }
 
-  /// Halts when an agent or a gate left a protected path differing from
-  /// HEAD: the next hook, gate or compile would run it outside any sandbox.
-  /// Never reverted: a human needs to see it.
   Future<void> requireProtected(String key, {String step = ''}) async {
-    final changed = await repo.protectedChanges(selfHosting: selfHosting);
-    if (changed.isEmpty) return;
+    final List<String> changed = await repo.protectedChanges(
+      selfHosting: selfHosting,
+    );
+    if (changed.isEmpty) {
+      return;
+    }
     throw Halt(
       key,
       'a protected path was modified',
-      details: [
-        for (final c in changed.take(20)) '- `$c`',
+      details: <String>[
+        for (final String c in changed.take(20)) '- `$c`',
         '',
-        'No agent or gate may write these. Find out what wrote them before '
-            'anything runs again; then discard the change or commit it with an '
-            '"Agent-Phase: human" trailer.',
+        'No agent or gate may write these. Find out what wrote them before anything runs again; then discard the change or commit it with an "Agent-Phase: human" trailer.',
       ].join('\n'),
       step: step,
     );
@@ -94,9 +88,6 @@ class RunSupport with RunAccess {
     effort: '',
   ).save(paths.inProgress, files: ws.files);
 
-  /// Runs a GitHub write that is only for show, with the short budget. A
-  /// failure is logged and flagged for the next sync; true when the write
-  /// went through.
   Future<bool> display(String what, Future<void> Function() write) async {
     try {
       await InfraRetry.display(write);

@@ -2,11 +2,11 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/domain/milestone.dart';
 import 'package:test/test.dart';
 
-const _path = 'docs/milestones/app_settings.md';
+const String _kPath = 'docs/milestones/app_settings.md';
 
 String _note({
-  String head = 'tags: [milestone]\nslug: app_settings\ntitle: App settings\nstart: 2026-10-01',
   required String features,
+  String head = 'tags: [milestone]\nslug: app_settings\ntitle: App settings\nstart: 2026-10-01',
 }) =>
     '---\n$head\nfeatures:\n$features---\n# App settings\n\n## Goal\n\nA settings page.\n';
 
@@ -27,14 +27,18 @@ String _feature(
     '      Brief of $topic.\n';
 
 MilestoneNote _parse(String features, {String? head}) => MilestoneNote.parse(
-  _path,
+  _kPath,
   head == null
       ? _note(features: features)
       : _note(head: head, features: features),
 );
 
 Matcher _gateError(Pattern text) => throwsA(
-  isA<GateError>().having((e) => e.message, 'message', contains(text)),
+  isA<GateError>().having(
+    (GateError e) => e.message,
+    'message',
+    contains(text),
+  ),
 );
 
 DateTime _d(int month, int day) => DateTime.utc(2026, month, day);
@@ -42,7 +46,7 @@ DateTime _d(int month, int day) => DateTime.utc(2026, month, day);
 void main() {
   group('MilestoneNote.parse', () {
     test('parses slug, title, start and every feature field', () {
-      final note = _parse(
+      final MilestoneNote note = _parse(
         _feature('a', issue: '163') +
             _feature(
               'b',
@@ -51,12 +55,12 @@ void main() {
               dependsOn: "[a, '#12']",
             ),
       );
-      expect(note.path, _path);
+      expect(note.path, _kPath);
       expect(note.slug, 'app_settings');
       expect(note.title, 'App settings');
       expect(note.start, _d(10, 1));
       expect(note.features, hasLength(2));
-      final a = note.features[0];
+      final MilestoneFeature a = note.features[0];
       expect(a.topic, 'a');
       expect(a.title, 'Title of a');
       expect(a.issue, 163);
@@ -65,11 +69,11 @@ void main() {
       expect(a.maxSteps, 25);
       expect(a.dependsOn, isEmpty);
       expect(a.brief.trim(), 'Brief of a.');
-      final b = note.features[1];
+      final MilestoneFeature b = note.features[1];
       expect(b.issue, isNull);
       expect(b.priority, 'P0');
       expect((b.minSteps, b.maxSteps), (3, 8));
-      expect(b.dependsOn, ['a', '#12']);
+      expect(b.dependsOn, <String>['a', '#12']);
     });
 
     test('rejects a dependency cycle (A22)', () {
@@ -89,7 +93,7 @@ void main() {
     });
 
     test('rejects a priority outside P0 to P2 and steps that are not a min-max pair', () {
-      for (final bad in [
+      for (final String bad in <String>[
         _feature('a', priority: 'P3'),
         _feature('a', steps: '[25, 15]'),
         _feature('a', steps: '[0, 5]'),
@@ -108,10 +112,10 @@ void main() {
         ),
         throwsA(
           isA<GateError>().having(
-            (e) => e.message,
+            (GateError e) => e.message,
             'message',
             allOf(
-              startsWith('$_path: '),
+              startsWith('$_kPath: '),
               contains('slug'),
               contains('start'),
               contains('milestone'),
@@ -127,13 +131,22 @@ void main() {
 
   group('sizes and days', () {
     test('sizes 15 to 25 steps as L and 3 days at 10 steps per day (A42)', () {
-      final s = schedule(_parse(_feature('a')), stepsPerDay: 10).single;
+      final ScheduledFeature s = schedule(
+        _parse(_feature('a')),
+        stepsPerDay: 10,
+      ).single;
       expect(s.size, 'L');
       expect(s.days, 3);
     });
 
     test('sizeFor maps 5, 10, 20, 40 and 41 steps to XS, S, M, L and XL', () {
-      expect([5, 10, 20, 40, 41].map(sizeFor), ['XS', 'S', 'M', 'L', 'XL']);
+      expect(<int>[5, 10, 20, 40, 41].map(sizeFor), <String>[
+        'XS',
+        'S',
+        'M',
+        'L',
+        'XL',
+      ]);
     });
 
     test('daysFor rounds up and is at least one', () {
@@ -147,21 +160,24 @@ void main() {
     test(
       'schedules a dependent feature the day after its blocker ends (A43)',
       () {
-        final s = schedule(
+        final List<ScheduledFeature> s = schedule(
           _parse(
             _feature('a', steps: '[10, 30]') +
                 _feature('b', steps: '[5, 20]', dependsOn: '[a]'),
           ),
           stepsPerDay: 10,
         );
-        expect([for (final f in s) f.feature.topic], ['a', 'b']);
+        expect(
+          <String>[for (final ScheduledFeature f in s) f.feature.topic],
+          <String>['a', 'b'],
+        );
         expect((s[0].start, s[0].target), (_d(10, 1), _d(10, 3)));
         expect((s[1].start, s[1].target), (_d(10, 4), _d(10, 5)));
       },
     );
 
     test('orders independent features by priority, then note order', () {
-      final s = schedule(
+      final List<ScheduledFeature> s = schedule(
         _parse(
           _feature('a', priority: 'P2') +
               _feature('b', priority: 'P0') +
@@ -170,11 +186,14 @@ void main() {
         ),
         stepsPerDay: 10,
       );
-      expect([for (final f in s) f.feature.topic], ['b', 'a', 'c', 'd']);
+      expect(
+        <String>[for (final ScheduledFeature f in s) f.feature.topic],
+        <String>['b', 'a', 'c', 'd'],
+      );
     });
 
     test('a cross-milestone issue dependency does not move the schedule', () {
-      final s = schedule(
+      final List<ScheduledFeature> s = schedule(
         _parse(_feature('a', dependsOn: "['#12']")),
         stepsPerDay: 10,
       );

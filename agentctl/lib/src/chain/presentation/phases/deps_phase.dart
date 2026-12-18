@@ -6,6 +6,7 @@ import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/dependencies.dart';
 import 'package:agentctl/src/chain/presentation/run/deps_applier.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart' show GateError;
 import 'package:agentctl/src/gates/domain/solve_conflict.dart';
@@ -14,9 +15,9 @@ import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
-/// Applies and commits the step's `deps:` and `version:` before any agent runs.
 @LazySingleton(as: Phase, scope: 'run')
 class DepsPhase with RunAccess implements Phase {
   DepsPhase({
@@ -52,9 +53,13 @@ class DepsPhase with RunAccess implements Phase {
   Future<void> run(Step s, {bool gateFirst = false}) async {
     try {
       await infra.run('pub add', () async {
-        final r = await DepsApplier(ws, sdk: sdk, host: host).apply(s);
+        final Either<Failure, Unit> r = await DepsApplier(
+          ws,
+          sdk: sdk,
+          host: host,
+        ).apply(s);
         r.match(
-          (f) => throw GateError(f.message, transient: f.transient),
+          (Failure f) => throw GateError(f.message, transient: f.transient),
           (_) {},
         );
       });
@@ -81,9 +86,9 @@ class DepsPhase with RunAccess implements Phase {
       subject: 'build${scopeOf(s)}: ${s.id} deps and version',
       trailers: trailersFor('deps', step: s.id),
       scope: CommitScope(
-        allowed: (p) =>
+        allowed: (String p) =>
             p == 'pubspec.lock' ||
-            dirsOf(ws, s).any((d) => p == '$d/pubspec.yaml'),
+            dirsOf(ws, s).any((String d) => p == '$d/pubspec.yaml'),
       ),
     );
   }

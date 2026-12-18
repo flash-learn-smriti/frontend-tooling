@@ -56,7 +56,7 @@ Writes what the implementer may, and may add or strengthen tests but never weake
 
 ## arbiter
 
-Read-only. Rules on a dispute from the spec alone, in the order of authority in [[workflow_disputes#Test disputes]]; one per dispute. Result: `verdict` (`test_wrong`, `implementer_wrong` or `spec_wrong`), `authority`, `reasoning`, `instructions`. The orchestrator code is the `Arbiter` class.
+Read-only. Rules on a dispute from the spec alone, in the order of authority in [[workflow_disputes#Test disputes]]; one per dispute. Result: `verdict` (`test_wrong`, `implementer_wrong`, `spec_wrong`, or `defer`, polish gate only), `authority`, `reasoning`, `instructions`, and for `defer` the `rule`, `file` and `reason`. The orchestrator code is the `Arbiter` class.
 
 ## diagnostician
 
@@ -68,7 +68,7 @@ Opus, medium effort, refused every edit. After the arbiter rules the spec wrong 
 
 ## spec-reviewer
 
-Read-only. Review stage 1: one per step, with the step's diff in its brief ([[workflow_chain_run]]). Result: `findings`, each with `title`, `file`, `line`, `category` (`correctness`, `spec`, `convention` or `tests`), `package`, `body`, `spec_ref` and optionally `remove_tests`.
+Read-only. Review stage 1: one per step, with the step's diff in its brief ([[workflow_chain_run]]). Result: `findings`, each with `title`, `file`, `line`, `category` (`correctness`, `spec`, `convention` or `tests`), `package`, `body`, `spec_ref`, `rule` (a `smriti/<id>` or `judgment`) and optionally `remove_tests`.
 
 ## quality-reviewer
 
@@ -84,7 +84,7 @@ Haiku with no tools; returns text only. Writes the PR narrative at wrap-up, and 
 
 ## lesson-scribe
 
-Haiku with no tools; returns text only. Turns the chain's disputes, rulings, high-rung phases and confirmed findings into lessons entries at wrap-up ([[workflow_reporting_and_docs#Lessons log]]). Result: `entries`, each with an `audience` (`planner`, `test-writer`, `implementer` or `reviewer`), a `tag`, `what_went_wrong` and a `rule`.
+Haiku with no tools; returns text only. Turns the chain's disputes, rulings, phases that climbed the ladder and confirmed findings into lessons entries at wrap-up ([[workflow_reporting_and_docs#Lessons log]]). Result: `entries`, each with an `audience` (`planner`, `test-writer`, `implementer` or `reviewer`), a `tag`, `what_went_wrong` and a `rule`.
 
 ## planner
 

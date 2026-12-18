@@ -1,0 +1,176 @@
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/gates/data/scratch_tree.dart';
+import 'package:agentctl/src/gates/domain/mutation_gate.dart';
+import 'package:agentctl/src/gates/domain/mutation_hunks.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/tree_copier.dart';
+import 'package:fpdart/fpdart.dart';
+import 'package:path/path.dart' as p;
+
+class ScratchHunkReverter implements HunkReverter {
+  ScratchHunkReverter({
+    required this.root,
+    required this.package,
+    required this.copier,
+    required this.files,
+  });
+
+  static const String _workspaceRef = '.dart_tool/pub/workspace_ref.json';
+  static const Set<String> _skipped = <String>{'.dart_tool', 'build', '.git'};
+
+  final String root;
+  final String package;
+  final TreeCopier copier;
+  final FileStore files;
+
+  Future<Either<Failure, ScratchTree>> tryRevert(MutationHunk hunk) async {
+    final String source = p.join(root, package);
+    final Either<Failure, List<FileEntry>> top = files.list(source);
+    if (top.isLeft()) {
+      return left(top.getLeft().toNullable()!);
+    }
+    final List<String> rels = <String>[
+      for (final FileEntry e in top.getRight().toNullable()!)
+        if (!_skipped.contains(p.basename(e.path)))
+          p.join(package, p.basename(e.path)),
+      if (files.exists(p.join(source, _workspaceRef)))
+        p.join(package, _workspaceRef),
+    ];
+    final Either<Failure, String> made = files.createTemp('mutation_');
+    if (made.isLeft()) {
+      return left(made.getLeft().toNullable()!);
+    }
+    final String container = made.getRight().toNullable()!;
+    final Either<Failure, ScratchTree> built = await _linkWorkspace(container)
+        .fold(
+          (Failure f) async => left<Failure, ScratchTree>(f),
+          (_) => _build(hunk, container, rels),
+        );
+    if (built.isLeft()) {
+      files.delete(container, recursive: true);
+    }
+    return built;
+  }
+
+  Either<Failure, Unit> _linkWorkspace(String container) {
+    final List<String> parts = p.split(package);
+    final String group = parts.first;
+    final Either<Failure, List<FileEntry>> entries = files.list(root);
+    if (entries.isLeft()) {
+      return left(entries.getLeft().toNullable()!);
+    }
+    for (final FileEntry e in entries.getRight().toNullable()!) {
+      final String name = p.basename(e.path);
+      if (name == '.git' || name == group) {
+        continue;
+      }
+      final Either<Failure, Unit> linked = files.link(
+        e.path,
+        p.join(container, name),
+      );
+      if (linked.isLeft()) {
+        return linked;
+      }
+    }
+    final Either<Failure, Unit> made = files.createDir(
+      p.join(container, group),
+    );
+    if (made.isLeft()) {
+      return made;
+    }
+    final Either<Failure, List<FileEntry>> siblings = files.list(
+      p.join(root, group),
+    );
+    if (siblings.isLeft()) {
+      return left(siblings.getLeft().toNullable()!);
+    }
+    for (final FileEntry e in siblings.getRight().toNullable()!) {
+      final String name = p.basename(e.path);
+      if (name == parts[1]) {
+        continue;
+      }
+      final Either<Failure, Unit> linked = files.link(
+        e.path,
+        p.join(container, group, name),
+      );
+      if (linked.isLeft()) {
+        return linked;
+      }
+    }
+    return right(unit);
+  }
+
+  Future<Either<Failure, ScratchTree>> _build(
+    MutationHunk hunk,
+    String container,
+    List<String> rels,
+  ) async {
+    final Either<Failure, Unit> copied = await copier.copy(
+      root,
+      rels,
+      container,
+    );
+    if (copied.isLeft()) {
+      return left(copied.getLeft().toNullable()!);
+    }
+    final String tree = p.join(container, package);
+    final String target = p.join(root, hunk.file);
+    final String inCopy = p.join(
+      tree,
+      p.relative(target, from: p.join(root, package)),
+    );
+    final Either<Failure, Unit> applied = files
+        .read(inCopy)
+        .flatMap((String text) => _revert(hunk, text, inCopy))
+        .flatMap((String text) => files.write(inCopy, text).map((_) => text))
+        .map((_) => unit);
+    if (applied.isLeft()) {
+      return left(applied.getLeft().toNullable()!);
+    }
+    return hashTree(files, tree).map(
+      (String hash) => FsScratchTree(
+        path: tree,
+        hash: hash,
+        container: container,
+        files: files,
+      ),
+    );
+  }
+
+  Either<Failure, String> _revert(MutationHunk hunk, String text, String path) {
+    final List<String> lines = text.split('\n');
+    final int at = _indexOf(lines, hunk.added);
+    if (hunk.added.isEmpty || at < 0) {
+      return left(
+        Failure.fileSystem(path, 'hunk ${hunk.header} added lines not found'),
+      );
+    }
+    lines.replaceRange(at, at + hunk.added.length, hunk.removed);
+    return right(lines.join('\n'));
+  }
+
+  int _indexOf(List<String> lines, List<String> block) {
+    for (int i = 0; i + block.length <= lines.length; i++) {
+      bool match = true;
+      for (int j = 0; j < block.length; j++) {
+        if (lines[i + j] != block[j]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
+  @override
+  Future<ScratchTree> revert(MutationHunk hunk) async {
+    final Either<Failure, ScratchTree> r = await tryRevert(hunk);
+    return r.fold(
+      (Failure f) => throw HunkRevertException(f.message),
+      (ScratchTree t) => t,
+    );
+  }
+}

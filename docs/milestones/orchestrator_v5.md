@@ -297,7 +297,7 @@ refactor (features 3–6); `just lint` enforces the layer boundaries in `tool/ag
 amender each land as new files plus one registration; the suite runs in under 60 seconds; and
 the chains of `linked_plan_notes` and `plan_amendment` run to ready on the refactored
 orchestrator, with commits, trailers and PR bodies of the same shape as before. Builds on
-[[orchestrator_v4/README|orchestrator v4]] and [[workflow_chain_run]].
+orchestrator v4 and [[workflow_chain_run]].
 
 ## How the refactor runs on itself
 
@@ -345,7 +345,7 @@ chain; moves no logic. Today the allowlist holds ten files: `agentctl.dart`,
 `orchestrator/repo.dart`, `orchestrator/claude.dart`, `orchestrator/entry.dart`,
 `orchestrator/feature.dart`, `orchestrator/github.dart` and `orchestrator/run_chain.dart`.
 
-**Done** (#259, merged in #275; spec [[specs/app_style_structure/plan|app_style_structure]]).
+**Done** (#259, merged in #275; spec app_style_structure).
 Off the schedule below; the allowlist it landed holds eleven files (`config.dart` too).
 
 ### agentctl_data_layer

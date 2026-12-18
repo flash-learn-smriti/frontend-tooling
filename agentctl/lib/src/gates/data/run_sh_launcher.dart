@@ -1,8 +1,7 @@
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:injectable/injectable.dart';
-
-import '../../chain/domain/state_paths.dart';
-import '../../workspace/domain/shell.dart';
-import '../domain/sandbox_launcher.dart';
 
 @Injectable(as: SandboxLauncher)
 class RunShLauncher implements SandboxLauncher {
@@ -19,7 +18,7 @@ class RunShLauncher implements SandboxLauncher {
     Duration? timeout,
   }) => shell.runWithEnv(
     'bash',
-    [paths.runSh, ...command],
+    <String>[paths.runSh, ...command],
     cwd: cwd,
     env: env,
     timeout: timeout,

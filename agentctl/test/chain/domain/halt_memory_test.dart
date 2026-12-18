@@ -1,4 +1,5 @@
 import 'package:agentctl/src/chain/domain/halt_memory.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:fpdart/fpdart.dart';
@@ -13,10 +14,18 @@ void main() {
   late MockGitRepositoryInterface git;
   late MockRepo repo;
 
-  void answer(String args, String stdout) => when(
-    () =>
-        git.run(any(that: predicate<List<String>>((a) => a.join(' ') == args))),
-  ).thenAnswer((_) async => Right(ProcResult(0, stdout, '')));
+  void answer(String args, String stdout) =>
+      when(
+        () => git.run(
+          any(
+            that: predicate<List<String>>(
+              (List<String> a) => a.join(' ') == args,
+            ),
+          ),
+        ),
+      ).thenAnswer(
+        (_) async => Right<Failure, ProcResult>(ProcResult(0, stdout, '')),
+      );
 
   void gitSays({required String diff}) {
     answer('status --porcelain=v1 -z -uall', ' M a.dart\x00');
@@ -27,7 +36,7 @@ void main() {
   Future<HaltState> read() => HaltState.read(
     u.ws,
     repo,
-    Chain(1, 'docs/specs/topic/chains/01-first', []),
+    Chain(1, 'docs/specs/topic/chains/01-first', <Step>[]),
     '01-01/green',
   );
 
@@ -36,17 +45,18 @@ void main() {
     git = MockGitRepositoryInterface();
     repo = MockRepo();
     when(() => repo.gitRepository).thenReturn(git);
-    when(() => git.head()).thenAnswer((_) async => const Right('abc123'));
+    when(() => git.head())
+        .thenAnswer((_) async => const Right<Failure, String>('abc123'));
   });
 
   test("HaltState.read's tree changes when the uncommitted diff changes "
       '(A17)', () async {
     gitSays(diff: '+one');
-    final first = await read();
-    final again = await read();
+    final HaltState first = await read();
+    final HaltState again = await read();
 
     gitSays(diff: '+one\n+two');
-    final edited = await read();
+    final HaltState edited = await read();
 
     expect(again.tree, first.tree);
     expect(edited.tree, isNot(first.tree));

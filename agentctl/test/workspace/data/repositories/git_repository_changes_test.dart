@@ -23,101 +23,115 @@ void main() {
   });
   tearDown(() => f.dispose());
 
-  T right<T>(Either<Failure, T> e) =>
-      e.getOrElse((l) => fail('expected Right, got Left: ${l.message}'));
+  T right<T>(Either<Failure, T> e) => e.getOrElse(
+    (Failure l) => fail('expected Right, got Left: ${l.message}'),
+  );
 
   Future<void> commitAll(String message) async {
-    await f.git(['add', '.']);
-    await f.git(['commit', '-q', '-m', message]);
+    await f.git(<String>['add', '.']);
+    await f.git(<String>['commit', '-q', '-m', message]);
   }
 
   test('changesSince lists working-tree changes and untracked files against '
       'a revision (A4)', () async {
-    f.write('keep.txt', 'one\ntwo\nthree\nfour\n');
-    f.write('gone.txt', 'bye\n');
-    f.write('old name.txt', 'rename me\nrename me\nrename me\n');
+    f
+      ..write('keep.txt', 'one\ntwo\nthree\nfour\n')
+      ..write('gone.txt', 'bye\n')
+      ..write('old name.txt', 'rename me\nrename me\nrename me\n');
     await commitAll('files');
 
-    f.write('keep.txt', 'changed\n');
-    f.write('added.txt', 'new\n');
-    await f.git(['add', 'added.txt']);
-    await f.git(['rm', '-q', 'gone.txt']);
-    await f.git(['mv', 'old name.txt', 'new name.txt']);
+    f
+      ..write('keep.txt', 'changed\n')
+      ..write('added.txt', 'new\n');
+    await f.git(<String>['add', 'added.txt']);
+    await f.git(<String>['rm', '-q', 'gone.txt']);
+    await f.git(<String>['mv', 'old name.txt', 'new name.txt']);
     f.write('untracked.txt', 'u\n');
 
-    final changes = right(await git.changesSince('HEAD'));
+    final List<Change> changes = right(await git.changesSince('HEAD'));
     expect(
-      changes.map((c) => c.toString()),
-      unorderedEquals([
-        'M keep.txt',
+      changes.map((Change c) => c.toString()),
+      orderedEquals(<dynamic>[
         'A added.txt',
         'D gone.txt',
-        'D old name.txt',
+        'M keep.txt',
         'A new name.txt',
+        'D old name.txt',
         'A untracked.txt',
       ]),
     );
-    expect(right(await git.uncommitted()), unorderedEquals(changes));
+    expect(right(await git.uncommitted()), orderedEquals(changes));
   });
 
   test('changesSince leaves out gate-ignored paths', () async {
-    f.write('.agent/runs/report.json', '{}');
-    f.write('pkg/coverage/lcov.info', 'x');
-    f.write('real.txt', 'x');
-    final changes = right(await git.changesSince('HEAD'));
-    expect(changes.map((c) => c.path), ['real.txt']);
+    f
+      ..write('.agent/runs/report.json', '{}')
+      ..write('pkg/coverage/lcov.info', 'x')
+      ..write('real.txt', 'x');
+    final List<Change> changes = right(await git.changesSince('HEAD'));
+    expect(changes.map((Change c) => c.path), <String>['real.txt']);
   });
 
   test("changesIn lists a commit's changes against its first parent and none "
       'for a merge', () async {
-    f.write('a.txt', 'a');
-    f.write('b.txt', 'b');
+    f
+      ..write('a.txt', 'a')
+      ..write('b.txt', 'b');
     await commitAll('add');
     f.write('a.txt', 'a2');
-    await f.git(['rm', '-q', 'b.txt']);
+    await f.git(<String>['rm', '-q', 'b.txt']);
     f.write('c.txt', 'c');
     await commitAll('mixed');
-    final mixed = await f.git(['rev-parse', 'HEAD']);
+    final String mixed = await f.git(<String>['rev-parse', 'HEAD']);
     expect(
-      right(await git.changesIn(mixed)).map((c) => c.toString()),
-      unorderedEquals(['M a.txt', 'D b.txt', 'A c.txt']),
+      right(await git.changesIn(mixed)).map((Change c) => c.toString()),
+      orderedEquals(<dynamic>['M a.txt', 'D b.txt', 'A c.txt']),
     );
 
-    final trunk = await f.git(['rev-parse', '--abbrev-ref', 'HEAD']);
-    await f.git(['checkout', '-q', '-b', 'side']);
+    final String trunk = await f.git(<String>[
+      'rev-parse',
+      '--abbrev-ref',
+      'HEAD',
+    ]);
+    await f.git(<String>['checkout', '-q', '-b', 'side']);
     f.write('side.txt', 's');
     await commitAll('side');
-    await f.git(['checkout', '-q', trunk]);
+    await f.git(<String>['checkout', '-q', trunk]);
     f.write('main.txt', 'm');
     await commitAll('main');
-    await f.git(['merge', '-q', '--no-ff', '-m', 'merge', 'side']);
-    final merge = await f.git(['rev-parse', 'HEAD']);
+    await f.git(<String>['merge', '-q', '--no-ff', '-m', 'merge', 'side']);
+    final String merge = await f.git(<String>['rev-parse', 'HEAD']);
     expect(right(await git.changesIn(merge)), isEmpty);
   });
 
   test('trackedChanges and untracked split the uncommitted paths', () async {
     f.write('tracked.txt', 'one\n');
     await commitAll('tracked');
-    f.write('tracked.txt', 'two\n');
-    f.write('fresh.txt', 'new\n');
+    f
+      ..write('tracked.txt', 'two\n')
+      ..write('fresh.txt', 'new\n');
 
-    expect(right(await git.trackedChanges()), [
+    expect(right(await git.trackedChanges()), <Change>[
       const Change('M', 'tracked.txt'),
     ]);
-    expect(right(await git.untracked()), [const Change('A', 'fresh.txt')]);
+    expect(right(await git.untracked()), <Change>[
+      const Change('A', 'fresh.txt'),
+    ]);
   });
 
   test('addedLines returns lines added since a revision, untracked files '
       'included, generated files skipped', () async {
     f.write('a.txt', 'keep\n');
     await commitAll('base');
-    f.write('a.txt', 'keep\nadded one\nadded two\n');
-    f.write('gen.g.dart', 'generated\n');
-    await f.git(['add', 'gen.g.dart']);
-    f.write('fresh.txt', 'untracked line\n');
-    f.write('fresh.freezed.dart', 'untracked generated\n');
+    f
+      ..write('a.txt', 'keep\nadded one\nadded two\n')
+      ..write('gen.g.dart', 'generated\n');
+    await f.git(<String>['add', 'gen.g.dart']);
+    f
+      ..write('fresh.txt', 'untracked line\n')
+      ..write('fresh.freezed.dart', 'untracked generated\n');
 
-    final lines = right(await git.addedLines('HEAD'));
+    final List<String> lines = right(await git.addedLines('HEAD'));
     expect(lines, contains('added one'));
     expect(lines, contains('added two'));
     expect(lines, contains('untracked line'));
@@ -129,26 +143,33 @@ void main() {
   test(
     'addedLines keeps only files under dirs and accepted by where',
     () async {
-      f.write('pkg/a.txt', 'base\n');
-      f.write('other/b.txt', 'base\n');
+      f
+        ..write('pkg/a.txt', 'base\n')
+        ..write('other/b.txt', 'base\n');
       await commitAll('base');
-      f.write('pkg/a.txt', 'base\npkg line\n');
-      f.write('pkg/skip.md', 'md line\n');
-      f.write('other/b.txt', 'base\nother line\n');
-      f.write('other/new.txt', 'other untracked\n');
-      f.write('pkg/new.txt', 'pkg untracked\n');
+      f
+        ..write('pkg/a.txt', 'base\npkg line\n')
+        ..write('pkg/skip.md', 'md line\n')
+        ..write('other/b.txt', 'base\nother line\n')
+        ..write('other/new.txt', 'other untracked\n')
+        ..write('pkg/new.txt', 'pkg untracked\n');
 
-      final scoped = right(await git.addedLines('HEAD', dirs: ['pkg']));
-      expect(scoped, unorderedEquals(['pkg line', 'md line', 'pkg untracked']));
+      final List<String> scoped = right(
+        await git.addedLines('HEAD', dirs: <String>['pkg']),
+      );
+      expect(
+        scoped,
+        orderedEquals(<dynamic>['pkg line', 'pkg untracked', 'md line']),
+      );
 
-      final filtered = right(
+      final List<String> filtered = right(
         await git.addedLines(
           'HEAD',
-          dirs: ['pkg'],
-          where: (p) => p.endsWith('.txt'),
+          dirs: <String>['pkg'],
+          where: (String p) => p.endsWith('.txt'),
         ),
       );
-      expect(filtered, unorderedEquals(['pkg line', 'pkg untracked']));
+      expect(filtered, orderedEquals(<dynamic>['pkg line', 'pkg untracked']));
     },
   );
 
@@ -166,42 +187,64 @@ void main() {
     });
 
     Future<void> listingFixture() async {
-      f.write('.gitignore', '*.log\n');
-      f.write('pkg/a.dart', 'a');
-      f.write('other/d.dart', 'd');
+      f
+        ..write('.gitignore', '*.log\n')
+        ..write('pkg/a.dart', 'a')
+        ..write('other/d.dart', 'd');
       await commitAll('listing');
-      f.write('pkg/b c.dart', 'b');
-      f.write('pkg/x.log', 'x');
+      f
+        ..write('pkg/b c.dart', 'b')
+        ..write('pkg/x.log', 'x');
     }
 
-    test('listFiles lists tracked and untracked files under the paths, '
-        'unquoted, and leaves ignored ones out (A8)', () async {
+    test('listFiles lists tracked and untracked files under the paths, unquoted, skipping ignored (A8)', () async {
       await listingFixture();
-      final files = right(await git.listFiles(['pkg']));
-      expect(files, unorderedEquals(['pkg/a.dart', 'pkg/b c.dart']));
+      final List<String> files = right(await git.listFiles(<String>['pkg']));
+      expect(files, orderedEquals(<dynamic>['pkg/b c.dart', 'pkg/a.dart']));
     });
 
     test('listFiles with no paths lists the whole tree (A8)', () async {
       await listingFixture();
-      final files = right(await git.listFiles([]));
+      final List<String> files = right(await git.listFiles(<String>[]));
+      const Set<String> fixtureFiles = <String>{
+        '.gitignore',
+        'other/d.dart',
+        'pkg/a.dart',
+        'pkg/b c.dart',
+      };
       expect(
-        files,
-        containsAll(['pkg/a.dart', 'pkg/b c.dart', 'other/d.dart']),
+        files.where(fixtureFiles.contains),
+        orderedEquals(<dynamic>[
+          'pkg/b c.dart',
+          '.gitignore',
+          'other/d.dart',
+          'pkg/a.dart',
+        ]),
       );
       expect(files, isNot(contains('pkg/x.log')));
     });
 
     test('listFiles outside a repository is a gate failure starting git '
         'ls-files failed (A8)', () async {
-      final out = Directory.systemTemp.createTempSync('agentctl_nogit_');
+      final Directory out = Directory.systemTemp.createTempSync(
+        'agentctl_nogit_',
+      );
       addTearDown(() => out.deleteSync(recursive: true));
-      final outside = GitRepository(
+      final GitRepository outside = GitRepository(
         Workspace(out.path, const IoShell(), files: const IoFileStore()),
         InfraRetry(clock: const SystemClock()),
       );
-      final failure = (await outside.listFiles([])).getLeft().toNullable();
-      expect(failure, isA<GateFailure>());
-      expect(failure!.message, startsWith('git ls-files failed: '));
+      final Failure? failure = (await outside.listFiles(<String>[]))
+          .getLeft()
+          .toNullable();
+      expect(
+        failure,
+        isA<GateFailure>().having(
+          (GateFailure f) => f.message,
+          'message',
+          startsWith('git ls-files failed: '),
+        ),
+      );
     });
   });
 }

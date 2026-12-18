@@ -216,7 +216,7 @@ return $default(_that.version,_that.deps,_that.devDeps,_that.flutter,_that.const
 
 
 class _PackageBaseline implements PackageBaseline {
-  const _PackageBaseline({required this.version, required  Set<String> deps, required  Set<String> devDeps, required this.flutter,  Map<String, String> constraints = const {}}): _deps = deps,_devDeps = devDeps,_constraints = constraints;
+  const _PackageBaseline({required this.version, required  Set<String> deps, required  Set<String> devDeps, required this.flutter,  Map<String, String> constraints = const <String, String>{}}): _deps = deps,_devDeps = devDeps,_constraints = constraints;
   
 
 @override final  String version;

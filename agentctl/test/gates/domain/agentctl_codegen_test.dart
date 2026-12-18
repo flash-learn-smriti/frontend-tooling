@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
@@ -21,15 +22,15 @@ import '../../support/fake_runner.dart';
 import '../../support/function_clock.dart';
 import '../../support/recording_shell.dart';
 
-const _withBuildRunner =
+const String _kWithBuildRunner =
     'name: agentctl\nversion: 0.1.0\n'
     'dev_dependencies:\n  build_runner: ^2.4.0\n';
-const _withoutBuildRunner = 'name: agentctl\nversion: 0.1.0\n';
+const String _kWithoutBuildRunner = 'name: agentctl\nversion: 0.1.0\n';
 
-const _source = 'tool/agentctl/lib/model.dart';
-const _generated = 'tool/agentctl/lib/model.g.dart';
+const String _kSource = 'tool/agentctl/lib/model.dart';
+const String _kGenerated = 'tool/agentctl/lib/model.g.dart';
 
-List<String> _codegenArgs(StatePaths paths) => [
+List<String> _codegenArgs(StatePaths paths) => <String>[
   paths.runSh,
   'dart',
   'run',
@@ -38,7 +39,7 @@ List<String> _codegenArgs(StatePaths paths) => [
   '-d',
 ];
 
-bool _isCodegen(String exe, List<String> args) =>
+bool _isCodegen(String exe, List<dynamic> args) =>
     exe == 'bash' && args.contains('build_runner');
 
 void main() {
@@ -48,29 +49,29 @@ void main() {
 
     setUp(() {
       dir = Directory.systemTemp.createTempSync('agentctl_codegen_');
-      ws = Workspace(dir.path, RecordingShell(), files: const IoFileStore());
-      ws.write('tool/agentctl/pubspec.yaml', _withBuildRunner);
+      ws = Workspace(dir.path, RecordingShell(), files: const IoFileStore())
+        ..write('tool/agentctl/pubspec.yaml', _kWithBuildRunner);
     });
     tearDown(() => dir.deleteSync(recursive: true));
 
     test('wants it for a pending agentctl path under the flag', () {
       expect(
-        wantsCodegen(ws, [
+        wantsCodegen(ws, <String>[
           'packages/demo/lib/demo.dart',
-          _source,
+          _kSource,
         ], selfHosting: true),
         isTrue,
       );
     });
 
     test('does not want it without build_runner in the pubspec', () {
-      ws.write('tool/agentctl/pubspec.yaml', _withoutBuildRunner);
-      expect(wantsCodegen(ws, [_source], selfHosting: true), isFalse);
+      ws.write('tool/agentctl/pubspec.yaml', _kWithoutBuildRunner);
+      expect(wantsCodegen(ws, <String>[_kSource], selfHosting: true), isFalse);
     });
 
     test('does not want it when nothing pending is in agentctl', () {
       expect(
-        wantsCodegen(ws, [
+        wantsCodegen(ws, <String>[
           'packages/demo/lib/demo.dart',
           'tool/agentctl_trusted.sh',
         ], selfHosting: true),
@@ -79,26 +80,26 @@ void main() {
     });
 
     test('does not want it without the flag', () {
-      expect(wantsCodegen(ws, [_source], selfHosting: false), isFalse);
+      expect(wantsCodegen(ws, <String>[_kSource], selfHosting: false), isFalse);
     });
 
     test('does not want it without an agentctl pubspec', () {
       File(p.join(dir.path, 'tool/agentctl/pubspec.yaml')).deleteSync();
-      expect(wantsCodegen(ws, [_source], selfHosting: true), isFalse);
+      expect(wantsCodegen(ws, <String>[_kSource], selfHosting: true), isFalse);
     });
 
     test('runs through the snapshot run.sh in tool/agentctl with the flag '
         'set (A17)', () async {
-      final shell = RecordingShell();
-      final paths = StatePaths(
+      final RecordingShell shell = RecordingShell();
+      final StatePaths paths = StatePaths(
         p.join(dir.path, 'state'),
         files: const IoFileStore(),
       );
 
-      final r = await agentctlCodegen(
+      final ProcResult r = await agentctlCodegen(
         Workspace(dir.path, shell, files: const IoFileStore()),
         RunShLauncher(shell, paths),
-        {'AGENT_SDK': '/sdk', 'AGENT_SELF_HOSTING': '1'},
+        <String, String>{'AGENT_SDK': '/sdk', 'AGENT_SELF_HOSTING': '1'},
       );
 
       expect(r.ok, isTrue);
@@ -117,15 +118,14 @@ void main() {
     late RecordingShell shell;
     late String base;
 
-    /// Step 01-01 of a self-hosted plan that changes agentctl itself.
     void agentctlStep() {
       f.write(
         'docs/specs/topic/chains/01-first/01-01-a.md',
         stepFile2(
-          fields: {
+          fields: <String, String>{
             'packages': '[tool/agentctl]',
             'read': '[tool/agentctl/pubspec.yaml]',
-            'files': '[$_source]',
+            'files': '[$_kSource]',
             'tests':
                 '\n  - file: tool/agentctl/test/answer_test.dart'
                 '\n    cases: ["answers 42"]',
@@ -141,8 +141,8 @@ void main() {
         Directory.systemTemp.createTempSync('agentctl_state_').path,
         files: const IoFileStore(),
       );
-      shell = RecordingShell(passThrough: (exe, _) => exe == 'git');
-      f.write('tool/agentctl/pubspec.yaml', _withBuildRunner);
+      shell = RecordingShell(passThrough: (String exe, _) => exe == 'git');
+      f.write('tool/agentctl/pubspec.yaml', _kWithBuildRunner);
       agentctlStep();
       f.write(
         'docs/specs/topic/requirements.md',
@@ -150,12 +150,17 @@ void main() {
             .read('docs/specs/topic/requirements.md')
             .replaceFirst('status: Draft', 'status: Draft\nself_hosting: true'),
       );
-      await f.git(['add', '.']);
-      await f.git(['commit', '-q', '-m', 'agentctl pubspec']);
-      await f.git(['push', '-q', 'origin', 'feat-topic']);
-      await f.git(['push', '-q', 'origin', 'feat-topic:refs/heads/dev']);
-      await f.git(['fetch', '-q', 'origin']);
-      base = await f.git(['rev-parse', 'origin/dev']);
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-q', '-m', 'agentctl pubspec']);
+      await f.git(<String>['push', '-q', 'origin', 'feat-topic']);
+      await f.git(<String>[
+        'push',
+        '-q',
+        'origin',
+        'feat-topic:refs/heads/dev',
+      ]);
+      await f.git(<String>['fetch', '-q', 'origin']);
+      base = await f.git(<String>['rev-parse', 'origin/dev']);
     });
     tearDown(() {
       f.dispose();
@@ -163,9 +168,9 @@ void main() {
       Directory(paths.dir).deleteSync(recursive: true);
     });
 
-    /// Writers of the agentctl step touch agentctl; everyone else is the
-    /// default agent.
-    FakeRunner runner({bool touchAgentctl = true}) => FakeRunner((spec) {
+    FakeRunner runner({bool touchAgentctl = true}) => FakeRunner((
+      AgentSpec spec,
+    ) {
       if (!touchAgentctl || spec.env['AGENT_STEP'] != '01-01') {
         return defaultAgent(f, spec);
       }
@@ -173,18 +178,26 @@ void main() {
         case 'test-writer':
           f.write('tool/agentctl/test/answer_test.dart', 'void main() {}\n');
         case 'implementer' || 'lint-fixer' || 'fixer':
-          f.write(_source, 'class Model {}\n');
+          f.write(_kSource, 'class Model {}\n');
       }
-      return result(spec, {'status': 'done', 'summary': '', 'notes': ''});
+      return result(spec, <String, Object?>{
+        'status': 'done',
+        'summary': '',
+        'notes': '',
+      });
     });
 
     ChainRun run(FakeRunner runner, {List<String>? log}) {
-      final ws = Workspace(f.dir.path, shell, files: const IoFileStore());
-      final git = GitRepository(
+      final Workspace ws = Workspace(
+        f.dir.path,
+        shell,
+        files: const IoFileStore(),
+      );
+      final GitRepository git = GitRepository(
         ws,
         InfraRetry(clock: FunctionClock(DateTime.now, (_) async {})),
       );
-      final clock = FunctionClock(DateTime.now, (_) async {});
+      final FunctionClock clock = FunctionClock(DateTime.now, (_) async {});
       return chainRun(
         f,
         paths,
@@ -200,21 +213,19 @@ void main() {
       );
     }
 
-    /// A build_runner run that leaves a generated file behind.
     void generates() => shell.onCall(_isCodegen, (_) {
-      f.write(_generated, '// generated\n');
+      f.write(_kGenerated, '// generated\n');
       return const ProcResult(0, '', '');
     });
 
-    List<int> codegenCalls() => [
-      for (var i = 0; i < shell.calls.length; i++)
+    List<int> codegenCalls() => <int>[
+      for (int i = 0; i < shell.calls.length; i++)
         if (_isCodegen(shell.calls[i].$1, shell.calls[i].$2)) i,
     ];
 
-    /// The subjects of the commits that added [path].
-    Future<List<String>> commitsAdding(String path) async =>
-        (await f.git(['log', '--diff-filter=A', '--format=%s', '--', path]))
-            .split('\n');
+    Future<List<String>> commitsAdding(String path) async => (await f.git(
+      <String>['log', '--diff-filter=A', '--format=%s', '--', path],
+    )).split('\n');
 
     test('an agent phase that touches agentctl runs build_runner there before '
         'the commit (A16)', () async {
@@ -227,7 +238,7 @@ void main() {
         shell.cwds[codegenCalls().first],
         p.join(f.dir.path, 'tool/agentctl'),
       );
-      expect(await f.git(['status', '--porcelain']), isEmpty);
+      expect(await f.git(<String>['status', '--porcelain']), isEmpty);
     });
 
     test('the generated files are staged in that phase commit (A16)', () async {
@@ -235,7 +246,7 @@ void main() {
 
       expect(await run(runner()).run(), 0);
 
-      final generated = await commitsAdding(_generated);
+      final List<String> generated = await commitsAdding(_kGenerated);
       expect(generated, hasLength(1));
       expect(
         await commitsAdding('tool/agentctl/test/answer_test.dart'),
@@ -247,9 +258,9 @@ void main() {
     test(
       'no codegen runs when the pubspec has no build_runner (A16)',
       () async {
-        f.write('tool/agentctl/pubspec.yaml', _withoutBuildRunner);
-        await f.git(['commit', '-qam', 'drop build_runner']);
-        await f.git(['push', '-q', 'origin', 'feat-topic']);
+        f.write('tool/agentctl/pubspec.yaml', _kWithoutBuildRunner);
+        await f.git(<String>['commit', '-qam', 'drop build_runner']);
+        await f.git(<String>['push', '-q', 'origin', 'feat-topic']);
 
         expect(await run(runner()).run(), 0);
 
@@ -263,8 +274,8 @@ void main() {
         'docs/specs/topic/chains/01-first/01-01-a.md',
         stepFile(id: '01-01'),
       );
-      await f.git(['commit', '-qam', 'step in demo']);
-      await f.git(['push', '-q', 'origin', 'feat-topic']);
+      await f.git(<String>['commit', '-qam', 'step in demo']);
+      await f.git(<String>['push', '-q', 'origin', 'feat-topic']);
 
       expect(await run(runner(touchAgentctl: false)).run(), 0);
 
@@ -277,7 +288,7 @@ void main() {
 
       expect(await run(runner()).run(), 0);
 
-      final i = codegenCalls().first;
+      final int i = codegenCalls().first;
       expect(shell.calls[i].$1, 'bash');
       expect(shell.calls[i].$2, _codegenArgs(paths));
       expect(shell.envs[i]['AGENT_SELF_HOSTING'], '1');
@@ -288,12 +299,15 @@ void main() {
     test('a failing codegen is logged and the phase continues to its '
         'gate', () async {
       shell.on(_isCodegen, const ProcResult(1, '', 'build_runner broke'));
-      final log = <String>[];
+      final List<String> log = <String>[];
 
       expect(await run(runner(), log: log).run(), 0);
 
-      expect(log.where((l) => l.contains('build_runner broke')), isNotEmpty);
-      expect(await commitsAdding(_source), contains(contains('green')));
+      expect(
+        log.where((String l) => l.contains('build_runner broke')),
+        isNotEmpty,
+      );
+      expect(await commitsAdding(_kSource), contains(contains('green')));
     });
   });
 }

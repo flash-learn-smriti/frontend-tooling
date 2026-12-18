@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:test/test.dart';
@@ -27,28 +28,31 @@ void main() {
     Directory(paths.dir).deleteSync(recursive: true);
   });
 
-  test('a spent ladder halts with a report and agent:halted, and after a '
-      'human fix commit the re-run gates first and finishes the chain '
-      '(A20)', () async {
-    final gates = FakeGates()
-      ..script['green'] = List.filled(10, false, growable: true);
-    final runner = FakeRunner((spec) => defaultAgent(f, spec));
-    final github = FakeGitHub();
+  test('a spent ladder halts, then a human fix re-runs gates first and finishes the chain (A20)', () async {
+    final FakeGates gates = FakeGates()
+      ..script['green'] = List<bool>.filled(10, false, growable: true);
+    final FakeRunner runner = FakeRunner(
+      (AgentSpec spec) => defaultAgent(f, spec),
+    );
+    final FakeGitHub github = FakeGitHub();
     expect(
       await chainRun(f, paths, runner: runner, gates: gates, gh: github).run(),
       1,
     );
     expect(github.events, contains('labels [agent:halted]'));
-    expect(github.events.any((e) => e.startsWith('comment ## ⛔')), isTrue);
-    await f.git(['add', '-A']);
-    await f.git([
+    expect(
+      github.events.any((String e) => e.startsWith('comment ## ⛔')),
+      isTrue,
+    );
+    await f.git(<String>['add', '-A']);
+    await f.git(<String>[
       'commit',
       '-q',
       '-m',
       'fix by hand\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: human',
     ]);
     runner.calls.clear();
-    gates.script['green'] = [];
+    gates.script['green'] = <bool>[];
     gates.calls.clear();
     expect(
       await chainRun(
@@ -62,7 +66,7 @@ void main() {
     );
     expect(gates.calls.first, startsWith('green topic 01-01'));
     expect(
-      runner.calls.where((s) => s.env['AGENT_KEY'] == '01-01/green'),
+      runner.calls.where((AgentSpec s) => s.env['AGENT_KEY'] == '01-01/green'),
       isEmpty,
       reason: 'the gate passed after the human fix, so no implementer ran',
     );

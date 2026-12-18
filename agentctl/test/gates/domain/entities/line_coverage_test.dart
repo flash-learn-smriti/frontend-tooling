@@ -1,11 +1,11 @@
 import 'package:agentctl/src/gates/domain/entities/line_coverage.dart';
 import 'package:test/test.dart';
 
-const _dir = 'tool/agentctl';
+const String _kDir = 'tool/agentctl';
 
 String _file(String sf, List<int> counts) {
-  final lines = [
-    for (var i = 0; i < counts.length; i++) 'DA:${i + 1},${counts[i]}',
+  final List<String> lines = <String>[
+    for (int i = 0; i < counts.length; i++) 'DA:${i + 1},${counts[i]}',
   ];
   return 'SF:$sf\n${lines.join('\n')}\nend_of_record\n';
 }
@@ -13,33 +13,42 @@ String _file(String sf, List<int> counts) {
 void main() {
   test("counts the hit and executable lines of the package's hand-written "
       'lib/ files (A1)', () {
-    final lcov = _file('/home/u/w/tool/agentctl/lib/a.dart', [
-      1, 1, 1, 1, 1, 1, 1, 1, 0, 0, //
+    final String lcov = _file('/home/u/w/tool/agentctl/lib/a.dart', <int>[
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      1,
+      0,
+      0,
     ]);
-    final result = lineCoverageOf(lcov, _dir);
+    final LineCoverage result = lineCoverageOf(lcov, _kDir);
     expect(result.hit, 8);
     expect(result.executable, 10);
   });
 
   test("leaves out generated files and files outside the package's lib/ "
       '(A1)', () {
-    final lcov = [
-      _file('/home/u/w/tool/agentctl/lib/a.dart', [1, 1, 0]),
-      _file('/home/u/w/tool/agentctl/lib/src/x.g.dart', [0, 0, 0, 0, 0]),
-      _file('/home/u/w/tool/agentctl/test/t.dart', [0, 0, 0]),
-      _file('/home/u/w/packages/other/lib/c.dart', [1, 1]),
+    final String lcov = <String>[
+      _file('/home/u/w/tool/agentctl/lib/a.dart', <int>[1, 1, 0]),
+      _file('/home/u/w/tool/agentctl/lib/src/x.g.dart', <int>[0, 0, 0, 0, 0]),
+      _file('/home/u/w/tool/agentctl/test/t.dart', <int>[0, 0, 0]),
+      _file('/home/u/w/packages/other/lib/c.dart', <int>[1, 1]),
     ].join();
-    final result = lineCoverageOf(lcov, _dir);
+    final LineCoverage result = lineCoverageOf(lcov, _kDir);
     expect(result.hit, 2);
     expect(result.executable, 3);
   });
 
   test('counts absolute and package-relative SF paths alike (A1)', () {
-    final lcov = [
-      _file('/home/u/w/tool/agentctl/lib/a.dart', [1, 0]),
-      _file('lib/b.dart', [1, 1, 0]),
+    final String lcov = <String>[
+      _file('/home/u/w/tool/agentctl/lib/a.dart', <int>[1, 0]),
+      _file('lib/b.dart', <int>[1, 1, 0]),
     ].join();
-    final result = lineCoverageOf(lcov, _dir);
+    final LineCoverage result = lineCoverageOf(lcov, _kDir);
     expect(result.hit, 3);
     expect(result.executable, 5);
   });
@@ -53,7 +62,7 @@ void main() {
 
   test('a package with no executable line is 100.0 (A2)', () {
     expect(const LineCoverage(hit: 0, executable: 0).percent, 100.0);
-    expect(lineCoverageOf('', _dir).percent, 100.0);
+    expect(lineCoverageOf('', _kDir).percent, 100.0);
   });
 
   test('meets is true at the floor minus 0.5 and false a tenth below it '

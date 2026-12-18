@@ -26,7 +26,7 @@ void main() {
 
   void build({required GateOutcome outcome}) {
     u = RunUnit();
-    final text = stepFile(
+    final String text = stepFile(
       id: '01-01',
       extra: 'goldens: [packages/demo/test/goldens/a_golden_test.dart]\n',
     );
@@ -35,11 +35,11 @@ void main() {
     support = MockRunSupport();
     committer = MockCommitter();
     gateRunner = MockGateRunner();
-    gates = [];
-    subjects = [];
-    trailers = [];
+    gates = <List<String>>[];
+    subjects = <String>[];
+    trailers = <Map<String, String>>[];
     when(() => gateRunner.runGate(any(), key: any(named: 'key')))
-        .thenAnswer((i) async {
+        .thenAnswer((Invocation i) async {
           gates.add(i.positionalArguments.first as List<String>);
           return outcome;
         });
@@ -49,7 +49,7 @@ void main() {
         trailers: any(named: 'trailers'),
         scope: any(named: 'scope'),
       ),
-    ).thenAnswer((i) async {
+    ).thenAnswer((Invocation i) async {
       subjects.add(i.namedArguments[#subject] as String);
       trailers.add(i.namedArguments[#trailers] as Map<String, String>);
       return 'abcdef123456';
@@ -64,42 +64,49 @@ void main() {
     );
   }
 
-  test('appliesTo is true only for a step with goldens:, isDone once a snap commit exists, and the order is 30 (A13)', () {
-    build(outcome: GateOutcome(0, {}, ''));
+  test(
+    'appliesTo needs goldens:, isDone needs a snap commit, order is 30 (A13)',
+    () {
+      build(outcome: GateOutcome(0, <String, Object?>{}, ''));
 
-    expect(phase.order, 30);
-    expect(phase.appliesTo(step), isTrue);
-    expect(phase.appliesTo(u.step('01-02')), isFalse);
-    expect(phase.isDone(step), isFalse);
-    u.commit('abcdef123456', '01-01', 'snap');
-    expect(phase.isDone(step), isTrue);
-    expect(phase.isDone(u.step('01-02')), isFalse);
-  });
+      expect(phase.order, 30);
+      expect(phase.appliesTo(step), isTrue);
+      expect(phase.appliesTo(u.step('01-02')), isFalse);
+      expect(phase.isDone(step), isFalse);
+      u.commit('abcdef123456', '01-01', 'snap');
+      expect(phase.isDone(step), isTrue);
+      expect(phase.isDone(u.step('01-02')), isFalse);
+    },
+  );
 
-  test("a passing snap marks the gate phase 01-01/snap, runs the snap gate and commits 'test(demo): 01-01 goldens' with phase snap (A13)", () async {
-    build(outcome: GateOutcome(0, {}, ''));
+  test('a passing snap marks the gate phase, runs the snap gate and commits the goldens (A13)', () async {
+    build(outcome: GateOutcome(0, <String, Object?>{}, ''));
     await phase.run(step);
 
     verify(() => support.markGatePhase('01-01/snap')).called(1);
-    expect(gates, [
-      ['snap', 'topic', '01-01'],
+    expect(gates, <List<String>>[
+      <String>['snap', 'topic', '01-01'],
     ]);
-    expect(subjects, ['test(demo): 01-01 goldens']);
+    expect(subjects, <String>['test(demo): 01-01 goldens']);
     expect(trailers.single, containsPair('Phase', 'snap'));
     expect(trailers.single, containsPair('Step', '01-01'));
   });
 
-  test("a failing snap throws a non-overridable Halt at '01-01 snap' carrying the summary and commits nothing (A13)", () async {
-    build(outcome: GateOutcome(1, {'summary': 'goldens unstable'}, ''));
+  test('a failing snap throws a non-overridable Halt carrying the summary and commits nothing (A13)', () async {
+    build(
+      outcome: GateOutcome(1, <String, Object?>{
+        'summary': 'goldens unstable',
+      }, ''),
+    );
 
     await expectLater(
       phase.run(step),
       throwsA(
         isA<Halt>()
-            .having((h) => h.where, 'where', '01-01 snap')
-            .having((h) => h.reason, 'reason', 'goldens unstable')
-            .having((h) => h.step, 'step', '01-01')
-            .having((h) => h.overridable, 'overridable', isFalse),
+            .having((Halt h) => h.where, 'where', '01-01 snap')
+            .having((Halt h) => h.reason, 'reason', 'goldens unstable')
+            .having((Halt h) => h.step, 'step', '01-01')
+            .having((Halt h) => h.overridable, 'overridable', isFalse),
       ),
     );
     verifyNever(

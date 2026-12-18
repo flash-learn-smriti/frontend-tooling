@@ -1,4 +1,6 @@
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/reporting/domain/estimates.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
@@ -6,7 +8,7 @@ import '../../_fixture.dart';
 void main() {
   group('actualsFor', () {
     test('10-01 09:00 to 10-03 21:00 over 23 steps is 2.5 days at 9.2 steps per day (A45)', () {
-      final a = actualsFor(
+      final Actuals a = actualsFor(
         start: DateTime.utc(2026, 10, 1, 9),
         end: DateTime.utc(2026, 10, 3, 21),
         plannedSteps: 23,
@@ -17,10 +19,10 @@ void main() {
   });
 
   group('driftReport', () {
-    const actual = Actuals(days: 2.5, stepsPerDay: 9.2);
+    const Actuals actual = Actuals(days: 2.5, stepsPerDay: 9.2);
 
     test('the drift report says 0.5 days ahead of plan and shows scope drift in steps (A45)', () {
-      final report = driftReport(
+      final String report = driftReport(
         estimateSteps: 20,
         estimateDays: 3,
         plannedSteps: 23,
@@ -35,7 +37,7 @@ void main() {
     });
 
     test('a slower feature is behind plan', () {
-      final report = driftReport(
+      final String report = driftReport(
         plannedSteps: 23,
         plannedDays: 2,
         actual: actual,
@@ -44,7 +46,7 @@ void main() {
     });
 
     test('the drift report omits the estimate columns when the feature had no milestone estimate', () {
-      final report = driftReport(
+      final String report = driftReport(
         plannedSteps: 23,
         plannedDays: 3,
         actual: actual,
@@ -62,12 +64,15 @@ void main() {
 
     Future<void> commit(String subject, String date, String trailers) async {
       f.write('f.txt', '$subject\n');
-      await f.git(['add', '.']);
-      final r = await f.ws.shell.runWithEnv(
+      await f.git(<String>['add', '.']);
+      final ProcResult r = await f.ws.shell.runWithEnv(
         'git',
-        ['commit', '-q', '-m', '$subject\n\n$trailers'],
+        <String>['commit', '-q', '-m', '$subject\n\n$trailers'],
         cwd: f.ws.root,
-        env: {'GIT_COMMITTER_DATE': date, 'GIT_AUTHOR_DATE': date},
+        env: <String, String>{
+          'GIT_COMMITTER_DATE': date,
+          'GIT_AUTHOR_DATE': date,
+        },
       );
       expect(r.ok, isTrue, reason: r.output);
     }
@@ -120,9 +125,13 @@ void main() {
     test('estimates reports the median of two finished features and keeps the configured 10 (A46)', () {
       spec('a', '8.0');
       spec('b', '9.4');
-      final r = estimates(f.ws, configured: 10);
+      final GateResult r = estimates(f.ws, configured: 10);
       expect(r.ok, isTrue);
-      expect(r.data, {'median': 8.7, 'finished': 2, 'recommended': 10});
+      expect(r.data, <String, num>{
+        'median': 8.7,
+        'finished': 2,
+        'recommended': 10,
+      });
       expect(
         r.summary,
         '2 finished features, median 8.7 steps/day — keep 10 until 3 are finished',
@@ -135,8 +144,12 @@ void main() {
         spec('a', '8.0');
         spec('b', '9.4');
         spec('c', '7.0');
-        final r = estimates(f.ws, configured: 10);
-        expect(r.data, {'median': 8.0, 'finished': 3, 'recommended': 8.0});
+        final GateResult r = estimates(f.ws, configured: 10);
+        expect(r.data, <String, num>{
+          'median': 8.0,
+          'finished': 3,
+          'recommended': 8.0,
+        });
         expect(r.summary, contains('recommended 8.0'));
       },
     );
@@ -144,7 +157,7 @@ void main() {
     test('estimates ignores specs without steps_per_day_actual', () {
       spec('a', '8.0');
       spec('b');
-      final r = estimates(f.ws, configured: 10);
+      final GateResult r = estimates(f.ws, configured: 10);
       expect(r.data['finished'], 1);
       expect(r.data['median'], 8.0);
     });

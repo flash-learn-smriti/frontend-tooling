@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'job.dart';
+import 'package:ws_runner/src/scheduler/job.dart';
 
 /// A bounded pool: orders, waits and reports; it never looks inside a job.
 class Scheduler {
@@ -12,9 +12,11 @@ class Scheduler {
 
   /// Emits each outcome as its job ends; closes after the last.
   Stream<JobOutcome> run(List<Job> list) {
-    final byId = {for (final j in list) j.id: j};
-    for (final j in list) {
-      for (final dep in j.after) {
+    final Map<String, Job> byId = <String, Job>{
+      for (final Job j in list) j.id: j,
+    };
+    for (final Job j in list) {
+      for (final String dep in j.after) {
         if (!byId.containsKey(dep)) {
           throw ArgumentError('Job ${j.id} waits on unknown job $dep');
         }
@@ -22,10 +24,11 @@ class Scheduler {
     }
     _checkAcyclic(list, byId);
 
-    final controller = StreamController<JobOutcome>();
-    final pending = [...list]..sort(_compare);
-    final status = <String, JobStatus>{};
-    var running = 0;
+    final StreamController<JobOutcome> controller =
+        StreamController<JobOutcome>();
+    final List<Job> pending = <Job>[...list]..sort(_compare);
+    final Map<String, JobStatus> status = <String, JobStatus>{};
+    int running = 0;
 
     void emit(JobOutcome o) {
       status[o.id] = o.status;
@@ -33,12 +36,14 @@ class Scheduler {
     }
 
     void pump() {
-      var progressed = true;
+      bool progressed = true;
       while (progressed) {
         progressed = false;
-        for (final j in [...pending]) {
-          if (j.after.any((d) => !status.containsKey(d))) continue;
-          if (j.after.any((d) => status[d] != JobStatus.passed)) {
+        for (final Job j in <Job>[...pending]) {
+          if (j.after.any((String d) => !status.containsKey(d))) {
+            continue;
+          }
+          if (j.after.any((String d) => status[d] != JobStatus.passed)) {
             pending.remove(j);
             emit(
               JobOutcome(
@@ -51,10 +56,12 @@ class Scheduler {
             progressed = true;
             continue;
           }
-          if (running >= jobs) continue;
+          if (running >= jobs) {
+            continue;
+          }
           pending.remove(j);
           running++;
-          _start(j).then((o) {
+          _start(j).then((JobOutcome o) {
             running--;
             emit(o);
             pump();
@@ -72,16 +79,16 @@ class Scheduler {
   }
 
   Future<JobOutcome> _start(Job j) async {
-    final sw = _stopwatch()..start();
+    final Stopwatch sw = _stopwatch()..start();
     try {
-      final r = await j.run();
+      final JobResult r = await j.run();
       return JobOutcome(
         id: j.id,
         status: r.ok ? JobStatus.passed : JobStatus.failed,
         output: r.output,
         elapsed: sw.elapsed,
       );
-    } catch (e) {
+    } on Object catch (e) {
       return JobOutcome(
         id: j.id,
         status: JobStatus.failed,
@@ -92,29 +99,40 @@ class Scheduler {
   }
 
   static int _compare(Job a, Job b) {
-    final ac = a.cost, bc = b.cost;
-    if (ac == null && bc != null) return -1;
-    if (ac != null && bc == null) return 1;
+    final Duration? ac = a.cost;
+    final Duration? bc = b.cost;
+    if (ac == null && bc != null) {
+      return -1;
+    }
+    if (ac != null && bc == null) {
+      return 1;
+    }
     if (ac != null && bc != null) {
-      final c = bc.compareTo(ac);
-      if (c != 0) return c;
+      final int c = bc.compareTo(ac);
+      if (c != 0) {
+        return c;
+      }
     }
     return a.id.compareTo(b.id);
   }
 
   static void _checkAcyclic(List<Job> list, Map<String, Job> byId) {
-    final state = <String, int>{}; // 1 visiting, 2 done
+    final Map<String, int> state = <String, int>{};
     void visit(String id) {
-      if (state[id] == 2) return;
-      if (state[id] == 1) throw ArgumentError('Dependency cycle at $id');
+      if (state[id] == 2) {
+        return;
+      }
+      if (state[id] == 1) {
+        throw ArgumentError('Dependency cycle at $id');
+      }
       state[id] = 1;
-      for (final d in byId[id]!.after) {
+      for (final String d in byId[id]!.after) {
         visit(d);
       }
       state[id] = 2;
     }
 
-    for (final j in list) {
+    for (final Job j in list) {
       visit(j.id);
     }
   }

@@ -9,7 +9,6 @@ import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
-/// `status <topic>`.
 @Injectable(as: AgentctlCommand)
 class StatusCommand extends AgentctlCommand {
   @override
@@ -21,19 +20,19 @@ class StatusCommand extends AgentctlCommand {
 
   @override
   Future<int> run() async {
-    final file = StatePaths.forTopic(
+    final String file = StatePaths.forTopic(
       arg(0, 'topic'),
       host: GetIt.instance<HostEnvironment>(),
       files: GetIt.instance<FileStore>(),
     ).status;
-    final record =
+    final Map<String, Object?> record =
         StatusFile.read(
           file,
           files: GetIt.instance<FileStore>(),
           clock: GetIt.instance<Clock>(),
         ) ??
         (throw GateError('no run has written a status yet: $file'));
-    final report = renderStatus(
+    final StatusReport report = renderStatus(
       record,
       now: GetIt.instance<Clock>().now().toUtc(),
       alive: GetIt.instance<ProcessControl>().isAlive,

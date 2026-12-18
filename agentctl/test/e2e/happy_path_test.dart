@@ -1,7 +1,9 @@
 import 'dart:io';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:test/test.dart';
 
 import '../_fixture.dart';
@@ -27,44 +29,47 @@ void main() {
     Directory(paths.dir).deleteSync(recursive: true);
   });
 
-  test('a strict step with goldens commits red, green, snap, polish and done, '
-      'passes the chain gate and both reviews, and the wrap-up marks the PR '
-      'ready (A19)', () async {
-    f.write(
-      'docs/specs/topic/chains/01-first/01-01-a.md',
-      stepFile(
-        id: '01-01',
-        extra: 'goldens: [packages/demo/test/goldens/tile_golden_test.dart]\n',
-      ),
-    );
-    await f.git(['commit', '-qam', 'goldens']);
-    await f.git(['push', '-q', 'origin', 'feat-topic']);
-    final github = FakeGitHub();
-    final gates = FakeGates();
-    final code = await chainRun(
-      f,
-      paths,
-      runner: FakeRunner((spec) => defaultAgent(f, spec)),
-      gates: gates,
-      gh: github,
-    ).run();
-    expect(code, 0);
-    final commits = await chainCommits(f);
-    expect(
-      [
-        for (final c in commits)
-          if (c.step == '01-01') c.phase,
-      ],
-      ['red', 'green', 'snap', 'polish', 'done'],
-    );
-    expect(
-      [
-        for (final c in commits)
-          if (c.step == null) c.phase,
-      ],
-      ['start', 'chain-gate', 'review', 'review', 'wrapup'],
-    );
-    expect(gates.calls, contains('snap topic 01-01'));
-    expect(github.events, contains('ready 1'));
-  });
+  test(
+    'strict goldens step commits red to done, passes chain gate and reviews, '
+    'PR marked ready (A19)',
+    () async {
+      f.write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile(
+          id: '01-01',
+          extra:
+              'goldens: [packages/demo/test/goldens/tile_golden_test.dart]\n',
+        ),
+      );
+      await f.git(<String>['commit', '-qam', 'goldens']);
+      await f.git(<String>['push', '-q', 'origin', 'feat-topic']);
+      final FakeGitHub github = FakeGitHub();
+      final FakeGates gates = FakeGates();
+      final int code = await chainRun(
+        f,
+        paths,
+        runner: FakeRunner((AgentSpec spec) => defaultAgent(f, spec)),
+        gates: gates,
+        gh: github,
+      ).run();
+      expect(code, 0);
+      final List<TrailerCommit> commits = await chainCommits(f);
+      expect(
+        <String?>[
+          for (final TrailerCommit c in commits)
+            if (c.step == '01-01') c.phase,
+        ],
+        <String>['red', 'green', 'snap', 'polish', 'done'],
+      );
+      expect(
+        <String?>[
+          for (final TrailerCommit c in commits)
+            if (c.step == null) c.phase,
+        ],
+        <String>['start', 'chain-gate', 'review', 'review', 'wrapup'],
+      );
+      expect(gates.calls, contains('snap topic 01-01'));
+      expect(github.events, contains('ready 1'));
+    },
+  );
 }

@@ -3,6 +3,7 @@ import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/review/finding_fixer.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/core/failure.dart';
@@ -19,7 +20,7 @@ import '../../../support/fake_github.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const _reason = 'the gate still fails after the last rung (rung 2)';
+const String _kReason = 'the gate still fails after the last rung (rung 2)';
 
 class _InfraGitHub extends FakeGitHub {
   @override
@@ -30,9 +31,9 @@ class _InfraGitHub extends FakeGitHub {
   ) => throw InfraFailure('gh', 'down');
 }
 
-Finding _finding() => Finding(
+Finding _finding() => const Finding(
   id: 'S1',
-  data: {
+  data: <String, Object?>{
     'title': 'off by one',
     'file': 'packages/demo/lib/demo.dart',
     'line': 3,
@@ -54,7 +55,7 @@ void main() {
   late ReviewBook book;
 
   setUpAll(() {
-    registerFallbackValue(roles['implementer']!);
+    registerFallbackValue(roles['implementer']);
     registerFallbackValue(const LadderResult(rung: 0));
     registerFallbackValue(CommitScope(allowed: (_) => true));
     registerFallbackValue((int r, List<GateOutcome> f, String? n) => '');
@@ -83,12 +84,14 @@ void main() {
     reporter = MockGitHubReporter();
     lessons = MockLessons();
     github = FakeGitHub();
-    saves = [];
-    book = ReviewBook(ReviewState(findings: [_finding()]));
-    when(() => git.head()).thenAnswer((_) async => const Right('h'));
-    when(() => git.out(any())).thenAnswer((_) async => const Right(''));
+    saves = <ReviewState>[];
+    book = ReviewBook(ReviewState(findings: <Finding>[_finding()]));
+    when(() => git.head())
+        .thenAnswer((_) async => const Right<Failure, String>('h'));
+    when(() => git.out(any()))
+        .thenAnswer((_) async => const Right<Failure, String>(''));
     when(() => git.out(any(that: contains('ls-tree'))))
-        .thenAnswer((_) async => const Right('packages\n'));
+        .thenAnswer((_) async => const Right<Failure, String>('packages\n'));
     when(() => lessons.forRole(any())).thenReturn('');
     when(() => reporter.ensureLabel(any())).thenAnswer((_) async {});
     when(
@@ -114,25 +117,25 @@ void main() {
         diagnoseLast: any(named: 'diagnoseLast'),
         inlined: any(named: 'inlined'),
       ),
-    ).thenThrow(Halt('fixer', _reason, deferrable: true));
+    ).thenThrow(Halt('fixer', _kReason, deferrable: true));
   });
 
   Future<void> defer({bool withPr = true}) {
     if (withPr) {
       u.store.update(
-        (s) => s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
+        (RunState s) =>
+            s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
       );
     }
     return build().fixFinding('spec', _finding(), book, saves.add);
   }
 
-  test('a deferrable Halt discards the attempt: ls-tree of packages, apps and '
-      'pubspec.lock, restore of those entries from HEAD, then clean of '
-      'packages and apps (A15)', () async {
+  test('a deferrable Halt discards the attempt via ls-tree, restore from HEAD, '
+      'then clean (A15)', () async {
     await defer();
 
-    verifyInOrder([
-      () => git.out([
+    verifyInOrder(<Future<Either<Failure, String>> Function()>[
+      () => git.out(<String>[
         'ls-tree',
         '--name-only',
         'HEAD',
@@ -141,7 +144,7 @@ void main() {
         'apps',
         'pubspec.lock',
       ]),
-      () => git.out([
+      () => git.out(<String>[
         'restore',
         '--staged',
         '--worktree',
@@ -149,16 +152,15 @@ void main() {
         '--',
         'packages',
       ]),
-      () => git.out(['clean', '-fd', '--', 'packages', 'apps']),
+      () => git.out(<String>['clean', '-fd', '--', 'packages', 'apps']),
     ]);
   });
 
-  test("a deferral commits 'chore(topic): defer review finding S1' with the "
-      'title and the reason as body and phase review-defer, and records a '
-      'deferred row with the reason (A15)', () async {
+  test("a deferral commits 'chore(topic): defer review finding S1' and a "
+      'deferred row (A15)', () async {
     await defer();
 
-    final v = verify(
+    final VerificationResult v = verify(
       () => committer.commitPhase(
         subject: captureAny(named: 'subject'),
         trailers: captureAny(named: 'trailers'),
@@ -167,7 +169,7 @@ void main() {
       ),
     )..called(1);
     expect(v.captured[0], 'chore(topic): defer review finding S1');
-    expect(v.captured[1], {
+    expect(v.captured[1], <String, String>{
       'Topic': 'topic',
       'Chain': '01',
       'Step': '',
@@ -175,34 +177,34 @@ void main() {
       'Review': 'spec',
       'Finding': 'S1',
     });
-    expect(v.captured[2], 'off by one\n\n$_reason');
-    final rows = u.ledger.rows();
+    expect(v.captured[2], 'off by one\n\n$_kReason');
+    final List<LedgerRow> rows = u.ledger.rows();
     expect(rows, hasLength(1));
-    final row = rows.single as DeferredRow;
+    final DeferredRow row = rows.single as DeferredRow;
     expect(row.stage, 'spec');
     expect(row.id, 'S1');
-    expect(row.reason, _reason);
+    expect(row.reason, _kReason);
   });
 
-  test('a deferral saves the finding deferred with the reason, ensures '
-      "agent:deferred, replies 'Not fixed by the agent' with the reason and "
-      'saves it replied (A15)', () async {
+  test('a deferral saves the finding deferred, labels it, and replies '
+      "'Not fixed by the agent' (A15)", () async {
     await defer();
 
     verify(() => reporter.ensureLabel('agent:deferred')).called(1);
     expect(github.replies, hasLength(1));
-    final (id, body) = github.replies.single;
+    final (String id, String body) = github.replies.single;
     expect(id, 'S1');
     expect(body, contains('**Not fixed by the agent**'));
-    expect(body, contains(_reason));
+    expect(body, contains(_kReason));
+    expect(body, contains('S1: off by one (`packages/demo/lib/demo.dart:3`)'));
     expect(saves, hasLength(2));
-    final first = saves.first.findings.single;
+    final Finding first = saves.first.findings.single;
     expect(first.deferred, isTrue);
-    expect(first.deferReason, _reason);
+    expect(first.deferReason, _kReason);
     expect(first.replied, isFalse);
-    final last = saves.last.findings.single;
+    final Finding last = saves.last.findings.single;
     expect(last.deferred, isTrue);
-    expect(last.deferReason, _reason);
+    expect(last.deferReason, _kReason);
     expect(last.replied, isTrue);
   });
 
@@ -235,4 +237,51 @@ void main() {
     expect(book.state.findings.single.replied, isFalse);
     expect(saves, hasLength(1));
   });
+
+  test(
+    'a deferred batch marks every finding deferred and commits once',
+    () async {
+      const Finding other = Finding(
+        id: 'S2',
+        data: <String, Object?>{
+          'title': 'second copy',
+          'file': 'packages/demo/lib/other.dart',
+          'line': 9,
+          'category': 'convention',
+          'comment': 'c',
+        },
+        challenged: true,
+      );
+      book = ReviewBook(ReviewState(findings: <Finding>[_finding(), other]));
+
+      await build().fixBatch(
+        'spec',
+        <Finding>[_finding(), other],
+        book,
+        saves.add,
+      );
+
+      final VerificationResult v = verify(
+        () => committer.commitPhase(
+          subject: any(named: 'subject'),
+          trailers: captureAny(named: 'trailers'),
+          scope: any(named: 'scope'),
+          body: any(named: 'body'),
+        ),
+      )..called(1);
+      final Map<String, String> trailers = v.captured[0] as Map<String, String>;
+      expect(trailers['Phase'], 'review-defer');
+      expect(trailers['Finding'], 'S1, S2');
+      expect(
+        <bool>[for (final Finding x in book.state.findings) x.deferred],
+        <bool>[true, true],
+      );
+      expect(
+        <String>[
+          for (final LedgerRow r in u.ledger.rows()) (r as DeferredRow).id,
+        ],
+        <String>['S1', 'S2'],
+      );
+    },
+  );
 }

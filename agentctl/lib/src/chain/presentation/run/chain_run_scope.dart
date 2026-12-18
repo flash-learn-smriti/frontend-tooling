@@ -12,9 +12,6 @@ import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:get_it/get_it.dart';
 
-/// Registers what a chain run is built from in the current (run) scope: the
-/// context, the state store, the hand-built adapters and the [StepPipeline]
-/// over every registered [Phase].
 void pushChainRunScope(
   GetIt getIt, {
   required RunContext ctx,

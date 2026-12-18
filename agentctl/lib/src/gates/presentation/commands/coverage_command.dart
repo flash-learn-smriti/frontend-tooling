@@ -3,7 +3,6 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/coverage.dart';
 import 'package:injectable/injectable.dart';
 
-/// `coverage <package-dir>`.
 @Injectable(as: AgentctlCommand)
 class CoverageCommand extends GateCommand {
   @override

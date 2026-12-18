@@ -11,19 +11,19 @@ import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-/// A second process holding the OS lock on [path]: fcntl locks do not conflict
-/// inside one process.
+/// ponytail: Holds the lock from a second process, since fcntl locks do not
+/// conflict inside one process.
 class _Holder {
   _Holder(this.process);
 
   final Process process;
 
   static Future<_Holder> start(String path) async {
-    final process = await Process.start(Platform.resolvedExecutable, [
-      'test/_hold_lock.dart',
-      path,
-    ]);
-    final line = await process.stdout
+    final Process process = await Process.start(
+      Platform.resolvedExecutable,
+      <String>['test/_hold_lock.dart', path],
+    );
+    final String line = await process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .first
@@ -43,7 +43,7 @@ class _Holder {
 void main() {
   late Directory dir;
   late String path;
-  final record = LockRecord(
+  final LockRecord record = LockRecord(
     pid: 4242,
     started: DateTime.utc(2026, 1, 2, 3, 4, 5),
   );
@@ -55,8 +55,8 @@ void main() {
   tearDown(() => dir.deleteSync(recursive: true));
 
   HeldLock held(Either<Failure, HeldLock> result) => result.fold(
-    (failure) => fail('expected Right, got $failure'),
-    (lock) => lock,
+    (Failure failure) => fail('expected Right, got $failure'),
+    (HeldLock lock) => lock,
   );
 
   test('LockRecord.toJson encodes pid then started as UTC ISO (A6)', () {
@@ -64,7 +64,7 @@ void main() {
       jsonEncode(record.toJson()),
       '{"pid":4242,"started":"2026-01-02T03:04:05.000Z"}',
     );
-    final local = LockRecord(
+    final LockRecord local = LockRecord(
       pid: 7,
       started: DateTime.utc(2026, 1, 2).toLocal(),
     );
@@ -77,7 +77,7 @@ void main() {
   test('acquire creates the parents and writes the record compact with no '
       'newline (A9)', () {
     expect(Directory(p.dirname(path)).existsSync(), isFalse);
-    final lock = held(const IoLockStore().acquire(path, record));
+    final HeldLock lock = held(const IoLockStore().acquire(path, record));
     addTearDown(lock.release);
     expect(lock.path, path);
     expect(
@@ -86,10 +86,9 @@ void main() {
     );
   });
 
-  test('acquire while another process holds the file is Left(Failure.gate) '
-      'naming the path and the holder\'s pid (A9)', () async {
+  test('acquire while another run holds the file is Left(gate) naming path and pid (A9)', () async {
     Directory(p.dirname(path)).createSync(recursive: true);
-    final holder = await _Holder.start(path);
+    final _Holder holder = await _Holder.start(path);
     addTearDown(holder.stop);
     expect(
       const IoLockStore().acquire(path, record),
@@ -102,9 +101,8 @@ void main() {
   test('acquire of a file whose content is not JSON reports pid unknown '
       'when held (A9)', () async {
     Directory(p.dirname(path)).createSync(recursive: true);
-    final holder = await _Holder.start(path);
+    final _Holder holder = await _Holder.start(path);
     addTearDown(holder.stop);
-    // Advisory locks do not stop writes: replace the holder's record.
     File(path).writeAsStringSync('not json');
     expect(
       const IoLockStore().acquire(path, record),
@@ -115,17 +113,16 @@ void main() {
   });
 
   test('after release another acquire in a subprocess succeeds (A9)', () async {
-    final lock = held(const IoLockStore().acquire(path, record));
-    lock.release();
-    final holder = await _Holder.start(path);
+    held(const IoLockStore().acquire(path, record)).release();
+    final _Holder holder = await _Holder.start(path);
     addTearDown(holder.stop);
-    final info = jsonDecode(File(path).readAsStringSync()) as Map;
+    final Map<String, Object?> info =
+        jsonDecode(File(path).readAsStringSync()) as Map<String, Object?>;
     expect(info['pid'], holder.pid);
   });
 
-  test('release keeps the holder\'s last record on disk (D9)', () {
-    final lock = held(const IoLockStore().acquire(path, record));
-    lock.release();
+  test("release keeps the holder's last record on disk (D9)", () {
+    held(const IoLockStore().acquire(path, record)).release();
     expect(
       File(path).readAsStringSync(),
       '{"pid":4242,"started":"2026-01-02T03:04:05.000Z"}',
@@ -133,7 +130,7 @@ void main() {
   });
 
   test('the container resolves LockStore to an IoLockStore (A16)', () {
-    final getIt = configureDependencies(GetIt.asNewInstance());
-    expect(getIt<LockStore>(), isA<IoLockStore>());
+    final GetIt getIt = configureDependencies(GetIt.asNewInstance());
+    expect(getIt<LockStore>().runtimeType, equals(IoLockStore));
   });
 }

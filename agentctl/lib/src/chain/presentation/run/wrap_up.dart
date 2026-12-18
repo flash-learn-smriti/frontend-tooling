@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/chain_titles.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
@@ -18,7 +19,9 @@ import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/feature/domain/stack.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
-import 'package:agentctl/src/plan/domain/spec.dart' show frontmatterNumber;
+import 'package:agentctl/src/plan/domain/entities/step.dart';
+import 'package:agentctl/src/plan/domain/spec.dart'
+    show Chain, frontmatterNumber;
 import 'package:agentctl/src/plan/domain/spec_docs.dart'
     show setFrontmatterStatus, setFrontmatterValue;
 import 'package:agentctl/src/plan/domain/spec_text.dart';
@@ -27,11 +30,10 @@ import 'package:agentctl/src/reporting/domain/run_notes.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The end of a chain run: lessons, progress and run notes committed, the
-/// PR marked ready and the feature PR refreshed.
 @LazySingleton(scope: 'run')
 class WrapUp with RunAccess {
   WrapUp({
@@ -71,25 +73,26 @@ class WrapUp with RunAccess {
   final Lessons lessons;
 
   Future<void> wrapUp() async {
-    final last = await everyChainReady(github, plan, except: chainNumber);
+    final bool last = await everyChainReady(github, plan, except: chainNumber);
     if (has('wrapup')) {
       await _finishOnGitHub(last: last);
       return;
     }
     log('▶ wrap-up');
     support.markGatePhase('wrapup');
-    // Lessons first: their agents run while docs/ still matches HEAD.
-    final added = await lessons.appendLessons();
+    final String added = await lessons.appendLessons();
     lessonsAdded = added;
     ws.write(plan.requirements, progressFor(ws.read(plan.requirements)));
-    if (last) await _recordActuals();
+    if (last) {
+      await _recordActuals();
+    }
     _writeRunNotes();
     await committer.commitPhase(
       subject: 'docs($topic): chain $tag wrap-up',
       body: added.isEmpty ? '' : 'Lessons:\n$added',
       trailers: trailersFor('wrapup'),
       scope: CommitScope(
-        allowed: (path) =>
+        allowed: (String path) =>
             path == plan.requirements ||
             path.startsWith(lessonsDir) ||
             path.startsWith('${runsDir(plan.dir)}/'),
@@ -107,14 +110,15 @@ class WrapUp with RunAccess {
       );
       await github.markReady(pr!.number).orThrow();
     }
-    // After markReady: the feature PR's chain list shows this PR as ready.
     await support.display('the feature PR', () async {
-      if (last) await finishStack(ws, plan, github, board: board);
+      if (last) {
+        await finishStack(ws, plan, github, board: board);
+      }
       await reporter.refreshFeaturePr();
     });
     appendLine(
       historyPath,
-      jsonEncode({
+      jsonEncode(<String, Object>{
         'topic': topic,
         'chain': tag,
         'tokens': ledger.usage.total,
@@ -128,12 +132,14 @@ class WrapUp with RunAccess {
     );
   }
 
-  /// The chain's cost note and one note per failure, under `runs/`, from
-  /// the ledger of every run of this chain.
   void _writeRunNotes() {
-    final dir = runsDir(plan.dir);
-    final failures = failuresIn(ledger.rows(), topic: topic, chain: tag);
-    final finished = clock.now();
+    final String dir = runsDir(plan.dir);
+    final List<RunFailure> failures = failuresIn(
+      ledger.rows(),
+      topic: topic,
+      chain: tag,
+    );
+    final DateTime finished = clock.now();
     ws.write(
       '$dir/chain-$tag.md',
       chainRunNote(
@@ -145,6 +151,7 @@ class WrapUp with RunAccess {
         failures: failures,
         review: records.reviewTallies(),
         now: finished,
+        gateFailuresPath: gateFailuresPath(plan.dir),
       ),
     );
     ws.files.delete(ws.abs('$dir/chain-$tag'), recursive: true);
@@ -153,24 +160,23 @@ class WrapUp with RunAccess {
       chain: tag,
       finished: finished,
       failures: failures,
-    ).forEach((name, text) => ws.write('$dir/chain-$tag/$name', text));
-    // The raw ledger outlives the state dir `feature-finish` deletes: per-run
-    // context and tool counts are what budget tuning reads.
+    ).forEach(
+      (String name, String text) => ws.write('$dir/chain-$tag/$name', text),
+    );
     ws.write(
       '$dir/assets/chain-$tag.jsonl',
       ws.files.read(ledger.path).orThrow(),
     );
   }
 
-  /// `actual_days` and `steps_per_day_actual` into requirements.md, measured
-  /// from the feature's first start commit to now. Nothing without a start
-  /// commit (a chain run by hand has none) or a planned step count.
   Future<void> _recordActuals() async {
-    final doc = ws.read(plan.requirements);
-    final start = await featureStartedAt(repo, topic);
-    final steps = frontmatterNumber(doc, 'planned_steps');
-    if (start == null || steps == null) return;
-    final actual = actualsFor(
+    final String doc = ws.read(plan.requirements);
+    final DateTime? start = await featureStartedAt(repo, topic);
+    final double? steps = frontmatterNumber(doc, 'planned_steps');
+    if (start == null || steps == null) {
+      return;
+    }
+    final Actuals actual = actualsFor(
       start: start,
       end: clock.now(),
       plannedSteps: steps.round(),
@@ -185,46 +191,46 @@ class WrapUp with RunAccess {
     );
   }
 
-  /// requirements.md with this chain marked ready and earlier chains done.
   String progressFor(String doc) {
-    final rows = [
+    final String rows = <String>[
       '| Chain | What | Status | Steps | Updated |',
       '| --- | --- | --- | --- | --- |',
-      for (final c in plan.chains)
-        '| ${c.tag} | ${titleOfChain(c)} | '
-            '${c.number < chainNumber
-                ? 'Done'
-                : c.number == chainNumber
-                ? 'Ready for review'
-                : 'Pending'} | '
-            '${c.steps.length} | ${c.number == chainNumber ? support.date() : '—'} |',
+      for (final Chain c in plan.chains)
+        '| ${c.tag} | ${titleOfChain(c)} | ${c.number < chainNumber
+            ? 'Done'
+            : c.number == chainNumber
+            ? 'Ready for review'
+            : 'Pending'} | ${c.steps.length} | ${c.number == chainNumber ? support.date() : '—'} |',
     ].join('\n');
-    var out = doc.replaceFirstMapped(
+    String out = doc.replaceFirstMapped(
       RegExp(
-        r'(<!-- progress:start -->).*?(<!-- progress:end -->)',
+        '(<!-- progress:start -->).*?(<!-- progress:end -->)',
         dotAll: true,
       ),
-      (m) => '${m[1]}\n$rows\n${m[2]}',
+      (Match m) => '${m[1]}\n$rows\n${m[2]}',
     );
     out = out.replaceFirstMapped(
       RegExp(r'^(\|\s*\*\*Last updated\*\*\s*\|).*$', multiLine: true),
-      (m) => '${m[1]} ${support.date()} |',
+      (Match m) => '${m[1]} ${support.date()} |',
     );
     out = out.replaceFirstMapped(
       RegExp(r'^(\|\s*\*\*Status\*\*\s*\|).*$', multiLine: true),
-      (m) => '${m[1]} In progress |',
+      (Match m) => '${m[1]} In progress |',
     );
     return setFrontmatterStatus(out, 'In progress');
   }
 
   Future<String> narrative() async {
-    final summary = [
-      for (final c in commits.where((c) => c.phase == 'done')) '- ${c.subject}',
+    final String summary = <String>[
+      for (final TrailerCommit c in commits.where(
+        (TrailerCommit c) => c.phase == 'done',
+      ))
+        '- ${c.subject}',
     ].join('\n');
-    final o = await agents.runFixed(
+    final AgentOutcome o = await agents.runFixed(
       key: 'wrapup/narrative',
       role: role('scribe'),
-      brief: sections([
+      brief: sections(<(String, String)>[
         (
           '',
           'Write the "what changed and why" paragraph (3–6 sentences, plain '
@@ -234,7 +240,7 @@ class WrapUp with RunAccess {
         ('Steps completed', summary),
         (
           'Steps (titles)',
-          chain.steps.map((s) => '- ${s.id} ${s.title}').join('\n'),
+          chain.steps.map((Step s) => '- ${s.id} ${s.title}').join('\n'),
         ),
       ]),
     );

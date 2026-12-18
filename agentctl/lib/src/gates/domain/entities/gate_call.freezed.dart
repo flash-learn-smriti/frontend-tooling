@@ -141,11 +141,11 @@ return tests(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String topic,  String step,  bool fix)?  red,TResult Function( String topic,  String step)?  green,TResult Function( String topic,  String step)?  snap,TResult Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult Function( String topic,  String step,  String? config)?  check,TResult Function( String topic,  String tag,  String base)?  chainGate,TResult Function( String topic)?  bench,TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult Function( List<String> files)?  tests,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String topic,  String step,  bool fix)?  red,TResult Function( String topic,  String step,  String? config)?  green,TResult Function( String topic,  String step)?  snap,TResult Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult Function( String topic,  String step,  String? config)?  check,TResult Function( String topic,  String tag,  String base)?  chainGate,TResult Function( String topic)?  bench,TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult Function( List<String> files)?  tests,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case RedCall() when red != null:
 return red(_that.topic,_that.step,_that.fix);case GreenCall() when green != null:
-return green(_that.topic,_that.step);case SnapCall() when snap != null:
+return green(_that.topic,_that.step,_that.config);case SnapCall() when snap != null:
 return snap(_that.topic,_that.step);case PolishCall() when polish != null:
 return polish(_that.topic,_that.step,_that.verify,_that.thenVerify);case CheckCall() when check != null:
 return check(_that.topic,_that.step,_that.config);case ChainGateCall() when chainGate != null:
@@ -170,11 +170,11 @@ return tests(_that.files);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String topic,  String step,  bool fix)  red,required TResult Function( String topic,  String step)  green,required TResult Function( String topic,  String step)  snap,required TResult Function( String topic,  String step,  bool verify,  bool thenVerify)  polish,required TResult Function( String topic,  String step,  String? config)  check,required TResult Function( String topic,  String tag,  String base)  chainGate,required TResult Function( String topic)  bench,required TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)  quick,required TResult Function( List<String> files)  tests,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String topic,  String step,  bool fix)  red,required TResult Function( String topic,  String step,  String? config)  green,required TResult Function( String topic,  String step)  snap,required TResult Function( String topic,  String step,  bool verify,  bool thenVerify)  polish,required TResult Function( String topic,  String step,  String? config)  check,required TResult Function( String topic,  String tag,  String base)  chainGate,required TResult Function( String topic)  bench,required TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)  quick,required TResult Function( List<String> files)  tests,}) {final _that = this;
 switch (_that) {
 case RedCall():
 return red(_that.topic,_that.step,_that.fix);case GreenCall():
-return green(_that.topic,_that.step);case SnapCall():
+return green(_that.topic,_that.step,_that.config);case SnapCall():
 return snap(_that.topic,_that.step);case PolishCall():
 return polish(_that.topic,_that.step,_that.verify,_that.thenVerify);case CheckCall():
 return check(_that.topic,_that.step,_that.config);case ChainGateCall():
@@ -195,11 +195,11 @@ return tests(_that.files);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String topic,  String step,  bool fix)?  red,TResult? Function( String topic,  String step)?  green,TResult? Function( String topic,  String step)?  snap,TResult? Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult? Function( String topic,  String step,  String? config)?  check,TResult? Function( String topic,  String tag,  String base)?  chainGate,TResult? Function( String topic)?  bench,TResult? Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult? Function( List<String> files)?  tests,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String topic,  String step,  bool fix)?  red,TResult? Function( String topic,  String step,  String? config)?  green,TResult? Function( String topic,  String step)?  snap,TResult? Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult? Function( String topic,  String step,  String? config)?  check,TResult? Function( String topic,  String tag,  String base)?  chainGate,TResult? Function( String topic)?  bench,TResult? Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult? Function( List<String> files)?  tests,}) {final _that = this;
 switch (_that) {
 case RedCall() when red != null:
 return red(_that.topic,_that.step,_that.fix);case GreenCall() when green != null:
-return green(_that.topic,_that.step);case SnapCall() when snap != null:
+return green(_that.topic,_that.step,_that.config);case SnapCall() when snap != null:
 return snap(_that.topic,_that.step);case PolishCall() when polish != null:
 return polish(_that.topic,_that.step,_that.verify,_that.thenVerify);case CheckCall() when check != null:
 return check(_that.topic,_that.step,_that.config);case ChainGateCall() when chainGate != null:
@@ -290,11 +290,12 @@ as bool,
 
 
 class GreenCall extends GateCall {
-  const GreenCall(this.topic, this.step): super._();
+  const GreenCall(this.topic, this.step, {this.config}): super._();
   
 
  final  String topic;
  final  String step;
+ final  String? config;
 
 /// Create a copy of GateCall
 /// with the given fields replaced by the non-null parameter values.
@@ -306,18 +307,18 @@ $GreenCallCopyWith<GreenCall> get copyWith => _$GreenCallCopyWithImpl<GreenCall>
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is GreenCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is GreenCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.step, step) || other.step == step)&&(identical(other.config, config) || other.config == config));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,topic,step);
+    return Object.hash(runtimeType,topic,step,config);
 }
 
 @override
 String toString() {
-    return 'GateCall.green(topic: $topic, step: $step)';
+    return 'GateCall.green(topic: $topic, step: $step, config: $config)';
 }
 
 
@@ -328,7 +329,7 @@ abstract mixin class $GreenCallCopyWith<$Res> implements $GateCallCopyWith<$Res>
   factory $GreenCallCopyWith(GreenCall value, $Res Function(GreenCall) _then) = _$GreenCallCopyWithImpl;
 @useResult
 $Res call({
- String topic, String step
+ String topic, String step, String? config
 });
 
 
@@ -345,11 +346,12 @@ class _$GreenCallCopyWithImpl<$Res>
 
 /// Create a copy of GateCall
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? topic = null,Object? step = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? topic = null,Object? step = null,Object? config = freezed,}) {
   return _then(GreenCall(
 null == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
 as String,null == step ? _self.step : step // ignore: cast_nullable_to_non_nullable
-as String,
+as String,config: freezed == config ? _self.config : config // ignore: cast_nullable_to_non_nullable
+as String?,
   ));
 }
 

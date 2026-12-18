@@ -19,6 +19,8 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
@@ -27,7 +29,6 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// Fixes a stage's confirmed findings one by one, or defers them.
 @LazySingleton(scope: 'run')
 class FindingFixer with RunAccess {
   FindingFixer({
@@ -58,77 +59,105 @@ class FindingFixer with RunAccess {
   final GitHubReporter reporter;
   final Lessons lessons;
 
-  /// One `fixer` run per confirmed finding, on the ladder up to
-  /// `Budgets.reviewMaxRung`. A fix that is not there by then is deferred
-  /// ([_defer]); only the ladder's own halts are, never a guard of the run.
-  /// A correctness fix in `lib/` must come with a new test, and a finding
-  /// that asks to delete or rename tests gets the gate to allow exactly those.
   Future<void> fixFinding(
     String stage,
     Finding f,
     ReviewBook book,
     void Function(ReviewState) save,
+  ) => fixBatch(stage, <Finding>[f], book, save);
+
+  Future<void> fixBatch(
+    String stage,
+    List<Finding> findings,
+    ReviewBook book,
+    void Function(ReviewState) save,
   ) async {
-    log('  finding ${f.id}: ${f.title}');
-    final findingText = fenced(
-      const JsonEncoder.withIndent('  ').convert(f.data),
-      'json',
-    );
-    final pkg = f.package.isNotEmpty
-        ? f.package
-        : (Workspace.owningPackage(f.file) ?? '');
-    final dir = pkg.isEmpty ? null : ws.packageDir(pkg);
-    final needsTest = f.isCorrectness && f.inLib && dir != null;
-    final removable = f.removeTests;
-    final head = await git.head().orThrow();
-    // Not a gate argument, so a fixer can't name its own exceptions.
-    final allowFile = removable.isEmpty ? null : paths.allowRemoved(tag, f.id);
+    final List<String> ids = <String>[for (final Finding f in findings) f.id];
+    final String idList = ids.join(', ');
+    for (final Finding f in findings) {
+      log('  finding ${f.id}: ${f.title}');
+    }
+    final String findingText = findings
+        .map(
+          (Finding f) => findings.length == 1
+              ? fenced(
+                  const JsonEncoder.withIndent('  ').convert(f.data),
+                  'json',
+                )
+              : '### ${f.id}: ${f.title}\n\n${fenced(const JsonEncoder.withIndent('  ').convert(f.data), 'json')}',
+        )
+        .join('\n\n');
+    String? testDir;
+    for (final Finding f in findings) {
+      final String pkg = f.package.isNotEmpty
+          ? f.package
+          : (Workspace.owningPackage(f.file) ?? '');
+      final String? dir = pkg.isEmpty ? null : ws.packageDir(pkg);
+      if (f.isCorrectness && f.inLib && dir != null) {
+        testDir ??= dir;
+      }
+    }
+    final bool needsTest = testDir != null;
+    final List<String> removable = <String>[
+      for (final Finding f in findings) ...f.removeTests,
+    ];
+    final String head = await git.head().orThrow();
+    final String? allowFile = removable.isEmpty
+        ? null
+        : paths.allowRemoved(tag, ids.first);
     if (allowFile != null) {
       writeAtomic(allowFile, jsonEncode(removable), files: ws.files);
     }
-    final check = QuickCall(
+    final QuickCall check = QuickCall(
       topic,
       since: head,
-      requireNewTest: needsTest ? dir : null,
+      requireNewTest: testDir,
     );
-    final selfCheck = check.toArgs().join(' ');
+    final String selfCheck = check.toArgs().join(' ');
+    final String subject = findings.length == 1
+        ? 'fix($topic): review finding ${ids.first}'
+        : 'fix($topic): review findings $idList';
+    final String title = findings.length == 1
+        ? findings.first.title
+        : findings.map((Finding f) => '${f.id}: ${f.title}').join('\n');
     final LadderResult r;
     try {
       r = await ladder.climb(
-        key: 'review/$stage/${f.id}-fix',
+        key: 'review/$stage/${ids.join('+')}-fix',
         role: role('fixer'),
         gate: check.copyWith(allowRemoved: allowFile).toArgs(),
         phase: 'fix',
-        step: 'review/$stage/${f.id}',
+        step: 'review/$stage/${ids.first}',
         maxRung: budgets.reviewMaxRung,
         diagnoseLast: false,
-        brief: (rung, failures, notes) => sections([
+        brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
+          (String, String)
+        >[
           (
             '',
-            'You are the **fixer** for review finding ${f.id} of chain $tag '
-                'of **$topic**.',
+            findings.length == 1
+                ? 'You are the **fixer** for review finding ${ids.first} of '
+                      'chain $tag of **$topic**.'
+                : 'You are the **fixer** for review findings $idList of '
+                      'chain $tag of **$topic**.',
           ),
           (
             'Your task',
-            [
-              "Fix exactly this finding, in the repository's conventions. "
-                  'You may add tests or strengthen assertions; never delete or '
-                  'weaken one',
+            <String>[
+              "Fix exactly ${findings.length == 1 ? 'this finding' : 'these findings, together'}, in the repository's conventions. You may add tests or strengthen assertions; never delete or weaken one",
               if (removable.isEmpty) '.' else ', except the ones named below.',
-              if (needsTest)
-                '\n\nAdd or strengthen a test that fails without your fix and '
-                    'passes with it: the gate fails a fix that adds no test.',
+              if (needsTest) '\n\nAdd or strengthen a test that fails without your fix and passes with it: the gate fails a fix that adds no test.',
             ].join(),
           ),
           if (removable.isNotEmpty)
             (
               'Tests to remove or rename',
               'The gate allows removing exactly these tests: '
-                  '${removable.map((t) => '`$t`').join(', ')}. Your own `quick` '
+                  '${removable.map((String t) => '`$t`').join(', ')}. Your own `quick` '
                   'run cannot see that list and reports them as removed; that '
                   'is expected, nothing else may go.',
             ),
-          ('The finding', findingText),
+          (findings.length == 1 ? 'The finding' : 'The findings', findingText),
           (
             'Ground rules',
             groundRules(worktree: ws.root, writes: true, selfCheck: selfCheck),
@@ -139,53 +168,59 @@ class FindingFixer with RunAccess {
         ]),
       );
     } on Halt catch (h) {
-      if (!h.deferrable) rethrow;
-      await _defer(stage, f, h, book, save);
+      if (!h.deferrable) {
+        rethrow;
+      }
+      await _defer(stage, findings, h, book, save);
       return;
     }
     await committer.commitPhase(
-      subject: 'fix($topic): review finding ${f.id}',
-      body: f.title,
+      subject: subject,
+      body: title,
       trailers: trailersFor(
         'review-fix',
         review: stage,
-        finding: f.id,
+        finding: idList,
         rung: r.rung,
       ),
       scope: CommitScope(allowed: inRunPackages),
     );
   }
 
-  /// Leaves [f] to the human reviewer: the attempt's work is discarded (only
-  /// under `packages`, `apps` and `pubspec.lock`; ignored build output and the
-  /// env files stay), an empty commit records it so a re-run on any machine
-  /// does not try again, and the finding's PR comment says so.
   Future<void> _defer(
     String stage,
-    Finding f,
+    List<Finding> findings,
     Halt h,
     ReviewBook book,
     void Function(ReviewState) save,
   ) async {
-    log('  finding ${f.id}: deferred to the reviewer — ${h.reason}');
+    final String idList = findings.map((Finding f) => f.id).join(', ');
+    for (final Finding f in findings) {
+      log('  finding ${f.id}: deferred to the reviewer — ${h.reason}');
+    }
     await _discardAttempt();
     await committer.commitPhase(
-      subject: 'chore($topic): defer review finding ${f.id}',
-      body: '${f.title}\n\n${h.reason}',
-      trailers: trailersFor('review-defer', review: stage, finding: f.id),
+      subject: findings.length == 1
+          ? 'chore($topic): defer review finding ${findings.first.id}'
+          : 'chore($topic): defer review findings $idList',
+      body:
+          '${findings.map((Finding f) => findings.length == 1 ? f.title : '${f.id}: ${f.title}').join('\n')}\n\n${h.reason}',
+      trailers: trailersFor('review-defer', review: stage, finding: idList),
       scope: CommitScope(allowed: inRunPackages),
     );
-    ledger.record(LedgerRow.deferred(stage: stage, id: f.id, reason: h.reason));
-    f = book.put(f.copyWith(deferred: true, deferReason: h.reason));
-    save(book.state);
-    await reporter.ensureLabel('agent:deferred');
-    await replyDeferred(f, book, save);
+    for (Finding f in findings) {
+      ledger.record(
+        LedgerRow.deferred(stage: stage, id: f.id, reason: h.reason),
+      );
+      f = book.put(f.copyWith(deferred: true, deferReason: h.reason));
+      save(book.state);
+      await reporter.ensureLabel('agent:deferred');
+      await replyDeferred(f, book, save);
+    }
   }
 
-  /// Puts the tree back at the last commit, where an agent could have
-  /// written: tracked files restored, untracked ones removed.
   Future<void> _discardAttempt() async {
-    final tracked = (await git.out([
+    final List<String> tracked = (await git.out(<String>[
       'ls-tree',
       '--name-only',
       'HEAD',
@@ -193,9 +228,9 @@ class FindingFixer with RunAccess {
       'packages',
       'apps',
       'pubspec.lock',
-    ]).orThrow()).split('\n').where((l) => l.trim().isNotEmpty).toList();
+    ]).orThrow()).split('\n').where((String l) => l.trim().isNotEmpty).toList();
     if (tracked.isNotEmpty) {
-      await git.out([
+      await git.out(<String>[
         'restore',
         '--staged',
         '--worktree',
@@ -204,26 +239,25 @@ class FindingFixer with RunAccess {
         ...tracked,
       ]).orThrow();
     }
-    await git.out(['clean', '-fd', '--', 'packages', 'apps']).orThrow();
+    await git.out(<String>['clean', '-fd', '--', 'packages', 'apps']).orThrow();
   }
 
-  /// The finding's inline comment gets a reply; a PR comment when it shows
-  /// none. A GitHub that cannot be reached is the run's infrastructure halt,
-  /// and the next run sends the reply; anything else is only logged, and the
-  /// PR body's table still lists the finding.
   Future<void> replyDeferred(
     Finding f,
     ReviewBook book,
     void Function(ReviewState) save,
   ) async {
-    final pr = this.pr;
-    if (pr == null) return;
+    final PullRequest? pr = this.pr;
+    if (pr == null) {
+      return;
+    }
     try {
       await github
           .replyToFinding(
             pr.number,
             f.id,
-            '**Not fixed by the agent** — ${f.deferReason}. Left for the reviewer.',
+            '**Not fixed by the agent** — ${f.deferReason}. Left for the reviewer.'
+            '\n\n${f.id}: ${f.title} (`${f.file}:${f.line}`)',
           )
           .orThrow();
     } on InfraFailure {

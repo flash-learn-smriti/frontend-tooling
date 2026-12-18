@@ -56,7 +56,9 @@ The chain diff is split into batches, whole packages where they fit, and one [[w
 
 ## Skeptic
 
-One [[workflow_roles_and_models#skeptic|skeptic]] per reviewer run ([[workflow_decisions#W69: One skeptic per reviewer run|W69]]). All findings of one reviewer run (a step's spec review, or a quality batch) go to a single fresh skeptic session with that run's diff, and it returns a verdict per finding id. A run of more than `skeptic_batch` findings is split in order. A finding with no verdict goes to one more skeptic, and if that returns none either it survives. Each verdict is recorded in the ledger (`kind: verdict`). Only unrefuted findings survive, and they are posted as inline PR review comments.
+One [[workflow_roles_and_models#skeptic|skeptic]] per reviewer run ([[workflow_decisions#W69: One skeptic per reviewer run|W69]]). All findings of one reviewer run (a step's spec review, or a quality batch) go to a single fresh skeptic session with that run's diff, and it returns a verdict per finding id. A run of more than `skeptic_batch` findings is split in order. A finding with no verdict goes to one more skeptic, and if that returns none either it survives. Each verdict is recorded in the ledger (`kind: verdict`, with category, title, file and rule). Only unrefuted findings survive, and they are posted as inline PR review comments.
+
+Each finding has a `rule`: a `smriti/<id>` that would have caught it, or `judgment`. The reviewer briefs list the shipped ids (the lint and change rules of ws_runner, from `rule_ids.dart`), and a shipped id on a confirmed finding is a rule bug.
 
 ## Fixes
 
@@ -65,6 +67,7 @@ Every confirmed finding gets **one `fixer` run**, never a pin-then-fix pair, on 
 - The gate is `quick`, with `--since`, `--require-new-test` and `--allow-removed` where the finding calls for them: [[workflow_gates#quick]]. A finding may list `remove_tests`, written to a JSON file in the state dir for `--allow-removed`. Only a skeptic-confirmed finding can supply the list, and the skeptic sees the field, so a wrong one is refuted with the finding.
 - A green fix is a `review-fix` commit.
 - The chain gate runs again after a stage's fixes only if at least one fix, or a hand fix, was committed.
+- The same fixer also fixes clone findings, before the chain gate ([[workflow_gates#chain gate]]). Clone findings sharing the same file pair (or the same file) go to one fixer run as a batch: one ladder climb, one commit listing every id in `Agent-Finding: C-1, C-2`, and a deferral defers the whole batch. A commit counts for each id in its trailer.
 
 ## Deferral
 
@@ -73,7 +76,7 @@ Every confirmed finding gets **one `fixer` run**, never a pin-then-fix pair, on 
 1. discards the attempt (`git restore` and `git clean -fd`, only under `packages`, `apps` and `pubspec.lock`; never `-x`, so ignored build output and the env files survive),
 2. commits an empty `review-defer` commit, so a re-run on any machine does not retry it,
 3. records `{kind: deferred, id, reason}` in the ledger,
-4. replies on the finding's inline PR comment ("**Not fixed by the agent** — <reason>. Left for the reviewer."),
+4. replies on the finding's inline PR comment ("**Not fixed by the agent** — <reason>. Left for the reviewer.", then the finding's id, title and file), or in a plain PR comment when it has none, as for a clone finding,
 5. carries on with the next finding.
 
 A halt that is not the ladder giving up (a protected path, a secret, a golden outside snap, the infrastructure, the chain token budget, a gate that cannot run) still halts. Deferred findings end up in the wrap-up's **Deferred findings** table and the `agent:deferred` label ([[workflow_git_and_github]]).

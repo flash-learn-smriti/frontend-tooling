@@ -22,7 +22,7 @@ HaltRecord halt({
 void main() {
   test("a blank or whitespace reason is refused with 'an override needs a "
       "reason' (A14)", () {
-    for (final reason in ['', '   ', '\n\t ']) {
+    for (final String reason in <String>['', '   ', '\n\t ']) {
       expect(
         GateOverride('01-01/red', reason).problem(halt()),
         contains('an override needs a reason'),
@@ -30,14 +30,14 @@ void main() {
     }
   });
 
-  test('chain-gate and 01-01/snap are refused naming the key, while '
-      '01-01/red, green, polish and check pass that check (A14)', () {
-    for (final key in ['chain-gate', '01-01/snap']) {
-      final problem = GateOverride(key, 'why').problem(halt(key: key));
+  test('chain-gate and 01-01/snap are refused naming the key; '
+      '01-01/red, green, polish, check pass (A14)', () {
+    for (final String key in <String>['chain-gate', '01-01/snap']) {
+      final String? problem = GateOverride(key, 'why').problem(halt(key: key));
       expect(problem, contains('cannot override "$key"'));
     }
-    for (final gate in ['red', 'green', 'polish', 'check']) {
-      final key = '01-01/$gate';
+    for (final String gate in <String>['red', 'green', 'polish', 'check']) {
+      final String key = '01-01/$gate';
       expect(
         GateOverride(key, 'why').problem(halt(key: key, where: key)),
         isNull,
@@ -69,20 +69,22 @@ void main() {
     );
   });
 
-  test('an overridable halt of the same key has no problem; require throws a '
-      'GateError with the problem otherwise, and the reason\'s whitespace is '
-      'collapsed (A14)', () {
-    final override = GateOverride('01-01/red', '  too \n  strict  ');
+  test('overridable halt has no problem; require throws GateError otherwise; '
+      'whitespace collapsed (A14)', () {
+    final GateOverride override = GateOverride(
+      '01-01/red',
+      '  too \n  strict  ',
+    );
     expect(override.reason, 'too strict');
     expect(override.problem(halt()), isNull);
     override.require(halt());
 
-    final refused = GateOverride('01-01/red', 'why');
+    final GateOverride refused = GateOverride('01-01/red', 'why');
     expect(
       () => refused.require(null),
       throwsA(
         isA<GateError>().having(
-          (e) => e.message,
+          (GateError e) => e.message,
           'message',
           refused.problem(null),
         ),

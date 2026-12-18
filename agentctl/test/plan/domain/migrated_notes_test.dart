@@ -1,5 +1,6 @@
 import 'dart:math';
 
+import 'package:agentctl/src/plan/domain/entities/migrated_note.dart';
 import 'package:agentctl/src/plan/domain/entities/old_entry.dart';
 import 'package:agentctl/src/plan/domain/migrated_notes.dart';
 import 'package:test/test.dart';
@@ -13,7 +14,7 @@ OldEntry row(String id, String topic, String text) =>
 void main() {
   test("a bullet's note is named, filled and linked exactly as A1 shows "
       '(A1)', () {
-    final note = migratedNote(
+    final MigratedNote note = migratedNote(
       't',
       bullet('A1', 'Given a deck, when it opens,\nthen the cards show.'),
     );
@@ -46,11 +47,11 @@ void main() {
 
   test("a row's note takes its title from the topic cell and its body from "
       'the decision (A3)', () {
-    final d1 = migratedNote(
+    final MigratedNote d1 = migratedNote(
       't',
       row('D1', 'Scope', 'Only the command. *(planner)*'),
     );
-    final d2 = migratedNote(
+    final MigratedNote d2 = migratedNote(
       't',
       row('D2', 'Links', 'Keep [[planning|guide]] and `a|b`. (user)'),
     );
@@ -79,8 +80,8 @@ void main() {
     expect(noteLink('t', d2), '[[specs/t/notes/d2_links|D2 — Links]]');
   });
 
-  test("a bullet's title is its words before the first comma, at most six, "
-      'without markdown or trailing punctuation (A1)', () {
+  test("a bullet's title is up to six words before a comma, "
+      'without markup or trailing punctuation (A1)', () {
     String title(String text) => migratedNote('t', bullet('A1', text)).title;
 
     expect(title('**Given** a `deck`, when it opens'), 'Given a deck');
@@ -98,11 +99,14 @@ void main() {
   });
 
   test('a struck-through bullet and row lose ~~ in the title only (A2)', () {
-    final b = migratedNote(
+    final MigratedNote b = migratedNote(
       't',
       bullet('A5', '~~Given no id, when called~~\n~~once, stored~~'),
     );
-    final r = migratedNote('t', row('D1', '~~Secret~~', '~~text~~'));
+    final MigratedNote r = migratedNote(
+      't',
+      row('D1', '~~Secret~~', '~~text~~'),
+    );
 
     expect(b.name, 'a5_given_no_id');
     expect(b.title, 'Given no id');
@@ -117,8 +121,11 @@ void main() {
 
   test('a title with no letter or digit is the id, and an empty slug names '
       'the file by the id alone (A1)', () {
-    final markup = migratedNote('t', bullet('A5', '**`` `**'));
-    final bengali = migratedNote('t', bullet('A5', 'বাংলা শিরোনাম'));
+    final MigratedNote markup = migratedNote('t', bullet('A5', '**`` `**'));
+    final MigratedNote bengali = migratedNote(
+      't',
+      bullet('A5', 'বাংলা শিরোনাম'),
+    );
 
     expect(markup.title, 'A5');
     expect(markup.name, 'a5');
@@ -130,20 +137,20 @@ void main() {
 
   test('over 200 seeded random titles the slug is lower snake case of at '
       'most six parts (A1)', () {
-    final random = Random(17);
-    const alphabet = 'abcXYZ019 `*-é  ';
-    final slugShape = RegExp(r'^([a-z0-9]+(_[a-z0-9]+){0,5})?$');
-    for (var i = 0; i < 200; i++) {
-      final title = String.fromCharCodes(
-        List.generate(
+    final Random random = Random(17);
+    const String alphabet = 'abcXYZ019 `*-é  ';
+    final RegExp slugShape = RegExp(r'^([a-z0-9]+(_[a-z0-9]+){0,5})?$');
+    for (int i = 0; i < 200; i++) {
+      final String title = String.fromCharCodes(
+        List<int>.generate(
           random.nextInt(40),
           (_) => alphabet.runes.elementAt(random.nextInt(alphabet.length)),
         ),
       );
-      final note = migratedNote('t', row('D1', title, 'body'));
+      final MigratedNote note = migratedNote('t', row('D1', title, 'body'));
 
       expect(note.name, startsWith('d1'), reason: title);
-      final slug = note.name == 'd1' ? '' : note.name.substring(3);
+      final String slug = note.name == 'd1' ? '' : note.name.substring(3);
       expect(note.name == 'd1' || note.name.startsWith('d1_'), isTrue);
       expect(slugShape.hasMatch(slug), isTrue, reason: '"$title" -> $slug');
     }

@@ -1,6 +1,7 @@
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show role;
 import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
@@ -19,12 +20,11 @@ import 'package:agentctl/src/gates/domain/gates.dart' show GateOutcome;
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
-/// The check phase: the step's check gate, a fixer when it is red, then the
-/// step's done commit.
 @LazySingleton(as: Phase, scope: 'run')
 class CheckPhase with RunAccess implements Phase {
   CheckPhase({
@@ -62,25 +62,23 @@ class CheckPhase with RunAccess implements Phase {
   @override
   bool isDone(Step s) => false;
 
-  /// Check findings only a human may resolve: a fix would commit outside the
-  /// step's packages or touch a golden image outside snap.
-  /// `lost_cases` and `weakened_tests` of a `tdd: refactor` step too: an agent
-  /// may not decide that a case or an assertion can go.
-  /// `pubspec_edits` too: dependencies and versions are the plan's.
-  static const _humanOnlyCheck = [
+  static const List<String> _humanOnlyCheck = <String>[
     'outside_packages',
     'undeclared_images',
     'lost_cases',
+    'outside_tests',
     'weakened_tests',
     'pubspec_edits',
   ];
 
   Halt? haltFor(Step s, GateOutcome g) {
-    final humanOnly = [
-      for (final k in _humanOnlyCheck)
-        if ((g.json[k] as List?)?.isNotEmpty ?? false) k,
+    final List<String> humanOnly = <String>[
+      for (final String k in _humanOnlyCheck)
+        if ((g.json[k] as List<Object?>?)?.isNotEmpty ?? false) k,
     ];
-    if (!g.broken && humanOnly.isEmpty) return null;
+    if (!g.broken && humanOnly.isEmpty) {
+      return null;
+    }
     return Halt(
       '${s.id} check',
       g.summary,
@@ -91,15 +89,13 @@ class CheckPhase with RunAccess implements Phase {
 
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
-    final key = '${s.id}/check';
-    // Under self hosting the rules come from the trusted copy in the
-    // read-only bin dir, never the worktree's config.yaml.
-    final gate = GateCall.check(
+    final String key = '${s.id}/check';
+    final List<String> gate = GateCall.check(
       topic,
       s.id,
       config: selfHosting ? p.join(paths.binDir, 'config.yaml') : null,
     ).toArgs();
-    final record = InProgress.load(
+    final InProgress? record = InProgress.load(
       paths.inProgress,
       files: ws.files,
       clock: support.clock,
@@ -108,31 +104,42 @@ class CheckPhase with RunAccess implements Phase {
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
       g = await gateRunner.runGate(gate, key: key);
-      final halt = haltFor(s, g);
-      if (halt != null) throw halt;
+      final Halt? halt = haltFor(s, g);
+      if (halt != null) {
+        throw halt;
+      }
     }
     if (g == null || !g.ok) {
-      final red = commits
+      final TrailerCommit? red = commits
           .where(
-            (c) => c.step == s.id && (c.phase == 'red' || c.phase == 'red-fix'),
+            (TrailerCommit c) =>
+                c.step == s.id && (c.phase == 'red' || c.phase == 'red-fix'),
           )
           .lastOrNull;
       int? startRung;
       String? ruling;
-      var first = false;
+      bool first = false;
       int fixRung;
       while (true) {
-        final ctx = stepContext(ws, plan, s, role('fixer'), budgets: budgets);
-        final r = await ladder.climb(
+        final StepBrief ctx = stepContext(
+          ws,
+          plan,
+          s,
+          role('fixer'),
+          budgets: budgets,
+        );
+        final LadderResult r = await ladder.climb(
           key: key,
           role: role('fixer'),
           inlined: ctx.inlined,
           gate: gate,
           phase: 'fix',
           step: s.id,
-          prior: [?g],
+          prior: <GateOutcome>[?g],
           packages: dirsOf(ws, s).join(' '),
-          brief: (rung, failures, notes) => sections([
+          brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
+            (String, String)
+          >[
             (
               '',
               'You are the **fixer** for the check of step ${s.id} of '
@@ -140,31 +147,21 @@ class CheckPhase with RunAccess implements Phase {
             ),
             (
               'Your task',
-              [
-                "The step's check gate is red. Fix exactly what it reports, "
-                    "inside the step's packages:",
-                '- `forbidden`: rewrite the added lines so no `forbid:` or '
-                    '`forbid_global:` pattern matches, keeping the behaviour. '
-                    'Each pattern is a **Don\'t** of the step or of the project, '
-                    'with its reason.',
+              <String>[
+                "The step's check gate is red. Fix exactly what it reports, inside the step's packages:",
+                "- `forbidden`: rewrite the added lines so no `forbid:` or `forbid_global:` pattern matches, keeping the behaviour. Each pattern is a **Don't** of the step or of the project, with its reason.",
                 if (red != null)
                   '- `missing_cases` / `test_drift`: the tests changed after the '
                       'red commit `${red.sha}`. Restore those test files from it '
                       '(`git show ${red.sha}:<path>`) and make the code pass '
                       'them. Never change a test to fit the code.'
                 else
-                  '- `missing_cases`: add each listed case, named exactly as '
-                      'planned, as one plain string literal.',
-                '- `failing_cases` (a `tdd: refactor` step): a test the refactor '
-                    'could have broken fails. Make the code pass it; never '
-                    'change an assertion.',
-                '- `outside_files`: a hand-written file the step\'s `files:` does '
-                    'not list changed. Undo that change, unless the step\'s '
-                    '**Do** forces it: then return `test_dispute` naming the '
-                    'file and the **Do** bullet.',
-                'Never delete a test, weaken an assertion or add `//'
-                    ' ignore:`. '
-                    'Keep the step\'s tests passing.',
+                  '- `missing_cases`: add each listed case, named exactly as planned, as one plain string literal.',
+                '- `failing_cases` (a `tdd: refactor` step): a test the refactor could have broken fails. Make the code pass it; never change an assertion.',
+                "- `outside_files`: a hand-written file the step's `files:` does not list changed. Undo that change, unless the step's **Do** forces it: then return `test_dispute` naming the file and the **Do** bullet.",
+                '- `postconditions`: a `deletes:`, `moves:` or `exports:` of the step does not hold. Delete, move or export exactly what it names.',
+                "- `stub_drift`: a declaration `stubs:` names changed its header since the red commit. Restore the red header, unless the step's **Do** forces the change: then return `test_dispute` naming the symbol and the **Do** bullet.",
+                "Never delete a test, weaken an assertion or add `// ignore:`. Keep the step's tests passing.",
               ].join('\n'),
             ),
             (
@@ -183,7 +180,7 @@ class CheckPhase with RunAccess implements Phase {
           startRung: startRung,
           gateFirst: first,
           arbitrated: true,
-          haltIf: (o) => haltFor(s, o),
+          haltIf: (GateOutcome o) => haltFor(s, o),
         );
         if (r.dispute == null) {
           fixRung = r.rung;
@@ -192,7 +189,7 @@ class CheckPhase with RunAccess implements Phase {
         ruling = await disputes.settle(s, r, phase: 'check', gate: gate);
         first = ruling == null;
         startRung = r.rung < 1 ? null : r.rung;
-        s = chain.steps.firstWhere((x) => x.id == s.id, orElse: () => s);
+        s = chain.steps.firstWhere((Step x) => x.id == s.id, orElse: () => s);
       }
       await committer.commitPhase(
         subject: 'fix${scopeOf(s)}: ${s.id} check',

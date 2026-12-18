@@ -1,11 +1,11 @@
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:test/test.dart';
 
-const _mark =
+const String _kMark =
     '/'
     '/ ignore: x';
 
-const _src = '''
+const String _kSrc = r'''
 void main() {
   group('SearchCards', () {
     // test('commented out', () {});
@@ -19,7 +19,7 @@ void main() {
       expect: () => [loaded],
       verify: (_) {},
     );
-    testWidgets('it\\'s shown', (tester) async {
+    testWidgets('it\'s shown', (tester) async {
       await expectLater(find.text('x'), findsOneWidget);
     });
   });
@@ -28,7 +28,7 @@ void main() {
 
 void main() {
   test('testDeclarations lists groups and tests, skipping comments', () {
-    expect(testDeclarations(_src), [
+    expect(testDeclarations(_kSrc), <String>[
       'group: SearchCards',
       'test: returns titles',
       'blocTest: emits loaded',
@@ -43,8 +43,8 @@ void main() {
       "info throws (A3)", () {});
   group(r'raw \d ' 'costs \$5', () {});
 """),
-      [
-        r'test: falls back when device info throws (A3)',
+      <String>[
+        'test: falls back when device info throws (A3)',
         r'group: raw \d costs $5',
       ],
     );
@@ -66,7 +66,7 @@ void main() {
   });
   fuzzProperty<List<int>>('typed', fuzzList(), (xs) => expect(xs, xs));
 '''),
-      [
+      <String>[
         'fuzzProperty: round trips',
         'fuzzProperty: never throws',
         'property: bounds hold',
@@ -76,8 +76,7 @@ void main() {
   });
 
   test('assertionCount counts matcher calls and blocTest arguments', () {
-    // expect(, verify(, expect:, verify:, expectLater(
-    expect(assertionCount(_src), 5);
+    expect(assertionCount(_kSrc), 5);
   });
 
   test('stubCount finds the tdd-stub marker in either quote style', () {
@@ -110,10 +109,10 @@ UnimplementedError('tdd-stub')
 
   test('withoutDirectives drops imports, exports with their show lines, and '
       'blank lines', () {
-    const src =
+    const String src =
         "import 'a.dart';\n"
         "export 'b.dart'\n    show B,\n        C;\n\n"
-        "// imports a\nvoid importAll() {\n  export(1);\n}\n";
+        '// imports a\nvoid importAll() {\n  export(1);\n}\n';
     expect(
       withoutDirectives(src),
       '// imports a\nvoid importAll() {\n  export(1);\n}',
@@ -128,22 +127,22 @@ UnimplementedError('tdd-stub')
 
   test('isIgnoreComment skips an ignore inside a single- or double-quoted '
       'string (A25)', () {
-    expect(isIgnoreComment("final s = '$_mark';"), isFalse);
-    expect(isIgnoreComment('final s = "$_mark";'), isFalse);
+    expect(isIgnoreComment("final s = '$_kMark';"), isFalse);
+    expect(isIgnoreComment('final s = "$_kMark";'), isFalse);
   });
 
   test('isIgnoreComment skips an ignore inside a raw string (A25)', () {
-    expect(isIgnoreComment("final s = r'$_mark';"), isFalse);
+    expect(isIgnoreComment("final s = r'$_kMark';"), isFalse);
   });
 
   test('isIgnoreComment spots an ignore comment after a string on the same '
       'line (A25)', () {
-    expect(isIgnoreComment("f('a'); $_mark"), isTrue);
+    expect(isIgnoreComment("f('a'); $_kMark"), isTrue);
   });
 
   test('isIgnoreComment still spots a plain ignore comment and skips other '
       'comments (A25)', () {
-    expect(isIgnoreComment(_mark), isTrue);
+    expect(isIgnoreComment(_kMark), isTrue);
     expect(isIgnoreComment('// we ignore nothing'), isFalse);
   });
 
@@ -163,5 +162,22 @@ UnimplementedError('tdd-stub')
       stripComments("var u = 'https://x.y'; // note"),
       isNot(contains('note')),
     );
+  });
+
+  test('stripComments leaves the code before a line comment as it was', () {
+    expect(stripComments('a; // note\nb;'), 'a; \nb;');
+  });
+
+  test('testDeclarations finds a test whose name follows a comment', () {
+    const String src = """
+test(
+  // a long name follows
+  "records 'x' as the owner (A9)",
+  () {},
+);
+""";
+    expect(testDeclarations(src), <String>[
+      "test: records 'x' as the owner (A9)",
+    ]);
   });
 }

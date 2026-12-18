@@ -1,11 +1,10 @@
 import 'dart:io';
 
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
-
-import '../../core/failure.dart';
-import '../domain/file_store.dart';
 
 part 'io_file_store_entries.dart';
 part 'io_file_store_moves.dart';
@@ -18,20 +17,20 @@ class IoFileStore implements FileStore {
   @override
   Either<Failure, String> read(String path) {
     try {
-      return Right(File(path).readAsStringSync());
+      return Right<Failure, String>(File(path).readAsStringSync());
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, String>(_failure(path, e));
     } on FormatException catch (e) {
-      return Left(Failure.fileSystem(path, e.message));
+      return Left<Failure, String>(Failure.fileSystem(path, e.message));
     }
   }
 
   @override
   Either<Failure, List<int>> readBytes(String path) {
     try {
-      return Right(File(path).readAsBytesSync());
+      return Right<Failure, List<int>>(File(path).readAsBytesSync());
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, List<int>>(_failure(path, e));
     }
   }
 
@@ -44,9 +43,9 @@ class IoFileStore implements FileStore {
     try {
       Directory(p.dirname(path)).createSync(recursive: true);
       File(path).writeAsStringSync(text);
-      return const Right(unit);
+      return const Right<Failure, Unit>(unit);
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, Unit>(_failure(path, e));
     }
   }
 
@@ -54,12 +53,12 @@ class IoFileStore implements FileStore {
   Either<Failure, Unit> writeAtomic(String path, String text) {
     try {
       Directory(p.dirname(path)).createSync(recursive: true);
-      final tmp = File('$path.tmp');
-      tmp.writeAsStringSync(text, flush: true);
-      tmp.renameSync(path);
-      return const Right(unit);
+      File('$path.tmp')
+        ..writeAsStringSync(text, flush: true)
+        ..renameSync(path);
+      return const Right<Failure, Unit>(unit);
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, Unit>(_failure(path, e));
     }
   }
 
@@ -69,9 +68,9 @@ class IoFileStore implements FileStore {
       Directory(p.dirname(path)).createSync(recursive: true);
       File(path)
           .writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
-      return const Right(unit);
+      return const Right<Failure, Unit>(unit);
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, Unit>(_failure(path, e));
     }
   }
 
@@ -83,12 +82,15 @@ class IoFileStore implements FileStore {
           break;
         case FileSystemEntityType.directory:
           Directory(path).deleteSync(recursive: recursive);
-        default:
+        case FileSystemEntityType.file:
+        case FileSystemEntityType.link:
+        case FileSystemEntityType.unixDomainSock:
+        case FileSystemEntityType.pipe:
           File(path).deleteSync();
       }
-      return const Right(unit);
+      return const Right<Failure, Unit>(unit);
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, Unit>(_failure(path, e));
     }
   }
 
@@ -96,9 +98,9 @@ class IoFileStore implements FileStore {
   Either<Failure, Unit> createDir(String path) {
     try {
       Directory(path).createSync(recursive: true);
-      return const Right(unit);
+      return const Right<Failure, Unit>(unit);
     } on FileSystemException catch (e) {
-      return Left(_failure(path, e));
+      return Left<Failure, Unit>(_failure(path, e));
     }
   }
 
@@ -125,6 +127,9 @@ class IoFileStore implements FileStore {
 
   @override
   Either<Failure, Unit> copy(String from, String to) => _copy(from, to);
+
+  @override
+  Either<Failure, Unit> link(String target, String path) => _link(target, path);
 
   @override
   Either<Failure, String> resolveLinks(String path) => _resolveLinks(path);

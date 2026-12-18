@@ -1,50 +1,18 @@
+import 'package:agentctl/src/chain/domain/entities/usage.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
-
-import 'usage.dart';
 
 part 'ledger_row.freezed.dart';
 part 'ledger_row_from_json.dart';
 part 'ledger_row_json.dart';
 
-/// One line of a chain's ledger; `ts` is stamped by the `Ledger`.
 @Freezed(fromJson: false, toJson: false)
 sealed class LedgerRow with _$LedgerRow {
-  const LedgerRow._();
-
-  /// A decoded ledger line; `ts` parsed when present; a missing or unknown
-  /// `kind` is `unknown`.
-  factory LedgerRow.fromJson(Map<String, Object?> json) => _rowFromJson(json);
-
-  /// The `kind` `toJson` writes; unknown: `raw['kind']` as a string or `''`.
-  String get kind => switch (this) {
-    RunStartRow() => 'run_start',
-    RunEndRow() => 'run_end',
-    InterruptedRow() => 'interrupted',
-    LaunchRow() => 'launch',
-    WatchdogRow() || GateWatchdogRow() => 'watchdog',
-    SleepRow() => 'sleep',
-    OverrideRow() => 'override',
-    PassRow() => 'pass',
-    NoProgressRow() => 'no_progress',
-    AgentRow() => 'agent',
-    GateRow() => 'gate',
-    HaltRow() => 'halt',
-    RulingRow() => 'ruling',
-    VerdictRow() => 'verdict',
-    DeferredRow() => 'deferred',
-    LessonDroppedRow() => 'lesson_dropped',
-    RetryRow() => 'retry',
-    RevertedRow() => 'reverted',
-    RedactedRow() => 'redacted',
-    UnknownRow(:final raw) => raw['kind'] == null ? '' : '${raw['kind']}',
-  };
-
   const factory LedgerRow.runStart({DateTime? ts}) = RunStartRow;
+
   const factory LedgerRow.runEnd({DateTime? ts, int? exit}) = RunEndRow;
-  const factory LedgerRow.interrupted({DateTime? ts, required String key}) =
+  const factory LedgerRow.interrupted({required String key, DateTime? ts}) =
       InterruptedRow;
   const factory LedgerRow.launch({
-    DateTime? ts,
     required String key,
     required String role,
     required int rung,
@@ -53,46 +21,45 @@ sealed class LedgerRow with _$LedgerRow {
     required String effort,
     required String session,
     required String launch,
+    DateTime? ts,
   }) = LaunchRow;
   const factory LedgerRow.watchdog({
-    DateTime? ts,
     required String key,
     required String role,
     required String limit,
     required String session,
+    DateTime? ts,
   }) = WatchdogRow;
   const factory LedgerRow.gateWatchdog({
-    DateTime? ts,
     required String key,
     required String gate,
     required int seconds,
+    DateTime? ts,
   }) = GateWatchdogRow;
   const factory LedgerRow.sleep({
-    DateTime? ts,
     required String key,
     required int seconds,
+    DateTime? ts,
   }) = SleepRow;
   const factory LedgerRow.override({
-    DateTime? ts,
     required String key,
     required String reason,
+    DateTime? ts,
   }) = OverrideRow;
   const factory LedgerRow.pass({
-    DateTime? ts,
     required String key,
     required int rung,
+    DateTime? ts,
     String? lastFailure,
   }) = PassRow;
   const factory LedgerRow.noProgress({
-    DateTime? ts,
     required String key,
     required int rung,
     required String fingerprint,
     required String action,
-  }) = NoProgressRow;
-
-  const factory LedgerRow.agent({
     DateTime? ts,
+  }) = NoProgressRow;
+  const factory LedgerRow.agent({
     required String launch,
     required String key,
     required String role,
@@ -102,6 +69,7 @@ sealed class LedgerRow with _$LedgerRow {
     required String effort,
     required String session,
     required String subtype,
+    DateTime? ts,
     String? status,
     @Default(0) int turns,
     @Default(0) int durationMs,
@@ -114,64 +82,121 @@ sealed class LedgerRow with _$LedgerRow {
     @Default(<String>[]) List<String> denials,
     @Default(false) bool reconciled,
   }) = AgentRow;
+
   const factory LedgerRow.gate({
-    DateTime? ts,
     required String gate,
-    @Default('') String key,
     required bool ok,
     required int exit,
     required String summary,
     required int seconds,
+    DateTime? ts,
+    @Default('') String key,
     int? packagesRun,
     int? packagesCached,
   }) = GateRow;
-  const factory LedgerRow.halt({
+  const factory LedgerRow.mutation({
+    required String key,
+    required int hunksTried,
+    required int survivors,
+    required int seconds,
     DateTime? ts,
+    @Default(0) int skipped,
+    @Default(<String>[]) List<String> notes,
+  }) = MutationRow;
+  const factory LedgerRow.halt({
     required String where,
     required String reason,
     required String step,
+    DateTime? ts,
     @Default(false) bool infra,
   }) = HaltRow;
   const factory LedgerRow.ruling({
-    DateTime? ts,
     required String step,
     required String verdict,
+    DateTime? ts,
   }) = RulingRow;
   const factory LedgerRow.verdict({
-    DateTime? ts,
     required String stage,
     required String id,
     required bool refuted,
     required String source,
+    DateTime? ts,
+    @Default('') String category,
+    @Default('') String title,
+    @Default('') String file,
+    @Default('') String rule,
   }) = VerdictRow;
   const factory LedgerRow.deferred({
-    DateTime? ts,
     required String stage,
     required String id,
     required String reason,
+    DateTime? ts,
+    @Default('') String rule,
+    @Default('') String file,
   }) = DeferredRow;
   const factory LedgerRow.lessonDropped({
-    DateTime? ts,
     required String reason,
     required Map<String, Object?> entry,
+    DateTime? ts,
   }) = LessonDroppedRow;
   const factory LedgerRow.retry({
-    DateTime? ts,
     required String what,
     required int attempts,
     required int seconds,
+    DateTime? ts,
   }) = RetryRow;
   const factory LedgerRow.reverted({
-    DateTime? ts,
     required List<String> paths,
+    DateTime? ts,
   }) = RevertedRow;
   const factory LedgerRow.redacted({
-    DateTime? ts,
     required String where,
     required List<String> names,
-  }) = RedactedRow;
-  const factory LedgerRow.unknown({
     DateTime? ts,
+  }) = RedactedRow;
+  const factory LedgerRow.amendment({
+    required String step,
+    required String sha,
+    required String summary,
+    DateTime? ts,
+  }) = AmendmentRow;
+  const factory LedgerRow.warning({
+    required String where,
+    required String message,
+    DateTime? ts,
+  }) = WarningRow;
+  const factory LedgerRow.unknown({
     required Map<String, Object?> raw,
+    DateTime? ts,
   }) = UnknownRow;
+  const LedgerRow._();
+
+  factory LedgerRow.fromJson(Map<String, Object?> json) => _rowFromJson(json);
+
+  String get kind => switch (this) {
+    RunStartRow() => 'run_start',
+    RunEndRow() => 'run_end',
+    InterruptedRow() => 'interrupted',
+    LaunchRow() => 'launch',
+    WatchdogRow() || GateWatchdogRow() => 'watchdog',
+    SleepRow() => 'sleep',
+    OverrideRow() => 'override',
+    PassRow() => 'pass',
+    NoProgressRow() => 'no_progress',
+    AgentRow() => 'agent',
+    GateRow() => 'gate',
+    MutationRow() => 'mutation',
+    HaltRow() => 'halt',
+    RulingRow() => 'ruling',
+    VerdictRow() => 'verdict',
+    DeferredRow() => 'deferred',
+    LessonDroppedRow() => 'lesson_dropped',
+    RetryRow() => 'retry',
+    RevertedRow() => 'reverted',
+    RedactedRow() => 'redacted',
+    AmendmentRow() => 'amendment',
+    WarningRow() => 'warning',
+    UnknownRow(:final Map<String, Object?> raw) =>
+      raw['kind'] == null ? '' : '${raw['kind']}',
+  };
 }

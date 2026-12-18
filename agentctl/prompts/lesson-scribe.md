@@ -20,3 +20,7 @@ would be doing when the rule applies:
 - `scope`: staying inside the step's Do list, files and Decisions; scratch files; extra changes.
 - `docs`: `AGENTS.md`, guides, indexes and comments that code changes must keep true.
 - `general`: anything that fits none of the above; carried by every brief, so use it sparingly.
+
+Also set `checkable`: `yes` when a deterministic lint rule (a `smriti/<rule>` in `tool/ws_runner`, or
+a plan-check) could catch the mistake mechanically from source or plan text; `no` when it needs
+judgement.

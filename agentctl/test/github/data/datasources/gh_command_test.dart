@@ -15,39 +15,39 @@ void main() {
   late RecordingShell shell;
   late List<Duration> slept;
   late DateTime clock;
-  const outage = ProcResult(1, 'HTTP 502: Bad Gateway', '');
+  const ProcResult outage = ProcResult(1, 'HTTP 502: Bad Gateway', '');
 
   bool gh(String exe, List<String> a) => exe == 'gh';
 
   setUp(() {
     shell = RecordingShell();
-    slept = [];
+    slept = <Duration>[];
     clock = DateTime.utc(2026, 10, 12);
   });
 
   test("ghCommand returns gh's trimmed stdout", () async {
     shell.on(gh, const ProcResult(0, '  42\n', ''));
-    final r = await ghCommand(shell, '/repo', [
+    final Either<Failure, String> r = await ghCommand(shell, '/repo', <String>[
       'pr',
       'list',
     ], files: const IoFileStore());
     expect(r, right<Failure, String>('42'));
-    expect(shell.calls.single.$2, ['pr', 'list']);
+    expect(shell.calls.single.$2, <String>['pr', 'list']);
     expect(shell.cwds.single, '/repo');
   });
 
   test('ghCommand replaces @INPUT with a temp file holding the input and '
       'deletes it afterwards', () async {
-    final r = await ghCommand(
+    final Either<Failure, String> r = await ghCommand(
       shell,
       '/repo',
-      ['issue', 'edit', '--body-file', '@INPUT'],
+      <String>['issue', 'edit', '--body-file', '@INPUT'],
       input: 'the body',
       files: const IoFileStore(),
     );
     expect(r.isRight(), isTrue);
     expect(shell.inputs.single, 'the body');
-    final path = shell.calls.single.$2.last;
+    final String path = shell.calls.single.$2.last as String;
     expect(path, isNot('@INPUT'));
     expect(File(path).existsSync(), isFalse);
     expect(File(path).parent.existsSync(), isFalse);
@@ -56,7 +56,7 @@ void main() {
   test('a failure is Failure.gate naming the first three args and the output '
       '(A1)', () async {
     shell.on(gh, const ProcResult(1, 'no such pull request', ''));
-    final r = await ghCommand(shell, '/repo', [
+    final Either<Failure, String> r = await ghCommand(shell, '/repo', <String>[
       'pr',
       'list',
       '--head',
@@ -72,7 +72,7 @@ void main() {
 
   test('an outage-looking failure is transient (A1)', () async {
     shell.on(gh, outage);
-    final r = await ghCommand(shell, '/repo', [
+    final Either<Failure, String> r = await ghCommand(shell, '/repo', <String>[
       'pr',
       'list',
       '--head',
@@ -94,13 +94,13 @@ void main() {
     'with a retry an outage is retried and then becomes Failure.infra (A2)',
     () async {
       shell.on(gh, outage);
-      final r = await ghCommand(
+      final Either<Failure, String> r = await ghCommand(
         shell,
         '/repo',
-        ['pr', 'list', '--head', 'x'],
+        <String>['pr', 'list', '--head', 'x'],
         files: const IoFileStore(),
         retry: InfraRetry(
-          clock: FunctionClock(() => clock, (d) async {
+          clock: FunctionClock(() => clock, (Duration d) async {
             slept.add(d);
             clock = clock.add(d);
           }),

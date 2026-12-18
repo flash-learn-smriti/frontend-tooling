@@ -3,13 +3,12 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/report/github_reporter.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:injectable/injectable.dart';
 
-/// The GitHub issues opened when the arbiter rules the spec wrong or amends
-/// it.
 @LazySingleton(scope: 'run')
 class SpecIssues with RunAccess {
   SpecIssues({
@@ -34,7 +33,7 @@ class SpecIssues with RunAccess {
     Map<String, Object?> verdict, {
     String notAmended = '',
   }) async {
-    final vars = await _vars(s, dispute, verdict);
+    final Map<String, String> vars = await _vars(s, dispute, verdict);
     if (notAmended.isNotEmpty) {
       vars['authority'] =
           '${vars['authority']}\n\n**Not amended:** $notAmended';
@@ -42,12 +41,11 @@ class SpecIssues with RunAccess {
     await _open(
       body: repo.templates.render('spec-defect-issue', vars),
       title: '[$topic] Spec defect in ${s.id}: ${s.title}',
-      labels: ['spec-defect'],
+      labels: <String>['spec-defect'],
       what: 'spec-defect',
     );
   }
 
-  /// The spec-defect issue of an amendment committed as [sha].
   Future<void> openAmended(
     Step s,
     Map<String, Object?> dispute,
@@ -55,15 +53,15 @@ class SpecIssues with RunAccess {
     required String sha,
     required String summary,
   }) async {
-    final vars = await _vars(s, dispute, verdict);
+    final Map<String, String> vars = await _vars(s, dispute, verdict);
     vars['sha'] = sha;
     vars['summary'] = summary;
-    final body = repo.templates.render('spec-amendment-issue', vars);
+    final String body = repo.templates.render('spec-amendment-issue', vars);
     await reporter.ensureLabel('amended');
     await _open(
       body: body,
       title: '[$topic] Spec amended in ${s.id}: ${s.title}',
-      labels: ['spec-defect', 'amended'],
+      labels: <String>['spec-defect', 'amended'],
       what: 'amended',
     );
   }
@@ -72,7 +70,7 @@ class SpecIssues with RunAccess {
     Step s,
     Map<String, Object?> dispute,
     Map<String, Object?> verdict,
-  ) async => {
+  ) async => <String, String>{
     'step': s.id,
     'chain': tag,
     'topic': topic,
@@ -95,7 +93,7 @@ class SpecIssues with RunAccess {
     required List<String> labels,
     required String what,
   }) async {
-    final issue = await github
+    final Issue issue = await github
         .createIssue(title: title, body: body, labels: labels, assignMe: true)
         .orThrow();
     if (featureIssue != null) {

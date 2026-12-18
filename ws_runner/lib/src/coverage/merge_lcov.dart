@@ -4,12 +4,14 @@ import 'package:path/path.dart' as p;
 /// relative to [root]. [lcovByPackageDir] is keyed by repo-relative package
 /// dir; packages are emitted in key order.
 String mergeLcov(String root, Map<String, String> lcovByPackageDir) {
-  final out = StringBuffer();
-  for (final dir in lcovByPackageDir.keys.toList()..sort()) {
-    for (final line in lcovByPackageDir[dir]!.split('\n')) {
-      if (line.isEmpty) continue;
+  final StringBuffer out = StringBuffer();
+  for (final String dir in lcovByPackageDir.keys.toList()..sort()) {
+    for (final String line in lcovByPackageDir[dir]!.split('\n')) {
+      if (line.isEmpty) {
+        continue;
+      }
       if (line.startsWith('SF:')) {
-        final path = line.substring(3);
+        final String path = line.substring(3);
         final String fixed;
         if (p.isAbsolute(path)) {
           fixed = p.isWithin(root, path) ? p.relative(path, from: root) : path;

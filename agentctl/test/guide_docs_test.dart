@@ -4,11 +4,9 @@ import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:test/test.dart';
 
-/// The vault's own files, read from the checkout the tests run in
-/// (`tool/agentctl/`).
 String _vault(String path) => File('../../$path').readAsStringSync();
 
-const _tags = {
+const Set<String> _kTags = <String>{
   'harness',
   'assertions',
   'layout',
@@ -18,10 +16,11 @@ const _tags = {
   'general',
 };
 
+// lint-allow: smriti/test-mirror — agent guides and lessons files, not one lib file
 void main() {
   group('docs/guides/testing.md', () {
     test('has a Harness pitfalls section under the size limit', () {
-      final section = markdownSection(
+      final String? section = markdownSection(
         _vault('docs/guides/testing.md'),
         'Harness pitfalls',
       );
@@ -33,25 +32,55 @@ void main() {
   });
 
   group('docs/lessons', () {
-    for (final audience in lessonAudiences) {
+    for (final String audience in lessonAudiences) {
       test('every $audience entry carries a known tag', () {
-        final entries = [
-          for (final l in _vault(lessonsPath(audience)).split('\n'))
+        final List<String> entries = <String>[
+          for (final String l in _vault(lessonsPath(audience)).split('\n'))
             if (l.startsWith('- ')) l,
         ];
-        for (final e in entries) {
-          final tag = RegExp(r'^- \*\*[\d-]+\*\* · \[(\w+)\] ')
+        for (final String e in entries) {
+          final String? tag = RegExp(r'^- \*\*[\d-]+\*\* · \[(\w+)\] ')
               .firstMatch(e)?[1];
-          expect(_tags, contains(tag), reason: e);
+          expect(_kTags, contains(tag), reason: e);
         }
       });
     }
 
-    test('the test-writer file holds no more than the cap', () {
-      final entries = _vault(lessonsPath('test-writer'))
-          .split('\n')
-          .where((l) => l.startsWith('- '));
-      expect(entries.length, lessThanOrEqualTo(24));
-    });
+    for (final String audience in lessonAudiences) {
+      final String text = _vault(lessonsPath(audience));
+      final List<String> lines = text.split('\n');
+
+      test('the $audience file holds no more than $lessonsFileCap entries', () {
+        expect(
+          lines.where((String l) => l.startsWith('- ')).length,
+          lessThanOrEqualTo(lessonsFileCap),
+        );
+      });
+
+      test('the $audience file holds no more than $lessonsWordCap words', () {
+        final int words = text
+            .split(RegExp(r'\s+'))
+            .where((String w) => w.isNotEmpty)
+            .length;
+        expect(words, lessThanOrEqualTo(lessonsWordCap));
+      });
+
+      test('the $audience header states both caps', () {
+        final String header = lines
+            .takeWhile((String l) => !l.startsWith('- '))
+            .join('\n');
+        expect(header, contains('$lessonsFileCap entries'));
+        expect(header, contains('$lessonsWordCap words'));
+      });
+
+      test('every $audience entry carries a checkable marker', () {
+        final RegExp marker = RegExp(
+          r'^- \*\*[\d-]+\*\* · \[\w+\] \[checkable: (yes|no)\] ',
+        );
+        for (final String e in lines.where((String l) => l.startsWith('- '))) {
+          expect(e, matches(marker));
+        }
+      });
+    }
   });
 }

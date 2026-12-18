@@ -10,34 +10,33 @@ import 'package:agentctl/src/workspace/data/repositories/config_repository.dart'
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
 import 'support/function_clock.dart';
 
-/// The [GitRepository] over [ws] the tests hand to the code under test; its
-/// retries do not sleep.
 GitRepository gitFor(Workspace ws) => GitRepository(
   ws,
   InfraRetry(clock: FunctionClock(DateTime.now, (_) async {})),
 );
 
-/// A [Repo] over [ws] backed by [gitFor]; [read] overrides file reads.
-Repo repoFor(Workspace ws, {String Function(String rel)? read}) =>
-    Repo(ws, environment: const {}, git: gitFor(ws), read: read);
+Repo repoFor(Workspace ws, {String Function(String rel)? read}) => Repo(
+  ws,
+  environment: const <String, String>{},
+  git: gitFor(ws),
+  read: read,
+);
 
-/// The budgets [f]'s workspace config declares.
 Budgets budgetsOf(Fixture f) => ConfigRepository(
   f.ws.abs('tool/agentctl/config.yaml'),
   files: f.ws.files,
 ).budgets().orThrow();
 
-/// The issues [planIssues] finds in [f]'s `topic` plan; [budgets] overrides the
-/// config's, and [done] names the steps already run.
 List<String> planIssuesOf(
   Fixture f, {
   Budgets? budgets,
-  Set<String> done = const {},
+  Set<String> done = const <String>{},
 }) => planIssues(
   f.ws,
   Plan.load(f.ws, 'topic'),
@@ -49,12 +48,9 @@ List<String> planIssuesOf(
   ),
 );
 
-/// What makes a fixture package a Flutter one, so the gates run `flutter test`
-/// (the fake shells answer) and not `dart test`.
-const flutterPackageDeps =
+const String kFlutterPackageDeps =
     'dev_dependencies:\n  flutter_test:\n    sdk: flutter\n';
 
-/// A step of the fixture's format-2 plan; [extra] adds frontmatter lines.
 String stepFile({
   required String id,
   String tdd = 'strict',
@@ -62,26 +58,26 @@ String stepFile({
   String stubs = 'int answer();',
 }) => stepFile2(
   id: id,
-  fields: {'tdd': tdd, 'stubs': stubs.isEmpty ? '' : '|\n  $stubs'},
+  fields: <String, String>{
+    'tdd': tdd,
+    'stubs': stubs.isEmpty ? '' : '|\n  $stubs',
+  },
 ).replaceFirst('\n---\n', '\n$extra---\n');
 
-/// plan.md of a format-2 plan with Decision D1.
-const plan2 =
+const String kPlan2 =
     '---\nformat: 2\n---\n'
     '| # | Topic | Decision |\n| --- | --- | --- |\n| D1 | x | y |\n';
 
-/// plan.md of a format-4 plan: its Decisions are a link to a note, no table.
-const plan4 =
+const String kPlan4 =
     '---\nformat: 4\n---\n'
     '## Decisions\n\n- [[specs/topic/notes/d1_x|D1]]\n';
 
-/// A format-2 step; [fields] and [body] replace the defaults they name.
 String stepFile2({
   String id = '01-01',
-  Map<String, String> fields = const {},
+  Map<String, String> fields = const <String, String>{},
   String? body,
 }) {
-  final all = {
+  final Map<String, String> all = <String, String>{
     'id': id,
     'title': 'Step $id',
     'packages': '[demo]',
@@ -99,10 +95,11 @@ String stepFile2({
         '"cd packages/demo && dart analyze"]',
     'commit': '"feat(demo): step $id"',
     ...fields,
-  }..removeWhere((_, v) => v.isEmpty);
-  return [
+  }..removeWhere((_, String v) => v.isEmpty);
+  return <String>[
     '---',
-    for (final e in all.entries) '${e.key}: ${e.value}',
+    for (final MapEntry<String, String> e in all.entries)
+      '${e.key}: ${e.value}',
     '---',
     '',
     body ??
@@ -111,44 +108,78 @@ String stepFile2({
   ].join('\n');
 }
 
-/// A git repository with one package and a two-step, one-chain format-2 plan.
+class _FixtureShell implements Shell {
+  const _FixtureShell();
+
+  @override
+  Future<ProcResult> run(String executable, List<String> args, {String? cwd}) =>
+      runWithEnv(executable, args, cwd: cwd);
+
+  @override
+  Future<ProcResult> runWithEnv(
+    String executable,
+    List<String> args, {
+    String? cwd,
+    Map<String, String> env = const <String, String>{},
+    Duration? timeout,
+    Settle? settle,
+  }) {
+    if (executable == 'dart' && args.contains('tool/ws_runner/bin/ws.dart')) {
+      return Future<ProcResult>.value(const ProcResult(0, '', ''));
+    }
+    return const IoShell().runWithEnv(
+      executable,
+      args,
+      cwd: cwd,
+      env: env,
+      timeout: timeout,
+      settle: settle,
+    );
+  }
+}
+
 class Fixture {
   Fixture._(this.dir, this.ws);
 
   static Future<Fixture> create() async {
-    final dir = Directory.systemTemp.createTempSync('agentctl_');
-    final ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
-    final f = Fixture._(dir, ws);
-    f.write(
-      'packages/demo/pubspec.yaml',
-      'name: demo\nversion: 0.1.0\n$flutterPackageDeps',
+    final Directory dir = Directory.systemTemp.createTempSync('agentctl_');
+    final Workspace ws = Workspace(
+      dir.path,
+      const _FixtureShell(),
+      files: const IoFileStore(),
     );
-    f.write('packages/demo/lib/demo.dart', 'int answer() => 0;\n');
-    f.write(
-      'apps/smriti/pubspec.yaml',
-      'name: smriti\nversion: 1.2.3+4\n$flutterPackageDeps',
-    );
-    f.write(
-      'docs/_templates/spec_requirements.md',
-      '# {{title}} {{version}} {{issue}}\n',
-    );
-    f.write('docs/specs/topic/requirements.md', _requirements);
-    f.write('docs/specs/topic/plan.md', plan2);
-    f.write(
-      'docs/specs/topic/chains/01-first/01-01-a.md',
-      stepFile(id: '01-01'),
-    );
-    f.write(
-      'docs/specs/topic/chains/01-first/01-02-b.md',
-      stepFile(id: '01-02'),
-    );
-    await f.git(['init', '-q', '-b', 'main']);
-    await f.git(['config', 'user.email', 't@t']);
-    await f.git(['config', 'user.name', 'Tester']);
-    // A developer's git config must not change what the diff parsers read.
-    await f.git(['config', 'diff.mnemonicprefix', 'true']);
-    await f.git(['add', '.']);
-    await f.git(['commit', '-q', '-m', 'init']);
+    final Fixture f = Fixture._(dir, ws)
+      ..write(
+        'packages/demo/pubspec.yaml',
+        'name: demo\nversion: 0.1.0\n$kFlutterPackageDeps',
+      )
+      ..write('packages/demo/lib/demo.dart', 'int answer() => 0;\n')
+      ..write(
+        'apps/smriti/pubspec.yaml',
+        'name: smriti\nversion: 1.2.3+4\n$kFlutterPackageDeps',
+      )
+      ..write(
+        'docs/_templates/spec_requirements.md',
+        '# {{title}} {{version}} {{issue}}\n',
+      )
+      ..write('docs/specs/topic/requirements.md', _kRequirements)
+      ..write('docs/specs/topic/plan.md', kPlan2)
+      ..write(
+        'docs/specs/topic/chains/01-first/01-01-a.md',
+        stepFile(id: '01-01'),
+      )
+      ..write(
+        'docs/specs/topic/chains/01-first/01-02-b.md',
+        stepFile(id: '01-02'),
+      );
+    await f.git(<String>['init', '-q', '-b', 'main']);
+    await f.git(<String>['config', 'user.email', 't@t']);
+    await f.git(<String>['config', 'user.name', 'Tester']);
+    // ponytail: Pins `diff.mnemonicprefix` in the test repo so a developer's
+    // git config cannot change the diff output the parsers read.
+    await f.git(<String>['config', 'diff.mnemonicprefix', 'true']);
+    await f.git(<String>['add', '.']);
+    await f.git(<String>['commit', '-q', '-m', 'init']);
     return f;
   }
 
@@ -160,17 +191,19 @@ class Fixture {
   void delete(String rel) => File(p.join(dir.path, rel)).deleteSync();
 
   Future<String> git(List<String> args) async {
-    final r = await ws.run('git', args);
-    if (!r.ok) throw StateError('git $args: ${r.output}');
+    final ProcResult r = await ws.run('git', args);
+    if (!r.ok) {
+      throw StateError('git $args: ${r.output}');
+    }
     return r.stdout.trim();
   }
 
-  Future<String> lastSubject() => git(['log', '-1', '--format=%s']);
+  Future<String> lastSubject() => git(<String>['log', '-1', '--format=%s']);
 
   void dispose() => dir.deleteSync(recursive: true);
 }
 
-const _requirements = '''
+const String _kRequirements = '''
 ---
 status: Draft
 ---

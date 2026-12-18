@@ -89,8 +89,8 @@ Phases of the chain, not of a step. None carries an `Agent-Step` trailer.
 - `start`: the empty commit that begins a chain, because GitHub will not open a PR without one. No agent, no gate.
 - `chain-gate`: after the last step. The [[workflow_roles_and_models#fixer|fixer]] acts when it is red. Gate: [[workflow_gates#chain gate]]. Commit `Agent-Phase: chain-gate`.
 - `review`: one commit per review stage, after the stage's fixes, the chain gate run again first if a fix was committed. Reviewers and a skeptic act; the stages are in [[workflow_chain_run]]. Commit `Agent-Phase: review`.
-- `review-fix`: one [[workflow_roles_and_models#fixer|fixer]] run for one confirmed finding. Gate: [[workflow_gates#quick]]. Commit `Agent-Phase: review-fix`.
-- `review-defer`: an empty commit for a finding the fixer could not fix, so a re-run does not retry it. No agent. Commit `Agent-Phase: review-defer`.
+- `review-fix`: one [[workflow_roles_and_models#fixer|fixer]] run for one confirmed finding, or for a batch of clone findings sharing a file pair (one commit, `Agent-Finding: C-1, C-2`). Gate: [[workflow_gates#quick]]. Commit `Agent-Phase: review-fix`.
+- `review-defer`: an empty commit for a finding (or a clone batch, ids joined in `Agent-Finding`) the fixer could not fix, so a re-run does not retry it. No agent. Commit `Agent-Phase: review-defer`.
 - `wrapup`: the last commit of the run; progress, lessons and the PR body are written ([[workflow_chain_run]]). Commit `Agent-Phase: wrapup`.
 
 ## human

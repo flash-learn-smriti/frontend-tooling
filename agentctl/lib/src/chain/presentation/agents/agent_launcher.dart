@@ -11,6 +11,7 @@ import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/shell.dart';
@@ -18,8 +19,12 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// Launches the run's agents: builds their specs, decides whether a session
-/// resumes, and retries a launch the API, a usage limit or the watchdog cut.
+const Set<String> _reviewRoles = <String>{
+  'spec-reviewer',
+  'quality-reviewer',
+  'skeptic',
+};
+
 @LazySingleton(scope: 'run')
 class AgentLauncher with RunAccess {
   AgentLauncher({
@@ -75,11 +80,14 @@ class AgentLauncher with RunAccess {
     schema: role.schema,
     tools: role.tools,
     resume: resume,
-    env: {
+    env: <String, String>{
       'AGENT_ROLE': role.name,
       'AGENT_PHASE': phase,
       'AGENT_STEP': step,
-      'AGENT_TDD': ?chain.steps.where((s) => s.id == step).firstOrNull?.tdd,
+      'AGENT_TDD': ?chain.steps
+          .where((Step s) => s.id == step)
+          .firstOrNull
+          ?.tdd,
       'AGENT_KEY': key,
       'AGENT_PACKAGES': packages,
       'AGENT_CONTEXT_FILE': paths.brief(session),
@@ -87,28 +95,27 @@ class AgentLauncher with RunAccess {
     },
   );
 
-  /// One run of a fixed-model role (reviewers, skeptic, arbiter, scribes).
-  /// With [overrunOk] a run killed at the run limit is returned with no
-  /// `structured` output: the caller must check it.
   Future<AgentOutcome> runFixed({
     required String key,
     required Role role,
     required String brief,
-    List<String> inlined = const [],
+    List<String> inlined = const <String>[],
     bool overrunOk = false,
   }) async {
-    final record = InProgress.load(
+    final InProgress? record = InProgress.load(
       paths.inProgress,
       files: ws.files,
       clock: clock,
     );
-    final interrupted =
+    final bool interrupted =
         record != null && record.key == key && record.role == role.name;
-    final resume = interrupted && warm(record);
-    final session = resume ? record.session : uuid();
-    if (!resume) paths.writeBrief(session, brief, inlined);
+    final bool resume = interrupted && warm(record);
+    final String session = resume ? record.session : uuid();
+    if (!resume) {
+      paths.writeBrief(session, brief, inlined);
+    }
     log('  $key: ${role.name} (${role.model} ${role.effort})');
-    final launch = this.spec(
+    final AgentSpec launch = this.spec(
       role,
       ladderConfig.rungs.first,
       key,
@@ -121,13 +128,30 @@ class AgentLauncher with RunAccess {
           : '$brief\n\n---\nWhen you are done, return your structured result.',
       resume: resume,
     );
-    // The roles run here only read, so there is no work to hand over.
-    final spec = interrupted && !resume
+    final AgentSpec spec = interrupted && !resume
         ? freshSession(launch, 'when the previous run ended')
         : launch;
-    final o = await runAgent(spec, key: key, rung: 0, attempt: 1);
+    AgentOutcome o = await runAgent(spec, key: key, rung: 0, attempt: 1);
+    final bool reviewer = _reviewRoles.contains(role.name);
+    if (reviewer && o.subtype == 'budget_exceeded') {
+      o = await runAgent(
+        freshSession(launch, 'after the run limit'),
+        key: key,
+        rung: 1,
+        attempt: 1,
+      );
+      if (o.subtype == 'budget_exceeded') {
+        InProgress.clear(paths.inProgress, files: ws.files);
+        throw budgetGuard.tooBig(
+          key,
+          key,
+          'its ${role.name} runs hit the ${budgets.runTokens}-token run limit '
+          'twice',
+        );
+      }
+    }
     InProgress.clear(paths.inProgress, files: ws.files);
-    final overrun = overrunOk && o.subtype == 'budget_exceeded';
+    final bool overrun = overrunOk && o.subtype == 'budget_exceeded';
     if (o.structured == null && !overrun) {
       throw Halt(
         key,
@@ -145,28 +169,27 @@ class AgentLauncher with RunAccess {
     required int rung,
     required int attempt,
   }) async {
-    final spec = launch;
-    // Before the launch, not after: a finished agent's work is always used.
+    final AgentSpec spec = launch;
+    final bool review = _reviewRoles.contains(spec.role);
+    final int cap = review ? budgets.reviewTokens : budgets.phaseTokens;
+    final String capName = review ? 'review' : 'phase';
     budgetGuard.checkBudget(key);
     saveInProgress(spec, key: key, rung: rung, attempt: attempt);
-    var current = spec;
-    var transientRetries = 0;
-    var timeouts = 0;
-    // Whether any launch of this call reached the API: if so, a session exists.
-    var worked = spec.resume;
+    AgentSpec current = spec;
+    int transientRetries = 0;
+    int timeouts = 0;
+    bool worked = spec.resume;
     while (true) {
-      // Every launch, retries included, gets what is left of the phase's
-      // budget at most.
-      final left = budgets.phaseTokens - budgetGuard.spent(key);
+      final int left = cap - budgetGuard.spent(key);
       if (left <= 0) {
         throw budgetGuard.tooBig(
           key,
           spec.env['AGENT_STEP'] ?? key,
-          'its runs spent the ${budgets.phaseTokens}-token phase budget',
+          'its runs spent the $cap-token $capName budget',
         );
       }
-      final fullLimit = spec.tokenLimit ?? budgets.runTokens;
-      final phaseCapped = left < fullLimit;
+      final int fullLimit = spec.tokenLimit ?? budgets.runTokens;
+      final bool phaseCapped = left < fullLimit;
       current = current.copyWith(
         resume: current.resume,
         tokenLimit: min(fullLimit, left),
@@ -178,8 +201,7 @@ class AgentLauncher with RunAccess {
         model: spec.model,
         state: 'agent',
       );
-      // Before the run, so a kill still leaves what it spent to be counted.
-      final launchId = uuid();
+      final String launchId = uuid();
       ledger.record(
         LedgerRow.launch(
           key: key,
@@ -192,7 +214,7 @@ class AgentLauncher with RunAccess {
           launch: launchId,
         ),
       );
-      final o = await runner.run(current).orThrow();
+      final AgentOutcome o = await runner.run(current).orThrow();
       ledger.record(
         LedgerRow.agent(
           launch: launchId,
@@ -220,7 +242,7 @@ class AgentLauncher with RunAccess {
         throw budgetGuard.tooBig(
           key,
           spec.env['AGENT_STEP'] ?? key,
-          'its runs spent the ${budgets.phaseTokens}-token phase budget',
+          'its runs spent the $cap-token $capName budget',
         );
       }
       if (o.subtype == 'timeout') {
@@ -250,16 +272,17 @@ class AgentLauncher with RunAccess {
           step: spec.env['AGENT_STEP'] ?? key,
         );
       }
-      final limited = o.rateLimitedUntil;
-      final limitText = RegExp(
-        r"hit your .*limit|usage limit",
+      final DateTime? limited = o.rateLimitedUntil;
+      final bool limitText = RegExp(
+        'hit your .*limit|usage limit',
         caseSensitive: false,
       ).hasMatch(o.text);
-      // The text alone never counts: a successful agent may quote the words.
       if ((limited != null || limitText) &&
           (o.isError || o.subtype == 'crash')) {
-        final until = limited ?? clock.now().add(const Duration(minutes: 15));
-        var wait = until.difference(clock.now()) + const Duration(seconds: 90);
+        final DateTime until =
+            limited ?? clock.now().add(const Duration(minutes: 15));
+        Duration wait =
+            until.difference(clock.now()) + const Duration(seconds: 90);
         if (wait < const Duration(minutes: 1)) {
           wait = const Duration(minutes: 1);
         }
@@ -268,8 +291,6 @@ class AgentLauncher with RunAccess {
         );
         ledger.record(LedgerRow.sleep(key: key, seconds: wait.inSeconds));
         await support.sleep(wait, key: key);
-        // The prompt cache is long gone: resuming would pay for the whole
-        // conversation again. A fresh session starts from the brief.
         current = current.resume
             ? current.resumed(
                 'You were paused by a usage limit. Continue exactly where you '
@@ -285,7 +306,8 @@ class AgentLauncher with RunAccess {
         );
         continue;
       }
-      // A hung session resumed hangs again: the retry starts fresh, at once.
+      // ponytail: A hung session resumed hangs again, so the timeout retry
+      // starts a fresh session at once.
       if (o.subtype == 'timeout' && timeouts < _timeoutRetries) {
         timeouts++;
         log(
@@ -299,18 +321,18 @@ class AgentLauncher with RunAccess {
         saveInProgress(current, key: key, rung: rung, attempt: attempt);
         continue;
       }
-      if (o.calls > 0) worked = true;
+      if (o.calls > 0) {
+        worked = true;
+      }
       if ((o.transient || o.subtype == 'crash') && transientRetries < 4) {
         transientRetries++;
-        final wait = Duration(
+        final Duration wait = Duration(
           seconds: 30 * transientRetries * transientRetries,
         );
         log(
           '  ↻ ${o.apiErrorStatus ?? o.subtype} — retrying in ${wait.inSeconds}s',
         );
         await support.sleep(wait, key: key);
-        // A launch that never reached the API may have left no session to
-        // resume: the same prompt starts again under a new id.
         current = o.calls == 0 && !worked
             ? spec.copyWith(sessionId: uuid())
             : current.resumed(
@@ -326,19 +348,13 @@ class AgentLauncher with RunAccess {
     }
   }
 
-  /// Whether [record]'s session was alive recently enough for its prompt cache
-  /// to still hold: resuming it then is cheap, later it re-pays the whole
-  /// conversation (W52). A record without a time is of unknown age.
   bool warm(InProgress record) {
-    final at = record.savedAt;
+    final DateTime? at = record.savedAt;
     return at != null && clock.now().difference(at) <= budgets.resumeWithin;
   }
 
-  /// Fresh launches the watchdog gets per `runAgent` call.
-  static const _timeoutRetries = 2;
+  static const int _timeoutRetries = 2;
 
-  /// [spec] as a new session told that an earlier one was stopped [why] and
-  /// left its work in the worktree.
   AgentSpec freshSession(AgentSpec spec, String why) => spec.copyWith(
     sessionId: uuid(),
     prompt:

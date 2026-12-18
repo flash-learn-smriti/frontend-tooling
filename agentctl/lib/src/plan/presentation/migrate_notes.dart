@@ -1,12 +1,15 @@
-import '../../chain/domain/state_paths.dart';
-import '../../core/result.dart';
-import '../../github/domain/repositories/git_hub_repository_interface.dart';
-import '../../workspace/domain/workspace.dart';
-import '../domain/format4_rules.dart';
-import '../domain/note_migration.dart';
-import '../domain/spec.dart';
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/failure.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/entities/note_migration.dart';
+import 'package:agentctl/src/plan/domain/format4_rules.dart';
+import 'package:agentctl/src/plan/domain/note_migration.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:fpdart/fpdart.dart';
 
-/// Migrates one finished spec to notes, then judges it by the note rules.
 Future<GateResult> migrateNotes(
   Workspace ws,
   String topic, {
@@ -14,44 +17,55 @@ Future<GateResult> migrateNotes(
   required bool force,
   required Future<List<String>> Function() planIssues,
 }) async {
-  final dir = Plan.dirOf(topic);
-  for (final file in ['plan.md', 'requirements.md']) {
+  final String dir = Plan.dirOf(topic);
+  for (final String file in <String>['plan.md', 'requirements.md']) {
     if (!ws.exists('$dir/$file')) {
       throw GateError('$dir is not a spec: no $file');
     }
   }
   if (!force) {
-    final branch = featureBranch(topic);
-    final unmerged =
+    final String branch = featureBranch(topic);
+    final String unmerged =
         '$branch is not merged into dev; '
         'pass --force to migrate anyway';
-    final found = await gh.findPr(head: branch, base: 'dev');
-    final pr = found.match(
-      (f) => throw GateError('$unmerged\n${f.message}'),
-      (pr) => pr,
+    final Either<Failure, PullRequest?> found = await gh.findPr(
+      head: branch,
+      base: 'dev',
     );
-    if (pr == null || !pr.merged) throw GateError(unmerged);
+    final PullRequest? pr = found.match(
+      (Failure f) => throw GateError('$unmerged\n${f.message}'),
+      (PullRequest? pr) => pr,
+    );
+    if (pr == null || !pr.merged) {
+      throw GateError(unmerged);
+    }
   }
 
-  final migration = noteMigration(ws, Plan.load(ws, topic));
+  final NoteMigration migration = noteMigration(ws, Plan.load(ws, topic));
   if (migration.conflicts.isNotEmpty) {
     throw GateError(migration.conflicts.join('\n'));
   }
-  final changed = migration.writes.keys.toList()..sort();
-  for (final path in changed) {
+  final List<String> changed = migration.writes.keys.toList()..sort();
+  for (final String path in changed) {
     ws.write(path, migration.writes[path]!);
   }
 
-  final issues = format4Issues(ws, Plan.load(ws, topic));
-  final other = (await planIssues()).where((i) => !issues.contains(i));
-  final ok = issues.isEmpty;
-  final base = changed.isEmpty
+  final List<String> issues = format4Issues(ws, Plan.load(ws, topic));
+  final Iterable<String> other = (await planIssues()).where(
+    (String i) => !issues.contains(i),
+  );
+  final bool ok = issues.isEmpty;
+  final String base = changed.isEmpty
       ? 'nothing to migrate'
       : '${changed.length} file(s) changed';
   return GateResult(
     'migrate-notes',
     ok: ok,
     summary: ok ? base : '$base, ${issues.length} note issue(s)',
-    data: {'changed': changed, 'issues': issues, 'other_issues': other.length},
+    data: <String, Object?>{
+      'changed': changed,
+      'issues': issues,
+      'other_issues': other.length,
+    },
   );
 }

@@ -11,7 +11,7 @@ void main() {
 
   setUp(() {
     harness = CommandHarness();
-    for (final tool in ['bash', 'git', 'just']) {
+    for (final String tool in <String>['bash', 'git', 'just']) {
       harness.files.write('/usr/bin/$tool', '');
     }
     GetIt.instance.registerSingleton<ConfigRepositoryInterface>(
@@ -22,7 +22,10 @@ void main() {
 
   test('publish-milestone with no board config exits 2 naming '
       'tool/agentctl/config.yaml (A18)', () async {
-    expect(await harness.dispatch(PublishMilestoneCommand(), ['slug']), 2);
+    expect(
+      await harness.dispatch(PublishMilestoneCommand(), <String>['slug']),
+      2,
+    );
     expect(harness.firstErrorLine, contains('tool/agentctl/config.yaml'));
   });
 }

@@ -7,7 +7,6 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'run_state.freezed.dart';
 
-/// The run's mutable state, held by a [RunStateStore].
 @Freezed(fromJson: false, toJson: false)
 abstract class RunState with _$RunState {
   const factory RunState({
@@ -29,10 +28,10 @@ abstract class RunState with _$RunState {
     @Default(false) bool haltStale,
     @Default('') String currentKey,
     @Default(false) bool interruptRecorded,
+    @Default(<String>[]) List<String> mutationNotes,
   }) = _RunState;
 }
 
-/// The one mutable cell of a run's [RunState]; every collaborator shares it.
 class RunStateStore {
   RunStateStore(this._value);
 

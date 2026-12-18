@@ -5,13 +5,12 @@ import 'package:test/test.dart';
 
 String _json(LedgerRow row) => jsonEncode(row.toJson());
 
-const _usage = Usage(input: 1, output: 2, cacheRead: 3, cacheWrite: 4);
-const _usageJson =
+const Usage _kUsage = Usage(input: 1, output: 2, cacheRead: 3, cacheWrite: 4);
+const String _kUsageJson =
     '{"input":1,"output":2,"cache_read":3,"cache_write":4,"total":10}';
 
 void main() {
-  test('a normal agent row writes status even when null, usage, cost_usd as '
-      'a double and context, omitting empty tools and denials (A6)', () {
+  test('a normal agent row writes null status, usage, double cost_usd and context (A6)', () {
     expect(
       _json(
         const LedgerRow.agent(
@@ -26,7 +25,7 @@ void main() {
           subtype: 'success',
           turns: 12,
           durationMs: 34000,
-          usage: _usage,
+          usage: _kUsage,
           costUsd: 0.012,
           calls: 5,
           firstContext: 100,
@@ -36,7 +35,7 @@ void main() {
       '{"kind":"agent","launch":"l-1","key":"01-02/green",'
       '"role":"implementer","rung":2,"attempt":1,"model":"sonnet",'
       '"effort":"high","session":"s-1","subtype":"success","status":null,'
-      '"turns":12,"duration_ms":34000,"usage":$_usageJson,"cost_usd":0.012,'
+      '"turns":12,"duration_ms":34000,"usage":$_kUsageJson,"cost_usd":0.012,'
       '"calls":5,"context":{"first":100,"peak":900}}',
     );
   });
@@ -56,8 +55,8 @@ void main() {
           session: 's-2',
           subtype: 'error_max_turns',
           status: 'killed',
-          tools: {'Read': 4, 'Bash': 2},
-          denials: ['Write', 'Edit'],
+          tools: <String, int>{'Read': 4, 'Bash': 2},
+          denials: <String>['Write', 'Edit'],
         ),
       ),
       '{"kind":"agent","launch":"l-1","key":"01-02/red","role":"test-writer",'
@@ -70,8 +69,8 @@ void main() {
     );
   });
 
-  test('a reconciled agent row uses the reconcile key order and writes '
-      'cost_usd as the int 0 (A6)', () {
+  test('a reconciled agent row uses the reconcile key order and writes its '
+      'cost_usd (A6, W78)', () {
     expect(
       _json(
         const LedgerRow.agent(
@@ -84,15 +83,16 @@ void main() {
           effort: 'high',
           session: 's-3',
           subtype: 'reconciled',
-          usage: _usage,
+          usage: _kUsage,
+          costUsd: 0.25,
           calls: 7,
           reconciled: true,
         ),
       ),
       '{"kind":"agent","key":"01-02/green","role":"implementer","rung":2,'
       '"attempt":1,"model":"sonnet","effort":"high","session":"s-3",'
-      '"launch":"l-3","subtype":"reconciled","usage":$_usageJson,'
-      '"cost_usd":0,"calls":7}',
+      '"launch":"l-3","subtype":"reconciled","usage":$_kUsageJson,'
+      '"cost_usd":0.25,"calls":7}',
     );
   });
 
@@ -180,7 +180,7 @@ void main() {
       _json(
         const LedgerRow.lessonDropped(
           reason: 'no tag',
-          entry: {'what_went_wrong': 'x', 'tag': null, 'n': 2},
+          entry: <String, Object?>{'what_went_wrong': 'x', 'tag': null, 'n': 2},
         ),
       ),
       '{"kind":"lesson_dropped","reason":"no tag",'
@@ -191,12 +191,69 @@ void main() {
       '{"kind":"retry","what":"git push","attempts":3,"seconds":14}',
     );
     expect(
-      _json(const LedgerRow.reverted(paths: ['b.dart', 'a.dart'])),
+      _json(const LedgerRow.reverted(paths: <String>['b.dart', 'a.dart'])),
       '{"kind":"reverted","paths":["b.dart","a.dart"]}',
     );
     expect(
-      _json(const LedgerRow.redacted(where: 'brief', names: ['TOKEN', 'KEY'])),
+      _json(
+        const LedgerRow.redacted(
+          where: 'brief',
+          names: <String>['TOKEN', 'KEY'],
+        ),
+      ),
       '{"kind":"redacted","where":"brief","names":["TOKEN","KEY"]}',
+    );
+  });
+
+  test('a verdict writes category, title, file and rule after source when set '
+      '(#920)', () {
+    expect(
+      _json(
+        const LedgerRow.verdict(
+          stage: 'quality',
+          id: 'Q1',
+          refuted: false,
+          source: 'B1',
+          category: 'tests',
+          title: 'T',
+          file: 'a.dart',
+          rule: 'judgment',
+        ),
+      ),
+      '{"kind":"verdict","stage":"quality","id":"Q1","refuted":false,'
+      '"source":"B1","category":"tests","title":"T","file":"a.dart",'
+      '"rule":"judgment"}',
+    );
+  });
+
+  test('a verdict without the four finding fields omits category, title, file '
+      'and rule (#920)', () {
+    final Map<String, Object?> json = const LedgerRow.verdict(
+      stage: 'quality',
+      id: 'Q1',
+      refuted: false,
+      source: 'reviewer',
+    ).toJson();
+    expect(json.containsKey('category'), isFalse);
+    expect(json.containsKey('title'), isFalse);
+    expect(json.containsKey('file'), isFalse);
+    expect(json.containsKey('rule'), isFalse);
+  });
+
+  test('amendment encodes step, sha and summary and round-trips', () {
+    const LedgerRow row = LedgerRow.amendment(
+      step: '01-02',
+      sha: 'abc12345',
+      summary: 'widen files',
+    );
+    expect(
+      _json(row),
+      '{"kind":"amendment","step":"01-02","sha":"abc12345",'
+      '"summary":"widen files"}',
+    );
+    expect(
+      LedgerRow.fromJson(jsonDecode(_json(row)) as Map<String, Object?>),
+      row,
     );
   });
 }

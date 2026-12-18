@@ -9,7 +9,7 @@ void main() {
   });
 
   test('isNextCore rejects a skipped minor, the same version, a lower one '
-      'and a minor that keeps its patch (A13)', () {
+      'and a same-patch minor (A13)', () {
     expect(isNextCore('0.1.0', '0.3.0'), isFalse);
     expect(isNextCore('0.1.0', '0.1.0'), isFalse);
     expect(isNextCore('0.1.0', '0.0.9'), isFalse);

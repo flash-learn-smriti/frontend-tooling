@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
@@ -16,7 +17,6 @@ import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
-/// The skeptic pass over a reviewer's findings.
 @LazySingleton(scope: 'run')
 class Skeptic with RunAccess {
   Skeptic({
@@ -39,46 +39,62 @@ class Skeptic with RunAccess {
   final ReviewDiffs diffs;
   final Committer committer;
 
-  /// One skeptic per reviewer run for its findings not yet challenged (at most
-  /// `Budgets.skepticBatch` each), saving after every launch. A finding saved
-  /// without a [Finding.source] is challenged alone.
   Future<void> challengeFindings(
     String stage,
     ReviewBook book,
     void Function(ReviewState) save,
   ) async {
     Finding current(Finding f) =>
-        book.state.findings.firstWhere((x) => x.id == f.id);
-    final pending = book.state.findings.where((f) => !f.challenged).toList();
-    if (pending.isEmpty) return;
-    final base = await committer.chainBase();
-    final groups = <String, List<Finding>>{};
-    for (final f in pending) {
-      groups.putIfAbsent(f.source.isEmpty ? f.id : f.source, () => []).add(f);
+        book.state.findings.firstWhere((Finding x) => x.id == f.id);
+    final List<Finding> pending = book.state.findings
+        .where((Finding f) => !f.challenged)
+        .toList();
+    if (pending.isEmpty) {
+      return;
     }
-    for (final MapEntry(key: unit, value: group) in groups.entries) {
-      final source = group.first.source;
-      final all = book.state.findings.where((f) => f.source == source).toList();
-      final diff = source.isEmpty
+    final String base = await committer.chainBase();
+    final Map<String, List<Finding>> groups = <String, List<Finding>>{};
+    for (final Finding f in pending) {
+      groups
+          .putIfAbsent(f.source.isEmpty ? f.id : f.source, () => <Finding>[])
+          .add(f);
+    }
+    for (final MapEntry<String, List<Finding>>(
+          key: String unit,
+          value: List<Finding> group,
+        )
+        in groups.entries) {
+      final String source = group.first.source;
+      final List<Finding> all = book.state.findings
+          .where((Finding f) => f.source == source)
+          .toList();
+      final String diff = source.isEmpty
           ? ''
           : await diffs.unitDiff(stage, source, base);
-      for (var i = 0; i < group.length; i += budgets.skepticBatch) {
-        final chunk = group.skip(i).take(budgets.skepticBatch).toList();
-        final n = source.isEmpty
+      for (int i = 0; i < group.length; i += budgets.skepticBatch) {
+        final List<Finding> chunk = group
+            .skip(i)
+            .take(budgets.skepticBatch)
+            .toList();
+        final int n = source.isEmpty
             ? 0
             : all.indexOf(chunk.first) ~/ budgets.skepticBatch;
-        final key = 'review/$stage/$unit-skeptic${n == 0 ? '' : '-${n + 1}'}';
+        final String key =
+            'review/$stage/$unit-skeptic${n == 0 ? '' : '-${n + 1}'}';
         Future<void> ask(String key, List<Finding> findings) async {
-          final o = await agents.runFixed(
+          final AgentOutcome o = await agents.runFixed(
             key: key,
             role: role('skeptic'),
             brief: _skepticBrief(stage, findings, diff, base),
           );
-          final byId = {for (final f in findings) f.id: f};
-          for (final v
-              in ((o.structured?['verdicts'] as List?) ?? const [])
+          final Map<String, Finding> byId = <String, Finding>{
+            for (final Finding f in findings) f.id: f,
+          };
+          for (final Map<String, Object?> v
+              in ((o.structured?['verdicts'] as List<Object?>?) ??
+                      const <Object?>[])
                   .whereType<Map<String, Object?>>()) {
-            final f = byId['${v['id']}'];
+            final Finding? f = byId['${v['id']}'];
             if (f == null) {
               log('  $key: verdict for unknown finding ${v['id']} ignored');
             } else if (!current(f).challenged && v['refuted'] is bool) {
@@ -95,12 +111,14 @@ class Skeptic with RunAccess {
         }
 
         await ask(key, chunk);
-        var left = chunk.where((f) => !current(f).challenged).toList();
+        List<Finding> left = chunk
+            .where((Finding f) => !current(f).challenged)
+            .toList();
         if (left.isNotEmpty) {
           await ask('$key-retry', left);
-          left = left.where((f) => !current(f).challenged).toList();
+          left = left.where((Finding f) => !current(f).challenged).toList();
         }
-        for (final f in left) {
+        for (final Finding f in left) {
           _rule(stage, book, current(f), false, 'no verdict returned');
         }
         save(book.state);
@@ -124,6 +142,10 @@ class Skeptic with RunAccess {
         id: f.id,
         refuted: refuted,
         source: f.source,
+        category: '${f.data['category'] ?? ''}',
+        title: '${f.data['title'] ?? ''}',
+        file: '${f.data['file'] ?? ''}',
+        rule: f.rule,
       ),
     );
   }
@@ -133,18 +155,19 @@ class Skeptic with RunAccess {
     List<Finding> findings,
     String diff,
     String base,
-  ) => sections([
+  ) => sections(<(String, String)>[
     (
       '',
       'You are the **skeptic** for the ${findings.length == 1 ? 'finding' : 'findings'} '
-          '${findings.map((f) => f.id).join(', ')} of the $stage review of '
+          '${findings.map((Finding f) => f.id).join(', ')} of the $stage review of '
           'chain $tag of **$topic**. Return one verdict per finding id.',
     ),
     (
       'The findings',
       fenced(
-        const JsonEncoder.withIndent('  ').convert([
-          for (final f in findings) {'id': f.id, ...f.data},
+        const JsonEncoder.withIndent('  ').convert(<Map<String, Object?>>[
+          for (final Finding f in findings)
+            <String, Object?>{'id': f.id, ...f.data},
         ]),
         'json',
       ),
