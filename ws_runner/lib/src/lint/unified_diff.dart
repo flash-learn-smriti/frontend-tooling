@@ -10,6 +10,7 @@ class _FileBuilder {
   String? oldPath;
   bool deleted = false;
   bool created = false;
+  bool binary = false;
   final List<ChangedLine> removed = <ChangedLine>[];
   final List<ChangedLine> added = <ChangedLine>[];
 }
@@ -54,6 +55,8 @@ List<FileChange> parseUnifiedDiff(
         file.created = true;
       } else if (line.startsWith('deleted file mode')) {
         file.deleted = true;
+      } else if (line.startsWith('Binary files ')) {
+        file.binary = true;
       } else if (line.startsWith('rename from ')) {
         file.oldPath = line.substring('rename from '.length);
       } else if (line.startsWith('rename to ')) {
@@ -80,7 +83,8 @@ List<FileChange> parseUnifiedDiff(
         added: f.added,
         deleted: f.deleted,
         created: f.created,
-        baseSource: f.created || baseSource == null
+        binary: f.binary,
+        baseSource: f.created || f.binary || baseSource == null
             ? null
             : baseSource(f.oldPath ?? f.path),
       ),

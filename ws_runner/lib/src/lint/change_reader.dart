@@ -174,7 +174,7 @@ Future<ChangeSet> readChangeSet(
       continue;
     }
     String? source;
-    if (!f.created) {
+    if (!f.created && !f.binary) {
       final ProcessOutput shown = await runner.run('git', <String>[
         'show',
         '$base:${f.oldPath ?? f.path}',
@@ -189,6 +189,7 @@ Future<ChangeSet> readChangeSet(
         added: f.added,
         deleted: f.deleted,
         created: f.created,
+        binary: f.binary,
         baseSource: source,
       ),
     );
@@ -203,7 +204,13 @@ Future<ChangeSet> readChangeSet(
     if (path.isEmpty || !_inWorkspace(path) || !file.existsSync()) {
       continue;
     }
-    final List<String> text = file.readAsStringSync().split('\n');
+    final List<String> text;
+    try {
+      text = file.readAsStringSync().split('\n');
+    } on FileSystemException {
+      files.add(FileChange(path: path, created: true, binary: true));
+      continue;
+    }
     if (text.isNotEmpty && text.last.isEmpty) {
       text.removeLast();
     }

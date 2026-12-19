@@ -397,6 +397,25 @@ void main() {
       );
     });
 
+    test('keeps a binary change but never reads its base source', () async {
+      const String png = 'packages/a/test/goldens/x.png';
+      final GitRunner r = GitRunner(
+        diff:
+            'diff --git a/$png b/$png\n'
+            'index 1..2 100644\n'
+            'Binary files a/$png and b/$png differ\n',
+        shown: <String, String>{'main:$png': 'unused'},
+      );
+      final ChangeSet c = await readChangeSet(root, 'main', runner: r);
+      expect(c.files.single.path, png);
+      expect(c.files.single.binary, isTrue);
+      expect(c.files.single.baseSource, isNull);
+      expect(
+        r.calls.any(((List<String>, String) c) => c.$1.contains('show')),
+        isFalse,
+      );
+    });
+
     test('reads the base source of a renamed file from its old path', () async {
       final ChangeSet c = await readChangeSet(
         root,

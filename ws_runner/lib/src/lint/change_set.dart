@@ -30,6 +30,7 @@ class FileChange {
     this.added = const <ChangedLine>[],
     this.deleted = false,
     this.created = false,
+    this.binary = false,
     this.baseSource,
   });
 
@@ -42,6 +43,9 @@ class FileChange {
   final List<ChangedLine> added;
   final bool deleted;
   final bool created;
+
+  /// Git reports it as binary: no lines, and no [baseSource].
+  final bool binary;
 
   /// The whole file at the base; `null` for a created file.
   final String? baseSource;
