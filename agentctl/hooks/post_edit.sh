@@ -14,11 +14,22 @@ say() { jq -n --arg m "$1" '{hookSpecificOutput: {hookEventName: "PostToolUse", 
 tooling="${AGENT_TOOLING:?}"
 case "$rel" in
   *.g.dart|*.freezed.dart|*.gr.dart|*.config.dart|*.mocks.dart|*.module.dart|*.pb*.dart|*/lib/l10n/*) exit 0 ;;
-  packages/*/*|apps/*/*) ;;
-  tool/agentctl/*) [[ "${AGENT_SELF_HOSTING:-}" == 1 ]] || exit 0 ;;
-  *) exit 0 ;;
 esac
-pkg="$(cut -d/ -f1-2 <<<"$rel")"
+# The package of the edited file: under one of the host's package roots (HostProfile), or agentctl's own directory under self hosting.
+read -ra roots <<<"${AGENT_PACKAGE_ROOTS:-packages/ apps/}"
+own="${AGENT_AGENTCTL_DIR-tool/agentctl}"
+pkg=""
+for r in "${roots[@]}"; do
+  if [[ "$rel" == "$r"?*/* ]]; then
+    name="${rel#"$r"}"
+    pkg="$r${name%%/*}"
+  fi
+done
+if [[ -z "$pkg" && -n "$own" && "$own" != /* && "$rel" == "$own/"* ]]; then
+  [[ "${AGENT_SELF_HOSTING:-}" == 1 ]] || exit 0
+  pkg="$own"
+fi
+[[ -n "$pkg" ]] || exit 0
 cd "$wt" || exit 0
 # A cold analyzer takes seconds per edit; the cache in the state dir keeps it warm. Only this
 # hook binds it: gates run agent-written code, which could poison it.
@@ -31,7 +42,8 @@ diags="$(AGENT_ANALYSIS_CACHE="$cache" "$tooling/run.sh" bash -c '
 # The custom rules (smriti/*): the same output .claude/hooks/lint_edited_file.sh gives humans.
 # The sandbox kills a detached build when run.sh exits, so ws.sh compiles its AOT exe in line
 # (seconds, once per ws_runner change in this worktree) and every later edit runs the exe.
-custom="$("$tooling/run.sh" env WS_AOT_BUILD=sync tool/ws_runner/ws.sh lint --file "$rel" 2>/dev/null)"
+wsrunner="${AGENT_WS_RUNNER:-tool/ws_runner}"
+custom="$("$tooling/run.sh" env WS_AOT_BUILD=sync "$wsrunner/ws.sh" lint --file "$rel" --root "$wt" 2>/dev/null)"
 
 msg=""
 if [[ -n "$diags" ]]; then

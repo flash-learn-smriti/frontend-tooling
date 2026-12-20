@@ -17,23 +17,38 @@ path="$(realpath -m "$path")"
 [[ "$path" == "$wt/"* ]] || deny "outside the worktree"
 rel="${path#"$wt/"}"
 
-# Under self hosting tool/agentctl is editable; every other tool/ entry stays out of reach.
+# The host's layout comes from the orchestrator's environment (HostProfile): agentctl's own
+# directory, the protected paths, the package roots and the specs directory. Under self hosting
+# agentctl's directory is editable; every other protected entry stays out of reach.
+spec_dir="${AGENT_SPECS_DIR:-docs/specs}"
+own="${AGENT_AGENTCTL_DIR-tool/agentctl}"
+read -ra protected <<<"${AGENT_PROTECTED:-tool .claude .github docs justfile CLAUDE.md AGENTS.md melos.yaml analysis_options.yaml pubspec.yaml}"
+read -ra roots <<<"${AGENT_PACKAGE_ROOTS:-packages/ apps/}"
+out_of_scope="workflow tooling, docs and analyzer config are out of scope"
 case "$rel" in
   pubspec.yaml|*/pubspec.yaml|pubspec_overrides.yaml|*/pubspec_overrides.yaml|pubspec.lock|*/pubspec.lock)
     deny "dependencies and versions are the plan's: the workflow applied this step's deps: and version:. If the work needs a dependency the step doesn't declare, end with test_dispute naming it" ;;
-  docs/specs/*) deny "the plan is read-only; a wrong test or spec is a TEST_DISPUTE, not an edit" ;;
-  analysis_options.yaml|*/analysis_options.yaml) deny "workflow tooling, docs and analyzer config are out of scope" ;;
+  analysis_options.yaml|*/analysis_options.yaml) deny "$out_of_scope" ;;
   */env/.env*|.env*|*lib/src/config/env/env.g.dart) deny "env files are off limits" ;;
   */.dart_tool/*) deny "tool caches are off limits" ;;
   */test/goldens/*.png) deny "golden images are rendered by the snap phase; declare the golden test in the step's goldens: instead" ;;
   */benchmark/baseline.json) deny "benchmark baselines change only through a human's just bench-baseline" ;;
-  tool/agentctl/*)
-    [[ "${AGENT_SELF_HOSTING:-}" == 1 ]] || deny "workflow tooling, docs and analyzer config are out of scope" ;;
-  tool/*|.claude/*|.github/*|docs/*|justfile|CLAUDE.md|AGENTS.md|melos.yaml)
-    deny "workflow tooling, docs and analyzer config are out of scope" ;;
-  packages/*|apps/*) ;;
-  *) deny "only packages/ and apps/ are editable" ;;
 esac
+[[ "$rel" == "$spec_dir/"* ]] && deny "the plan is read-only; a wrong test or spec is a TEST_DISPUTE, not an edit"
+editable=0
+if [[ -n "$own" && "$own" != /* && "$rel" == "$own/"* ]]; then
+  [[ "${AGENT_SELF_HOSTING:-}" == 1 ]] || deny "$out_of_scope"
+  editable=1
+fi
+if (( ! editable )); then
+  for entry in "${protected[@]}"; do
+    [[ "$rel" == "$entry" || "$rel" == "$entry/"* ]] && deny "$out_of_scope"
+  done
+  for r in "${roots[@]}"; do
+    [[ "$rel" == "$r"* ]] && editable=1
+  done
+  (( editable )) || deny "only ${roots[*]} are editable"
+fi
 
 if [[ -n "${AGENT_PACKAGES:-}" ]]; then
   inside=0
@@ -46,7 +61,7 @@ case "$rel" in */test/*|*/integration_test/*|*_test.dart) is_test=1 ;; esac
 case "$role" in
   test-writer)
     if [[ "$phase" == "red" ]]; then
-      case "$rel" in */test/*|*/integration_test/*|*/lib/*|packages/*/dart_test.yaml|apps/*/dart_test.yaml) ;; *) deny "the test-writer writes tests, lib stubs and dart_test.yaml only" ;; esac
+      case "$rel" in */test/*|*/integration_test/*|*/lib/*|*/dart_test.yaml) ;; *) deny "the test-writer writes tests, lib stubs and dart_test.yaml only" ;; esac
     else
       (( is_test )) || deny "only test files in this phase"
     fi ;;

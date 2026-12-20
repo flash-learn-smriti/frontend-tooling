@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
 # Runs a command in the gate sandbox (bubblewrap): the worktree read-write except the
-# workflow's own files and .git, its git dir and the pub cache read-only, the Flutter SDK
+# workflow's own files and .git, its git dir and the pub cache read-only, the SDK
 # behind a throw-away overlay, no network, /home and the user's sockets hidden, and a
-# minimal environment. Under self hosting (AGENT_SELF_HOSTING=1) tool/agentctl is
-# read-write too, bar its analysis_options.yaml.
+# minimal environment. Under self hosting (AGENT_SELF_HOSTING=1) agentctl's own directory
+# is read-write too, bar its analysis_options.yaml.
 # Gates and hooks execute agent-written code (tests, build hooks), so nothing they run may
 # reach outside the worktree or change what the orchestrator runs next.
 #
-#   AGENT_SDK=<resolved flutter sdk> [AGENT_BIN_DIR=<dir>] [AGENT_CACHE_DIR=<dir>] run.sh <command> [args…]
+#   AGENT_SDK=<resolved flutter or dart sdk> [AGENT_BIN_DIR=<dir>] [AGENT_CACHE_DIR=<dir>] run.sh <command> [args…]
 #
 # Run from inside the worktree; the current directory is kept. The orchestrator runs the
 # copy committed at HEAD (StatePaths.toolingDir), never this file.
 set -euo pipefail
 
-SDK="${AGENT_SDK:?AGENT_SDK must be the resolved Flutter SDK root}"
+SDK="${AGENT_SDK:?AGENT_SDK must be the resolved Flutter or Dart SDK root}"
 WT="$(git rev-parse --show-toplevel)"
 uid=$(id -u)
 COMMON="$(cd "$(git rev-parse --git-common-dir)" && pwd -P)"
@@ -38,24 +38,36 @@ done
 case "$HOME" in /home/*) ;; *) args+=(--tmpfs "$HOME") ;; esac
 args+=(--bind "$WT" "$WT")
 # Read-only: the orchestrator executes or trusts these outside any sandbox.
-# Keep in step with protectedPaths in orchestrator/agent_settings.dart (plus .git).
+# AGENT_PROTECTED is protectedPaths of the host profile (agentctl.protected in its tooling.yaml);
+# the default is the list the workflow was built on. .git is always read-only.
 # bwrap can't mount on a symlink (CLAUDE.md -> AGENTS.md); its target is listed too.
-protected=(tool .claude .github docs justfile CLAUDE.md AGENTS.md melos.yaml analysis_options.yaml pubspec.yaml .git)
+read -ra protected <<<"${AGENT_PROTECTED:-tool .claude .github docs justfile CLAUDE.md AGENTS.md melos.yaml analysis_options.yaml pubspec.yaml}"
+protected+=(.git)
 for rel in "${protected[@]}"; do
   if [[ -e "$WT/$rel" && ! -L "$WT/$rel" ]]; then args+=(--ro-bind "$WT/$rel" "$WT/$rel"); fi
 done
-# Self hosting: a gate formats, fixes, generates and tests agentctl itself. Only
-# tool/agentctl opens up, never tool; its analyzer config stays read-only.
-if [[ "${AGENT_SELF_HOSTING:-}" == 1 && -d "$WT/tool/agentctl" ]]; then
-  args+=(--bind "$WT/tool/agentctl" "$WT/tool/agentctl")
-  if [[ -e "$WT/tool/agentctl/analysis_options.yaml" ]]; then
-    args+=(--ro-bind "$WT/tool/agentctl/analysis_options.yaml" "$WT/tool/agentctl/analysis_options.yaml")
+# agentctl and ws_runner outside the worktree (a checked-out tooling repo, a pinned clone):
+# the gates run them, so they are visible, read-only.
+for d in ${AGENT_TOOLING_RO:-}; do
+  [[ -d "$d" ]] && args+=(--ro-bind "$d" "$d")
+done
+# AGENT_AGENTCTL_DIR is agentctl's directory when it lives inside the worktree.
+OWN=""
+if [[ -n "${AGENT_AGENTCTL_DIR:-}" && "$AGENT_AGENTCTL_DIR" != /* && -d "$WT/$AGENT_AGENTCTL_DIR" ]]; then
+  OWN="$WT/$AGENT_AGENTCTL_DIR"
+fi
+# Self hosting: a gate formats, fixes, generates and tests agentctl itself. Only its own
+# directory opens up, never the protected directory above it; its analyzer config stays read-only.
+if [[ "${AGENT_SELF_HOSTING:-}" == 1 && -n "$OWN" ]]; then
+  args+=(--bind "$OWN" "$OWN")
+  if [[ -e "$OWN/analysis_options.yaml" ]]; then
+    args+=(--ro-bind "$OWN/analysis_options.yaml" "$OWN/analysis_options.yaml")
   fi
 fi
-# tool/agentctl is a workspace member: a workspace test run writes its build output,
+# A workspace member agentctl: a workspace test run writes its build output,
 # and a chain that touches it writes its coverage.
-if [[ -d "$WT/tool/agentctl" ]]; then
-  for d in "$WT/tool/agentctl/.dart_tool" "$WT/tool/agentctl/build" "$WT/tool/agentctl/coverage"; do
+if [[ -n "$OWN" ]]; then
+  for d in "$OWN/.dart_tool" "$OWN/build" "$OWN/coverage"; do
     mkdir -p "$d"
     args+=(--bind "$d" "$d")
   done
@@ -99,7 +111,8 @@ args+=(
   --setenv PUB_CACHE "$HOME/.pub-cache"
   --chdir "$PWD"
 )
-for v in AGENT_TOPIC AGENT_CHAIN AGENT_STEP AGENT_ROLE AGENT_CACHE_DIR AGENT_SELF_HOSTING ENV; do
+for v in AGENT_TOPIC AGENT_CHAIN AGENT_STEP AGENT_ROLE AGENT_CACHE_DIR AGENT_SELF_HOSTING ENV \
+  AGENTCTL_HOME AGENT_AGENTCTL_DIR AGENT_WS_RUNNER AGENT_PACKAGE_ROOTS AGENT_PROTECTED AGENT_SPECS_DIR AGENT_HOST_SDK AGENT_BASE_BRANCH; do
   if [[ -n "${!v:-}" ]]; then args+=(--setenv "$v" "${!v}"); fi
 done
 
