@@ -51,15 +51,17 @@ String get _binDir => '$_root/.dart_tool/ws_runner/bin';
 ProcessResult _ws(
   List<String> args, {
   Map<String, String> env = const <String, String>{},
+  String? cwd,
 }) {
   return Process.runSync(
     '$_root/tool/ws_runner/ws.sh',
     args,
-    workingDirectory: _tmp.path,
+    workingDirectory: cwd ?? _tmp.path,
     environment: <String, String>{
       'PATH': '${_tmp.path}/stubbin:${Platform.environment['PATH']}',
       'STUB_LOG': _log,
       'STUB_HASH_FILE': _hashFile,
+      'WS_ROOT': _root,
       ...env,
     },
   );
@@ -122,6 +124,65 @@ void main() {
   });
 
   tearDown(() => _tmp.deleteSync(recursive: true));
+
+  group('host root', () {
+    late String host;
+
+    setUp(() {
+      host = '${_tmp.path}/host';
+      Directory('$host/.git').createSync(recursive: true);
+      Directory('$host/sub').createSync();
+    });
+
+    List<String> exesUnder(String root) {
+      final Directory d = Directory('$root/.dart_tool/ws_runner/bin');
+      return d.existsSync()
+          ? <String>[
+              for (final FileSystemEntity e in d.listSync())
+                if (e.path.split('/').last.startsWith('ws-'))
+                  e.path.split('/').last,
+            ]
+          : <String>[];
+    }
+
+    test(
+      "the git toplevel of the cwd holds the cache, not ws_runner's dir",
+      () {
+        final ProcessResult r = _ws(
+          <String>['lint'],
+          env: <String, String>{'WS_AOT_BUILD': 'sync', 'WS_ROOT': ''},
+          cwd: '$host/sub',
+        );
+        expect(r.exitCode, 3);
+        expect(exesUnder(host), hasLength(1));
+        expect(exesUnder(_root), isEmpty);
+      },
+    );
+
+    test('--root wins over WS_ROOT and the cwd', () {
+      final String other = '${_tmp.path}/other';
+      Directory(other).createSync();
+      final ProcessResult r = _ws(
+        <String>['--root', other, 'lint'],
+        env: <String, String>{'WS_AOT_BUILD': 'sync'},
+        cwd: '$host/sub',
+      );
+      expect(r.exitCode, 3);
+      expect(r.stdout, 'exe:--root $other lint\n');
+      expect(exesUnder(other), hasLength(1));
+      expect(exesUnder(host), isEmpty);
+    });
+
+    test("dart run gets WS_ROOT and ws_runner's own entry point", () {
+      final ProcessResult r = _ws(
+        <String>['lint'],
+        env: <String, String>{'WS_AOT_BUILD': '0', 'WS_ROOT': ''},
+        cwd: '$host/sub',
+      );
+      expect(r.exitCode, 4);
+      expect(r.stdout, 'run:$_root/tool/ws_runner/bin/ws.dart lint\n');
+    });
+  });
 
   group('fallback to dart run', () {
     test('WS_AOT_BUILD=0 runs dart run with absolute path and args intact', () {

@@ -1,11 +1,49 @@
 #!/usr/bin/env bash
-# Launcher for tool/ws_runner/bin/ws.dart: runs a hash-keyed AOT exe when one matches the sources, else `dart run`.
+# Launcher for ws_runner's bin/ws.dart: runs a hash-keyed AOT exe when one matches the sources, else `dart run`.
+# The host repo ws runs against is --root, else $WS_ROOT, else the nearest ancestor of the cwd holding .git, else the cwd; ws_runner itself may live anywhere.
+# The exe cache lives in the host's .dart_tool/ws_runner and is keyed on ws_runner's own sources and lock, never on the host's.
 # WS_AOT_BUILD=background (default) compiles detached, sync compiles first, 0 never compiles.
 # The key is memoised in .dart_tool/ws_runner/key-memo, valid only while a ctime/mtime/size/inode listing of every input and the SDK version files is unchanged.
 # ponytail: an exe exiting 126 or 127 is rerun through dart run.
 # ponytail: a lock older than 15 minutes is treated as stale and removed; a build killed mid-way leaves it until then.
-ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
-R="$ROOT/tool/ws_runner"
+R="$(cd "$(dirname "$0")" && pwd)"
+
+host_root() {
+  local a prev= given=
+  for a in "$@"; do
+    if [ "$prev" = --root ]; then
+      given="$a"
+      break
+    fi
+    case "$a" in --root=*) given="${a#--root=}" && break ;; esac
+    prev="$a"
+  done
+  [ -n "$given" ] || given="$WS_ROOT"
+  if [ -z "$given" ]; then
+    given="$PWD"
+    local d="$PWD"
+    while [ "$d" != / ]; do
+      if [ -e "$d/.git" ]; then
+        given="$d"
+        break
+      fi
+      d="$(dirname "$d")"
+    done
+  fi
+  (cd "$given" 2>/dev/null && pwd)
+}
+
+lock_root() {
+  local d="$R"
+  while [ ! -f "$d/pubspec.lock" ] && [ "$d" != / ]; do
+    d="$(dirname "$d")"
+  done
+  echo "$d"
+}
+
+ROOT="$(host_root "$@")"
+W="$(lock_root)"
+export WS_ROOT="$ROOT"
 
 if command -v sha1sum >/dev/null 2>&1; then
   sha() { sha1sum | cut -c1-40; }
@@ -17,8 +55,8 @@ compute_key() {
   {
     dart --version 2>&1
     uname -sm
-    cat "$R/pubspec.yaml" "$ROOT/pubspec.lock"
-    [ -f "$ROOT/.dart_tool/package_config.json" ] && cat "$ROOT/.dart_tool/package_config.json"
+    cat "$R/pubspec.yaml" "$W/pubspec.lock"
+    [ -f "$W/.dart_tool/package_config.json" ] && cat "$W/.dart_tool/package_config.json"
     find "$R/bin" "$R/lib" -type f | LC_ALL=C sort | while IFS= read -r f; do
       printf '%s\n' "$f"
       cat "$f"
@@ -45,7 +83,7 @@ stat_fingerprint() {
     [ -f "$v" ] && sdk_bins+=("$v")
   done
   echo "$dart_bin $OSTYPE $MACHTYPE"
-  find "$R/bin" "$R/lib" "$R/pubspec.yaml" "$ROOT/pubspec.lock" "$ROOT/.dart_tool/package_config.json" "${versions[@]}" "${sdk_bins[@]}" -printf '%C@ %T@ %s %i %y %p\n' 2>/dev/null
+  find "$R/bin" "$R/lib" "$R/pubspec.yaml" "$W/pubspec.lock" "$W/.dart_tool/package_config.json" "${versions[@]}" "${sdk_bins[@]}" -printf '%C@ %T@ %s %i %y %p\n' 2>/dev/null
 }
 
 cached_key() {
@@ -72,7 +110,7 @@ cached_key() {
 
 build() {
   local tmp="$EXE.tmp.$$"
-  if (cd "$ROOT" && dart compile exe tool/ws_runner/bin/ws.dart -o "$tmp") >/dev/null 2>&1 && [ "$(compute_key)" = "$KEY" ] && mv -f "$tmp" "$EXE"; then
+  if (cd "$R" && dart compile exe "$R/bin/ws.dart" -o "$tmp") >/dev/null 2>&1 && [ "$(compute_key)" = "$KEY" ] && mv -f "$tmp" "$EXE"; then
     local old
     for old in "$D"/ws-*; do
       [ "$old" = "$EXE" ] || rm -f "$old"
@@ -126,4 +164,4 @@ if [ "$MODE" != 0 ] && mkdir -p "$D" 2>/dev/null && [ -w "$D" ]; then
   fi
 fi
 
-WS_BUILD_HASH="$KEY" exec dart run "$ROOT/tool/ws_runner/bin/ws.dart" "$@"
+WS_BUILD_HASH="$KEY" exec dart run "$R/bin/ws.dart" "$@"
