@@ -17,6 +17,7 @@ import 'package:agentctl/src/reporting/domain/run_notes.dart'
     show gateFailuresPath, runsDir;
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -35,10 +36,12 @@ Future<GateResult> featureFinish(
     throw GateError('run feature-finish from the main checkout');
   }
   final String feat = featureBranch(topic);
-  final PullRequest? pr = await gh.findPr(head: feat, base: 'dev').orThrow();
+  final PullRequest? pr = await gh
+      .findPr(head: feat, base: HostProfile.current.baseBranch)
+      .orThrow();
   if (pr == null || !pr.merged) {
     throw GateError(
-      '$feat is not merged into dev yet${pr == null ? '' : ' (${pr.url})'}',
+      '$feat is not merged into ${HostProfile.current.baseBranch} yet${pr == null ? '' : ' (${pr.url})'}',
     );
   }
   final String wt = worktreePathFor(ws.root, topic);

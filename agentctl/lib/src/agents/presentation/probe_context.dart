@@ -8,6 +8,7 @@ import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/agents/domain/step_brief.dart';
 import 'package:agentctl/src/agents/domain/stream_parser.dart';
+import 'package:agentctl/src/chain/domain/run_env.dart' show hostEnv;
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
@@ -127,11 +128,7 @@ Future<String> probeContext(
       roles[roleName] ?? (throw GateError('unknown role $roleName'));
   final Plan plan = Plan.load(ws, topic);
   final Step step = plan.step(stepId);
-  final String sdk = await resolveFlutterSdk(
-    ws.shell,
-    files: files,
-    host: host,
-  );
+  final String sdk = await resolveHostSdk(ws.shell, files: files, host: host);
   final String state = files.createTemp('agentctl_probe_').orThrow();
   final StatePaths paths = StatePaths(state, files: files)..ensure();
   try {
@@ -170,6 +167,7 @@ Future<String> probeContext(
       'AGENT_BIN': paths.agentctlBin,
       'AGENT_BIN_DIR': paths.binDir,
       'AGENT_TOOLING': paths.toolingDir,
+      ...hostEnv(ws.root),
     };
     final AgentRunner runner = runnerFor(
       worktree: ws.root,

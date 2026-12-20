@@ -5,6 +5,7 @@ import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart' show envDir, tlsDir;
+import 'package:agentctl/src/feature/domain/local_env.dart' show hasEnvFiles;
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
@@ -81,7 +82,7 @@ class SecretSet {
   }
 }
 
-String get _envPath => '$envDir/.env.dev';
+String get _envPath => hasEnvFiles ? '$envDir/.env.dev' : '.env.dev';
 
 String? _envStamp(Workspace ws) {
   final EntryStat stat = ws.files.stat(ws.abs(_envPath));
@@ -141,7 +142,7 @@ Iterable<(String, String)> _envFileValues(Workspace ws) sync* {
 
 Iterable<(String, String)> _tlsValues(Workspace ws) sync* {
   final String dir = ws.abs(tlsDir);
-  if (!ws.files.exists(dir)) {
+  if (tlsDir.isEmpty || !ws.files.exists(dir)) {
     return;
   }
   final List<FileEntry> entries = ws.files

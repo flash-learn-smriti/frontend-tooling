@@ -5,6 +5,7 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/deps.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
@@ -57,27 +58,28 @@ class Dependencies with RunAccess {
     await resolveDependencies();
   }
 
-  Future<void> pubGet() => infra.run('flutter pub get', () async {
-    final GateResult r = await deps(
-      ws,
-      sdk: sdk,
-      selfHosting: selfHosting,
-      host: host,
-      git: git,
-      clock: clock,
-    );
-    if (r.ok) {
-      return;
-    }
-    final Object? problems = r.data['problems'];
-    if (problems is List) {
-      throw dependencyHalt('dependencies', problems);
-    }
-    throw GateError(
-      'flutter pub get failed:\n${r.data['tail']}',
-      transient: r.data['transient'] == true,
-    );
-  });
+  Future<void> pubGet() =>
+      infra.run('${HostProfile.current.commands.deps}', () async {
+        final GateResult r = await deps(
+          ws,
+          sdk: sdk,
+          selfHosting: selfHosting,
+          host: host,
+          git: git,
+          clock: clock,
+        );
+        if (r.ok) {
+          return;
+        }
+        final Object? problems = r.data['problems'];
+        if (problems is List) {
+          throw dependencyHalt('dependencies', problems);
+        }
+        throw GateError(
+          '${HostProfile.current.commands.deps} failed:\n${r.data['tail']}',
+          transient: r.data['transient'] == true,
+        );
+      });
 
   Halt dependencyHalt(String where, List<Object?> problems) => Halt(
     where,

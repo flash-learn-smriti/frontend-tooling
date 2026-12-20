@@ -6,6 +6,7 @@ import 'package:agentctl/src/plan/domain/lessons/lesson_rules.dart';
 import 'package:agentctl/src/plan/domain/lessons/oversized_step_rule.dart';
 import 'package:agentctl/src/plan/domain/plan_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
@@ -21,7 +22,7 @@ Future<GateResult> planCheck(
 }) async {
   final Plan plan = Plan.load(ws, topic);
   final ConfigRepositoryInterface config = configFiles.at(
-    ws.abs('tool/agentctl/config.yaml'),
+    ws.abs(HostProfile.current.agentctlPath('config.yaml')),
   );
   final Set<String> done = await _doneSteps(git, topic);
   final Budgets budgets = config.budgets().orThrow();

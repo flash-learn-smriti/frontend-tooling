@@ -1,5 +1,6 @@
 library;
 
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:meta/meta.dart';
 
 @immutable
@@ -64,10 +65,11 @@ class Role {
 
   bool get onLadder => model == null;
 
-  String get promptFile => 'tool/agentctl/prompts/$name.md';
+  String get promptFile => HostProfile.current.agentctlPath('prompts/$name.md');
 }
 
-const String basePromptFile = 'tool/agentctl/prompts/_base.md';
+String get basePromptFile =>
+    HostProfile.current.agentctlPath('prompts/_base.md');
 
 Map<String, Object?> _object(
   Map<String, Object?> properties, [
@@ -317,6 +319,6 @@ const Map<String, List<String>> retiredLessonPhrases = <String, List<String>>{
   'planner': <String>['removes.tests', 'removes:` `tests'],
 };
 
-const String lessonsDir = 'docs/lessons/';
+String get lessonsDir => '${HostProfile.current.lessonsDir}/';
 
 String lessonsPath(String audience) => '$lessonsDir$audience.md';

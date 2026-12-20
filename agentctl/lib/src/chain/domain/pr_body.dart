@@ -6,6 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/reporting/domain/run_stats.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -173,7 +174,7 @@ String benchReport(Map<String, Object?>? bench) {
       for (final Map<String, Object?> r in rows)
         '| ${r['package']} | ${r['name']} | ${us(r['baseline_us'])} | ${us(r['us'])} | ${r['delta_percent'] == null ? 'new' : '${r['delta_percent']} %'} |',
       '',
-      '_Median of 7 timed batches on the machine that ran the chain. Report-only; the baseline changes only through `just bench-baseline`._',
+      '_Median of 7 timed batches on the machine that ran the chain. Report-only; the baseline changes only through `${HostProfile.current.commands.benchBaseline ?? 'the benchmark baseline recipe'}`._',
     ],
     if (failed.isNotEmpty)
       '⚠️ Benchmarks failed to run in: ${failed.join(', ')}',
@@ -261,7 +262,7 @@ String renderFeaturePr(
   'closes': issue == null ? 'no feature issue' : 'Closes #$issue',
   'requirements_url': '${Plan.dirOf(topic)}/requirements.md',
   'plan_url': '${Plan.dirOf(topic)}/plan.md',
-  'branch': 'feat-$topic',
+  'branch': '${HostProfile.current.branchPrefix}$topic',
   'chains': chains,
 });
 

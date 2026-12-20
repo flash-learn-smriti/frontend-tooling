@@ -1,3 +1,4 @@
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 class Templates {
@@ -7,7 +8,8 @@ class Templates {
   final Workspace ws;
   final String Function(String rel) _read;
 
-  String source(String name) => _read('tool/agentctl/templates/$name.md');
+  String source(String name) =>
+      _read(HostProfile.current.agentctlPath('templates/$name.md'));
 
   String render(String name, Map<String, String> values) =>
       fill(source(name), values);

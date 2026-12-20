@@ -17,11 +17,10 @@ class LintResult {
 }
 
 Future<List<String>> agentsSyncViolations(Workspace ws) async {
-  final ProcResult r = await ws.run('dart', <String>[
-    'run',
-    'tool/ws_runner/bin/ws.dart',
-    'agents-sync',
-  ]);
+  final ProcResult r = await ws.run(
+    'dart',
+    HostProfile.current.wsArgs(<String>['agents-sync']),
+  );
   if (r.ok) {
     return const <String>[];
   }

@@ -1,12 +1,11 @@
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/ws_runner.dart';
 import 'package:yaml/yaml.dart';
-
-const String _testSupportLib = 'packages/test_support/lib';
 
 const String _testSupportImport = 'package:test_support/test_support.dart';
 
@@ -14,9 +13,11 @@ String sharedSupportSection(Workspace ws, Step step) {
   final List<String> dirs = <String>[
     for (final String name in step.packages) ?ws.packageDir(name),
   ];
+  final String? testSupportLib = HostProfile.current.testSupportLib;
   final List<String> shared = <String>[
-    if (dirs.any((String dir) => _usesTestSupport(ws, dir)))
-      for (final String file in _dartFiles(ws, _testSupportLib))
+    if (testSupportLib != null &&
+        dirs.any((String dir) => _usesTestSupport(ws, dir)))
+      for (final String file in _dartFiles(ws, testSupportLib))
         ...sharedTestNames(ws.read(file)),
   ];
   return <String>[

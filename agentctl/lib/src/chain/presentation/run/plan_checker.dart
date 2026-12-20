@@ -3,6 +3,7 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/plan/domain/plan_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
@@ -45,7 +46,9 @@ class PlanChecker with RunAccess {
       plan,
       git: git,
       budgets: budgets,
-      config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
+      config: configFiles.at(
+        ws.abs(HostProfile.current.agentctlPath('config.yaml')),
+      ),
       done: doneSteps(plan, chainNumber, commits),
     );
   }

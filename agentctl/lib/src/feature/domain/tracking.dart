@@ -17,6 +17,7 @@ import 'package:agentctl/src/github/domain/repositories/git_hub_repository_inter
 import 'package:agentctl/src/plan/domain/milestone.dart' show daysFor, sizeFor;
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';

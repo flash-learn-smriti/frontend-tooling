@@ -2,6 +2,7 @@ import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -46,10 +47,13 @@ class TrustedRoot {
     if (!given) {
       throw GateError('a self-hosted run starts through just chain');
     }
-    final String ref = (await gitFor(ws).mergeBase('HEAD', 'origin/dev'))
-        .getOrElse(
+    final String ref =
+        (await gitFor(ws).mergeBase(
+          'HEAD',
+          'origin/${HostProfile.current.baseBranch}',
+        )).getOrElse(
           (Failure f) => throw GateError(
-            'no merge-base of HEAD with origin/dev:\n${tail(f.message, 5)}',
+            'no merge-base of HEAD with origin/${HostProfile.current.baseBranch}:\n${tail(f.message, 5)}',
           ),
         );
     final GitRepositoryInterface trusted = gitFor(

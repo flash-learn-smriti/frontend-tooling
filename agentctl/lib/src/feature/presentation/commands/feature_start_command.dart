@@ -41,7 +41,7 @@ class FeatureStartCommand extends GateCommand {
         .board()
         .orThrow();
     final HostEnvironment host = GetIt.instance<HostEnvironment>();
-    final String sdk = await resolveFlutterSdk(
+    final String sdk = await resolveHostSdk(
       ws.shell,
       files: ws.files,
       host: host,

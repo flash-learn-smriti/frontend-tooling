@@ -14,6 +14,7 @@ import 'package:agentctl/src/plan/domain/spec_docs.dart'
     show setFrontmatterValue;
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/native_assets.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
@@ -76,7 +77,7 @@ Future<GateResult> featureStart(
         '-b',
         branch,
         wt,
-        'origin/dev',
+        'origin/${HostProfile.current.baseBranch}',
       ] else ...<String>[wt, branch],
     ]).orThrow();
     say('✔ worktree $wt on $branch');
@@ -98,7 +99,7 @@ Future<GateResult> featureStart(
     } else {
       final ProcResult r = await ws.run('dart', <String>[
         'run',
-        'tool/agentctl/bin/agentctl.dart',
+        HostProfile.current.agentctlPath('bin/agentctl.dart'),
         'new-spec',
         topic,
         ?issue,
@@ -139,11 +140,13 @@ Future<GateResult> featureStart(
   for (final String line in copyLocalEnv(ws, wtWs)) {
     say('✔ $line');
   }
-  final ProcResult generated = await wtRepo.gitRepository.run(<String>[
-    'ls-files',
-    '--error-unmatch',
-    envGenerated,
-  ]).orThrow();
+  final ProcResult generated = hasEnvFiles
+      ? await wtRepo.gitRepository.run(<String>[
+          'ls-files',
+          '--error-unmatch',
+          envGenerated,
+        ]).orThrow()
+      : const ProcResult(1, '', '');
   if (generated.ok) {
     await wtRepo.gitRepository.out(<String>[
       'update-index',
@@ -154,11 +157,13 @@ Future<GateResult> featureStart(
 
   final Map<String, String> env = <String, String>{
     'PATH': '$sdk/bin:${host['PATH']}',
-    'ENV': 'dev',
+    ...HostProfile.current.codegenEnv,
   };
+  final Recipes recipes = HostProfile.current.commands;
   for (final (String cmd, List<String> args) in <(String, List<String>)>[
-    ('flutter', <String>['pub', 'get']),
-    ('just', <String>['codegen']),
+    (recipes.deps.executable, recipes.deps.arguments),
+    if (recipes.codegen case final Recipe codegen?)
+      (codegen.executable, codegen.arguments),
   ]) {
     say('… $cmd ${args.join(' ')}');
     final ProcResult r = await ws.shell.runWithEnv(
@@ -173,9 +178,16 @@ Future<GateResult> featureStart(
   }
   markResolved(wtWs, clock: clock);
   await seedNativeAssets(wtWs, wtRepo.gitRepository);
-  // ponytail: Runs `just format` after codegen because codegen emits
+  // ponytail: Runs the format recipe after codegen because codegen emits
   // unformatted code over the committed, formatted files.
-  await ws.shell.runWithEnv('just', <String>['format'], cwd: wt, env: env);
+  if (recipes.format case final Recipe format?) {
+    await ws.shell.runWithEnv(
+      format.executable,
+      format.arguments,
+      cwd: wt,
+      env: env,
+    );
+  }
   if ((await wtRepo.pending()).isNotEmpty) {
     await wtRepo.commit(
       subject: 'chore($topic): regenerate code',
@@ -183,19 +195,22 @@ Future<GateResult> featureStart(
       trailers: <String, String>{'Topic': topic, 'Phase': 'plan'},
       scope: CommitScope(
         allowed: (String path) =>
-            path.startsWith('packages/') ||
-            path.startsWith('apps/') ||
-            path == 'pubspec.lock',
+            HostProfile.current.inPackages(path) || path == 'pubspec.lock',
       ),
     );
     await wtRepo.push(branch);
-    say('✔ committed regenerated code that was stale on dev');
+    say(
+      '✔ committed regenerated code that was stale on ${HostProfile.current.baseBranch}',
+    );
   }
 
   final String requirements = '$spec/requirements.md';
   if (selfHosting &&
       frontmatterNumber(wtWs.read(requirements), 'coverage_floor') == null) {
-    final GateResult measured = await measureCoverage(wtWs, 'tool/agentctl');
+    final GateResult measured = await measureCoverage(
+      wtWs,
+      HostProfile.current.agentctlDir,
+    );
     if (!measured.ok) {
       throw GateError('agentctl coverage failed: ${measured.summary}');
     }
@@ -216,7 +231,7 @@ Future<GateResult> featureStart(
     await wtRepo.push(branch);
     say(
       '✔ coverage_floor: ${percent.toStringAsFixed(1)} '
-      '(tool/agentctl line coverage)',
+      '(${HostProfile.current.agentctlDir} line coverage)',
     );
   }
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -75,15 +76,19 @@ Future<GateResult> bench(Workspace ws, {bool writeBaseline = false}) async {
         value: List<String> files,
       )
       in benchmarkFiles(ws).entries) {
-    final ProcResult r = await ws.run('flutter', <String>[
-      'test',
-      '--no-pub',
-      '--reporter',
-      'json',
-      '--timeout',
-      '300s',
-      ...files,
-    ], cwd: dir);
+    final ProcResult r = await ws.run(
+      HostProfile.current.usesFlutter ? 'flutter' : 'dart',
+      <String>[
+        'test',
+        if (HostProfile.current.usesFlutter) '--no-pub',
+        '--reporter',
+        'json',
+        '--timeout',
+        '300s',
+        ...files,
+      ],
+      cwd: dir,
+    );
     final Map<String, double> now = parseBenchmarks(r.stdout);
     if (!r.ok) {
       errors[dir] = tail(r.output, 30);

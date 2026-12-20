@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
@@ -10,9 +11,12 @@ typedef RepoFor = Repo Function(
   String Function(String rel)? read,
 });
 
-const String envDir = 'packages/core/env';
-const String tlsDir = 'apps/smriti/tls';
-const String envGenerated = 'packages/core/lib/src/config/env/env.g.dart';
+bool get hasEnvFiles => HostProfile.current.env != null;
+
+String get envDir => HostProfile.current.env?.dir ?? '';
+String get tlsDir => HostProfile.current.env?.tlsDir ?? '';
+String get envGenerated => HostProfile.current.env?.generated ?? '';
+String get envSource => HostProfile.current.env?.source ?? '';
 
 String dummyEnv(String example, String envDart) {
   final Map<String, String> types = <String, String>{

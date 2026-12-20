@@ -1,4 +1,6 @@
-const String agentctlDir = 'tool/agentctl';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
+
+String get agentctlDir => HostProfile.current.agentctlDir;
 
 List<String> humanOnlyFailures(Object? failing, {required bool selfHosting}) =>
     <String>[

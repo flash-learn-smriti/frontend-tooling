@@ -4,6 +4,7 @@ import 'package:agentctl/src/plan/domain/step_rules.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
+import 'package:ws_runner/ws_runner.dart' show HostLayout;
 
 import '../../support/plan_builders.dart';
 import '../../support/recording_shell.dart';
@@ -239,6 +240,8 @@ void main() {
     });
 
     test('a repo-relative packages/, apps/ or tool/ path is unchanged', () {
+      HostLayout.apply(memberRoots: <String>['apps/', 'packages/', 'tool/']);
+      addTearDown(HostLayout.reset);
       expect(
         resolveStepPath('packages/demo/lib/a.dart', _kDemo),
         'packages/demo/lib/a.dart',

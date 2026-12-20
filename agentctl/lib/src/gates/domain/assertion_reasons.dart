@@ -1,4 +1,7 @@
-const String assertionReasonsDocs = 'docs/guides/testing.md#Assertion reasons';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
+
+String get assertionReasonsDocs =>
+    '${HostProfile.current.testingGuide ?? 'the testing guide'}#Assertion reasons';
 
 const String _setupReason = 'setup';
 

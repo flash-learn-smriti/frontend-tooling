@@ -29,10 +29,14 @@ Future<GenOutcome> generatePackage(
   required bool Function(String path) exists,
   required String Function(String path) read,
   required GenRun run,
-  String env = 'dev',
+  String? env = 'dev',
+  List<String> packageRoots = const <String>['packages/', 'apps/'],
 }) async {
-  final String dir = <String>[package, 'packages/$package', 'apps/$package']
-      .firstWhere(
+  final String dir =
+      <String>[
+        package,
+        for (final String root in packageRoots) '$root$package',
+      ].firstWhere(
         (String d) => exists(p.posix.join(d, 'pubspec.yaml')),
         orElse: () => throw GenUsageError('gen: no package $package'),
       );
@@ -45,7 +49,7 @@ Future<GenOutcome> generatePackage(
       'build_runner',
       'build',
       '--delete-conflicting-outputs',
-      '--define=envied_generator:envied=path=env/.env.$env',
+      if (env != null) '--define=envied_generator:envied=path=env/.env.$env',
     ], dir);
     ran.add('build_runner');
     if (r.exitCode != 0) {

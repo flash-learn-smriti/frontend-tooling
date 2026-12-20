@@ -1,8 +1,10 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/ws_runner.dart' show HostLayout;
 
 final RegExp _animation = RegExp(
   r'Animated(?!Builder\()\w+\(|AnimationController\(|TweenAnimationBuilder'
@@ -64,7 +66,9 @@ bool _flagged(List<String> sources) {
 
 Iterable<String> _libFiles(Workspace ws) sync* {
   final List<String> roots = <String>[];
-  for (final String top in <String>['packages', 'apps']) {
+  for (final String top in <String>[
+    for (final String r in HostLayout.codeRoots) r.substring(0, r.length - 1),
+  ]) {
     if (!ws.files.exists(ws.abs(top))) {
       continue;
     }
@@ -92,7 +96,7 @@ Iterable<String> _libFiles(Workspace ws) sync* {
       if (_generated.any(f.endsWith)) {
         continue;
       }
-      if (f.startsWith('apps/smriti/lib/dev/')) {
+      if (HostProfile.current.motionSkip.any(f.startsWith)) {
         continue;
       }
       yield f;

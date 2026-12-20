@@ -8,7 +8,10 @@ Future<void> refreshFeaturePrChains(
   String Function(String rel)? read,
 }) async {
   final PullRequest? feature = await gh
-      .findPr(head: featureBranch(plan.topic), base: 'dev')
+      .findPr(
+        head: featureBranch(plan.topic),
+        base: HostProfile.current.baseBranch,
+      )
       .orThrow();
   if (feature == null) {
     return;
@@ -118,7 +121,7 @@ Future<GateResult> ghSync(
 
   await refreshFeaturePrChains(ws, plan, gh, feature, read: read);
   final PullRequest? pr = await gh
-      .findPr(head: featureBranch(topic), base: 'dev')
+      .findPr(head: featureBranch(topic), base: HostProfile.current.baseBranch)
       .orThrow();
   if (pr != null) {
     if (await linkPr(gh, pr, feature)) {

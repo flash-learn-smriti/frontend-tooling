@@ -11,6 +11,7 @@ import 'package:agentctl/src/plan/domain/note_text.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/protected_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
@@ -44,7 +45,10 @@ String? readEntry(Workspace ws, String entry) {
   return markdownSection(text, entry.substring(hash + 1));
 }
 
-const String harnessEntry = 'docs/guides/testing.md#Harness pitfalls';
+String? get harnessEntry {
+  final String? guide = HostProfile.current.testingGuide;
+  return guide == null ? null : '$guide#Harness pitfalls';
+}
 
 typedef StepBrief = ({String text, List<String> inlined});
 
@@ -55,6 +59,7 @@ StepBrief stepContext(
   Role role, {
   required Budgets budgets,
 }) {
+  final String? harness = harnessEntry;
   final String planDoc = ws.exists('${plan.dir}/plan.md')
       ? ws.read('${plan.dir}/plan.md')
       : '';
@@ -176,10 +181,10 @@ StepBrief stepContext(
         'Exemplar test (copy its harness, not its cases)',
         '`${step.exemplar}`\n\n${fenced(ws.read(step.exemplar), 'dart')}',
       ),
-    if (role.name == 'test-writer' && _hasHarness(step))
+    if (role.name == 'test-writer' && _hasHarness(step) && harness != null)
       (
-        'Harness pitfalls (`docs/guides/testing.md`)',
-        _withoutHeading(readEntry(ws, harnessEntry) ?? ''),
+        'Harness pitfalls (`${HostProfile.current.testingGuide}`)',
+        _withoutHeading(readEntry(ws, harness) ?? ''),
       ),
     (
       'Lessons from earlier chains',

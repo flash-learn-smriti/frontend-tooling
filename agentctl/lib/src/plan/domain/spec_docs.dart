@@ -1,11 +1,12 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-const String templatePath = 'docs/_templates/spec_requirements.md';
+String get templatePath => HostProfile.current.specTemplate;
 
 String isoDate(DateTime d) =>
     '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
@@ -40,7 +41,10 @@ Future<GateResult> newSpec(
   if (!RegExp(r'^[a-z][a-z0-9_]*$').hasMatch(name)) {
     throw GateError('NAME must be snake_case, e.g. browse_page');
   }
-  if (const <String>{'main', 'dev'}.contains(await git.branch().orThrow())) {
+  if (<String>{
+    'main',
+    HostProfile.current.baseBranch,
+  }.contains(await git.branch().orThrow())) {
     throw GateError(
       'specs live on the feature branch: run just feature-start TOPIC=$name, '
       'which creates this spec in the worktree',
@@ -55,10 +59,13 @@ Future<GateResult> newSpec(
     'config',
     'user.name',
   ]).orThrow()).stdout.trim();
-  final String? version = RegExp(
-    r'^version:\s*(\S+)',
-    multiLine: true,
-  ).firstMatch(ws.read('apps/smriti/pubspec.yaml'))?[1];
+  final String? versionFile = HostProfile.current.versionPubspec;
+  final String? version = versionFile == null || !ws.exists(versionFile)
+      ? null
+      : RegExp(
+          r'^version:\s*(\S+)',
+          multiLine: true,
+        ).firstMatch(ws.read(versionFile))?[1];
   String issueCell = '_none_';
   if (issue != null && issue.isNotEmpty) {
     final String remote = await git.out(<String>[

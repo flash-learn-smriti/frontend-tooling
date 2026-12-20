@@ -3,6 +3,7 @@ library;
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/protected_paths.dart';
 import 'package:path/path.dart' as p;
 
@@ -101,18 +102,32 @@ bool needsUnixSocketWorkaround(
   bool nestedUsernsBlocked = false,
 }) => sysctl?.trim() == '1' || nestedUsernsBlocked;
 
-/// ponytail: Denies only the `tool/` children that exist at launch; a child
-/// created later is not denied here and `Repo.protectedChanges` must halt on
-/// it.
-List<String> _toolDenies(String wt, FileStore files) {
-  final String tool = p.join(wt, 'tool');
+/// ponytail: Denies only the children of a protected directory that exist at
+/// launch and are not on the way to agentctl's own directory; a child created
+/// later is not denied here and `Repo.protectedChanges` must halt on it.
+List<String> _toolDenies(String wt, String rel, FileStore files) {
+  final String own = HostProfile.current.agentctlDir;
+  final String dir = p.join(wt, rel);
   return <String>[
-    if (files.type(tool) == EntryType.directory)
-      for (final FileEntry e in files.list(tool).orThrow())
-        if (p.basename(e.path) != 'agentctl') e.path,
-    p.join(wt, 'tool/agentctl/analysis_options.yaml'),
+    if (files.type(dir) == EntryType.directory)
+      for (final FileEntry e in files.list(dir).orThrow())
+        if (p.posix.join(rel, p.basename(e.path)) case final String child
+            when child != own)
+          if (own.startsWith('$child/'))
+            ..._toolDenies(wt, child, files)
+          else
+            e.path,
+    p.join(wt, own, 'analysis_options.yaml'),
   ];
 }
+
+List<String> _toolingOutside(String wt) => <String>[
+  for (final String dir in <String>[
+    HostProfile.current.agentctlDir,
+    HostProfile.current.wsRunnerDir,
+  ])
+    if (p.isAbsolute(dir) && !p.isWithin(wt, dir)) dir,
+];
 
 Map<String, Object?> agentSettings(
   SandboxLayout l,
@@ -125,7 +140,12 @@ Map<String, Object?> agentSettings(
   String abs(String rel) => p.join(wt, rel);
   final List<String> protectedAbs = <String>[
     for (final String rel in <String>[...protectedPaths, '.git'])
-      if (selfHosting && rel == 'tool') ..._toolDenies(wt, files) else abs(rel),
+      if (selfHosting &&
+          !p.isAbsolute(HostProfile.current.agentctlDir) &&
+          HostProfile.current.agentctlDir.startsWith('$rel/'))
+        ..._toolDenies(wt, rel, files)
+      else
+        abs(rel),
   ];
   String hook(String name) => '"${p.join(tooling, name)}"';
 
@@ -142,7 +162,12 @@ Map<String, Object?> agentSettings(
           '$wt/**/.env.prod',
           '$wt/**/.env.staging',
         ],
-        'allowRead': <String>[wt, l.gitCommonDir, ...l.readOnlyToolchain],
+        'allowRead': <String>[
+          wt,
+          l.gitCommonDir,
+          ...l.readOnlyToolchain,
+          ..._toolingOutside(wt),
+        ],
         'allowWrite': role.writes ? l.writableCaches : <String>[],
         'denyWrite': <String>[
           ...l.toolchainWriteDenies,

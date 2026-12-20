@@ -36,6 +36,7 @@ Read the note before changing what it describes.
 - **Commands** — each is one class in `<area>/presentation/commands/<name>_command.dart`, registered
   with `@Injectable(as: AgentctlCommand)`, so a new command is a new file.
 - **The environment** is read only through `HostEnvironment`, never `Platform.environment`.
+- **The host** is read only through `HostProfile.current` (`workspace/domain/host_profile.dart`): the `agentctl:` section of the host's `tooling.yaml` plus the `paths:` section of this package's `config.yaml`, loaded once by `lib/agentctl.dart`. Never write a host path (`docs/`, `packages/`, `apps/`, `tool/agentctl`, a branch name, a `just` recipe) into code: add a key to the profile. The tooling root (where `prompts/`, `templates/`, `hooks/`, `sandbox/` and `config.yaml` live) is `AGENTCTL_HOME` or the running package, never derived from the host; `AGENTCTL_ROOT` overrides the host root. Tests that need another host call `useProfile` from `test/support/host_profiles.dart`.
 - **Git** is run only through `GitRepositoryInterface`, never `ws.git`. Adapters (`IoHostEnvironment`,
   `GitRepository`) are built only from `data/`, `core/di/` and `lib/agentctl.dart`.
 

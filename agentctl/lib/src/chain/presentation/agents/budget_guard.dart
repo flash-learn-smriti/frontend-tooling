@@ -11,6 +11,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -123,7 +124,7 @@ class BudgetGuard with RunAccess {
     key,
     'step too big: $why',
     details: <String>[
-      'Split the step in its plan so each part fits the budget (`budgets:` in `tool/agentctl/config.yaml`), or raise the budget.',
+      'Split the step in its plan so each part fits the budget (`budgets:` in `${HostProfile.current.agentctlPath('config.yaml')}`), or raise the budget.',
       if (g != null) ...<String>[
         'Last gate result:',
         fenced(g.feedback, 'json'),

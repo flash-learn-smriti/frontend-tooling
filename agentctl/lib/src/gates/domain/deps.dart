@@ -7,6 +7,7 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/native_assets.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart' show transientText;
@@ -14,6 +15,7 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/ws_runner.dart' show HostLayout;
 import 'package:yaml/yaml.dart';
 
 const List<String> _sections = <String>[
@@ -39,8 +41,11 @@ Future<List<String>> pubspecProblems(
 
   final List<String> queue = <String>[
     '.',
-    if (selfHosting) 'tool/agentctl',
-    for (final String d in <String>['packages', 'apps'])
+    if (selfHosting && !p.isAbsolute(HostProfile.current.agentctlDir))
+      HostProfile.current.agentctlDir,
+    for (final String d in <String>[
+      for (final String r in HostLayout.codeRoots) r.substring(0, r.length - 1),
+    ])
       if (ws.files.exists(ws.abs(d)))
         for (final FileEntry e in ws.files.list(ws.abs(d)).orThrow())
           if (e.type == EntryType.directory)
@@ -141,7 +146,9 @@ String? _refused(Object? value, String? target) {
       case 'workspace' when value['workspace'] == true:
         return null;
       case 'path':
-        return target == null ? 'path outside packages/ and apps/' : null;
+        return target == null
+            ? 'path outside ${HostLayout.codeRoots.join(' and ')}'
+            : null;
     }
   }
   for (final String source in <String>['git', 'hosted', 'path', 'sdk']) {
@@ -216,16 +223,17 @@ Future<GateResult> deps(
       data: <String, Object?>{'problems': problems},
     );
   }
+  final Recipe resolve = HostProfile.current.commands.deps;
   final ProcResult r = await ws.runWithEnv(
-    'flutter',
-    <String>['pub', 'get'],
+    resolve.executable,
+    resolve.arguments,
     env: <String, String>{if (sdk != null) 'PATH': '$sdk/bin:${host['PATH']}'},
   );
   if (!r.ok) {
     return GateResult(
       'deps',
       ok: false,
-      summary: 'flutter pub get failed',
+      summary: '$resolve failed',
       data: <String, Object?>{
         'tail': tail(r.output, 15),
         if (transientText(r.output)) 'transient': true,

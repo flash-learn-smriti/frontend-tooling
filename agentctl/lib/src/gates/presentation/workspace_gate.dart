@@ -10,6 +10,7 @@ import 'package:agentctl/src/gates/domain/gate_cache.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/gates/presentation/docs_check.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -19,9 +20,7 @@ const int coverageThreshold = 90;
 
 List<String> testPackages(Workspace ws) => <String>[
   for (final String dir in ws.members())
-    if ((dir.startsWith('packages/') || dir.startsWith('apps/')) &&
-        ws.exists('$dir/test'))
-      dir,
+    if (HostLayout.codeRoots.any(dir.startsWith) && ws.exists('$dir/test')) dir,
 ]..sort();
 
 Future<GateResult> workspaceGate(
@@ -225,11 +224,13 @@ Future<GateResult> workspaceGate(
   if (failing.isNotEmpty) {
     details['test'] = _failureReport(failing);
   }
+  final Recipe lint =
+      HostProfile.current.commands.lint ?? const Recipe(<String>['true']);
   await run(
     'lint',
     ws.runWithEnv(
-      'just',
-      <String>['lint'],
+      lint.executable,
+      lint.arguments,
       env: <String, String>{'LINT_BASE': ''},
     ),
   );

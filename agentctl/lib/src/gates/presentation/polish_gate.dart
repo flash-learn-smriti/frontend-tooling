@@ -7,6 +7,7 @@ import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -156,10 +157,11 @@ Future<List<String>> importBoundaryViolations(
   Workspace ws,
   List<String> dirs,
 ) async {
-  final ProcResult r = await ws.run('bash', <String>[
-    'tool/check_import_boundaries.sh',
-    ...dirs,
-  ]);
+  final String? script = HostProfile.current.importBoundaries;
+  if (script == null) {
+    return const <String>[];
+  }
+  final ProcResult r = await ws.run('bash', <String>[script, ...dirs]);
   if (r.ok) {
     return const <String>[];
   }
@@ -173,12 +175,13 @@ Future<List<String>> customLintViolations(
   Workspace ws,
   List<String> dirs,
 ) async {
-  final ProcResult r = await ws.run('dart', <String>[
-    'run',
-    'tool/ws_runner/bin/ws.dart',
-    'lint',
-    for (final String d in dirs) ...<String>['--file', d],
-  ]);
+  final ProcResult r = await ws.run(
+    'dart',
+    HostProfile.current.wsArgs(<String>[
+      'lint',
+      for (final String d in dirs) ...<String>['--file', d],
+    ]),
+  );
   if (r.ok) {
     return const <String>[];
   }

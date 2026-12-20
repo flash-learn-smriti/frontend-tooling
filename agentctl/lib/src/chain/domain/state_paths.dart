@@ -6,6 +6,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:fpdart/fpdart.dart';
@@ -102,6 +103,39 @@ class StatePaths {
 String _home(Map<String, String> env) =>
     env['HOME'] ?? (throw GateError('HOME is not set'));
 
+Future<String> resolveHostSdk(
+  Shell shell, {
+  required HostEnvironment host,
+  required FileStore files,
+}) async {
+  if (HostProfile.current.usesFlutter) {
+    return resolveFlutterSdk(shell, host: host, files: files);
+  }
+  final String? override = host['AGENT_DART_SDK'];
+  final String root;
+  if (override != null && override.isNotEmpty) {
+    root = override;
+  } else {
+    final ProcResult r = await shell.run('bash', <String>[
+      '-c',
+      r'dirname "$(dirname "$(readlink -f "$(command -v dart)")")"',
+    ]);
+    root = r.ok && r.stdout.trim().isNotEmpty
+        ? r.stdout.trim()
+        : throw GateError(
+            'could not locate the Dart SDK (is dart on PATH?):\n'
+            '${tail(r.output, 10)}',
+          );
+  }
+  final String resolved = files.resolveLinks(root).orThrow();
+  if (!files.exists(p.join(resolved, 'bin', 'dart'))) {
+    throw GateError(
+      'Dart SDK $resolved: no bin/dart; point AGENT_DART_SDK at one.',
+    );
+  }
+  return resolved;
+}
+
 /// ponytail: The sandbox does not follow mise's `latest` symlink, so the SDK
 /// root is resolved to its real path before it goes on PATH.
 Future<String> resolveFlutterSdk(
@@ -171,6 +205,8 @@ String? flutterSdkProblem(String root, {required FileStore files}) {
 String worktreePathFor(String mainRoot, String topic) =>
     p.join(p.dirname(mainRoot), '${p.basename(mainRoot)}-wk-$topic');
 
-String featureBranch(String topic) => 'feat-$topic';
+String featureBranch(String topic) =>
+    '${HostProfile.current.branchPrefix}$topic';
 
-String chainBranch(String topic, String chain) => 'feat-$topic--$chain';
+String chainBranch(String topic, String chain) =>
+    '${featureBranch(topic)}--$chain';

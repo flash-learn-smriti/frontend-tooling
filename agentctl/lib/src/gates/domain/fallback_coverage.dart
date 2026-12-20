@@ -11,7 +11,7 @@ Future<List<FallbackGap>> stepFallbackGaps(StepContext ctx) async {
         value: List<String> files,
       )
       in ctx.testsByPackage().entries) {
-    if (dir.startsWith('tool/')) {
+    if (!HostLayout.codeRoots.any(dir.startsWith)) {
       continue;
     }
     final FallbackCoverage coverage = await checkFallbackCoverage(

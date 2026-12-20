@@ -1,6 +1,8 @@
 import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 
-const String tautologyDocs = 'docs/guides/testing.md#Tautologies';
+String get tautologyDocs =>
+    '${HostProfile.current.testingGuide ?? 'the testing guide'}#Tautologies';
 
 final RegExp _selfComparison = RegExp(
   r'\bexpect\(\s*(\w+)\(([^()]*)\)\s*,\s*(\w+)\(([^()]*)\)\s*[,)]',

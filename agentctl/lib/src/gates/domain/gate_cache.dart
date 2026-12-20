@@ -4,6 +4,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -11,13 +12,16 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
-const List<String> _sharedInputs = <String>[
-  'pubspec.yaml',
-  'pubspec.lock',
-  'analysis_options.yaml',
-  'apps/smriti/assets',
-  'tool/agentctl/config.yaml',
-];
+List<String> get _sharedInputs {
+  final HostProfile host = HostProfile.current;
+  return <String>[
+    'pubspec.yaml',
+    'pubspec.lock',
+    'analysis_options.yaml',
+    ...host.assetDirs,
+    if (!p.isAbsolute(host.agentctlDir)) host.agentctlPath('config.yaml'),
+  ];
+}
 
 List<String> dependencyClosure(Workspace ws, String packageDir) {
   final Map<String, String> dirByName = <String, String>{};

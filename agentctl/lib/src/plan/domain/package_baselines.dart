@@ -1,6 +1,7 @@
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
@@ -10,7 +11,10 @@ Future<Map<String, PackageBaseline>> packageBaselines(
   Plan plan, {
   required GitRepositoryInterface git,
 }) async {
-  final Either<Failure, String> mb = await git.mergeBase('HEAD', 'origin/dev');
+  final Either<Failure, String> mb = await git.mergeBase(
+    'HEAD',
+    'origin/${HostProfile.current.baseBranch}',
+  );
   final String base = mb.fold(
     (_) => 'HEAD',
     (String v) => v.isEmpty ? 'HEAD' : v,

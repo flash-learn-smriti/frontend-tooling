@@ -3,6 +3,7 @@ import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/plan/domain/spec.dart' show selfHostingAtHead;
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart'
@@ -23,7 +24,7 @@ RunConfig loadRunConfig(
   required ConfigFiles configFiles,
 }) {
   final ConfigRepositoryInterface config = configFiles.at(
-    p.join(root.dir, 'tool/agentctl/config.yaml'),
+    p.join(root.dir, HostProfile.current.agentctlPath('config.yaml')),
   );
   return (
     board: config.board().orThrow(),

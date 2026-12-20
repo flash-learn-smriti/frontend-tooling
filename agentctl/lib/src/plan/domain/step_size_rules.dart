@@ -4,6 +4,7 @@ import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/core/dart_source.dart' show isGenerated;
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart' show markdownSection;
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/test_paths.dart'
     show FlutterTestRun, flutterTestRun, isIntegrationTest, testValueOptions;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -27,8 +28,8 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
   if (step.packages.length != 1) {
     add('${step.packages.length} packages: a step changes exactly one package');
   }
-  if (step.packages.contains('tool/agentctl') && !plan.selfHosting) {
-    add('tool/agentctl needs self_hosting: true in requirements.md');
+  if (step.packages.contains(_agentctlDir) && !plan.selfHosting) {
+    add('$_agentctlDir needs self_hosting: true in requirements.md');
   }
 
   final List<TestSpec> tests = step.tests;
@@ -148,7 +149,7 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
   return out;
 }
 
-const String _agentctlDir = 'tool/agentctl';
+String get _agentctlDir => HostProfile.current.agentctlDir;
 
 bool _isExemptFile(String dir, String file) =>
     file == '$dir/AGENTS.md' || file.startsWith('$dir/test/support/');

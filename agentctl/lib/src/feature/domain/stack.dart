@@ -13,6 +13,7 @@ import 'package:agentctl/src/github/domain/repositories/git_hub_repository_inter
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/reporting/domain/estimates.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
@@ -228,7 +229,7 @@ Future<int> featureRun(
       .orThrow();
   final PullRequest? feature = now[featureBranch(topic)];
   if (feature != null &&
-      feature.base == 'dev' &&
+      feature.base == HostProfile.current.baseBranch &&
       feature.isDraft &&
       feature.state == 'OPEN' &&
       await everyChainReady(gh, plan, except: 0, prs: now)) {
@@ -246,7 +247,10 @@ Future<void> finishStack(
   BoardRepositoryInterface? board,
 }) async {
   final PullRequest? pr = await gh
-      .findPr(head: featureBranch(plan.topic), base: 'dev')
+      .findPr(
+        head: featureBranch(plan.topic),
+        base: HostProfile.current.baseBranch,
+      )
       .orThrow();
   if (pr != null && pr.isDraft && pr.state == 'OPEN') {
     await gh.markReady(pr.number).orThrow();

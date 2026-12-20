@@ -8,7 +8,10 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
 List<String> copyLocalEnv(Workspace from, Workspace to) {
-  const String env = '$envDir/.env.dev';
+  if (!hasEnvFiles) {
+    return const <String>[];
+  }
+  final String env = '$envDir/.env.dev';
   final List<String> done = <String>[];
   if (from.exists(env)) {
     to.write(env, from.read(env));
@@ -16,7 +19,7 @@ List<String> copyLocalEnv(Workspace from, Workspace to) {
   } else if (writeDummyEnv(to)) {
     done.add('$env from .env.example (dummy values: ${from.root} has none)');
   }
-  if (from.exists(tlsDir)) {
+  if (tlsDir.isNotEmpty && from.exists(tlsDir)) {
     copyDir(from.files, from.abs(tlsDir), to.abs(tlsDir));
     done.add('$tlsDir from ${from.root}');
   }
@@ -24,18 +27,12 @@ List<String> copyLocalEnv(Workspace from, Workspace to) {
 }
 
 bool writeDummyEnv(Workspace ws) {
-  const String example = '$envDir/.env.example';
-  const String target = '$envDir/.env.dev';
-  if (!ws.exists(example) || ws.exists(target)) {
+  final String example = '$envDir/.env.example';
+  final String target = '$envDir/.env.dev';
+  if (!hasEnvFiles || !ws.exists(example) || ws.exists(target)) {
     return false;
   }
-  ws.write(
-    target,
-    dummyEnv(
-      ws.read(example),
-      ws.read('packages/core/lib/src/config/env/env.dart'),
-    ),
-  );
+  ws.write(target, dummyEnv(ws.read(example), ws.read(envSource)));
   return true;
 }
 
@@ -49,7 +46,14 @@ void copyDir(FileStore files, String from, String to) {
 }
 
 GateResult envCheck(Workspace ws) {
-  final String envDart = ws.read('packages/core/lib/src/config/env/env.dart');
+  if (!hasEnvFiles) {
+    return GateResult(
+      'env-check',
+      ok: true,
+      summary: 'this host declares no env files (agentctl.env in tooling.yaml)',
+    );
+  }
+  final String envDart = ws.read(envSource);
   final String generated = ws.files
       .read(ws.abs(envGenerated))
       .getOrElse((_) => '');
@@ -67,7 +71,7 @@ GateResult envCheck(Workspace ws) {
     ).allMatches(envDart))
       m[1]!,
   ];
-  final String path = 'packages/core/$file';
+  final String path = '${p.posix.dirname(envDir)}/$file';
   final Map<String, String> values = <String, String>{};
   final String? envText = ws.files.read(ws.abs(path)).toNullable();
   if (envText != null) {

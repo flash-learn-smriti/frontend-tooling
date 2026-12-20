@@ -7,6 +7,7 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/secrets.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/protected_paths.dart'
     show isProtectedPath, protectedPaths;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
@@ -134,8 +135,8 @@ class Repo {
   static bool _revertable(String path) =>
       isGenerated(path) ||
       _pluginRegistrant.hasMatch(path) ||
-      path.startsWith('docs/bases/') ||
-      path.startsWith('docs/.obsidian/') ||
+      path.startsWith('${HostProfile.current.vaultDir}/bases/') ||
+      path.startsWith('${HostProfile.current.vaultDir}/.obsidian/') ||
       RegExp('(^|/)coverage/').hasMatch(path);
 
   Future<Set<String>> _drift(List<Change> changes, CommitScope scope) async {

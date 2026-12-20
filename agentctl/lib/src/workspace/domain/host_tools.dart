@@ -1,11 +1,12 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
-const List<String> requiredTools = <String>[
+List<String> requiredTools() => <String>[
   'git',
   'claude',
   'bwrap',
@@ -13,7 +14,7 @@ const List<String> requiredTools = <String>[
   'gh',
   'just',
   'jq',
-  'flutter',
+  if (HostProfile.current.usesFlutter) 'flutter' else 'dart',
 ];
 
 /// ponytail: The gate sandbox's fixed PATH holds only system dirs: the agent
@@ -29,7 +30,7 @@ List<String> toolsOffSandboxPath(bool Function(String path) exists) => <String>[
 
 Future<void> requireTools(Workspace ws) async {
   final List<String> missing = <String>[];
-  for (final String t in requiredTools) {
+  for (final String t in requiredTools()) {
     if (!(await ws.run('bash', <String>['-c', 'command -v $t'])).ok) {
       missing.add(t);
     }

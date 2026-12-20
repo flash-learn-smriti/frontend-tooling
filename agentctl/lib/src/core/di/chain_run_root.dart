@@ -134,7 +134,7 @@ Future<int> _runChain(
   final RunShLauncher launcher = RunShLauncher(ws.shell, paths);
   await snapshotTooling(ws, paths, root: root);
   await requireTools(ws);
-  final String sdk = await resolveFlutterSdk(
+  final String sdk = await resolveHostSdk(
     ws.shell,
     files: ws.files,
     host: host,

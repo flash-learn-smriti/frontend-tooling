@@ -27,7 +27,7 @@ class SandboxSettingsCommand extends AgentctlCommand {
     final HostEnvironment host = GetIt.instance<HostEnvironment>();
     final SandboxLayout layout = await sandboxLayout(
       ws,
-      await resolveFlutterSdk(ws.shell, files: ws.files, host: host),
+      await resolveHostSdk(ws.shell, files: ws.files, host: host),
       control: GetIt.instance<ProcessControl>(),
       host: host,
       git: GetIt.instance<GitRepositoryInterface>(),

@@ -8,10 +8,12 @@ import 'package:agentctl/src/gates/domain/entities/forbid_rule.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import '../../../support/host_profiles.dart';
 import '../../../support/mocks.dart';
 
 const String _kPath = '/cfg/config.yaml';
@@ -40,6 +42,32 @@ void main() {
 
   test("the committed config.yaml loads to today's board, budgets, ladder "
       'and forbid_global values (A11)', () {
+    useProfile(
+      const HostProfile(
+        configOverrides: <String, Object?>{
+          'board': <String, Object?>{
+            'owner': 'flash-learn-smriti',
+            'number': 1,
+            'fields': <String, String>{
+              'status': 'Status',
+              'priority': 'Priority',
+              'size': 'Size',
+              'estimate': 'Estimate',
+              'start': 'Start date',
+              'target': 'Target date',
+            },
+            'statuses': <String, String>{
+              'backlog': 'Backlog',
+              'draft': 'Draft',
+              'ready': 'Ready',
+              'in_progress': 'In progress',
+              'in_review': 'In review',
+              'done': 'Done',
+            },
+          },
+        },
+      ),
+    );
     final ConfigRepository repo = ConfigRepository(
       _kPath,
       files: MemoryFileStore(

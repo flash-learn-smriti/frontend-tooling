@@ -985,23 +985,30 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
 
     test('the gate sandbox mounts exactly the protected paths read-only', () {
       final String script = File('sandbox/run.sh').readAsStringSync();
-      final RegExpMatch? list = RegExp(
-        r'^protected=\(([^)]*)\)',
-        multiLine: true,
-      ).firstMatch(script);
-      expect(list, isNotNull, reason: 'run.sh keeps its list in protected=(…)');
+      final RegExpMatch? list = RegExp(r'\$\{AGENT_PROTECTED:-([^}]*)\}')
+          .firstMatch(script);
+      expect(list, isNotNull, reason: 'run.sh keeps its default list there');
       expect(list![1]!.trim().split(RegExp(r'\s+')).toSet(), <String>{
-        ...protectedPaths,
-        '.git',
+        'tool',
+        '.claude',
+        '.github',
+        'docs',
+        'justfile',
+        'CLAUDE.md',
+        'AGENTS.md',
+        'melos.yaml',
+        'analysis_options.yaml',
+        'pubspec.yaml',
       });
+      expect(script, contains('protected+=(.git)'));
       expect(script, contains(r'--ro-bind "$WT/$rel" "$WT/$rel"'));
     });
 
     group('the gate sandbox under self hosting', () {
-      const String rwBind = r'--bind "$WT/tool/agentctl" "$WT/tool/agentctl"';
+      const String rwBind = r'--bind "$OWN" "$OWN"';
       const String roOptions =
-          r'--ro-bind "$WT/tool/agentctl/analysis_options.yaml" '
-          r'"$WT/tool/agentctl/analysis_options.yaml"';
+          r'--ro-bind "$OWN/analysis_options.yaml" '
+          r'"$OWN/analysis_options.yaml"';
       late String script;
       setUp(() => script = File('sandbox/run.sh').readAsStringSync());
 
@@ -1177,7 +1184,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     });
 
     test('socat is a required tool (the agent sandbox needs it)', () {
-      expect(requiredTools, contains('socat'));
+      expect(requiredTools(), contains('socat'));
     });
   });
 

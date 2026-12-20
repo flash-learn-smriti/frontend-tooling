@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -13,6 +14,9 @@ const String _shared = '.dart_tool/hooks_runner/shared';
 /// first use, which neither sandbox allows, so a worktree copies the main
 /// checkout's cache instead.
 Future<void> seedNativeAssets(Workspace ws, GitRepositoryInterface git) async {
+  if (!HostProfile.current.seedsNativeAssets) {
+    return;
+  }
   final String? path = sqlite3mcDownload(ws.files, ws.root);
   bool holds(String root) => path == null
       ? _hasDownloads(ws.files, p.join(root, _shared))
@@ -27,8 +31,8 @@ Future<void> seedNativeAssets(Workspace ws, GitRepositoryInterface git) async {
   if (source == null) {
     throw GateError(
       'no native-asset cache to seed the sandbox from. Run '
-      '`cd packages/storage && flutter test test/src/database/sqlite3mc_test.dart` once in the main checkout '
-      '(it downloads sqlite), then re-run.',
+      '${HostProfile.current.nativeAssetsHint ?? 'a test that downloads them'} once in the main checkout '
+      '(it downloads the native libraries), then re-run.',
     );
   }
   _copy(ws.files, source, ws.abs(_shared));

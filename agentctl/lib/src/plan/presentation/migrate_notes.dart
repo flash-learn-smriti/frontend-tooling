@@ -7,6 +7,7 @@ import 'package:agentctl/src/plan/domain/entities/note_migration.dart';
 import 'package:agentctl/src/plan/domain/format4_rules.dart';
 import 'package:agentctl/src/plan/domain/note_migration.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 
@@ -26,11 +27,11 @@ Future<GateResult> migrateNotes(
   if (!force) {
     final String branch = featureBranch(topic);
     final String unmerged =
-        '$branch is not merged into dev; '
+        '$branch is not merged into ${HostProfile.current.baseBranch}; '
         'pass --force to migrate anyway';
     final Either<Failure, PullRequest?> found = await gh.findPr(
       head: branch,
-      base: 'dev',
+      base: HostProfile.current.baseBranch,
     );
     final PullRequest? pr = found.match(
       (Failure f) => throw GateError('$unmerged\n${f.message}'),

@@ -63,7 +63,7 @@ void main() {
     }
     expect(
       File('hooks/pre_bash.sh').readAsStringSync(),
-      contains('tool/agentctl/bin/gen.dart'),
+      contains('/bin/gen.dart'),
     );
   });
 

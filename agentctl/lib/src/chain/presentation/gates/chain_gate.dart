@@ -20,6 +20,7 @@ import 'package:agentctl/src/gates/domain/entities/gate_call.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
@@ -144,7 +145,7 @@ class ChainGate with RunAccess {
               'assertions; never delete a test, weaken an assertion or add '
               '`//'
               ' ignore:`. Coverage below 90 %: add tests for the uncovered '
-              "lines listed. `agentctl_coverage` red: tool/agentctl's line "
+              "lines listed. `agentctl_coverage` red: ${HostProfile.current.agentctlDir}'s line "
               "coverage fell below its floor (`coverage_floor` in the spec's "
               'requirements.md); add unit tests for the code this chain added '
               'or left untested. Never lower `coverage_floor`. A failure this chain did not cause: say so in '

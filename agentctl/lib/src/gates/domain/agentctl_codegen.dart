@@ -1,9 +1,10 @@
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
-const String _dir = 'tool/agentctl';
+String get _dir => HostProfile.current.agentctlDir;
 
 bool wantsCodegen(
   Workspace ws,
@@ -13,7 +14,7 @@ bool wantsCodegen(
   if (!selfHosting || !pending.any((String c) => c.startsWith('$_dir/'))) {
     return false;
   }
-  const String pubspec = '$_dir/pubspec.yaml';
+  final String pubspec = '$_dir/pubspec.yaml';
   return ws.exists(pubspec) &&
       RegExp(
         r'^\s*build_runner\s*:',

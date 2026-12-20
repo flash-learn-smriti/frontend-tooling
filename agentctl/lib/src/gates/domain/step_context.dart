@@ -4,6 +4,7 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/protected_paths.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -178,9 +179,10 @@ class StepContext {
     touched.addAll(tracked.map((Change c) => c.path));
     final List<Change> untracked = <Change>[
       for (final Change c in await gitRepository.untracked().orThrow())
-        if (c.path.startsWith('packages/') ||
-            c.path.startsWith('apps/') ||
-            (plan.selfHosting && c.path.startsWith('tool/agentctl/')))
+        if (HostProfile.current.inPackages(
+          c.path,
+          selfHosting: plan.selfHosting,
+        ))
           c,
     ];
     touched.addAll(untracked.map((Change c) => c.path));

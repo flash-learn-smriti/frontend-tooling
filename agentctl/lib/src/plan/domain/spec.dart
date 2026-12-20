@@ -2,6 +2,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart'
     show GitRepositoryInterface;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -35,7 +36,7 @@ class Chain {
   bool get isHuman => steps.isNotEmpty && steps.every((Step s) => s.isHuman);
 }
 
-const String specsRoot = 'docs/specs';
+String get specsRoot => HostProfile.current.specsDir;
 
 bool? frontmatterFlag(String doc, String key) {
   final RegExpMatch? front = RegExp(
@@ -79,7 +80,8 @@ Future<bool> selfHostingAtHead(GitRepositoryInterface git, String topic) async {
     'HEAD',
     '${Plan.dirOf(topic)}/requirements.md',
   )).toNullable();
-  return doc != null && (frontmatterFlag(doc, 'self_hosting') ?? false);
+  return doc != null &&
+      (frontmatterFlag(doc, 'self_hosting') ?? HostProfile.current.selfHosting);
 }
 
 class Plan {
@@ -105,7 +107,7 @@ class Plan {
     if (ws.exists('$dir/requirements.md')) {
       selfHosting =
           frontmatterFlag(ws.read('$dir/requirements.md'), 'self_hosting') ??
-          false;
+          HostProfile.current.selfHosting;
     } else {
       issues.add('$dir/requirements.md is missing');
     }

@@ -10,6 +10,7 @@ import 'package:agentctl/src/gates/presentation/static_verdicts.dart';
 import 'package:agentctl/src/gates/presentation/test_snapshots.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:path/path.dart' as p;
@@ -110,16 +111,17 @@ Future<GateResult> check(
   );
   problems.addAll(statics.problems);
 
-  final ProcResult changeLint = await ctx.ws.run('dart', <String>[
-    'run',
-    'tool/ws_runner/bin/ws.dart',
-    'lint',
-    '--changes-only',
-    '--base',
-    base,
-    '--step',
-    step.path,
-  ]);
+  final ProcResult changeLint = await ctx.ws.run(
+    'dart',
+    HostProfile.current.wsArgs(<String>[
+      'lint',
+      '--changes-only',
+      '--base',
+      base,
+      '--step',
+      step.path,
+    ]),
+  );
   if (!changeLint.ok) {
     problems.add('change lint failed');
   }
@@ -131,12 +133,13 @@ Future<GateResult> check(
   ];
   final ProcResult? docsLint = packageDocs.isEmpty
       ? null
-      : await ctx.ws.run('dart', <String>[
-          'run',
-          'tool/ws_runner/bin/ws.dart',
-          'lint',
-          for (final String doc in packageDocs) ...<String>['--file', doc],
-        ]);
+      : await ctx.ws.run(
+          'dart',
+          HostProfile.current.wsArgs(<String>[
+            'lint',
+            for (final String doc in packageDocs) ...<String>['--file', doc],
+          ]),
+        );
   final bool docsLintFailed = docsLint != null && !docsLint.ok;
   if (docsLintFailed) {
     problems.add('package docs lint failed');

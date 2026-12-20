@@ -20,6 +20,7 @@ import 'package:agentctl/src/plan/domain/spec_docs.dart'
     show setFrontmatterValue;
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
@@ -42,7 +43,9 @@ Future<GateResult> publishPlan(
     ws,
     plan,
     git: repoFor(ws).gitRepository,
-    config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
+    config: configFiles.at(
+      ws.abs(HostProfile.current.agentctlPath('config.yaml')),
+    ),
   );
   if (issues.isNotEmpty) {
     return GateResult(
@@ -160,7 +163,9 @@ Future<GateResult> publishPlan(
     chainLines.add('- [ ] ${c.tag} ${titleOfChain(c)} — #${issue.number}');
   }
 
-  PullRequest? pr = await gh.findPr(head: branch, base: 'dev').orThrow();
+  PullRequest? pr = await gh
+      .findPr(head: branch, base: HostProfile.current.baseBranch)
+      .orThrow();
   final String body =
       renderFeaturePr(ws, templates, topic, feature, chainLines.join('\n'))
           .replaceAll(
@@ -175,7 +180,7 @@ Future<GateResult> publishPlan(
     pr = await gh
         .createPr(
           head: branch,
-          base: 'dev',
+          base: HostProfile.current.baseBranch,
           title: titleOfTopic(topic),
           body: body,
         )

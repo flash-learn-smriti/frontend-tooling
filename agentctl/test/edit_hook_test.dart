@@ -440,6 +440,8 @@ void main() {
         'lint',
         '--file',
         'packages/demo/lib/x.dart',
+        '--root',
+        wt,
       ]);
       final Map<String, Object?> out =
           jsonDecode(r.out) as Map<String, Object?>;

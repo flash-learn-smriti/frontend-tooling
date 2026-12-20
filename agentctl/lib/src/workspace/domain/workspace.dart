@@ -1,8 +1,10 @@
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/ws_runner.dart' show HostLayout;
 import 'package:yaml/yaml.dart';
 
 class Workspace {
@@ -35,8 +37,7 @@ class Workspace {
   String? packageDir(String name) {
     for (final String candidate in <String>[
       name,
-      'packages/$name',
-      'apps/$name',
+      for (final String root in HostLayout.codeRoots) '$root$name',
     ]) {
       if (exists(p.posix.join(candidate, 'pubspec.yaml'))) {
         return candidate;
@@ -62,15 +63,16 @@ class Workspace {
   }
 
   static String? owningPackage(String path) {
-    final List<String> parts = p.posix.split(path);
-    if (parts.length < 3) {
-      return null;
+    for (final String root in HostLayout.codeRoots) {
+      if (path.startsWith(root)) {
+        final String rest = path.substring(root.length);
+        final int slash = rest.indexOf('/');
+        return slash > 0 ? '$root${rest.substring(0, slash)}' : null;
+      }
     }
-    if (parts[0] == 'packages' || parts[0] == 'apps') {
-      return p.posix.join(parts[0], parts[1]);
-    }
-    if (parts[0] == 'tool' && parts[1] == 'agentctl') {
-      return 'tool/agentctl';
+    final String own = HostProfile.current.agentctlDir;
+    if (!p.isAbsolute(own) && path.startsWith('$own/')) {
+      return own;
     }
     return null;
   }

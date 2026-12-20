@@ -9,6 +9,7 @@ import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/scope_verdicts.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
@@ -98,7 +99,10 @@ Future<StaticVerdicts> staticVerdicts(
     globalRules = const <ForbidRule>[];
   } else {
     globalRules = configFiles
-        .at(configPath ?? ctx.ws.abs('tool/agentctl/config.yaml'))
+        .at(
+          configPath ??
+              ctx.ws.abs(HostProfile.current.agentctlPath('config.yaml')),
+        )
         .forbidGlobal()
         .orThrow();
   }

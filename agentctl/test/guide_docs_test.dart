@@ -4,7 +4,8 @@ import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:test/test.dart';
 
-String _vault(String path) => File('../../$path').readAsStringSync();
+String _vault(String path) =>
+    _kHasVault ? File('../../$path').readAsStringSync() : '';
 
 const Set<String> _kTags = <String>{
   'harness',
@@ -16,9 +17,11 @@ const Set<String> _kTags = <String>{
   'general',
 };
 
+final bool _kHasVault = Directory('../../docs/lessons').existsSync();
+
 // lint-allow: smriti/test-mirror — agent guides and lessons files, not one lib file
 void main() {
-  group('docs/guides/testing.md', () {
+  group('docs/guides/testing.md', skip: !_kHasVault, () {
     test('has a Harness pitfalls section under the size limit', () {
       final String? section = markdownSection(
         _vault('docs/guides/testing.md'),
@@ -31,7 +34,7 @@ void main() {
     });
   });
 
-  group('docs/lessons', () {
+  group('docs/lessons', skip: !_kHasVault, () {
     for (final String audience in lessonAudiences) {
       test('every $audience entry carries a known tag', () {
         final List<String> entries = <String>[

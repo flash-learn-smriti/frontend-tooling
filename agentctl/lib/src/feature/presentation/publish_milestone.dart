@@ -7,10 +7,9 @@ import 'package:agentctl/src/github/domain/repositories/board_repository_interfa
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/milestone.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
-
-const String _devBranch = 'dev';
 
 String featureIssueBody(ScheduledFeature scheduled) =>
     '${scheduled.feature.brief.trim()}\n\n'
@@ -52,17 +51,18 @@ Future<GateResult> publishMilestone(
   required Repo repo,
   void Function(String line)? say,
 }) async {
-  final String notePath = 'docs/milestones/$slug.md';
+  final String notePath = '${HostProfile.current.milestonesDir}/$slug.md';
   final List<String> lines = <String>[];
   void report(String line) {
     lines.add(line);
     say?.call(line);
   }
 
-  if (await repo.gitRepository.branch().orThrow() != _devBranch) {
+  if (await repo.gitRepository.branch().orThrow() !=
+      HostProfile.current.baseBranch) {
     throw GateError(
-      'publish-milestone runs on $_devBranch in the main checkout; '
-      'switch with: git switch $_devBranch',
+      'publish-milestone runs on ${HostProfile.current.baseBranch} in the main checkout; '
+      'switch with: git switch ${HostProfile.current.baseBranch}',
     );
   }
   if (!ws.exists(notePath)) {
@@ -95,7 +95,7 @@ Future<GateResult> publishMilestone(
       scope: CommitScope(allowed: (String path) => path == notePath),
     );
     try {
-      await repo.push(_devBranch);
+      await repo.push(HostProfile.current.baseBranch);
     } on GateError catch (e) {
       if (e.message.contains('rejected')) {
         throw GateError(

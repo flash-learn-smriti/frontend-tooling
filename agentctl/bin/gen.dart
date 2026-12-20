@@ -6,7 +6,7 @@ import 'package:path/path.dart' as p;
 
 Future<void> main(List<String> args) async {
   if (args.length != 1) {
-    stderr.writeln('usage: dart run tool/agentctl/bin/gen.dart <package>');
+    stderr.writeln('usage: dart run <agentctl>/bin/gen.dart <package>');
     exitCode = 2;
     return;
   }
@@ -49,5 +49,14 @@ Future<GenOutcome> generateOnDisk(String root, String package) =>
         );
         return (exitCode: r.exitCode, output: '${r.stdout}${r.stderr}');
       },
-      env: Platform.environment['ENV'] ?? 'dev',
+      env: Platform.environment['AGENT_HOST_SDK'] == 'dart'
+          ? null
+          : Platform.environment['ENV'] ?? 'dev',
+      packageRoots: <String>[
+        for (final String r
+            in (Platform.environment['AGENT_PACKAGE_ROOTS'] ??
+                    'packages/ apps/')
+                .split(' '))
+          if (r.isNotEmpty) r,
+      ],
     );

@@ -65,7 +65,7 @@ void main() {
     );
     expect(
       harness.files.read('/w/$envDir/.env.dev'),
-      const Left<Failure, String>(
+      Left<Failure, String>(
         Failure.fileSystem('/w/$envDir/.env.dev', 'No such file or directory'),
       ),
     );

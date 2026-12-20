@@ -6,6 +6,7 @@ import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
 import 'package:agentctl/src/feature/presentation/publish_milestone.dart';
 import 'package:agentctl/src/github/domain/repositories/board_for.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -28,7 +29,7 @@ class PublishMilestoneCommand extends GateCommand {
     final AgentctlConfig c =
         GetIt.instance<ConfigRepositoryInterface>().board().orThrow() ??
         (throw GateError(
-          'tool/agentctl/config.yaml not found — publish-milestone needs the board config',
+          '${HostProfile.current.agentctlPath('config.yaml')} not found or has no board — publish-milestone needs the board config',
         ));
     return publishMilestone(
       ws,

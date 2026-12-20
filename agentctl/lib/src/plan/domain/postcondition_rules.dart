@@ -1,5 +1,6 @@
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/ws_runner.dart' show HostLayout;
 
 final RegExp _symbol = RegExp(r'^[A-Za-z_$][\w$]*$');
 
@@ -14,9 +15,7 @@ String? resolveStepPath(String path, List<String> packageDirs) {
   if (path.startsWith('/') || path.split('/').contains('..')) {
     return null;
   }
-  if (path.startsWith('packages/') ||
-      path.startsWith('apps/') ||
-      path.startsWith('tool/')) {
+  if (HostLayout.inMemberRoot(path)) {
     return p.posix.normalize(path);
   }
   if (packageDirs.length == 1) {

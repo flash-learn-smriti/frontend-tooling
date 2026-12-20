@@ -18,6 +18,7 @@ import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
 import 'package:agentctl/src/github/data/repositories/board_repository.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/repositories/board_for.dart';
+import 'package:agentctl/src/workspace/data/host_profile_loader.dart';
 import 'package:agentctl/src/workspace/data/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
@@ -25,6 +26,7 @@ import 'package:agentctl/src/workspace/data/xvfb_display.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Repo;
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
@@ -33,6 +35,7 @@ import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/ws_runner.dart' show HostConfig;
 
 Future<int> run(List<String> argv) async {
   configureDependencies(GetIt.instance);
@@ -65,13 +68,25 @@ Future<int> run(List<String> argv) async {
     const IoShell shell = IoShell();
     final FileStore files = GetIt.instance<FileStore>();
     final Clock clock = GetIt.instance<Clock>();
+    final String? forcedRoot = host[agentctlRootEnvironment];
     Workspace ws = Workspace(
-      await GitRepository(
-        Workspace('.', shell, files: files),
-        InfraRetry(clock: clock),
-      ).topLevel().orThrow(),
+      forcedRoot != null && forcedRoot.isNotEmpty
+          ? p.normalize(p.absolute(forcedRoot))
+          : await GitRepository(
+              Workspace('.', shell, files: files),
+              InfraRetry(clock: clock),
+            ).topLevel().orThrow(),
       shell,
       files: files,
+    );
+    try {
+      HostConfig.load(ws.root).applyLayout();
+    } on FormatException catch (e) {
+      throw GateError(e.message);
+    }
+    HostProfile.current = loadHostProfile(
+      hostRoot: ws.root,
+      agentctlHome: resolveAgentctlHome(host.all),
     );
     final TrustedRoot? root = _topicCommands.contains(command)
         ? await topicRoot(
@@ -84,7 +99,10 @@ Future<int> run(List<String> argv) async {
           )
         : null;
     final ConfigRepository config = ConfigRepository(
-      p.join(root?.dir ?? ws.root, 'tool/agentctl/config.yaml'),
+      p.join(
+        root?.dir ?? ws.root,
+        HostProfile.current.agentctlPath('config.yaml'),
+      ),
       files: ws.files,
     );
     final Budgets budgets = config.budgets().fold(

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -10,9 +11,12 @@ import 'package:yaml/yaml.dart';
 
 part 'docs_check_stale.dart';
 
-const String vaultRoot = 'docs';
+String get vaultRoot => HostProfile.current.vaultDir;
 
-const Set<String> _topFolders = <String>{
+Set<String> get _topFolders =>
+    HostProfile.current.vaultFolders ?? _defaultFolders;
+
+const Set<String> _defaultFolders = <String>{
   '_templates',
   'bases',
   'guides',
@@ -31,9 +35,13 @@ const List<String> _sourceKinds = <String>[
   'video',
 ];
 
-const Set<String> _staleExempt = <String>{
-  'tool/agentctl/lib/src/gates/presentation/docs_check.dart',
-  'tool/agentctl/test/gates/presentation/docs_check_test.dart',
+Set<String> get _staleExempt => <String>{
+  HostProfile.current.agentctlPath(
+    'lib/src/gates/presentation/docs_check.dart',
+  ),
+  HostProfile.current.agentctlPath(
+    'test/gates/presentation/docs_check_test.dart',
+  ),
 };
 
 final RegExp _staleDocs = RegExp(r'(?<![\w/])agent_docs[/]');
@@ -63,7 +71,7 @@ Future<GateResult> docsCheck(Workspace ws, GitRepositoryInterface git) async {
   for (final MapEntry<String, List<String>> e in byName.entries) {
     final List<String> outsideSpecs = <String>[
       for (final String f in e.value)
-        if (!f.startsWith('$vaultRoot/specs/')) f,
+        if (!f.startsWith('${HostProfile.current.specsDir}/')) f,
     ];
     if (outsideSpecs.length > 1) {
       issues.add('duplicate note name "${e.key}": ${outsideSpecs.join(', ')}');

@@ -24,6 +24,7 @@ import 'package:agentctl/src/plan/domain/plan_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/workspace/domain/device_tools.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/native_assets.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
@@ -33,6 +34,7 @@ import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
+import 'package:path/path.dart' as p;
 
 part 'preflight_halt.dart';
 
@@ -112,7 +114,9 @@ class Preflight with RunAccess {
       plan,
       git: git,
       budgets: budgets,
-      config: configFiles.at(ws.abs('tool/agentctl/config.yaml')),
+      config: configFiles.at(
+        ws.abs(HostProfile.current.agentctlPath('config.yaml')),
+      ),
       done: await _doneSteps(),
     );
     if (issues.isNotEmpty) {
@@ -204,7 +208,8 @@ class Preflight with RunAccess {
       }
     }
     final PullRequest? featurePr = switch (stackPrs[featBranch]) {
-      final PullRequest pr? when pr.base == 'dev' => pr,
+      final PullRequest pr? when pr.base == HostProfile.current.baseBranch =>
+        pr,
       _ => null,
     };
     stackLine = <String>[
@@ -259,7 +264,7 @@ class Preflight with RunAccess {
     if (after != agentctl) {
       log(
         selfHosting
-            ? '  the merge-base with origin/dev moved from $agentctl to $after; '
+            ? '  the merge-base with origin/${HostProfile.current.baseBranch} moved from $agentctl to $after; '
                   'restarting on a new trusted root'
             : '  agentctl changed on $baseRef; restarting it',
       );
@@ -367,12 +372,18 @@ class Preflight with RunAccess {
   }
 
   Future<String> _agentctlCode() => selfHosting
-      ? git.out(<String>['merge-base', 'HEAD', 'origin/dev']).orThrow()
+      ? git.out(<String>[
+          'merge-base',
+          'HEAD',
+          'origin/${HostProfile.current.baseBranch}',
+        ]).orThrow()
+      : p.isAbsolute(HostProfile.current.agentctlDir)
+      ? Future<String>.value('')
       : git.out(<String>[
           'ls-tree',
           'HEAD',
-          'tool/agentctl/lib',
-          'tool/agentctl/bin',
-          'tool/agentctl/pubspec.yaml',
+          HostProfile.current.agentctlPath('lib'),
+          HostProfile.current.agentctlPath('bin'),
+          HostProfile.current.agentctlPath('pubspec.yaml'),
         ]).orThrow();
 }

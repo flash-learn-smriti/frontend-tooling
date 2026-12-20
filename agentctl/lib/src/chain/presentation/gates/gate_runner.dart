@@ -13,6 +13,7 @@ import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart' show tail;
@@ -139,7 +140,7 @@ class GateRunner with RunAccess {
           'the gate timed out twice',
           details:
               'Past ${budgets.gateTimeout(args.first, device: _isDevice(key)).inMinutes} minutes both '
-              'times (`budgets:` in `tool/agentctl/config.yaml`). A hang is a '
+              'times (`budgets:` in `${HostProfile.current.agentctlPath('config.yaml')}`). A hang is a '
               'defect of the code under test or of the machine, not something '
               'another agent attempt fixes.\n\n'
               '${fenced(tail(g.raw, 30), 'text')}',

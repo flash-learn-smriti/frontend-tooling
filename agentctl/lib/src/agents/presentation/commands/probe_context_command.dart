@@ -3,6 +3,7 @@ import 'package:agentctl/src/agents/presentation/probe_context.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
@@ -37,7 +38,7 @@ class ProbeContextCommand extends AgentctlCommand {
         files: GetIt.instance<FileStore>(),
         control: GetIt.instance<ProcessControl>(),
         config: GetIt.instance<ConfigFiles>().at(
-          workspace.abs('tool/agentctl/config.yaml'),
+          workspace.abs(HostProfile.current.agentctlPath('config.yaml')),
         ),
         git: GetIt.instance<GitRepositoryInterface>(),
         topic: arg(0, 'topic'),

@@ -6,7 +6,8 @@ import 'package:test/test.dart';
 
 // lint-allow: smriti/test-mirror — agentctl_trusted.sh launcher script, no Dart counterpart
 void main() {
-  final String launcher = File('../agentctl_trusted.sh').absolute.path;
+  final String script = File('bin/agentctl_trusted.sh').readAsStringSync();
+  late String launcher;
   late Directory tmp;
   late String repo;
   late String origin;
@@ -121,6 +122,8 @@ fi
     Directory(repo).createSync();
     git(<String>['init', '-q', '-b', 'dev']);
     write('tool/agentctl/bin/agentctl.dart', 'void main() {}\n');
+    write('tool/agentctl/bin/agentctl_trusted.sh', script);
+    launcher = p.join(repo, 'tool/agentctl/bin/agentctl_trusted.sh');
     write('docs/specs/topic/requirements.md', flagged(''));
     commit('base');
     Directory(origin).createSync();

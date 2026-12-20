@@ -1,5 +1,6 @@
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 
 final RegExp _importOrMove = RegExp(
   r'\b(imports?|move[sd]?|renames?|renamed)\b',
@@ -16,9 +17,10 @@ List<String> lintVerifyIssues(Step step) {
   if (!changesImports && step.fields['moves'] == null) {
     return const <String>[];
   }
+  final String? lintRecipe = HostProfile.current.commands.lint?.toString();
   final bool lints = step.verify.any(
     (String v) =>
-        v.contains('just lint') ||
+        (lintRecipe != null && v.contains(lintRecipe)) ||
         v.contains('dart analyze') ||
         v.contains('flutter analyze'),
   );
@@ -26,6 +28,6 @@ List<String> lintVerifyIssues(Step step) {
     return const <String>[];
   }
   return <String>[
-    "${step.path}: adds imports or moves files: add just lint or the package's analyze to verify:",
+    "${step.path}: adds imports or moves files: add ${HostProfile.current.commands.lint ?? 'the lint recipe'} or the package's analyze to verify:",
   ];
 }

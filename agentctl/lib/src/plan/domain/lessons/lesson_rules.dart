@@ -11,6 +11,7 @@ import 'package:agentctl/src/plan/domain/lessons/postcondition_bullets_rule.dart
 import 'package:agentctl/src/plan/domain/lessons/test_support_owner_rule.dart';
 import 'package:agentctl/src/plan/domain/lessons/test_writer_docs_rule.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
@@ -47,7 +48,10 @@ Future<SymbolAtBase> symbolsAtBase(
   required GitRepositoryInterface git,
   Set<String> done = const <String>{},
 }) async {
-  final Either<Failure, String> mb = await git.mergeBase('HEAD', 'origin/dev');
+  final Either<Failure, String> mb = await git.mergeBase(
+    'HEAD',
+    'origin/${HostProfile.current.baseBranch}',
+  );
   final String base = mb.fold(
     (_) => 'HEAD',
     (String v) => v.isEmpty ? 'HEAD' : v,

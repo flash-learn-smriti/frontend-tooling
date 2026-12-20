@@ -37,7 +37,10 @@ class AgentctlBinary {
     _exe,
     args,
     workingDirectory: checkout.path,
-    environment: <String, String>{'XDG_STATE_HOME': p.join(tmp.path, 'state')},
+    environment: <String, String>{
+      'XDG_STATE_HOME': p.join(tmp.path, 'state'),
+      'AGENTCTL_HOME': Directory.current.path,
+    },
   );
 
   void dispose() {

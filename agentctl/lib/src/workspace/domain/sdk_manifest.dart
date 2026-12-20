@@ -15,6 +15,8 @@ const List<String> sdkManifestEntries = <String>[
   'bin/flutter',
   'bin/dart',
   'bin/internal',
+  'bin/dartaotruntime',
+  'bin/snapshots',
   'bin/cache/dart-sdk/bin/dart',
   'bin/cache/dart-sdk/bin/dartvm',
   'bin/cache/dart-sdk/bin/dartaotruntime',
@@ -75,7 +77,13 @@ String flutterVersionOf(String sdk, {required FileStore files}) {
     // ponytail: Falls through to no version when the SDK has never run, since a
     // fresh SDK has no `bin/cache/flutter.version.json` yet.
   }
-  return 'unknown';
+  return files
+      .read(p.join(sdk, 'version'))
+      .fold(
+        (_) => 'unknown',
+        (String v) =>
+            RegExp(r'^[\w.+-]+$').hasMatch(v.trim()) ? v.trim() : 'unknown',
+      );
 }
 
 Future<List<String>> verifySdk(

@@ -5,6 +5,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
@@ -17,7 +18,10 @@ Future<void> requireGateSandbox(
   SandboxLauncher launcher,
 ) async {
   final ProcResult r = await launcher.run(
-    <String>['flutter', '--version'],
+    <String>[
+      if (HostProfile.current.usesFlutter) 'flutter' else 'dart',
+      '--version',
+    ],
     cwd: ws.root,
     env: <String, String>{'AGENT_SDK': sdk},
   );
@@ -51,13 +55,16 @@ Future<void> snapshotTooling(
   ws.files.delete(dir, recursive: true).orThrow();
   ws.files.createDir(dir).orThrow();
   final List<String> written = <String>[];
+  final HostProfile host = HostProfile.current;
   for (final String rel in <String>[
-    'tool/agentctl/sandbox/run.sh',
-    for (final String h in trustedHooks) 'tool/agentctl/hooks/$h',
+    host.agentctlPath('sandbox/run.sh'),
+    for (final String h in trustedHooks) host.agentctlPath('hooks/$h'),
   ]) {
     final String text;
     if (trusted) {
       text = root.read(rel);
+    } else if (p.isAbsolute(rel)) {
+      text = ws.files.read(rel).orThrow();
     } else {
       final ProcResult r = await ws.git(<String>['show', 'HEAD:$rel']);
       if (!r.ok) {
@@ -79,7 +86,7 @@ Future<void> snapshotTooling(
   if (trusted) {
     writeAtomic(
       p.join(paths.binDir, 'config.yaml'),
-      root.read('tool/agentctl/config.yaml'),
+      root.read(host.agentctlPath('config.yaml')),
       files: ws.files,
     );
   }
@@ -98,10 +105,13 @@ Future<void> compileAgentctl(
   final List<String> sources = <String>[
     for (final FileEntry e
         in ws.files
-            .list(ws.abs('tool/agentctl/lib'), recursive: true)
+            .list(
+              ws.abs(HostProfile.current.agentctlPath('lib')),
+              recursive: true,
+            )
             .orThrow())
       if (e.type == EntryType.file && e.path.endsWith('.dart')) e.path,
-    ws.abs('tool/agentctl/bin/agentctl.dart'),
+    ws.abs(HostProfile.current.agentctlPath('bin/agentctl.dart')),
   ]..sort();
   int h = 0x811c9dc5;
   for (final String f in sources) {
@@ -120,7 +130,7 @@ Future<void> compileAgentctl(
   final ProcResult r = await ws.run('dart', <String>[
     'compile',
     'exe',
-    'tool/agentctl/bin/agentctl.dart',
+    HostProfile.current.agentctlPath('bin/agentctl.dart'),
     '-o',
     paths.agentctlBin,
   ]);
@@ -156,7 +166,7 @@ Future<void> _compileTrusted(
     final ProcResult r = await ws.shell.run('dart', <String>[
       'compile',
       'exe',
-      'tool/agentctl/bin/agentctl.dart',
+      HostProfile.current.agentctlPath('bin/agentctl.dart'),
       '-o',
       paths.agentctlBin,
     ], cwd: root.dir);

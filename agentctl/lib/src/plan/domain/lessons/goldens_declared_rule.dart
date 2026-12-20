@@ -1,4 +1,5 @@
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 const List<String> _kUiSuffixes = <String>[
@@ -20,7 +21,7 @@ const List<String> _kUiDirs = <String>[
 final RegExp _kNoneWithReason = RegExp(r'^none( — | - )\s*\S');
 
 bool _isUiFile(String path) {
-  if (path.startsWith('packages/design/lib/')) {
+  if (HostProfile.current.uiRoots.any(path.startsWith)) {
     return true;
   }
   if (!path.contains('/lib/') || !path.contains('/presentation/')) {

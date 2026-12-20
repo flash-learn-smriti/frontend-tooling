@@ -1,5 +1,23 @@
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
+
+String get _agentctl =>
+    'dart run ${HostProfile.current.agentctlPath('bin/agentctl.dart')}';
+
+String _testRunner() => HostProfile.current.usesFlutter ? 'flutter' : 'dart';
+
+String _forbidden() {
+  final Recipes r = HostProfile.current.commands;
+  return <String>[
+    for (final Recipe? c in <Recipe?>[r.test, r.lint])
+      if (c != null) '`$c`',
+  ].join(', ');
+}
+
+String _protectedList() => <String>[
+  for (final String path in HostProfile.current.protectedPaths) '`$path`',
+].join(', ');
 
 String groundRules({
   required String worktree,
@@ -9,14 +27,15 @@ String groundRules({
   "- You work in the worktree `$worktree`. Nothing outside it is reachable; `\$HOME` is an empty scratch mount whose writes vanish. There is no network. Dependencies and versions are the plan's: the workflow applied the step's `deps:` and `version:` before you started, and no `pubspec.yaml`, `pubspec_overrides.yaml` or `pubspec.lock` is yours to edit. If the work needs a dependency the step doesn't declare, end with `test_dispute` naming it. A **Do** bullet that bumps a version or edits a pubspec is the workflow's: skip it.",
   '- Git is read-only for you and there is no `gh`: the workflow commits your work after its gate passes.',
   '- `git status` may list `.bashrc`, `.bash_profile`, `.claude/commands` and similar: sandbox placeholders, not real files. Ignore them.',
-  if (writes) "- Never run `just test`, `just lint` or the `chain-gate` gate yourself: they take minutes and most of the machine's memory, and the workflow runs them. Check your work with `dart run tool/agentctl/bin/agentctl.dart t <test files>`: it prints only the failures. Raw `flutter test` and codegen are blocked; generate with `dart run tool/agentctl/bin/gen.dart <package>`.",
+  if (writes)
+    "- Never run ${_forbidden()} or the `chain-gate` gate yourself: they take minutes and most of the machine's memory, and the workflow runs them. Check your work with `$_agentctl t <test files>`: it prints only the failures. Raw `${_testRunner()} test` and codegen are blocked; generate with `dart run ${HostProfile.current.agentctlPath('bin/gen.dart')} <package>`.",
   if (writes) ...<String>[
-    '- `docs/`, `tool/`, `.claude/`, `justfile` and every `analysis_options.yaml` are read-only.',
+    '- ${_protectedList()} and every `analysis_options.yaml` are read-only.',
     "- Each `.dart` file you edit is analyzed automatically; errors and warnings come back after the edit. Don't format or fix lints by hand: the red, green and polish gates run `dart format` and `dart fix` on your files.",
     "- Your run has a hard token limit, and every turn re-sends the whole conversation: what you need is in this brief, so don't re-read it from disk, and keep command output short (`| tail -30`).",
   ],
   if (selfCheck != null)
-    "- This phase passes when `dart run tool/agentctl/bin/agentctl.dart $selfCheck` does: run it yourself before you finish. It prints one JSON verdict naming what fails; to see why, run just that test file. Don't open its report under `.agent/runs/`: it is long. When you finish, the workflow runs it; if it fails, a fresh attempt gets the result and your work so far. If it cannot pass without changing a frozen test or `tool/` (the test is wrong, or the gate misreads correct code), return status `test_dispute` with the evidence in `notes` instead of working around it; if you cannot proceed, return `blocked`.",
+    "- This phase passes when `$_agentctl $selfCheck` does: run it yourself before you finish. It prints one JSON verdict naming what fails; to see why, run just that test file. Don't open its report under `.agent/runs/`: it is long. When you finish, the workflow runs it; if it fails, a fresh attempt gets the result and your work so far. If it cannot pass without changing a frozen test or a protected path (the test is wrong, or the gate misreads correct code), return status `test_dispute` with the evidence in `notes` instead of working around it; if you cannot proceed, return `blocked`.",
 ].join('\n');
 
 ({String text, List<String> cut}) capDiff(String diff, int cap) {
@@ -57,7 +76,7 @@ String failuresSection(List<GateOutcome> failures) {
       ].join('\n'),
     if (failures.length > 1 &&
         failures[failures.length - 2].fingerprint == last.fingerprint)
-      'The previous attempt changed nothing the gate can see: the result below is identical to the one before it. If the gate cannot pass without changing a frozen test or `tool/`, return `test_dispute` with the evidence.',
+      'The previous attempt changed nothing the gate can see: the result below is identical to the one before it. If the gate cannot pass without changing a frozen test or a protected path, return `test_dispute` with the evidence.',
     '### Failure ${failures.length} (the latest)',
     fenced(last.feedback, 'json'),
     if (last.evidence.isNotEmpty) fenced(last.evidence),
