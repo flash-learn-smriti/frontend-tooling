@@ -2,9 +2,8 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
-
-const List<String> _memberRoots = <String>['apps/', 'packages/', 'tool/'];
 
 /// The guide section the layer and package-structure rules enforce.
 const String architectureLintGuide = 'docs/guides/architecture.md#Lint rules';
@@ -15,7 +14,7 @@ const String stateLintGuide = 'docs/guides/state_management.md#Lint rules';
 /// The workspace member directory holding the root-relative [path], such as
 /// `packages/core`, or `null`.
 String? memberDir(String path) {
-  for (final String root in _memberRoots) {
+  for (final String root in HostLayout.memberRoots) {
     if (path.startsWith(root)) {
       final int slash = path.indexOf('/', root.length);
       return slash > root.length ? path.substring(0, slash) : null;

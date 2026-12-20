@@ -5,6 +5,7 @@ import 'package:ws_runner/ws_runner.dart';
 
 Future<void> main(List<String> arguments) async {
   final ArgParser parser = ArgParser()
+    ..addOption('root')
     ..addCommand(
       'test',
       ArgParser()
@@ -43,10 +44,13 @@ Future<void> main(List<String> arguments) async {
         ..addFlag('fatal-warnings', negatable: false),
     );
   try {
-    final ArgResults? command = parser.parse(arguments).command;
+    final ArgResults parsed = parser.parse(arguments);
+    final ArgResults? command = parsed.command;
+    final String root = resolveHostRoot(override: parsed['root'] as String?);
+    final HostConfig host = HostConfig.load(root);
     if (command == null) {
       throw const FormatException(
-        'usage: ws <test|codegen|l10n|agents-sync|analytics-sync|'
+        'usage: ws [--root <dir>] <test|codegen|l10n|agents-sync|analytics-sync|'
         'lint [--file <path|dir>]…> '
         '[options]',
       );
@@ -65,22 +69,24 @@ Future<void> main(List<String> arguments) async {
       if (files.isNotEmpty) {
         exit(
           await runLintFiles(
-            Directory.current.path,
+            root,
             files,
             out: stdout,
             err: stderr,
             fatalWarnings: command['fatal-warnings'] as bool,
+            host: host,
           ),
         );
       }
       exit(
         await runLint(
-          Directory.current.path,
+          root,
           runner: const IoProcessRunner(),
           out: stdout,
           base: command['base'] as String?,
           step: command['step'] as String?,
           changesOnly: command['changes-only'] as bool,
+          host: host,
           fatalWarnings: command['fatal-warnings'] as bool,
         ),
       );
@@ -89,10 +95,11 @@ Future<void> main(List<String> arguments) async {
     if (command.name == 'analytics-sync') {
       exit(
         await runAnalyticsSync(
-          Directory.current.path,
+          root,
           runner: const IoProcessRunner(),
           out: stdout,
           dryRun: command['dry-run'] as bool,
+          host: host,
         ),
       );
     }
@@ -100,10 +107,11 @@ Future<void> main(List<String> arguments) async {
     if (command.name == 'agents-sync') {
       exit(
         await runAgentsSync(
-          Directory.current.path,
+          root,
           out: stdout,
           check: command['check'] as bool,
           files: command['file'] as List<String>,
+          host: host,
         ),
       );
     }
@@ -112,7 +120,7 @@ Future<void> main(List<String> arguments) async {
       exit(
         await runL10n(
           TaskOptions(
-            root: Directory.current.path,
+            root: root,
             cores: Platform.numberOfProcessors,
             jobs: intOf('jobs'),
           ),
@@ -126,11 +134,12 @@ Future<void> main(List<String> arguments) async {
       exit(
         await runCodegen(
           CodegenOptions(
-            root: Directory.current.path,
+            root: root,
             env: command['env'] as String,
             cores: Platform.numberOfProcessors,
             jobs: intOf('jobs'),
             force: command['force'] as bool,
+            host: host,
           ),
           runner: const IoProcessRunner(),
           out: stdout,
@@ -149,7 +158,7 @@ Future<void> main(List<String> arguments) async {
     exit(
       await runTests(
         TestOptions(
-          root: Directory.current.path,
+          root: root,
           cores: Platform.numberOfProcessors,
           jobs: intOf('jobs'),
           shardIndex: index,
@@ -157,6 +166,7 @@ Future<void> main(List<String> arguments) async {
           coverage: command['coverage'] as bool,
           verbose: command['verbose'] as bool,
           recordTimingsTo: command['record-timings'] as String?,
+          host: host,
         ),
         runner: const IoProcessRunner(),
         out: stdout,

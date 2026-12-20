@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 class Call {
   Call(this.arguments, this.dir);
   final List<String> arguments;
@@ -71,7 +73,13 @@ void main() {
     final FakeRunner r = FakeRunner(fail: fail);
     final StringBuffer out = StringBuffer();
     final int code = await runCodegen(
-      CodegenOptions(root: root, env: e, cores: 8, force: force),
+      CodegenOptions(
+        root: root,
+        env: e,
+        cores: 8,
+        force: force,
+        host: kFixtureHost,
+      ),
       runner: r,
       out: out,
     );

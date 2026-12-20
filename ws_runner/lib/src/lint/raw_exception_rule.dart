@@ -4,14 +4,16 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/ui_rule.dart';
 
-final RegExp _testHelpers = RegExp('^packages/(test_support|fuzz_support)/');
-
 const Set<String> _raw = <String>{'Exception', 'StateError'};
 
 /// `smriti/raw-exception`: no `throw Exception(` or `throw StateError(` in an
 /// app's or a package's `lib/` (test helper packages aside); throw a typed exception that maps to a
 /// `Failure`.
 class RawExceptionRule extends AstLintRule {
+  // ignore: prefer_initializing_formals
+  RawExceptionRule({List<String> exempt = const <String>[]}) : _exempt = exempt;
+
+  final List<String> _exempt;
   @override
   String get id => 'smriti/raw-exception';
 
@@ -27,7 +29,8 @@ class RawExceptionRule extends AstLintRule {
 
   @override
   bool appliesTo(String path) =>
-      isAppLibSource(path) && !_testHelpers.hasMatch(path);
+      isAppLibSource(path) &&
+      !_exempt.any((String dir) => path.startsWith('$dir/'));
 
   @override
   List<LintViolation> check(

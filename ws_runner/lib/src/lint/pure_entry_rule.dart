@@ -1,28 +1,28 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 
-final RegExp _toolDart = RegExp(r'^tool/[^/]+/.+\.dart$');
 final RegExp _flutterSdk = RegExp(r'sdk:\s*flutter\b');
-final RegExp _dart = RegExp(r'^(apps|packages|tool)/[^/]+/.+\.dart$');
-
-/// The files besides every `tool/` package's Dart that must stay pure Dart.
-const Set<String> pureEntryPoints = <String>{'packages/core/lib/pure.dart'};
 
 /// `smriti/pure-entry`: nothing reachable through imports and exports from
-/// a pure entry point ([pureEntryPoints] and every `tool/` package) reaches
+/// a pure entry point (the configured entry files and every member under a
+/// configured pure root) reaches
 /// `package:flutter/`, `dart:ui` or a Flutter-only workspace package (one
 /// whose `pubspec.yaml` depends on the Flutter SDK). Reported at the last
 /// import before the Flutter one: in the file that imports a file importing
 /// Flutter, or imports it itself.
 class PureEntryRule extends LintRule {
-  // ignore: prefer_initializing_formals
-  PureEntryRule({DirectiveCache? cache}) : _cache = cache;
+  PureEntryRule({DirectiveCache? cache, PureEntryConfig? config})
+    : _directives = cache,
+      _hostConfig = config;
 
-  final DirectiveCache? _cache;
+  final DirectiveCache? _directives;
+  final PureEntryConfig? _hostConfig;
 
   Map<String, List<LintViolation>> _byPath =
       const <String, List<LintViolation>>{};
@@ -44,11 +44,18 @@ class PureEntryRule extends LintRule {
   bool get crossFile => true;
 
   @override
-  bool appliesTo(String path) => _dart.hasMatch(path) || isPubspecPath(path);
+  bool appliesTo(String path) =>
+      _hostConfig != null &&
+      ((HostLayout.inMemberRoot(path) && path.endsWith('.dart')) ||
+          isPubspecPath(path));
 
   @override
   void prepare(Map<String, String> sources) {
     _byPath = <String, List<LintViolation>>{};
+    final PureEntryConfig? config = _hostConfig;
+    if (config == null) {
+      return;
+    }
     final Map<String, String> packages = <String, String>{
       ...packageDirsByConvention(sources.keys),
       ...packageDirsOf(sources),
@@ -60,7 +67,7 @@ class PureEntryRule extends LintRule {
     };
     final Map<String, List<(String, int)>> edges =
         <String, List<(String, int)>>{};
-    final DirectiveCache? cache = _cache;
+    final DirectiveCache? cache = _directives;
     List<(String, int)> edgesOf(String path) =>
         edges[path] ??= sources[path] == null
         ? const <(String, int)>[]
@@ -107,7 +114,11 @@ class PureEntryRule extends LintRule {
 
     final List<String> queue = <String>[
       for (final String path in sources.keys)
-        if (_toolDart.hasMatch(path) || pureEntryPoints.contains(path)) path,
+        if (config.pureRoots.any(
+              (String r) => path.startsWith(r) && path.endsWith('.dart'),
+            ) ||
+            config.entryPoints.contains(path))
+          path,
     ];
     final Set<String> seen = queue.toSet();
     while (queue.isNotEmpty) {

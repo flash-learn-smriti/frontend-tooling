@@ -4,6 +4,8 @@ import 'package:test/test.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const String _kRich = r'''
 // leading comment
 library;
@@ -25,6 +27,7 @@ List<(String, int)> _fresh(String path, String source) => <(String, int)>[
 ];
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   late Directory dir;
   late String file;
 
@@ -228,21 +231,34 @@ void main() {
     ];
 
     test('no cache, empty cache, warm cache and reopened cache agree', () {
-      final List<String> expected = run(fixture, PureEntryRule());
+      final List<String> expected = run(
+        fixture,
+        PureEntryRule(config: fixtureLint.pureEntry),
+      );
       expect(expected, hasLength(2));
       final DirectiveCache cache = DirectiveCache.open(file)!;
-      final PureEntryRule rule = PureEntryRule(cache: cache);
+      final PureEntryRule rule = PureEntryRule(
+        config: fixtureLint.pureEntry,
+        cache: cache,
+      );
       expect(run(fixture, rule), expected);
       expect(run(fixture, rule), expected);
       expect(File(file).existsSync(), isTrue);
       expect(
-        run(fixture, PureEntryRule(cache: DirectiveCache.open(file))),
+        run(
+          fixture,
+          PureEntryRule(
+            config: fixtureLint.pureEntry,
+            cache: DirectiveCache.open(file),
+          ),
+        ),
         expected,
       );
     });
 
     test('a stale entry with different content is not used', () {
       final PureEntryRule rule = PureEntryRule(
+        config: fixtureLint.pureEntry,
         cache: DirectiveCache.open(file),
       );
       run(fixture, rule);
@@ -253,18 +269,36 @@ void main() {
       };
       expect(run(edited, rule), isEmpty);
       expect(
-        run(edited, PureEntryRule(cache: DirectiveCache.open(file))),
+        run(
+          edited,
+          PureEntryRule(
+            config: fixtureLint.pureEntry,
+            cache: DirectiveCache.open(file),
+          ),
+        ),
         isEmpty,
       );
     });
 
     test('entries for paths gone from the sources are dropped', () {
-      run(fixture, PureEntryRule(cache: DirectiveCache.open(file)));
+      run(
+        fixture,
+        PureEntryRule(
+          config: fixtureLint.pureEntry,
+          cache: DirectiveCache.open(file),
+        ),
+      );
       expect(File(file).readAsStringSync(), contains('tool/t/lib/t.dart'));
       final Map<String, String> smaller = <String, String>{...fixture}
         ..remove('tool/t/lib/t.dart');
       smaller['tool/t/lib/u.dart'] = "import 'dart:async';\n";
-      run(smaller, PureEntryRule(cache: DirectiveCache.open(file)));
+      run(
+        smaller,
+        PureEntryRule(
+          config: fixtureLint.pureEntry,
+          cache: DirectiveCache.open(file),
+        ),
+      );
       expect(
         File(file).readAsStringSync(),
         isNot(contains('tool/t/lib/t.dart')),

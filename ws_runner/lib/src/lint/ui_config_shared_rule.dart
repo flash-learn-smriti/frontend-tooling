@@ -1,18 +1,21 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
+import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-const String _configPath = 'packages/core/lib/src/config/ui_config.dart';
-const String _className = 'UiConfig';
-final RegExp _libSource = RegExp(r'^((?:apps|packages)/([^/]+))/lib/.+\.dart$');
 final RegExp _scaleToken = RegExp('^(spacing|motion|fontWeight)[A-Z0-9]');
 
-/// `smriti/ui-config-shared`: every member of core's `UiConfig`, other than a
+/// `smriti/ui-config-shared`: every member of the host's shared UI config class, other than a
 /// scale token (`spacing*`, `motion*`, `fontWeight*`, `cornerRadius`), is used
-/// by the `lib/` of at least two packages.
+/// by the `lib/` of at least two packages. Off without `lint.ui_config`.
 class UiConfigSharedRule extends LintRule {
+  // ignore: prefer_initializing_formals
+  UiConfigSharedRule({UiConfigSettings? config}) : _config = config;
+
+  final UiConfigSettings? _config;
   Map<String, Set<String>> _users = <String, Set<String>>{};
 
   @override
@@ -35,23 +38,29 @@ class UiConfigSharedRule extends LintRule {
 
   @override
   bool appliesTo(String path) =>
-      _libSource.hasMatch(path) && !isGeneratedDart(path);
+      _config != null &&
+      HostLayout.memberLib.hasMatch(path) &&
+      !isGeneratedDart(path);
 
   @override
-  bool reportsOn(String path) => path == _configPath;
+  bool reportsOn(String path) => path == _config?.file;
 
   @override
   void prepare(Map<String, String> sources) {
     _users = <String, Set<String>>{};
+    final String? className = _config?.className;
+    if (className == null) {
+      return;
+    }
     for (final MapEntry<String, String>(key: String path, value: String source)
         in sources.entries) {
-      if (!source.contains(_className)) {
+      if (!source.contains(className)) {
         continue;
       }
-      final String pkg = _libSource.firstMatch(path)!.group(2)!;
+      final String pkg = HostLayout.memberLib.firstMatch(path)!.group(2)!;
       for (final String member in uiConfigReferences(
         parseString(content: source, throwIfDiagnostics: false).unit,
-        _className,
+        className,
       )) {
         _users.putIfAbsent(member, () => <String>{}).add(pkg);
       }
@@ -64,11 +73,12 @@ class UiConfigSharedRule extends LintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (path != _configPath || unit == null) {
+    final String? className = _config?.className;
+    if (className == null || path != _config?.file || unit == null) {
       return const <LintViolation>[];
     }
     final List<LintViolation> out = <LintViolation>[];
-    for (final (String name, int offset) in staticMembersOf(unit, _className)) {
+    for (final (String name, int offset) in staticMembersOf(unit, className)) {
       if (name == 'cornerRadius' || _scaleToken.hasMatch(name)) {
         continue;
       }
@@ -81,8 +91,8 @@ class UiConfigSharedRule extends LintRule {
           path,
           unit.lineInfo.getLocation(offset).lineNumber,
           users.isEmpty
-              ? '$_className.$name is unused: delete it'
-              : '$_className.$name is used only by ${users.single}: '
+              ? '$className.$name is unused: delete it'
+              : '$className.$name is used only by ${users.single}: '
                     'move it into that package',
         ),
       );

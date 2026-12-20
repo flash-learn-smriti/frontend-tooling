@@ -5,31 +5,36 @@ import 'package:ws_runner/src/agents/barrel_symbols.dart';
 import 'package:ws_runner/src/agents/generated_blocks.dart';
 import 'package:ws_runner/src/agents/map_block.dart';
 import 'package:ws_runner/src/agents/widget_index.dart';
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
-const String _kPackages = 'packages/';
-const String _kDesignDir = 'packages/design';
-
-// ponytail: apps/ and tool/ have no generated blocks, only packages/ do.
+// ponytail: only members under the configured packages_dir have generated blocks.
 Future<int> runAgentsSync(
   String root, {
   required StringSink out,
   bool check = false,
   List<String> files = const <String>[],
+  HostConfig? host,
 }) async {
+  final AgentsSyncConfig? config = (host ?? HostConfig.load(root)).agentsSync;
+  if (config == null) {
+    out.writeln('agents-sync needs `agents_sync:` in $hostConfigFile');
+    return 1;
+  }
   final List<WorkspaceMember> members = loadWorkspace(root);
   final List<WorkspaceMember> scoped = members
       .where(
         (WorkspaceMember m) =>
-            m.dir.startsWith(_kPackages) &&
+            m.dir.startsWith(config.packagesDir) &&
             File(p.join(root, m.dir, 'AGENTS.md')).existsSync() &&
             _inScope(m.dir, files),
       )
       .toList();
-  final Map<String, String> sources = _readSources(root, members);
+  final Map<String, String> sources = _readSources(root, members, config);
   final List<_Result> results = <_Result>[
-    for (final WorkspaceMember m in scoped) _packageResult(root, m, sources),
+    for (final WorkspaceMember m in scoped)
+      _packageResult(root, m, sources, config),
   ];
 
   final List<_Result> failed = results
@@ -77,12 +82,16 @@ bool _inScope(String dir, List<String> files) {
   });
 }
 
-Map<String, String> _readSources(String root, List<WorkspaceMember> members) {
+Map<String, String> _readSources(
+  String root,
+  List<WorkspaceMember> members,
+  AgentsSyncConfig config,
+) {
   final Map<String, String> out = <String, String>{};
   for (final WorkspaceMember m in members) {
     out['${m.dir}/pubspec.yaml'] = File(p.join(root, m.dir, 'pubspec.yaml'))
         .readAsStringSync();
-    if (!m.dir.startsWith(_kPackages)) {
+    if (!m.dir.startsWith(config.packagesDir)) {
       continue;
     }
     final Directory lib = Directory(p.join(root, m.dir, 'lib'));
@@ -103,6 +112,7 @@ _Result _packageResult(
   String root,
   WorkspaceMember m,
   Map<String, String> sources,
+  AgentsSyncConfig config,
 ) {
   final String path = '${m.dir}/AGENTS.md';
   final String original = File(p.join(root, path)).readAsStringSync();
@@ -113,7 +123,7 @@ _Result _packageResult(
       'barrel': barrelLines(m.dir, sources),
       'deps': <String>[depsLine(m.dir, sources)],
       'map': mapLines(m.dir, sources, previousMap),
-      if (m.dir == _kDesignDir) 'widgets': widgetIndexLines(sources),
+      if (m.dir == config.designDir) 'widgets': widgetIndexLines(sources),
     });
     return _Result(path, original: original, text: text);
   } on FormatException catch (e) {

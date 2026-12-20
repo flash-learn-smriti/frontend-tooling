@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const String _kTemplate = '''# Package
 
 Prose before.
@@ -98,6 +100,7 @@ void main() {
       out: out,
       check: check,
       files: files,
+      host: kFixtureHost,
     );
     return (code, '$out');
   }

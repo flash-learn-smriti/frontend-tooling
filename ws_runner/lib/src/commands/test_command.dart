@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/coverage/merge_lcov.dart';
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/budget.dart';
 import 'package:ws_runner/src/scheduler/job.dart';
@@ -22,6 +23,7 @@ class TestOptions {
     this.coverage = false,
     this.verbose = false,
     this.recordTimingsTo,
+    this.host,
   });
 
   final String root;
@@ -32,6 +34,9 @@ class TestOptions {
   final bool coverage;
   final bool verbose;
   final String? recordTimingsTo;
+
+  /// The host config; read from [root] when `null`.
+  final HostConfig? host;
 }
 
 Future<int> runTests(
@@ -43,9 +48,11 @@ Future<int> runTests(
   final int? index = options.shardIndex;
   final int? total = options.totalShards;
   if (index != null && total != null) {
-    final Map<String, Duration> committed = TimingStore(
-      p.join(options.root, 'tool', 'ws_runner', 'timings.json'),
-    ).read();
+    final String? committedPath =
+        (options.host ?? HostConfig.load(options.root)).timings;
+    final Map<String, Duration> committed = committedPath == null
+        ? const <String, Duration>{}
+        : TimingStore(p.join(options.root, committedPath)).read();
     final Set<String> mine = shards(
       <String>[for (final WorkspaceMember m in members) m.name],
       committed,

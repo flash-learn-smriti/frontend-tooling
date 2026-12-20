@@ -2,12 +2,13 @@ import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/word_scan.dart';
 import 'package:yaml/yaml.dart';
 
-final RegExp _docPath = RegExp(r'^packages/[^/]+/(?:AGENTS|README)\.md$');
+RegExp get _docPath => HostLayout.packagePattern(r'(?:AGENTS|README)\.md$');
 final RegExp _memberPubspec = RegExp(r'^[^/]+/[^/]+/pubspec\.yaml$');
 final RegExp _backticked = RegExp('`([^`]+)`');
 final RegExp _generatedOpen = RegExp(r'^<!-- generated:[a-z]+ -->$');
@@ -200,7 +201,7 @@ class AgentsSymbolsRule extends LintRule {
         return violation(
           path,
           line,
-          '`$token` does not resolve in $dir, its dependencies or apps/',
+          '`$token` does not resolve in $dir, its dependencies or an app',
         );
       }
     }
@@ -223,7 +224,7 @@ class AgentsSymbolsRule extends LintRule {
         return violation(
           path,
           line,
-          '`$token` is not declared in $dir, its dependencies or apps/',
+          '`$token` is not declared in $dir, its dependencies or an app',
         );
       }
     }
@@ -271,7 +272,11 @@ class AgentsSymbolsRule extends LintRule {
         queue.addAll(_deps[d] ?? const <String>{});
       }
     }
-    out.addAll(_deps.keys.where((String d) => d.startsWith('apps/')));
+    out.addAll(
+      _deps.keys.where(
+        (String d) => HostLayout.appRoots.any((String r) => d.startsWith(r)),
+      ),
+    );
     return out;
   });
 

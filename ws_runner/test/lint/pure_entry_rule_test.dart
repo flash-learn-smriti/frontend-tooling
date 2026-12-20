@@ -3,12 +3,15 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   const String flutterPubspec =
       'name: core\ndependencies:\n  flutter:\n    sdk: flutter\n';
   List<String> run(Map<String, String> s) => <String>[
     for (final LintViolation v in LintEngine(<LintRule>[
-      PureEntryRule(),
+      PureEntryRule(config: fixtureLint.pureEntry),
     ]).run(s))
       '${v.path}:${v.line} ${v.message}',
   ];
@@ -129,7 +132,8 @@ void main() {
 import 'package:ws_runner/ws_runner.dart';
 
 void main() {
-  final v = LintEngine(<LintRule>[PureEntryRule()]).run(<String, String>{
+  HostLayout.apply(memberRoots: <String>['tool/']);
+  final v = LintEngine(<LintRule>[PureEntryRule(config: PureEntryConfig(entryPoints: <String>[], pureRoots: <String>['tool/']))]).run(<String, String>{
     'packages/core/pubspec.yaml': 'name: core',
     'tool/t/lib/t.dart': "import 'dart:ui';\n",
   });

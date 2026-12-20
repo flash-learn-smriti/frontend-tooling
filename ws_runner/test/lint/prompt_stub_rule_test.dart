@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const String kPrompt = 'tool/agentctl/prompts/implement.md';
 
 ChangedLine _line(int line, String text) =>
@@ -11,9 +13,8 @@ String _message(String path) =>
     "list the prompt in the step's files:";
 
 List<LintViolation> _run(List<FileChange> files, {StepAllowances? step}) =>
-    PromptStubRule().check(
-      ChangeSet(base: 'origin/dev', files: files, step: step),
-    );
+    PromptStubRule(promptDir: 'tool/agentctl/prompts/')
+        .check(ChangeSet(base: 'origin/dev', files: files, step: step));
 
 List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
   for (final LintViolation v in _run(files, step: step))
@@ -21,16 +22,19 @@ List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
 ];
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   group('PromptStubRule identity', () {
     test('has the rule id and guide', () {
-      final PromptStubRule rule = PromptStubRule();
+      final PromptStubRule rule = PromptStubRule(
+        promptDir: 'tool/agentctl/prompts/',
+      );
       expect(rule.id, 'smriti/prompt-stub');
       expect(rule.guide, 'docs/guides/planning.md#Step files');
     });
 
     test('covers the stub marker phrase', () {
       expect(
-        PromptStubRule().covers,
+        PromptStubRule(promptDir: 'tool/agentctl/prompts/').covers,
         equals(<String>['smriti/prompt-stub', 'stub markers out of']),
       );
     });

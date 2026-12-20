@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 class Call {
   Call(this.executable, this.arguments, this.dir);
   final String executable;
@@ -77,6 +79,7 @@ void main() {
     totalShards: totalShards,
     verbose: verbose,
     recordTimingsTo: recordTimingsTo,
+    host: kFixtureHost,
   );
 
   test('on 8 cores with 4 jobs runs flutter test or dart test with --concurrency=2 (A1)', () async {

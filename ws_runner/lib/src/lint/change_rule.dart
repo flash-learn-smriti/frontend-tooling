@@ -1,3 +1,4 @@
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/deleted_tests_rule.dart';
 import 'package:ws_runner/src/lint/do_deletions_rule.dart';
@@ -32,11 +33,12 @@ abstract class ChangeRule implements LessonCovering {
 }
 
 /// The change rules `ws lint` runs, sorted by id.
-List<ChangeRule> defaultChangeRules() => <ChangeRule>[
-  DeletedTestsRule(),
-  DoDeletionsRule(),
-  PonytailRemovedRule(),
-  PromptStubRule(),
-  StepScopeRule(),
-  VersionBumpRule(),
-];
+List<ChangeRule> defaultChangeRules({HostConfig config = HostConfig.empty}) =>
+    <ChangeRule>[
+      DeletedTestsRule(),
+      DoDeletionsRule(),
+      PonytailRemovedRule(),
+      PromptStubRule(promptDir: config.lint.promptDir),
+      StepScopeRule(),
+      VersionBumpRule(),
+    ];

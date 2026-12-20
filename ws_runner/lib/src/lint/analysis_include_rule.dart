@@ -8,8 +8,13 @@ final RegExp _includeLine = RegExp(r'^include\s*:', multiLine: true);
 
 /// `smriti/analysis-include`: every workspace member's `analysis_options.yaml`
 /// includes the root one and nothing else, so the root rules apply everywhere.
-/// It may add to them; it may not swap them for another rule set.
+/// It may add to them; it may not swap them for another rule set. Members
+/// the host lists under `lint.analysis_include.exempt` carry their own.
 class AnalysisIncludeRule extends LintRule {
+  AnalysisIncludeRule({List<String> exempt = const <String>[]})
+    : _selfContained = exempt;
+
+  final List<String> _selfContained;
   @override
   String get id => 'smriti/analysis-include';
 
@@ -24,7 +29,9 @@ class AnalysisIncludeRule extends LintRule {
 
   @override
   bool appliesTo(String path) =>
-      p.posix.basename(path) == _optionsFile && path != _optionsFile;
+      p.posix.basename(path) == _optionsFile &&
+      path != _optionsFile &&
+      !_selfContained.contains(p.posix.dirname(path));
 
   @override
   List<LintViolation> check(

@@ -155,7 +155,13 @@ void main() {
 
   test('runs flutter analyze with fatal infos and warnings once, at the root, over every member (A13)', () async {
     final GateRunner r = GateRunner();
-    await runLint(root, runner: r, out: StringBuffer(), checks: checks);
+    await runLint(
+      root,
+      runner: r,
+      out: StringBuffer(),
+      checks: checks,
+      host: HostConfig.parse('sdk: flutter\n', root: root),
+    );
     final List<(List<String>, String)> analyze = r.calls
         .where(((List<String>, String) c) => c.$1.first == 'flutter')
         .toList();
@@ -640,6 +646,10 @@ void main() {
       addTearDown(() => root.deleteSync(recursive: true));
       File('${root.path}/pubspec.yaml')
           .writeAsStringSync('name: w\nworkspace:\n  - tool/t\n');
+      File('${root.path}/tooling.yaml').writeAsStringSync(
+        'member_roots: [tool/]\n'
+        'lint:\n  pure_entry:\n    pure_roots: [tool/]\n',
+      );
       File('${root.path}/tool/t/pubspec.yaml')
         ..createSync(recursive: true)
         ..writeAsStringSync('name: t\n');

@@ -1,26 +1,33 @@
 import 'package:analyzer/dart/ast/ast.dart';
 
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-final RegExp _feature = RegExp('^packages/(feature_([a-z0-9_]+))/');
 final RegExp _scopeConst = RegExp(r"^const\s+String\s+\w+\s*=\s*'[^']*';\s*$");
 
-/// The files every `packages/feature_<x>/` holds, relative to it.
-List<String> featureAnatomy(String package, String feature) => <String>[
-  'AGENTS.md',
-  'analysis_options.yaml',
-  'lib/$package.dart',
-  'lib/di/configure_dependencies.dart',
-  'lib/l10n/${feature}_en.arb',
-  'lib/l10n/${feature}_bn.arb',
-  'lib/src/${feature}_scope.dart',
+/// The files a feature package holds, relative to it: [files] with
+/// `{package}` and `{feature}` filled in.
+List<String> featureAnatomy(
+  List<String> files,
+  String package,
+  String feature,
+) => <String>[
+  for (final String f in files)
+    f.replaceAll('{package}', package).replaceAll('{feature}', feature),
 ];
 
-/// `smriti/feature-anatomy`: every `packages/feature_<x>/` has its barrel,
-/// DI entry, `<x>_en.arb` and `<x>_bn.arb`, `lib/src/<x>_scope.dart` holding
-/// one top-level `const String`, an `AGENTS.md` and an
-/// `analysis_options.yaml`. Missing files report on its `pubspec.yaml`.
+/// `smriti/feature-anatomy`: every feature package matching the host's glob
+/// holds the configured files (its barrel, DI entry, ARBs, an `AGENTS.md`...)
+/// and a scope file holding one top-level `const String`. Missing files
+/// report on its `pubspec.yaml`. Off when the host sets no
+/// `lint.feature_anatomy`.
 class FeatureAnatomyRule extends LintRule {
+  FeatureAnatomyRule({FeatureAnatomyConfig? config})
+    : _config = config,
+      _feature = config == null ? null : _patternOf(config.glob);
+
+  final FeatureAnatomyConfig? _config;
+  final RegExp? _feature;
   Map<String, List<LintViolation>> _byPath =
       const <String, List<LintViolation>>{};
 
@@ -41,28 +48,38 @@ class FeatureAnatomyRule extends LintRule {
   bool get crossFile => true;
 
   @override
-  bool appliesTo(String path) => _feature.hasMatch(path);
+  bool appliesTo(String path) => _feature?.hasMatch(path) ?? false;
 
   @override
   void prepare(Map<String, String> sources) {
     _byPath = <String, List<LintViolation>>{};
+    final FeatureAnatomyConfig? config = _config;
+    final RegExp? pattern = _feature;
+    if (config == null || pattern == null) {
+      return;
+    }
+    final String dir = config.glob.substring(
+      0,
+      config.glob.lastIndexOf('/') + 1,
+    );
     final Map<String, String> features = <String, String>{
       for (final String path in sources.keys)
-        if (_feature.firstMatch(path) case final RegExpMatch m)
+        if (pattern.firstMatch(path) case final RegExpMatch m)
           m.group(1)!: m.group(2)!,
     };
     for (final MapEntry<String, String>(key: String pkg, value: String x)
         in features.entries) {
-      final String base = 'packages/$pkg';
+      final String base = '$dir$pkg';
       final String anchor = '$base/pubspec.yaml';
-      for (final String f in featureAnatomy(pkg, x)) {
+      for (final String f in featureAnatomy(config.requiredFiles, pkg, x)) {
         if (!sources.containsKey('$base/$f')) {
           (_byPath[anchor] ??= <LintViolation>[]).add(
             violation(anchor, 1, '$pkg is missing `$f`'),
           );
         }
       }
-      final String scope = '$base/lib/src/${x}_scope.dart';
+      final String scope =
+          '$base/${config.scopeFile.replaceAll('{package}', pkg).replaceAll('{feature}', x)}';
       final String? src = sources[scope];
       if (src != null) {
         final List<String> lines = <String>[
@@ -88,4 +105,11 @@ class FeatureAnatomyRule extends LintRule {
     String source, [
     CompilationUnit? unit,
   ]) => _byPath[path] ?? const <LintViolation>[];
+}
+
+RegExp _patternOf(String glob) {
+  final int slash = glob.lastIndexOf('/');
+  final String dir = glob.substring(0, slash + 1);
+  final String name = glob.substring(slash + 1).replaceAll('*', '');
+  return RegExp('^${RegExp.escape(dir)}(${RegExp.escape(name)}([a-z0-9_]+))/');
 }

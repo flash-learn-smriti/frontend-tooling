@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/codegen/codegen_stamp.dart';
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/budget.dart';
 import 'package:ws_runner/src/scheduler/job.dart';
@@ -17,9 +18,13 @@ class CodegenOptions {
     required this.cores,
     this.jobs,
     this.force = false,
+    this.host,
   });
 
   final String root;
+
+  /// The host config; read from [root] when `null`.
+  final HostConfig? host;
   final String env;
   final int cores;
   final int? jobs;
@@ -31,10 +36,14 @@ Future<int> runCodegen(
   required ProcessRunner runner,
   required StringSink out,
 }) async {
-  final String envRel = 'packages/core/env/.env.${options.env}';
-  if (!File(p.join(options.root, envRel)).existsSync()) {
-    out.writeln('missing env file: $envRel');
-    return 1;
+  final HostConfig host = options.host ?? HostConfig.load(options.root);
+  final String? envDir = host.codegenEnvDir;
+  if (envDir != null) {
+    final String envRel = p.posix.join(envDir, '.env.${options.env}');
+    if (!File(p.join(options.root, envRel)).existsSync()) {
+      out.writeln('missing env file: $envRel');
+      return 1;
+    }
   }
   final List<WorkspaceMember> members = loadWorkspace(options.root);
   final File stampFile = File(
@@ -45,7 +54,12 @@ Future<int> runCodegen(
       'codegen.${options.env}.sha256',
     ),
   );
-  final String before = codegenStamp(options.root, members, options.env);
+  final String before = codegenStamp(
+    options.root,
+    members,
+    options.env,
+    envDir: envDir,
+  );
   if (!options.force &&
       stampFile.existsSync() &&
       stampFile.readAsStringSync().trim() == before) {
@@ -142,7 +156,9 @@ Future<int> runCodegen(
     return 1;
   }
   stampFile.parent.createSync(recursive: true);
-  stampFile.writeAsStringSync(codegenStamp(options.root, members, options.env));
+  stampFile.writeAsStringSync(
+    codegenStamp(options.root, members, options.env, envDir: envDir),
+  );
   out.writeln('CODEGEN DONE');
   return 0;
 }

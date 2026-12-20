@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const String kRule = 'smriti/duplicate-test-double';
 const String kShared = 'packages/foo/test/support/mocks.dart';
 const String kLocal = 'packages/foo/test/a_test.dart';
@@ -10,20 +12,21 @@ const String kMock =
 const String kCopy =
     'class _MockAppNotifier extends Mock implements AppNotifier {}';
 
-List<LintViolation> run(Map<String, String> files) =>
-    LintEngine(<LintRule>[DuplicateTestDoubleRule()]).run(files);
+List<LintViolation> run(Map<String, String> files) => LintEngine(<LintRule>[
+  DuplicateTestDoubleRule(testSupport: 'packages/test_support'),
+]).run(files);
 
 List<(String, int)> places(List<LintViolation> violations) => <(String, int)>[
   for (final LintViolation v in violations) (v.path, v.line),
 ];
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   test('covers only redeclaring a shared double', () {
-    expect(DuplicateTestDoubleRule().covers, <String>[
-      kRule,
-      'redeclare a shared double',
-      'mocks or factories',
-    ]);
+    expect(
+      DuplicateTestDoubleRule(testSupport: 'packages/test_support').covers,
+      <String>[kRule, 'redeclare a shared double', 'mocks or factories'],
+    );
   });
 
   test('flags a private copy of a shared double and names both', () {
@@ -146,7 +149,9 @@ void main() {
 
   test('finds the shared double in the workspace when checking one file', () {
     final List<LintViolation> found =
-        LintEngine(<LintRule>[DuplicateTestDoubleRule()]).run(<String, String>{
+        LintEngine(<LintRule>[
+          DuplicateTestDoubleRule(testSupport: 'packages/test_support'),
+        ]).run(<String, String>{
           kLocal: kCopy,
         }, workspace: () => <String, String>{kShared: kMock});
 

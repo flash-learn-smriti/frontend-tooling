@@ -3,20 +3,10 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/commands/analytics_sync_plan.dart';
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/job.dart';
 import 'package:ws_runner/src/scheduler/scheduler.dart';
-
-/// The committed catalogue, relative to the workspace root.
-const String analyticsCataloguePath =
-    'apps/smriti/test/app/analytics/analytics_catalogue.json';
-
-/// The frozen lock, relative to the workspace root.
-const String analyticsFrozenLockPath = 'tool/analytics/frozen.json';
-
-const String _appDir = 'apps/smriti';
-const String _catalogueTest =
-    'test/app/analytics/analytics_catalogue_test.dart';
 
 /// ponytail: one call at a time; each `posthog-cli` run rewrites its bundled
 /// `~/.posthog/api-cli/<version>/posthog-api-cli.mjs`, so concurrent runs can
@@ -39,10 +29,20 @@ Future<int> runAnalyticsSync(
   required ProcessRunner runner,
   required StringSink out,
   bool dryRun = false,
+  HostConfig? host,
 }) async {
-  final File lockFile = File(p.join(root, analyticsFrozenLockPath));
+  final HostConfig config = host ?? HostConfig.load(root);
+  final AnalyticsConfig? analytics = config.analytics;
+  if (analytics == null) {
+    out.writeln(
+      'ANALYTICS SYNC REFUSED: set `analytics:` (catalogue, frozen, app) '
+      'in $hostConfigFile',
+    );
+    return 1;
+  }
+  final File lockFile = File(p.join(root, analytics.frozen));
   final AnalyticsSyncPlan plan = AnalyticsSyncPlan.from(
-    catalogue: _readJson(File(p.join(root, analyticsCataloguePath))),
+    catalogue: _readJson(File(p.join(root, analytics.catalogue))),
     frozen: lockFile.existsSync()
         ? _readJson(lockFile)
         : const <String, Object?>{},
@@ -54,17 +54,21 @@ Future<int> runAnalyticsSync(
   }
 
   final ProcessOutput? check = lockFile.existsSync()
-      ? await runner.run('flutter', <String>[
-          'test',
-          '--no-pub',
-          _catalogueTest,
-        ], workingDirectory: p.join(root, _appDir))
+      ? await runner.run(
+          config.sdk == HostSdk.flutter ? 'flutter' : 'dart',
+          <String>[
+            'test',
+            if (config.sdk == HostSdk.flutter) '--no-pub',
+            analytics.catalogueTest,
+          ],
+          workingDirectory: p.join(root, analytics.app),
+        )
       : null;
   if (check != null && check.exitCode != 0) {
     out
       ..writeln(check.output)
       ..writeln(
-        'ANALYTICS SYNC REFUSED: $_appDir/$_catalogueTest fails; fix the '
+        'ANALYTICS SYNC REFUSED: ${analytics.app}/${analytics.catalogueTest} fails; fix the '
         'catalogue or the frozen lock first',
       );
     return 1;

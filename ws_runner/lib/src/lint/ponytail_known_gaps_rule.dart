@@ -1,11 +1,12 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
 const String _marker = 'ponytail:';
 final RegExp _markerPattern = RegExp(_marker);
-final RegExp _readme = RegExp(r'^(packages/[^/]+)/README\.md$');
-final RegExp _libSource = RegExp(r'^(packages/[^/]+)/lib/.+\.dart$');
+RegExp get _readme => HostLayout.packagePattern(r'README\.md$');
+RegExp get _libSource => HostLayout.packagePattern(r'lib/.+\.dart$');
 final RegExp _knownHeading = RegExp(r'^(#{1,6})\s+Known\s+(?:gaps|limits)\b');
 final RegExp _heading = RegExp(r'^(#{1,6})\s');
 final RegExp _bullet = RegExp(r'^\s*[-*]\s+');

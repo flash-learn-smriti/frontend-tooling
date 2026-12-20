@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const String _kApp = 'apps/smriti/lib/app/smriti_app.dart';
 
 String _app(List<String> delegates) =>
@@ -8,15 +10,18 @@ String _app(List<String> delegates) =>
 
 List<String> _run(Map<String, String> sources) => <String>[
   for (final LintViolation v in LintEngine(<LintRule>[
-    L10nDelegatesRule(),
+    L10nDelegatesRule(appFile: 'apps/smriti/lib/app/smriti_app.dart'),
   ]).run(sources))
     '${v.path}:${v.line} ${v.message}',
 ];
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   group('L10nDelegatesRule', () {
     test('has its id and guide', () {
-      final L10nDelegatesRule rule = L10nDelegatesRule();
+      final L10nDelegatesRule rule = L10nDelegatesRule(
+        appFile: 'apps/smriti/lib/app/smriti_app.dart',
+      );
       expect(rule.id, 'smriti/l10n-delegates');
       expect(rule.guide, 'docs/guides/localization.md#Lint rules');
       expect(rule.crossFile, isTrue);
@@ -192,7 +197,9 @@ void main() {
 
   group('gating hooks (need LintRule.reportsOn)', () {
     test('reportsOn is true only for an l10n.yaml basename', () {
-      final L10nDelegatesRule r = L10nDelegatesRule();
+      final L10nDelegatesRule r = L10nDelegatesRule(
+        appFile: 'apps/smriti/lib/app/smriti_app.dart',
+      );
       expect(r.reportsOn('packages/a/l10n.yaml'), isTrue);
       expect(r.reportsOn('l10n.yaml'), isTrue);
       expect(r.reportsOn('packages/a/lib/a.dart'), isFalse);
@@ -201,7 +208,9 @@ void main() {
 
     test('a dart target does not read the workspace', () {
       int calls = 0;
-      LintEngine(<LintRule>[L10nDelegatesRule()]).run(
+      LintEngine(<LintRule>[
+        L10nDelegatesRule(appFile: 'apps/smriti/lib/app/smriti_app.dart'),
+      ]).run(
         <String, String>{'packages/a/lib/a.dart': 'class A {}\n'},
         workspace: () {
           calls++;

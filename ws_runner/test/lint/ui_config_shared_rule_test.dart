@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const String _kConfig = 'packages/core/lib/src/config/ui_config.dart';
 
 String _core(List<String> members) =>
@@ -14,12 +16,13 @@ const String _kOnlyDeck =
 
 List<String> _run(Map<String, String> sources) => <String>[
   for (final LintViolation v in LintEngine(<LintRule>[
-    UiConfigSharedRule(),
+    UiConfigSharedRule(config: fixtureLint.uiConfig),
   ]).run(sources))
     '${v.path}:${v.line} ${v.message}',
 ];
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   test("accepts a member two packages' lib use (A1)", () {
     expect(
       _run(<String, String>{

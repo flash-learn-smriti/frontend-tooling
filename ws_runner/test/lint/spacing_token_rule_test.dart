@@ -1,7 +1,12 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
+import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/lint/lint_engine.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/spacing_token_rule.dart';
 
+import '../support/fixture_host.dart';
 import 'support/run_rule.dart';
 
 const String kUiPath = 'packages/feature_x/lib/src/presentation/widgets/a.dart';
@@ -25,6 +30,7 @@ List<int> _lines(LintRule rule, String source, {String? path}) =>
     violationLines(rule, source, path: path ?? kUiPath);
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   group('SpacingTokenRule', () {
     test('has the spacing-token id and the design system lint guide', () {
       final SpacingTokenRule rule = SpacingTokenRule(
@@ -54,7 +60,10 @@ void main() {
     test('flags a private top-level const gap equal to a token', () {
       expect(
         _messages(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _gapMd = 12;\n',
         ),
         <String>['1 _gapMd = 12 duplicates UiConfig.spacingMd; use the token'],
@@ -66,7 +75,10 @@ void main() {
       () {
         expect(
           _messages(
-            SpacingTokenRule(uiConfigSource: _kConfigSource),
+            SpacingTokenRule(
+              uiConfigSource: _kConfigSource,
+              className: 'UiConfig',
+            ),
             'const _paddingLg = 16;\n',
           ),
           <String>[
@@ -79,7 +91,10 @@ void main() {
     test('flags a private static const field of a class', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'class W {\n'
           '  static const double _insetXs = 4;\n'
           '}\n',
@@ -91,7 +106,10 @@ void main() {
     test('flags a double literal equal to a token', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _gapSm = 8.0;\n',
         ),
         <int>[1],
@@ -101,7 +119,10 @@ void main() {
     test('matches the name words case-insensitively', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _KMARGIN = 8;\n',
         ),
         <int>[1],
@@ -111,7 +132,10 @@ void main() {
     test('flags each of gap, padding, inset, spacing and margin', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _gap = 2;\n'
           'const double _padding = 4;\n'
           'const double _inset = 8;\n'
@@ -125,7 +149,10 @@ void main() {
     test('flags a value equal to each spacing token', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _gapA = 2;\n'
           'const double _gapB = 4;\n'
           'const double _gapC = 8;\n'
@@ -147,6 +174,7 @@ void main() {
                 'abstract final class UiConfig {\n'
                 '  static const double spacingMd = 13;\n'
                 '}\n',
+            className: 'UiConfig',
           ),
           'const double _gapX = 12;\n'
           'const double _gapY = 13;\n',
@@ -156,15 +184,35 @@ void main() {
     });
 
     test('reads the real UiConfig spacing scale by default', () {
-      expect(_lines(SpacingTokenRule(), 'const double _gapLg = 16;\n'), <int>[
-        1,
-      ]);
+      final Directory host = Directory.systemTemp.createTempSync('spacing');
+      addTearDown(() => host.deleteSync(recursive: true));
+      File('${host.path}/${kFixtureHost.lint.uiConfig!.file}')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(_kConfigSource);
+      final HostConfig config = HostConfig.parse(
+        kFixtureHostYaml,
+        root: host.path,
+      );
+      final LintRule rule = defaultLintRules(config: config)
+          .whereType<SpacingTokenRule>()
+          .single;
+      expect(_lines(rule, 'const double _gapLg = 16;\n'), <int>[1]);
+    });
+
+    test('reports nothing without a UiConfig source', () {
+      expect(
+        _lines(SpacingTokenRule(), 'const double _gapLg = 16;\n'),
+        isEmpty,
+      );
     });
 
     test('skips a private name without a spacing word', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _avatarSize = 8;\n',
         ),
         isEmpty,
@@ -174,7 +222,10 @@ void main() {
     test('skips a public const even when its value equals a token', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double gapMd = 12;\n'
           'class W {\n'
           '  static const double paddingLg = 16;\n'
@@ -187,7 +238,10 @@ void main() {
     test('skips a const whose initializer is not a numeric literal', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _gapMd = UiConfig.spacingMd;\n'
           'const _gapLg = 8 * 2;\n',
         ),
@@ -198,7 +252,10 @@ void main() {
     test('skips a value that matches no token', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _gapOdd = 10;\n'
           'const _paddingSix = 6;\n',
         ),
@@ -209,7 +266,10 @@ void main() {
     test('skips a non-const declaration', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'final double _gapMd = 12;\n'
           'double _gapLg = 16;\n',
         ),
@@ -220,7 +280,10 @@ void main() {
     test('skips a const declared with a non-numeric type', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           "const String _gapLabel = '12';\n"
           "const _marginLabel = '8';\n",
         ),
@@ -231,7 +294,10 @@ void main() {
     test('ignores files outside UI code', () {
       expect(
         _lines(
-          SpacingTokenRule(uiConfigSource: _kConfigSource),
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
           'const double _gapMd = 12;\n',
           path: 'packages/feature_x/lib/src/data/a.dart',
         ),

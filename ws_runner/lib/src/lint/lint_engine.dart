@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/lint/agents_ponytail_exists_rule.dart';
 import 'package:ws_runner/src/lint/agents_symbols_rule.dart';
 import 'package:ws_runner/src/lint/analysis_include_rule.dart';
@@ -87,10 +90,43 @@ const String lintAllowGuide = 'docs/guides/code_style.md#Custom lint rules';
 
 /// Every custom rule, fresh: a [LintRule.crossFile] rule keeps state between
 /// [LintRule.prepare] and [LintRule.check].
-List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
+List<LintRule> defaultLintRules({
+  DirectiveCache? directiveCache,
+  HostConfig config = HostConfig.empty,
+}) => <LintRule>[..._hostRules(directiveCache, config), ..._plainRules()]
+  ..sort(
+    (LintRule a, LintRule b) =>
+        '${a.runtimeType}'.compareTo('${b.runtimeType}'),
+  );
+
+List<LintRule> _hostRules(DirectiveCache? directiveCache, HostConfig config) {
+  final LintConfig lint = config.lint;
+  final UiConfigSettings? ui = lint.uiConfig;
+  final File? uiFile = ui == null ? null : File(config.resolve(ui.file));
+  return <LintRule>[
+    AgentsSymbolsRule(),
+    AnalysisIncludeRule(exempt: lint.analysisIncludeExempt),
+    DuplicateTestDoubleRule(testSupport: lint.testSupport),
+    FeatureAnatomyRule(config: lint.featureAnatomy),
+    IoConditionalRule(nativeOnly: lint.ioNativeOnly),
+    L10nDelegatesRule(appFile: lint.l10nAppFile),
+    NotificationBypassRule(config: lint.notificationBypass),
+    PureEntryRule(cache: directiveCache, config: lint.pureEntry),
+    RawExceptionRule(exempt: lint.rawExceptionExempt),
+    SpacingTokenRule(
+      uiConfigSource: uiFile != null && uiFile.existsSync()
+          ? uiFile.readAsStringSync()
+          : null,
+      className: ui?.className ?? 'the UI config',
+    ),
+    UiConfigLocalRule(config: ui),
+    UiConfigSharedRule(config: ui),
+    UnusedDependencyRule(toolOnly: lint.toolOnlyDependencies),
+  ];
+}
+
+List<LintRule> _plainRules() => <LintRule>[
   AgentsPonytailExistsRule(),
-  AgentsSymbolsRule(),
-  AnalysisIncludeRule(),
   AnalyticsNameRule(),
   ArbBnScriptRule(),
   ArbDescriptionsRule(),
@@ -107,7 +143,6 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   CommentsRule(),
   ConstAliasRule(),
   DomainPureRule(),
-  DuplicateTestDoubleRule(),
   DuplicateTestRule(),
   EmitAfterAwaitRule(),
   EndOfTestTeardownRule(),
@@ -116,7 +151,6 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   ExpressionCastRule(),
   FallbackCoverageRule(),
   FallbackValuesRule(),
-  FeatureAnatomyRule(),
   FileClassMatchRule(),
   FileLengthRule(),
   FinderDenylistRule(),
@@ -130,25 +164,19 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   IdentityExpectedRule(),
   IgnoreAllowlistRule(),
   IntentActionPairRule(),
-  IoConditionalRule(),
-  L10nDelegatesRule(),
   LeftToNullRule(),
   LiteralUiStringRule(),
   NoNoSuchMethodRule(),
-  NotificationBypassRule(),
   OnePublicTypeRule(),
   PageStructureRule(),
   PageViewSuffixRule(),
   PonytailKnownGapsRule(),
   PrivateDocLinkRule(),
   PumpAndSettleRule(),
-  PureEntryRule(cache: directiveCache),
   RandomBoundRule(),
-  RawExceptionRule(),
   RepositoryEitherRule(),
   RepositoryInterfaceSuffixRule(),
   ShadowedStubRule(),
-  SpacingTokenRule(),
   StaleCodegenRule(),
   StrayGitkeepRule(),
   StreamHandleErrorRule(),
@@ -156,11 +184,8 @@ List<LintRule> defaultLintRules({DirectiveCache? directiveCache}) => <LintRule>[
   TestMirrorRule(),
   TestNameRule(),
   TestSrcImportsRule(),
-  UiConfigLocalRule(),
-  UiConfigSharedRule(),
   UnorderedMatchersRule(),
   UnreportedFailureRule(),
-  UnusedDependencyRule(),
   UsecaseShapeRule(),
   VacuousAssertsRule(),
   VerifyOnceRule(),

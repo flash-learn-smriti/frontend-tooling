@@ -3,16 +3,19 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:yaml/yaml.dart';
 
-const String _kAppPath = 'apps/smriti/lib/app/smriti_app.dart';
 const String _kDefaultClass = 'AppLocalizations';
 final RegExp _outputClassLine = RegExp(r'^\s*output-class\s*:');
 
 /// `smriti/l10n-delegates`: Every `l10n.yaml`'s output class has its delegate registered in
-/// `apps/smriti/lib/app/smriti_app.dart`.
+/// the host's app file. Off without `lint.l10n_delegates.app_file`.
 ///
 /// ponytail: a delegate counts as registered when `<OutputClass>.delegate` appears anywhere in
 /// the app source, not only inside a delegates list.
 class L10nDelegatesRule extends LintRule {
+  // ignore: prefer_initializing_formals
+  L10nDelegatesRule({String? appFile}) : _appFile = appFile;
+
+  final String? _appFile;
   String? _appSource;
 
   @override
@@ -40,7 +43,7 @@ class L10nDelegatesRule extends LintRule {
 
   @override
   void prepare(Map<String, String> sources) {
-    _appSource = sources[_kAppPath];
+    _appSource = _appFile == null ? null : sources[_appFile];
   }
 
   @override
@@ -67,7 +70,7 @@ class L10nDelegatesRule extends LintRule {
       violation(
         path,
         index < 0 ? 1 : index + 1,
-        '$outputClass.delegate is not registered in $_kAppPath',
+        '$outputClass.delegate is not registered in $_appFile',
       ),
     ];
   }

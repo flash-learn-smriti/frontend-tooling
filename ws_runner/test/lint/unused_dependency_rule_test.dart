@@ -1,8 +1,11 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
-List<LintViolation> _run(Map<String, String> sources) =>
-    LintEngine(<LintRule>[UnusedDependencyRule()]).run(sources);
+import '../support/fixture_host.dart';
+
+List<LintViolation> _run(Map<String, String> sources) => LintEngine(<LintRule>[
+  UnusedDependencyRule(toolOnly: fixtureLint.toolOnlyDependencies),
+]).run(sources);
 
 List<String> _at(Map<String, String> sources) => <String>[
   for (final LintViolation v in _run(sources)) '${v.path}:${v.line}',
@@ -25,6 +28,7 @@ String _pubspec({
 }
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   group('dependencies', () {
     test('passes when imported under lib', () {
       expect(
@@ -511,7 +515,9 @@ dependencies:
     test('a pubspec target reads the workspace for imports', () {
       int reads = 0;
       final List<LintViolation> v =
-          LintEngine(<LintRule>[UnusedDependencyRule()]).run(
+          LintEngine(<LintRule>[
+            UnusedDependencyRule(toolOnly: fixtureLint.toolOnlyDependencies),
+          ]).run(
             <String, String>{'packages/foo/pubspec.yaml': pub},
             workspace: () {
               reads++;
@@ -528,7 +534,9 @@ dependencies:
       'a pubspec target with the import missing from the workspace is flagged',
       () {
         final List<LintViolation> v =
-            LintEngine(<LintRule>[UnusedDependencyRule()]).run(
+            LintEngine(<LintRule>[
+              UnusedDependencyRule(toolOnly: fixtureLint.toolOnlyDependencies),
+            ]).run(
               <String, String>{'packages/foo/pubspec.yaml': pub},
               workspace: () => <String, String>{
                 'packages/foo/lib/a.dart': 'void main() {}\n',
@@ -540,13 +548,17 @@ dependencies:
   });
 
   group('gating hooks (need LintRule.reportsOn)', () {
-    final UnusedDependencyRule rule = UnusedDependencyRule();
+    final UnusedDependencyRule rule = UnusedDependencyRule(
+      toolOnly: fixtureLint.toolOnlyDependencies,
+    );
     final String pub = _pubspec(deps: <String>['foo: ^1.0.0']);
 
     test('a dart target does not read the workspace', () {
       int reads = 0;
       final List<LintViolation> v =
-          LintEngine(<LintRule>[UnusedDependencyRule()]).run(
+          LintEngine(<LintRule>[
+            UnusedDependencyRule(toolOnly: fixtureLint.toolOnlyDependencies),
+          ]).run(
             <String, String>{'packages/foo/lib/a.dart': 'void main() {}\n'},
             workspace: () {
               reads++;

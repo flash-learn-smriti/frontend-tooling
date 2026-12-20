@@ -12,21 +12,10 @@ const Set<String> _sdkExempt = <String>{
   'integration_test',
 };
 
-const Set<String> _toolOnly = <String>{
+const Set<String> _baseToolOnly = <String>{
   'build_runner',
   'build_test',
-  'freezed',
-  'json_serializable',
-  'drift_dev',
-  'flutter_launcher_icons',
-  'flutter_native_splash',
-  'msix',
-  'sqlite3_flutter_libs',
-  'sqlcipher_flutter_libs',
-  'cupertino_icons',
-  'intl',
   'lints',
-  'protoc_plugin',
 };
 
 const List<String> _toolSuffixes = <String>['_builder', '_generator', '_lints'];
@@ -54,6 +43,10 @@ final RegExp _allowComment = RegExp(
 /// solely by generated code must be in the tool-only list or carry a
 /// `# lint-allow: smriti/unused-dependency — <reason>` line above its key.
 class UnusedDependencyRule extends LintRule {
+  UnusedDependencyRule({Set<String> toolOnly = const <String>{}})
+    : _toolOnly = <String>{..._baseToolOnly, ...toolOnly};
+
+  final Set<String> _toolOnly;
   Map<String, String> _sources = const <String, String>{};
   Map<String, Set<String>>? _index;
 

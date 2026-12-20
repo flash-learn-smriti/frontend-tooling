@@ -1,21 +1,22 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 
 final RegExp _dartLibrary = RegExp(r'dart\.library');
-final RegExp _packageLib = RegExp(r'^packages/([^/]+)/lib/.+\.dart$');
+RegExp get _packageLib => HostLayout.packagePattern(r'lib/.+\.dart$');
 
-/// The packages that only build for native platforms, where `dart:io` may
-/// be imported anywhere in `lib/`.
-const Set<String> nativeOnlyPackages = <String>{'test_support'};
-
-/// `smriti/io-conditional`: in `packages/*/lib/`, `import 'dart:io'` sits
+/// `smriti/io-conditional`: in a package's `lib/`, `import 'dart:io'` sits
 /// only in a `*_io.dart` file that a conditional import or export
 /// (`if (dart.library.io) '…_io.dart'`) reaches, unless the package is in
-/// [nativeOnlyPackages].
+/// the host's `native_only` packages.
 class IoConditionalRule extends StructureRule {
+  IoConditionalRule({Set<String> nativeOnly = const <String>{}})
+    : _nativeOnlyNames = nativeOnly;
+
+  final Set<String> _nativeOnlyNames;
   Map<String, String> _sources = const <String, String>{};
   Set<String>? _conditional;
 
@@ -83,7 +84,9 @@ class IoConditionalRule extends StructureRule {
     CompilationUnit? unit,
   ]) {
     if (!source.contains('dart:io') ||
-        nativeOnlyPackages.contains(_packageLib.firstMatch(path)!.group(1))) {
+        _nativeOnlyNames.contains(
+          p.posix.basename(_packageLib.firstMatch(path)!.group(1)!),
+        )) {
       return const <LintViolation>[];
     }
     final bool ioFile = p.posix.basename(path).endsWith('_io.dart');

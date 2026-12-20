@@ -1,15 +1,8 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
-
-final RegExp _presentation = RegExp(
-  r'^(apps|packages)/[^/]+/lib/(.+/)?presentation/.+\.dart$',
-);
-final RegExp _designWidgets = RegExp(
-  r'^packages/design/lib/src/widgets/.+\.dart$',
-);
-final RegExp _appLib = RegExp(r'^(apps|packages)/[^/]+/lib/.+\.dart$');
 
 /// The guide section every hard-coded-value rule enforces.
 const String uiLintGuide = 'docs/guides/design_system.md#Lint rules';
@@ -18,11 +11,12 @@ const String uiLintGuide = 'docs/guides/design_system.md#Lint rules';
 /// `lib/**/presentation/**` or `design`'s widgets. `design`'s theme and
 /// `core`'s `UiConfig` are where the values live, so they are out.
 bool isUiSource(String path) =>
-    _presentation.hasMatch(path) || _designWidgets.hasMatch(path);
+    HostLayout.presentation.hasMatch(path) ||
+    (HostLayout.designWidgetsPattern?.hasMatch(path) ?? false);
 
 /// Whether the root-relative [path] is Dart under an app's or a package's
 /// `lib/`.
-bool isAppLibSource(String path) => _appLib.hasMatch(path);
+bool isAppLibSource(String path) => HostLayout.appLib.hasMatch(path);
 
 /// A rule over parsed Dart that reports at a node's line.
 abstract class AstLintRule extends LintRule {

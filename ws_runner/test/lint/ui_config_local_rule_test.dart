@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const String _kPkg = 'packages/feature_x';
 const String _kConfig = '$_kPkg/lib/src/config/x_ui_config.dart';
 const String _kConfigSource =
@@ -23,16 +25,17 @@ const String _kNoTest =
     'of feature_x uses it: make it private';
 const String _kOtherLib =
     "$_kConfig:2 XUiConfig.gap is used by feature_y's lib too: "
-    "move it into core's UiConfig";
+    'move it into the shared UiConfig';
 
 List<String> _run(Map<String, String> sources) => <String>[
   for (final LintViolation v in LintEngine(<LintRule>[
-    UiConfigLocalRule(),
+    UiConfigLocalRule(config: fixtureLint.uiConfig),
   ]).run(sources))
     '${v.path}:${v.line} ${v.message}',
 ];
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   test('accepts a package member two libraries use (A6)', () {
     expect(
       _run(<String, String>{

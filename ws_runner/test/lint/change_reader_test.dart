@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 class GitRunner implements ProcessRunner {
   GitRunner({
     this.diff = '',
@@ -51,6 +53,7 @@ String modify(String path) =>
     '+b\n';
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   group('stepAllowances', () {
     test('reads tests and ponytails from the frontmatter removes map', () {
       final StepAllowances a = stepAllowances(

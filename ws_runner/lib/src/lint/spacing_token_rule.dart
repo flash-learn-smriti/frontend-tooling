@@ -1,11 +1,7 @@
-import 'dart:io';
-
 import 'package:analyzer/dart/ast/ast.dart';
-import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/ui_rule.dart';
 
-const String _configPath = 'packages/core/lib/src/config/ui_config.dart';
 const Set<String> _numericTypes = <String>{'double', 'int'};
 final RegExp _tokenDecl = RegExp(
   r'static const double (spacing[A-Z0-9]\w*) = ([0-9]+(?:\.[0-9]+)?);',
@@ -15,14 +11,15 @@ final RegExp _nameWords = RegExp(
   caseSensitive: false,
 );
 
-Map<double, String>? _realScale;
-
 /// `smriti/spacing-token`: a private spacing const in UI code that repeats a
-/// `UiConfig.spacing*` value.
+/// `UiConfig.spacing*` value. Off without the config's the UI config source.
 class SpacingTokenRule extends UiLintRule {
-  SpacingTokenRule({String? uiConfigSource}) : _configSource = uiConfigSource;
+  SpacingTokenRule({String? uiConfigSource, String className = 'the UI config'})
+    : _configSource = uiConfigSource,
+      _tokenClass = className;
 
   final String? _configSource;
+  final String _tokenClass;
   Map<double, String>? _scale;
 
   @override
@@ -47,9 +44,7 @@ class SpacingTokenRule extends UiLintRule {
     if (!mayReport(path, source)) {
       return const <LintViolation>[];
     }
-    final Map<double, String> scale = _scale ??= _configSource == null
-        ? _realScale ??= _scaleOf(_readRealConfig())
-        : _scaleOf(_configSource);
+    final Map<double, String> scale = _scale ??= _scaleOf(_configSource);
     if (scale.isEmpty) {
       return const <LintViolation>[];
     }
@@ -72,7 +67,7 @@ class SpacingTokenRule extends UiLintRule {
               path,
               unit,
               v,
-              '$name = ${init!.toSource()} duplicates UiConfig.$token; use '
+              '$name = ${init!.toSource()} duplicates $_tokenClass.$token; use '
               'the token',
             ),
           );
@@ -115,16 +110,4 @@ Map<double, String> _scaleOf(String? source) {
     scale.putIfAbsent(double.parse(m.group(2)!), () => m.group(1)!);
   }
   return scale;
-}
-
-String? _readRealConfig() {
-  for (Directory dir = Directory.current.absolute; ; dir = dir.parent) {
-    final File file = File(p.join(dir.path, _configPath));
-    if (file.existsSync()) {
-      return file.readAsStringSync();
-    }
-    if (dir.parent.path == dir.path) {
-      return null;
-    }
-  }
 }

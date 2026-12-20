@@ -1,14 +1,13 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/unified_diff.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:yaml/yaml.dart';
 
-const List<String> _roots = <String>['apps/', 'packages/', 'tool/'];
-
-bool _inWorkspace(String path) => _roots.any(path.startsWith);
+bool _inWorkspace(String path) => HostLayout.inMemberRoot(path);
 
 /// The `removes:` allowances in a plan step's YAML frontmatter.
 StepAllowances stepAllowances(
@@ -150,8 +149,8 @@ List<String> _section(List<String> body, Set<String> titles) {
   return bullets;
 }
 
-/// The change from [base] to the working tree under `apps/`, `packages/` and
-/// `tool/`: committed and uncommitted edits plus untracked files.
+/// The change from [base] to the working tree under the host's member roots:
+/// committed and uncommitted edits plus untracked files.
 Future<ChangeSet> readChangeSet(
   String root,
   String base, {

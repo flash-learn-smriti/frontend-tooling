@@ -1,14 +1,10 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/test_doubles.dart';
 import 'package:ws_runner/src/lint/test_rule.dart';
-
-const String _testSupport = 'packages/test_support';
-final RegExp _sharedPath = RegExp(
-  '^((apps|packages|tool)/[^/]+/test/support/|$_testSupport/lib/)',
-);
 
 String _member(String path) => path.split('/').take(2).join('/');
 
@@ -18,8 +14,16 @@ String _member(String path) => path.split('/').take(2).join('/');
 // a lint-allow), a double with its own members counts as a different double,
 // and copies with no shared declaration are not reported.
 class DuplicateTestDoubleRule extends LintRule {
+  // ignore: prefer_initializing_formals
+  DuplicateTestDoubleRule({String? testSupport}) : _testSupport = testSupport;
+
+  final String? _testSupport;
   final Map<(String, String), (String, TestDouble)> _shared =
       <(String, String), (String, TestDouble)>{};
+
+  bool _isShared(String path) =>
+      path.startsWith('$_testSupport/lib/') ||
+      HostLayout.memberTestSupport.hasMatch(path);
 
   @override
   String get id => 'smriti/duplicate-test-double';
@@ -42,7 +46,8 @@ class DuplicateTestDoubleRule extends LintRule {
 
   @override
   bool appliesTo(String path) =>
-      isTestSource(path) || path.startsWith('$_testSupport/lib/');
+      _testSupport != null &&
+      (isTestSource(path) || path.startsWith('$_testSupport/lib/'));
 
   @override
   bool reportsOn(String path) => isTestSource(path);
@@ -55,8 +60,7 @@ class DuplicateTestDoubleRule extends LintRule {
   @override
   void prepare(Map<String, String> sources) {
     _shared.clear();
-    final List<String> paths = sources.keys.where(_sharedPath.hasMatch).toList()
-      ..sort();
+    final List<String> paths = sources.keys.where(_isShared).toList()..sort();
     for (final String path in paths) {
       final String source = sources[path]!;
       if (!mayReport(path, source)) {
@@ -85,7 +89,7 @@ class DuplicateTestDoubleRule extends LintRule {
     for (final TestDouble d in testDoubles(unit!)) {
       final (String, TestDouble)? canonical =
           _shared[(_member(path), d.doubles)] ??
-          _shared[(_testSupport, d.doubles)];
+          _shared[(_testSupport!, d.doubles)];
       if (d.hasMembers || canonical == null) {
         continue;
       }

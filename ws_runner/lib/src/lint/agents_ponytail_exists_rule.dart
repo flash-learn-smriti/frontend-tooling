@@ -1,18 +1,19 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-final RegExp _docPath = RegExp(
-  r'^(?:packages/[^/]+/(?:AGENTS|README)|apps/[^/]+/AGENTS)\.md$',
-);
+bool _isDocPath(String path) =>
+    HostLayout.packagePattern(r'(?:AGENTS|README)\.md$').hasMatch(path) ||
+    HostLayout.appPattern(r'AGENTS\.md$').hasMatch(path);
 final RegExp _citation = RegExp('`ponytail:` (in|on) `([^`]+)`');
 final RegExp _generatedOpen = RegExp(r'^<!-- generated:[a-z]+ -->$');
 const String _generatedClose = '<!-- /generated -->';
 final RegExp _symbol = RegExp(r'^_?[A-Za-z]\w*(?:\.[A-Za-z_]\w*)?$');
 const String _marker = 'ponytail:';
 
-final RegExp _workspacePath = RegExp('^(?:apps|packages)/[^/]+/lib/');
+RegExp get _workspacePath => HostLayout.appLib;
 
 /// ponytail: declarations are matched textually at line start and any
 /// `ponytail:` substring counts, so a call site or a non-comment marker can
@@ -38,7 +39,7 @@ class AgentsPonytailExistsRule extends LintRule {
   bool appliesTo(String path) => reportsOn(path) || isDartSource(path);
 
   @override
-  bool reportsOn(String path) => _docPath.hasMatch(path);
+  bool reportsOn(String path) => _isDocPath(path);
 
   @override
   bool mayReport(String path, String source) => source.contains(_marker);

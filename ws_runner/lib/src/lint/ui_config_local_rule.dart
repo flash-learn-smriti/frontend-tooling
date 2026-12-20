@@ -2,17 +2,14 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/ui_config_shared_rule.dart';
 
-const String _coreClass = 'UiConfig';
-const String _suffix = 'UiConfig';
+RegExp get _source => HostLayout.memberSource;
 const String _testMarker = 'visibleForTesting';
-final RegExp _source = RegExp(
-  r'^((?:apps|packages)/([^/]+))/(lib|test)/.+\.dart$',
-);
-final RegExp _configFile = RegExp('^(?:apps|packages)/[^/]+/lib/src/config/');
 
 /// `smriti/ui-config-local`: a member of a package `*UiConfig` class is used
 /// by two libraries of its package (a library counts with its parts) or by
@@ -20,6 +17,10 @@ final RegExp _configFile = RegExp('^(?:apps|packages)/[^/]+/lib/src/config/');
 /// top-level `@visibleForTesting` const in `lib/` is used by a test of its
 /// package.
 class UiConfigLocalRule extends LintRule {
+  UiConfigLocalRule({UiConfigSettings? config})
+    : _className = config?.className;
+
+  final String? _className;
   Map<String, String> _sources = const <String, String>{};
   _Index? _index;
 
@@ -43,14 +44,14 @@ class UiConfigLocalRule extends LintRule {
 
   @override
   bool appliesTo(String path) =>
-      _source.hasMatch(path) && !isGeneratedDart(path);
+      _className != null && _source.hasMatch(path) && !isGeneratedDart(path);
 
   @override
   bool reportsOn(String path) => _source.firstMatch(path)?.group(3) == 'lib';
 
   @override
   bool mayReport(String path, String source) =>
-      source.contains(_suffix) || source.contains(_testMarker);
+      source.contains(_className!) || source.contains(_testMarker);
 
   @override
   void prepare(Map<String, String> sources) {
@@ -67,12 +68,12 @@ class UiConfigLocalRule extends LintRule {
     if (unit == null || !reportsOn(path)) {
       return const <LintViolation>[];
     }
-    final _Index index = _index ??= _Index.build(_sources);
+    final _Index index = _index ??= _Index.build(_sources, _className!);
     final String pkg = _source.firstMatch(path)!.group(1)!;
     int line(int offset) => unit.lineInfo.getLocation(offset).lineNumber;
     return <LintViolation>[
-      if (_configFile.hasMatch(path))
-        for (final String cls in _packageClasses(unit))
+      if (HostLayout.memberConfigDir.hasMatch(path))
+        for (final String cls in _packageClasses(unit, _className!))
           for (final (String name, int offset) in staticMembersOf(unit, cls))
             if (index.memberProblem(pkg, '$cls.$name')
                 case final String message)
@@ -89,14 +90,15 @@ class UiConfigLocalRule extends LintRule {
   }
 }
 
-Iterable<String> _packageClasses(CompilationUnit unit) => <String>[
+Iterable<String> _packageClasses(CompilationUnit unit, String core) => <String>[
   for (final CompilationUnitMember d in unit.declarations)
-    if (d is ClassDeclaration && _isPackageClass(d.namePart.typeName.lexeme))
+    if (d is ClassDeclaration &&
+        _isPackageClass(d.namePart.typeName.lexeme, core))
       d.namePart.typeName.lexeme,
 ];
 
-bool _isPackageClass(String name) =>
-    name.endsWith(_suffix) && name != _coreClass;
+bool _isPackageClass(String name, String core) =>
+    name.endsWith(core) && name != core;
 
 List<(String, int)> _testConsts(CompilationUnit unit) => <(String, int)>[
   for (final CompilationUnitMember d in unit.declarations)
@@ -114,13 +116,13 @@ class _Uses {
 }
 
 class _Index {
-  _Index(this._sources);
+  _Index(this._sources, this._core);
 
-  factory _Index.build(Map<String, String> sources) {
-    final _Index index = _Index(sources);
+  factory _Index.build(Map<String, String> sources, String core) {
+    final _Index index = _Index(sources, core);
     for (final MapEntry<String, String>(key: String path, value: String source)
         in sources.entries) {
-      if (source.contains(_suffix)) {
+      if (source.contains(core)) {
         index._addReferences(path, source);
       }
     }
@@ -128,6 +130,7 @@ class _Index {
   }
 
   final Map<String, String> _sources;
+  final String _core;
   final Map<String, Map<String, _Uses>> _uses = <String, Map<String, _Uses>>{};
   final Map<String, Set<String>> _testNames = <String, Set<String>>{};
 
@@ -139,7 +142,7 @@ class _Index {
       content: source,
       throwIfDiagnostics: false,
     ).unit;
-    final _References refs = _References();
+    final _References refs = _References(_core);
     unit.accept(refs);
     if (refs.found.isEmpty) {
       return;
@@ -167,7 +170,8 @@ class _Index {
   String? _ownerOf(String cls) => _owners.putIfAbsent(cls, () {
     for (final MapEntry<String, String>(key: String path, value: String source)
         in _sources.entries) {
-      if (_configFile.hasMatch(path) && source.contains('class $cls ')) {
+      if (HostLayout.memberConfigDir.hasMatch(path) &&
+          source.contains('class $cls ')) {
         return _source.firstMatch(path)!.group(1);
       }
     }
@@ -181,7 +185,7 @@ class _Index {
     }
     if (uses.otherLibPackages.isNotEmpty) {
       return "is used by ${uses.otherLibPackages.join(', ')}'s lib too: "
-          "move it into core's $_coreClass";
+          'move it into the shared $_core';
     }
     if (uses.libraries.length >= 2 || uses.otherPackageTest) {
       return null;
@@ -221,6 +225,9 @@ String _libraryOf(String path, CompilationUnit unit) {
 }
 
 class _References extends RecursiveAstVisitor<void> {
+  _References(this.core);
+
+  final String core;
   final Set<(String, String)> found = <(String, String)>{};
 
   @override
@@ -229,7 +236,7 @@ class _References extends RecursiveAstVisitor<void> {
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
     final String cls = node.prefix.name;
-    if (_isPackageClass(cls)) {
+    if (_isPackageClass(cls, core)) {
       found.add((cls, node.identifier.name));
     }
     super.visitPrefixedIdentifier(node);

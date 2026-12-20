@@ -1,18 +1,25 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   const String base = 'packages/feature_deck';
   Map<String, String> complete() => <String, String>{
     '$base/pubspec.yaml': 'name: feature_deck\n',
-    for (final String f in featureAnatomy('feature_deck', 'deck'))
+    for (final String f in featureAnatomy(
+      fixtureLint.featureAnatomy!.requiredFiles,
+      'feature_deck',
+      'deck',
+    ))
       '$base/$f': f.endsWith('_scope.dart')
           ? "const String scopeName = 'deckScope';\n"
           : '',
   };
   List<String> run(Map<String, String> s) => <String>[
     for (final LintViolation v in LintEngine(<LintRule>[
-      FeatureAnatomyRule(),
+      FeatureAnatomyRule(config: fixtureLint.featureAnatomy),
     ]).run(s))
       '${v.path}:${v.line} ${v.message}',
   ];
@@ -42,7 +49,8 @@ void main() {
 
   test('ignores non-feature packages', () {
     expect(
-      FeatureAnatomyRule().appliesTo('packages/core/pubspec.yaml'),
+      FeatureAnatomyRule(config: fixtureLint.featureAnatomy)
+          .appliesTo('packages/core/pubspec.yaml'),
       isFalse,
     );
   });

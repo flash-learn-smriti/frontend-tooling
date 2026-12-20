@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/lint/change_reader.dart';
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
@@ -15,37 +16,27 @@ import 'package:ws_runner/src/scheduler/scheduler.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
-class LintCheck {
-  const LintCheck(this.name, this.executable, this.arguments);
-
-  final String name;
-  final String executable;
-  final List<String> arguments;
-}
-
-/// The checks that don't depend on the workspace; `analyze` is added at run time.
-const List<LintCheck> defaultLintChecks = <LintCheck>[
-  LintCheck('boundaries', './tool/check_import_boundaries.sh', <String>[]),
-  LintCheck('motion', 'just', <String>['motion-check']),
-];
-
-/// `just lint`: analyze and [checks] as processes, and every custom rule over
+/// `just lint`: analyze and the host's `lint.checks` as processes, and every custom rule over
 /// the workspace's hand-written Dart, one job per rule id so failures print
 /// grouped by rule.
 Future<int> runLint(
   String root, {
   required ProcessRunner runner,
   required StringSink out,
-  List<LintCheck> checks = defaultLintChecks,
+  HostConfig? host,
+  List<LintCheck>? checks,
   List<LintRule> Function()? rules,
-  List<ChangeRule> Function() changeRules = defaultChangeRules,
+  List<ChangeRule> Function()? changeRules,
   String? base,
   String? step,
   bool changesOnly = false,
   Map<String, String>? environment,
   bool fatalWarnings = false,
 }) async {
-  final List<ChangeRule> changed = changeRules();
+  final HostConfig config = _hostOf(root, host);
+  final List<ChangeRule> changed = changeRules == null
+      ? defaultChangeRules(config: config)
+      : changeRules();
   final String? resolvedBase = changed.isEmpty
       ? null
       : await _resolveBase(
@@ -74,15 +65,26 @@ Future<int> runLint(
   if (changesOnly) {
     return _report(<Job>[?changesJob], out);
   }
-  final LintCheck analyze = LintCheck('analyze', 'flutter', <String>[
+  final LintCheck analyze = LintCheck(
     'analyze',
-    '--no-pub',
-    '--fatal-infos',
-    '--fatal-warnings',
-    for (final WorkspaceMember m in loadWorkspace(root)) m.dir,
-  ]);
+    config.sdk == HostSdk.flutter ? 'flutter' : 'dart',
+    <String>[
+      if (config.sdk == HostSdk.flutter) ...<String>['analyze', '--no-pub'] else
+        'analyze',
+      '--fatal-infos',
+      '--fatal-warnings',
+      for (final WorkspaceMember m in loadWorkspace(root)) m.dir,
+    ],
+  );
   final LintEngine engine = LintEngine(
-    rules?.call() ?? defaultLintRules(directiveCache: openDirectiveCache(root)),
+    _enabled(
+      rules?.call() ??
+          defaultLintRules(
+            directiveCache: openDirectiveCache(root),
+            config: config,
+          ),
+      config,
+    ),
   );
   final Future<Map<String, List<LintViolation>>> violations = () async {
     final Map<String, String> sources = readLintSources(root);
@@ -95,7 +97,10 @@ Future<int> runLint(
     return byRule;
   }();
   final List<Job> list = <Job>[
-    for (final LintCheck c in <LintCheck>[analyze, ...checks])
+    for (final LintCheck c in <LintCheck>[
+      analyze,
+      ...checks ?? config.lint.checks,
+    ])
       Job(
         id: c.name,
         run: () async {
@@ -135,6 +140,15 @@ Map<String, String> _workspaceSources(String root) =>
     File(p.join(root, 'pubspec.yaml')).existsSync()
     ? readLintSources(root)
     : const <String, String>{};
+
+HostConfig _hostOf(String root, HostConfig? given) {
+  return (given ?? HostConfig.load(root))..applyLayout();
+}
+
+List<LintRule> _enabled(List<LintRule> rules, HostConfig config) => <LintRule>[
+  for (final LintRule r in rules)
+    if (!config.lint.isDisabled(r.id)) r,
+];
 
 bool _fails(LintViolation v, bool fatalWarnings) =>
     v.severity == LintSeverity.error || fatalWarnings;
@@ -213,9 +227,11 @@ Future<int> runLintFiles(
   List<String> files, {
   required StringSink out,
   required StringSink err,
+  HostConfig? host,
   List<LintRule> Function()? rules,
   bool fatalWarnings = false,
 }) async {
+  final HostConfig config = _hostOf(root, host);
   final Map<String, String> targets = <String, String>{};
   for (final String f in files) {
     if (FileSystemEntity.isDirectorySync(f)) {
@@ -236,9 +252,14 @@ Future<int> runLintFiles(
   if (targets.isEmpty) {
     return 0;
   }
-  final List<LintRule> ruleList =
-      rules?.call() ??
-      defaultLintRules(directiveCache: openDirectiveCache(root));
+  final List<LintRule> ruleList = _enabled(
+    rules?.call() ??
+        defaultLintRules(
+          directiveCache: openDirectiveCache(root),
+          config: config,
+        ),
+    config,
+  );
   final LintEngine engine = LintEngine(ruleList);
   Map<String, String>? workspace;
   if (File(p.join(root, 'pubspec.yaml')).existsSync() &&

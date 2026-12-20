@@ -1,7 +1,10 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   test('memberDir finds the workspace member', () {
     expect(memberDir('packages/core/lib/a.dart'), 'packages/core');
     expect(memberDir('tool/ws_runner/test/a.dart'), 'tool/ws_runner');

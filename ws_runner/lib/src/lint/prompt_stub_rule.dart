@@ -2,12 +2,15 @@ import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-const String _promptRoot = 'tool/agentctl/prompts/';
 const String _stubMarker = 'tdd-stub';
 
 /// `smriti/prompt-stub`: an agentctl prompt the step doesn't list must not
 /// gain a literal stub marker.
 class PromptStubRule extends ChangeRule {
+  // ignore: prefer_initializing_formals
+  PromptStubRule({String? promptDir}) : _promptDir = promptDir;
+
+  final String? _promptDir;
   @override
   String get id => 'smriti/prompt-stub';
 
@@ -23,13 +26,13 @@ class PromptStubRule extends ChangeRule {
   @override
   List<LintViolation> check(ChangeSet change) {
     final StepAllowances? step = change.step;
-    if (step == null) {
+    final String? promptDir = _promptDir;
+    if (step == null || promptDir == null) {
       return const <LintViolation>[];
     }
     return <LintViolation>[
       for (final FileChange file in change.files)
-        if (file.path.startsWith(_promptRoot) &&
-            !step.files.contains(file.path))
+        if (file.path.startsWith(promptDir) && !step.files.contains(file.path))
           for (final ChangedLine line in file.added)
             if (line.text.contains(_stubMarker))
               violation(

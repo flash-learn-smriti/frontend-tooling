@@ -5,6 +5,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 const Map<String, Object?> _kCatalogue = <String, Object?>{
   'events': <Object?>[
     <String, Object?>{
@@ -239,10 +241,10 @@ void main() {
 
     setUp(() {
       tmp = Directory.systemTemp.createTempSync('ws_analytics_sync_');
-      File(p.join(tmp.path, analyticsCataloguePath))
+      File(p.join(tmp.path, kFixtureHost.analytics!.catalogue))
         ..createSync(recursive: true)
         ..writeAsStringSync(jsonEncode(_kCatalogue));
-      lockFile = File(p.join(tmp.path, analyticsFrozenLockPath))
+      lockFile = File(p.join(tmp.path, kFixtureHost.analytics!.frozen))
         ..createSync(recursive: true)
         ..writeAsStringSync(jsonEncode(_kOldLock));
     });
@@ -256,6 +258,7 @@ void main() {
 
         final int code = await runAnalyticsSync(
           tmp.path,
+          host: kFixtureHost,
           runner: runner,
           out: out,
           dryRun: true,
@@ -287,6 +290,7 @@ void main() {
 
       final int code = await runAnalyticsSync(
         tmp.path,
+        host: kFixtureHost,
         runner: runner,
         out: StringBuffer(),
       );
@@ -305,6 +309,7 @@ void main() {
 
       final int code = await runAnalyticsSync(
         tmp.path,
+        host: kFixtureHost,
         runner: _FakeRunner(unseen: <String>{'deck_created'}),
         out: out,
       );
@@ -326,7 +331,12 @@ void main() {
         '(A17)', () async {
       final StringBuffer out = StringBuffer();
 
-      await runAnalyticsSync(tmp.path, runner: _FakeRunner(), out: out);
+      await runAnalyticsSync(
+        tmp.path,
+        host: kFixtureHost,
+        runner: _FakeRunner(),
+        out: out,
+      );
 
       expect(out.toString(), contains('legacy_event'), reason: 'A17');
       expect(out.toString(), isNot(contains('All events')), reason: 'A17');
@@ -337,6 +347,7 @@ void main() {
         'lock (A17)', () async {
       await runAnalyticsSync(
         tmp.path,
+        host: kFixtureHost,
         runner: _FakeRunner(),
         out: StringBuffer(),
       );

@@ -1,6 +1,7 @@
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
 import 'support/run_rule.dart';
 
 const String kUiPath = 'packages/feature_x/lib/src/presentation/widgets/a.dart';
@@ -10,6 +11,7 @@ List<int> uiLines(LintRule rule, String source, {String path = kUiPath}) =>
 
 // lint-allow: smriti/test-mirror — the hard-coded value rules share fixtures
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   group('isUiSource', () {
     test('covers presentation folders and design widgets only', () {
       expect(isUiSource(kUiPath), isTrue);
@@ -280,7 +282,7 @@ void main() {
     test('flags throw Exception( and throw StateError( in lib', () {
       expect(
         uiLines(
-          RawExceptionRule(),
+          RawExceptionRule(exempt: fixtureLint.rawExceptionExempt),
           "void f() { throw Exception('x'); }\n"
           "void g() => throw StateError('y');\n"
           "final h = o ?? (throw const StateError('z'));\n",
@@ -291,7 +293,9 @@ void main() {
     });
 
     test('allows typed exceptions, rethrow and non-lib code', () {
-      final RawExceptionRule r = RawExceptionRule();
+      final RawExceptionRule r = RawExceptionRule(
+        exempt: fixtureLint.rawExceptionExempt,
+      );
       expect(
         uiLines(
           r,
@@ -311,7 +315,7 @@ void main() {
     test('flags the overlay bloc and repository create outside owners', () {
       expect(
         uiLines(
-          NotificationBypassRule(),
+          NotificationBypassRule(config: fixtureLint.notificationBypass),
           'final a = NotificationOverlayBloc();\n'
           'final AppNotificationRepositoryInterface r = get();\n'
           'void f() { r.create(n); }\n',
@@ -321,12 +325,17 @@ void main() {
     });
 
     test('allows the owning packages and files without the repository', () {
-      final NotificationBypassRule r = NotificationBypassRule();
+      final NotificationBypassRule r = NotificationBypassRule(
+        config: fixtureLint.notificationBypass,
+      );
       expect(r.appliesTo('packages/notifications/lib/src/a.dart'), isFalse);
       expect(r.appliesTo('packages/storage/lib/src/a.dart'), isFalse);
       expect(r.appliesTo('packages/feature_deck/test/a_test.dart'), isFalse);
       expect(
-        uiLines(NotificationBypassRule(), 'void f() { repo.create(n); }\n'),
+        uiLines(
+          NotificationBypassRule(config: fixtureLint.notificationBypass),
+          'void f() { repo.create(n); }\n',
+        ),
         isEmpty,
       );
     });

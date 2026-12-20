@@ -2,6 +2,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+import '../support/fixture_host.dart';
+
 class _BadRule extends LintRule {
   _BadRule({this.needsUnit = false});
 
@@ -102,6 +104,7 @@ class _Resolving extends _Spy {
 }
 
 void main() {
+  setUpAll(kFixtureHost.applyLayout);
   const String path = 'packages/a/lib/a.dart';
 
   List<String> run(String src, {String file = path}) => <String>[
