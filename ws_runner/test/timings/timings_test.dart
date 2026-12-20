@@ -1,8 +1,10 @@
 import 'dart:io';
+import 'dart:math';
 
-import 'package:fuzz_support/fuzz_support.dart';
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
+
+import '../support/seeded_property.dart';
 
 Duration s(int n) => Duration(seconds: n);
 
@@ -52,13 +54,9 @@ void main() {
       'j',
     ];
 
-    fuzzProperty(
+    seededProperty(
       'shards are disjoint, cover every package and repeat exactly',
-      combine3(
-        integer(min: 0, max: 10),
-        integer(min: 1, max: 8),
-        list(integer(min: 1, max: 500), maxLength: 10),
-      ),
+      (Random r) => (intIn(r, 0, 10), intIn(r, 1, 8), intListIn(r, 1, 500)),
       ((int, int, List<int>) input) {
         final (int count, int total, List<int> secs) = input;
         final List<String> pkgs = names.take(count).toList();

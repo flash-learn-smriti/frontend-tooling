@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:math';
 
-import 'package:fuzz_support/fuzz_support.dart';
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
+
+import '../support/seeded_property.dart';
 
 Future<void> settle() async {
   for (int i = 0; i < 20; i++) {
@@ -39,9 +41,9 @@ class Probe {
 }
 
 void main() {
-  fuzzProperty(
+  seededProperty(
     'peak running jobs is min(jobs, count) and each job runs once',
-    combine2(integer(min: 1, max: 40), integer(min: 1, max: 8)),
+    (Random r) => (intIn(r, 1, 40), intIn(r, 1, 8)),
     ((int, int) pair) async {
       final (int count, int jobs) = pair;
       final Probe probe = Probe();
@@ -64,7 +66,6 @@ void main() {
       expect(probe.started.toSet().length, count);
       expect(outcomes.length, count);
     },
-    shrink: false,
   );
 
   test(
