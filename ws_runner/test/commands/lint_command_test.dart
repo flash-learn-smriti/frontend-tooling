@@ -665,7 +665,10 @@ void main() {
           'tool/t/lib/t.dart',
         ],
         workingDirectory: root.path,
-        environment: <String, String>{'WS_BUILD_HASH': ?hash},
+        environment: <String, String>{
+          'WS_ROOT': root.path,
+          'WS_BUILD_HASH': ?hash,
+        },
       );
       expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
       return '${root.path}/.dart_tool/ws_runner/cache';
