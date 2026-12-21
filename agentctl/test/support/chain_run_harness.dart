@@ -303,6 +303,14 @@ GetIt chainRunScope(
     ),
     clock: clock0,
   );
+  getIt.registerSingleton<AgentRunnerFor>(
+    ({
+      required String worktree,
+      required Map<String, String> baseEnv,
+      required String Function(String) transcriptPath,
+      void Function(String)? log,
+    }) => runner,
+  );
   return getIt;
 }
 
