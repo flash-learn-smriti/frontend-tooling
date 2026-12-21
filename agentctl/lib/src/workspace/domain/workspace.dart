@@ -109,6 +109,6 @@ class Workspace {
     settle: settle,
   );
 
-  Future<ProcResult> bash(String command, {String? cwd}) =>
-      run('bash', <String>['-c', command], cwd: cwd);
+  Future<ProcResult> zsh(String command, {String? cwd}) =>
+      run('zsh', <String>['-c', command], cwd: cwd);
 }

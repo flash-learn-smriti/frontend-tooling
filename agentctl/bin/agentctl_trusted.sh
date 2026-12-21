@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env zsh
 # Starts agentctl for a topic: agentctl_trusted.sh <topic> <agentctl args…>
 #
 # Without `self_hosting: true` in the requirements committed at HEAD (or in the host's
@@ -12,7 +12,7 @@
 # Exit 3: the base branch could not be fetched (infrastructure; run it again).
 set -euo pipefail
 
-home="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+home=${${(%):-%x}:A:h:h}
 root="$(git rev-parse --show-toplevel)"
 config="$root/tooling.yaml"
 
@@ -33,10 +33,14 @@ specs_dir="$(yaml_value agentctl specs_dir)"
 specs_dir="${specs_dir:-docs/specs}"
 host_self_hosting="$(yaml_value agentctl self_hosting)"
 sdk="$(yaml_value - sdk)"
-own="$(realpath --relative-to="$root" "$home")"
+case $home in
+  ${root:A}) own=. ;;
+  ${root:A}/*) own=${home#${root:A}/} ;;
+  *) own=../outside ;;
+esac
 
 if [[ $# -lt 1 ]]; then
-  echo "usage: agentctl_trusted.sh <topic> <agentctl args…>" >&2
+  print -ru2 -- "usage: agentctl_trusted.sh <topic> <agentctl args…>"
   exit 2
 fi
 topic=$1
@@ -57,7 +61,7 @@ self_hosting() {
       closed=1
       break
     elif [[ -z $value && $line =~ $re ]]; then
-      value=${BASH_REMATCH[1]}
+      value=$match[1]
     fi
   done < <(git show "HEAD:$specs_dir/$topic/requirements.md" 2>/dev/null || true)
   if [[ -n $closed && -n $value ]]; then [[ $value == true ]]; else [[ $host_self_hosting == true ]]; fi
@@ -71,7 +75,7 @@ if ! self_hosting; then
 fi
 
 [[ $topic =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || {
-  echo "agentctl_trusted: not a topic name: $topic" >&2
+  print -ru2 -- "agentctl_trusted: not a topic name: $topic"
   exit 2
 }
 state=${XDG_STATE_HOME-${HOME:?HOME is not set}/.local/state}/agentctl/$topic
@@ -81,11 +85,11 @@ bin=$state/trusted-bin/agentctl
 g=(git -c core.fsmonitor=false -c core.hooksPath=/dev/null)
 
 git fetch -q origin "$base_branch" >&2 || {
-  echo "agentctl_trusted: git fetch origin $base_branch failed; the trusted root needs it" >&2
+  print -ru2 -- "agentctl_trusted: git fetch origin $base_branch failed; the trusted root needs it"
   exit 3
 }
 base=$(git merge-base HEAD "origin/$base_branch") || {
-  echo "agentctl_trusted: HEAD has no merge-base with origin/$base_branch" >&2
+  print -ru2 -- "agentctl_trusted: HEAD has no merge-base with origin/$base_branch"
   exit 1
 }
 

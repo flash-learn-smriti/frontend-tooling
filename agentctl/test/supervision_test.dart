@@ -55,7 +55,7 @@ void main() {
     test(
       'takes the whole process group down, grandchildren included',
       () async {
-        final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+        final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
           '-c',
           'echo started; sleep 31338 & wait',
         ], timeout: const Duration(seconds: 2));
@@ -66,7 +66,7 @@ void main() {
     );
 
     test('returns the real result when the process is in time', () async {
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'echo out; echo err >&2; exit 3',
       ], timeout: const Duration(seconds: 30));
@@ -78,7 +78,7 @@ void main() {
     test('kills a process lingering past its settle line and answers 125 with '
         'its output', () async {
       final Stopwatch watch = Stopwatch()..start();
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'echo before; echo "the end"; sleep 31339 & wait',
       ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
@@ -91,7 +91,7 @@ void main() {
 
     test('returns the real result when the process exits after its settle '
         'line', () async {
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'echo "the end"; exit 3',
       ], settle: const Settle('the end'));
@@ -99,7 +99,7 @@ void main() {
     });
 
     test('finds a settle line split across output chunks', () async {
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'printf "the e"; sleep 0.3; echo "nd"; sleep 31340 & wait',
       ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
@@ -114,7 +114,7 @@ void main() {
         control: const IoProcessControl(SystemClock()),
       );
       final IoShell shell = IoShell(supervisor: supervisor);
-      final Future<ProcResult> running = shell.runWithEnv('bash', <String>[
+      final Future<ProcResult> running = shell.runWithEnv('zsh', <String>[
         '-c',
         'sleep 31339 & wait',
       ], timeout: const Duration(minutes: 5));
@@ -202,7 +202,7 @@ void main() {
           body.complete(1);
         },
         body: () async {
-          await shell.runWithEnv('bash', <String>[
+          await shell.runWithEnv('zsh', <String>[
             '-c',
             'sleep 31341 & wait',
           ], timeout: const Duration(minutes: 5));
@@ -290,7 +290,7 @@ void main() {
 
     String script(String body) {
       final File file = File(p.join(dir.path, 'claude'))
-        ..writeAsStringSync('#!/usr/bin/env bash\n$body\n');
+        ..writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
       Process.runSync('chmod', <String>['0755', file.path]);
       return file.path;
     }

@@ -1,4 +1,4 @@
-set shell := ["bash", "-c"]
+set shell := ["zsh", "-c"]
 
 PKG := ""
 
@@ -13,7 +13,7 @@ analyze:
     cd ws_runner && dart analyze --fatal-infos
 
 test:
-    #!/usr/bin/env bash
+    #!/usr/bin/env zsh
     set -euo pipefail
     if [ -n "{{PKG}}" ]; then
         cd "{{PKG}}" && dart test

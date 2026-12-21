@@ -25,7 +25,7 @@ void main() {
   });
 
   test(
-    'runs bash with run.sh and the command from the given cwd (A11)',
+    'runs zsh with run.sh and the command from the given cwd (A11)',
     () async {
       await launcher.run(
         <String>['flutter', '--version'],
@@ -34,7 +34,7 @@ void main() {
       );
 
       expect(shell.calls, hasLength(1));
-      expect(shell.calls.single.$1, 'bash');
+      expect(shell.calls.single.$1, 'zsh');
       expect(shell.calls.single.$2, <String>[
         paths.runSh,
         'flutter',

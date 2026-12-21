@@ -1,12 +1,12 @@
-#!/usr/bin/env bash
+#!/usr/bin/env zsh
 # Run a package's tests and print a compact mocktail-migration failure fingerprint.
 # Usage: mocktail_check.sh packages/core
-set -uo pipefail
+set -u -o pipefail
 pkg="$1"
 log="/tmp/mt_$(basename "$pkg").log"
 ( cd "$pkg" && flutter test ) > "$log" 2>&1
 ec=$?
-echo "=== $pkg  (exit $ec) ==="
+print -r -- "=== $pkg  (exit $ec) ==="
 grep -E "All tests passed|Some tests failed" "$log" | tail -1
 if [ "$ec" -ne 0 ]; then
   echo "-- fallback types needed --"

@@ -985,7 +985,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
 
     test('the gate sandbox mounts exactly the protected paths read-only', () {
       final String script = File('sandbox/run.sh').readAsStringSync();
-      final RegExpMatch? list = RegExp(r'\$\{AGENT_PROTECTED:-([^}]*)\}')
+      final RegExpMatch? list = RegExp(r'\$\{=?AGENT_PROTECTED:-([^}]*)\}')
           .firstMatch(script);
       expect(list, isNotNull, reason: 'run.sh keeps its default list there');
       expect(list![1]!.trim().split(RegExp(r'\s+')).toSet(), <String>{
@@ -1178,7 +1178,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     });
 
     test('tools the sandboxes run must be on the fixed system PATH', () {
-      final Set<String> present = <String>{'/usr/bin/bash', '/usr/bin/git'};
+      final Set<String> present = <String>{'/usr/bin/zsh', '/usr/bin/git'};
       expect(toolsOffSandboxPath(present.contains), <String>['just']);
       expect(toolsOffSandboxPath((String p) => true), isEmpty);
     });

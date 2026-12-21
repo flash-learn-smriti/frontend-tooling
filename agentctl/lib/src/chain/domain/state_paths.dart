@@ -116,7 +116,7 @@ Future<String> resolveHostSdk(
   if (override != null && override.isNotEmpty) {
     root = override;
   } else {
-    final ProcResult r = await shell.run('bash', <String>[
+    final ProcResult r = await shell.run('zsh', <String>[
       '-c',
       r'dirname "$(dirname "$(readlink -f "$(command -v dart)")")"',
     ]);

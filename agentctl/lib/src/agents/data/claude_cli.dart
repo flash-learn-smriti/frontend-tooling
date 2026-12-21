@@ -66,9 +66,13 @@ class ClaudeCli implements AgentRunner {
     final Map<String, String> env = agentEnv(baseEnv, spec.env);
     final Process process;
     try {
+      final bool grouped = Platform.isLinux;
       process = await Process.start(
-        'setsid',
-        <String>['--wait', executable, ...spec.args()],
+        grouped ? 'setsid' : executable,
+        <String>[
+          if (grouped) ...<String>['--wait', executable],
+          ...spec.args(),
+        ],
         workingDirectory: worktree,
         environment: env,
         includeParentEnvironment: false,

@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env zsh
 # Runs a command in the gate sandbox (bubblewrap): the worktree read-write except the
 # workflow's own files and .git, its git dir and the pub cache read-only, the SDK
 # behind a throw-away overlay, no network, /home and the user's sockets hidden, and a
@@ -41,14 +41,14 @@ args+=(--bind "$WT" "$WT")
 # AGENT_PROTECTED is protectedPaths of the host profile (agentctl.protected in its tooling.yaml);
 # the default is the list the workflow was built on. .git is always read-only.
 # bwrap can't mount on a symlink (CLAUDE.md -> AGENTS.md); its target is listed too.
-read -ra protected <<<"${AGENT_PROTECTED:-tool .claude .github docs justfile CLAUDE.md AGENTS.md melos.yaml analysis_options.yaml pubspec.yaml}"
+protected=(${=AGENT_PROTECTED:-tool .claude .github docs justfile CLAUDE.md AGENTS.md melos.yaml analysis_options.yaml pubspec.yaml})
 protected+=(.git)
 for rel in "${protected[@]}"; do
   if [[ -e "$WT/$rel" && ! -L "$WT/$rel" ]]; then args+=(--ro-bind "$WT/$rel" "$WT/$rel"); fi
 done
 # agentctl and ws_runner outside the worktree (a checked-out tooling repo, a pinned clone):
 # the gates run them, so they are visible, read-only.
-for d in ${AGENT_TOOLING_RO:-}; do
+for d in ${=AGENT_TOOLING_RO:-}; do
   [[ -d "$d" ]] && args+=(--ro-bind "$d" "$d")
 done
 # AGENT_AGENTCTL_DIR is agentctl's directory when it lives inside the worktree.
@@ -98,33 +98,47 @@ if [[ -n "${AGENT_CACHE_DIR:-}" ]]; then
   mkdir -p "$AGENT_CACHE_DIR"
   args+=(--bind "$AGENT_CACHE_DIR" "$AGENT_CACHE_DIR")
 fi
+# NixOS keeps no coreutils, git or zsh under /usr/bin: the caller's read-only store dirs join the PATH, and nix-ld (the SDK's loader) stays reachable.
+sandbox_path="$SDK/bin:/usr/local/bin:/usr/bin:/bin"
+if [[ -e /etc/NIXOS ]]; then
+  for d in ${(s.:.)PATH}; do
+    [[ $d == /nix/store/* && -d $d ]] && sandbox_path+=":$d"
+  done
+  [[ -d /run/current-system ]] && args+=(--ro-bind /run/current-system /run/current-system)
+fi
 args+=(
   --clearenv
   --setenv HOME "$HOME"
   --setenv XDG_RUNTIME_DIR "/run/user/$uid"
   # Keep in step with sandboxPath in orchestrator/entry.dart.
-  --setenv PATH "$SDK/bin:/usr/local/bin:/usr/bin:/bin"
+  --setenv PATH "$sandbox_path"
   --setenv LANG "${LANG:-C.UTF-8}"
   --setenv TERM dumb
+  --setenv __NIXOS_SET_ENVIRONMENT_DONE 1
   --setenv CI true
   --setenv FLUTTER_SUPPRESS_ANALYTICS true
   --setenv PUB_CACHE "$HOME/.pub-cache"
   --chdir "$PWD"
 )
+if [[ -e /etc/NIXOS ]]; then
+  for v in NIX_LD NIX_LD_LIBRARY_PATH LD_LIBRARY_PATH; do
+    if [[ -n "${(P)v:-}" ]]; then args+=(--setenv "$v" "${(P)v}"); fi
+  done
+fi
 for v in AGENT_TOPIC AGENT_CHAIN AGENT_STEP AGENT_ROLE AGENT_CACHE_DIR AGENT_SELF_HOSTING ENV \
   AGENTCTL_HOME AGENT_AGENTCTL_DIR AGENT_WS_RUNNER AGENT_PACKAGE_ROOTS AGENT_PROTECTED AGENT_SPECS_DIR AGENT_HOST_SDK AGENT_BASE_BRANCH; do
-  if [[ -n "${!v:-}" ]]; then args+=(--setenv "$v" "${!v}"); fi
+  if [[ -n "${(P)v:-}" ]]; then args+=(--setenv "$v" "${(P)v}"); fi
 done
 
 # Not exec: --die-with-parent is PR_SET_PDEATHSIG, which fires when the parent *thread* exits,
 # and a multi-threaded caller (the Dart orchestrator) may launch us from a pool thread that
-# retires mid-gate. This single-threaded bash stays the parent, and forwards an interrupt.
+# retires mid-gate. This single-threaded zsh stays the parent, and forwards an interrupt.
 set +e
 bwrap "${args[@]}" -- "$@" &
 child=$!
 trap 'kill -TERM "$child" 2>/dev/null' INT TERM HUP
 wait "$child"
-status=$?
-# A trapped signal interrupts the first wait; collect the real exit status.
-if kill -0 "$child" 2>/dev/null; then wait "$child"; status=$?; fi
-exit "$status"
+rc=$?
+# A trapped signal interrupts the first wait; collect the real exit code.
+if kill -0 "$child" 2>/dev/null; then wait "$child"; rc=$?; fi
+exit "$rc"

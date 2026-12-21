@@ -22,7 +22,7 @@ recipes, and registers the marketplace from `../tooling/claude-marketplace`.
 
 ## Develop
 
-```bash
+```zsh
 just deps      # dart pub get
 just lint      # analyze --fatal-infos plus a format check
 just test      # ws_runner then agentctl; PKG=agentctl just test for one (agentctl's suite is slow)

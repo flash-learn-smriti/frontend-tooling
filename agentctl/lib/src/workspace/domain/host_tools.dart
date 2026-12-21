@@ -21,7 +21,7 @@ List<String> requiredTools() => <String>[
 /// sandbox hides `$HOME`, so a tool installed there is missing in both.
 const List<String> sandboxPath = <String>['/usr/local/bin', '/usr/bin', '/bin'];
 
-const List<String> sandboxTools = <String>['bash', 'git', 'just'];
+const List<String> sandboxTools = <String>['zsh', 'git', 'just'];
 
 List<String> toolsOffSandboxPath(bool Function(String path) exists) => <String>[
   for (final String t in sandboxTools)
@@ -31,7 +31,7 @@ List<String> toolsOffSandboxPath(bool Function(String path) exists) => <String>[
 Future<void> requireTools(Workspace ws) async {
   final List<String> missing = <String>[];
   for (final String t in requiredTools()) {
-    if (!(await ws.run('bash', <String>['-c', 'command -v $t'])).ok) {
+    if (!(await ws.run('zsh', <String>['-c', 'command -v $t'])).ok) {
       missing.add(t);
     }
   }

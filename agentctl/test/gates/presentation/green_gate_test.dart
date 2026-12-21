@@ -271,7 +271,7 @@ void main() {
         ((String, List<dynamic>) c) => c.$2.contains(_kDeviceCommand),
       );
       expect(i, greaterThanOrEqualTo(0));
-      expect(shell.calls[i].$1, 'bash');
+      expect(shell.calls[i].$1, 'zsh');
       expect(shell.envs[i], containsPair('DISPLAY', ':99'));
       expect(shell.timeouts[i], const Duration(minutes: 7));
     });

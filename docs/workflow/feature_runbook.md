@@ -52,7 +52,7 @@ safe.
 
 **Where:** main checkout (`frontend/`). **Who:** script.
 
-```bash
+```zsh
 just feature-start TOPIC=<topic> ISSUE=<n>
 ```
 
@@ -79,7 +79,7 @@ Template and rules: [[spec_requirements]], [[planning#The spec folder]].
 
 Then start Claude in the worktree:
 
-```bash
+```zsh
 cd ../frontend-wk-<topic>
 claude
 ```
@@ -102,7 +102,7 @@ Names and lifetimes of every branch and issue:
 3. Push back on anything wrong. Each answer is locked in as a Decision (`D1` …).
 4. Check the plan is valid:
 
-   ```bash
+   ```zsh
    just plan-check TOPIC=<topic>
    ```
 
@@ -117,7 +117,7 @@ Fix every error before moving on. Step file format, sizing and `tdd` modes:
 
 **Where:** the worktree. **Who:** script.
 
-```bash
+```zsh
 just publish-plan TOPIC=<topic>
 ```
 
@@ -129,7 +129,7 @@ chain's PR is ready (step 5).
 
 **Where:** the worktree. **Who:** script and agents.
 
-```bash
+```zsh
 just feature-run TOPIC=<topic>        # every chain that isn't ready or merged, in order
 just chain TOPIC=<topic> N=<NN>       # or exactly one chain
 ```
@@ -221,7 +221,7 @@ chain 02 and so on. The feature PR is reviewed first but merged last (step 7).
 
 The chain that is running holds the feature worktree, so fix the lower chain from a second one:
 
-```bash
+```zsh
 git worktree add ../frontend-wk-<topic>-fix feat-<topic>--NN
 # fix, commit with the Agent-* human trailers, push, then remove the worktree
 git worktree remove ../frontend-wk-<topic>-fix
@@ -245,7 +245,7 @@ The chain above receives the fix at its next chain boundary or `just restack`.
 
 **Where:** main checkout. **Who:** script.
 
-```bash
+```zsh
 just feature-finish TOPIC=<topic>          # shows what it would do
 just feature-finish TOPIC=<topic> YES=1    # does it
 ```

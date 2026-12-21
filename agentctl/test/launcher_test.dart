@@ -56,7 +56,7 @@ void main() {
   ProcessResult launch([
     List<String> args = const <String>['run-chain', 'topic', '01'],
   ]) => Process.runSync(
-    'bash',
+    'zsh',
     <String>[launcher, 'topic', ...args],
     workingDirectory: repo,
     environment: env,
@@ -85,7 +85,7 @@ void main() {
     Directory(stubs).createSync(recursive: true);
     void stub(String name, String body) {
       final File f = File(p.join(stubs, name))
-        ..writeAsStringSync('#!/usr/bin/env bash\n$body');
+        ..writeAsStringSync('#!/usr/bin/env zsh\n$body');
       Process.runSync('chmod', <String>['+x', f.path]);
     }
 
@@ -100,7 +100,7 @@ if [[ ${1:-} == compile ]]; then
   out=; prev=
   for a in "$@"; do [[ $prev == -o ]] && out=$a; prev=$a; done
   cat > "$out" <<EOF
-#!/usr/bin/env bash
+#!/usr/bin/env zsh
 echo ran
 printf 'bin\t%s\t%s\n' "\$AGENT_TRUSTED_ROOT" "\$*" >> "$STUB_LOG"
 EOF
@@ -112,6 +112,7 @@ fi
       'HOME': root,
       'XDG_STATE_HOME': state,
       'STUB_LOG': log,
+      '__NIXOS_SET_ENVIRONMENT_DONE': '1',
       'GIT_CONFIG_NOSYSTEM': '1',
       'GIT_CONFIG_GLOBAL': '/dev/null',
       'GIT_AUTHOR_NAME': 'Tester',

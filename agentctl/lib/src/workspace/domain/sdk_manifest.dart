@@ -1,6 +1,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -49,12 +50,18 @@ Future<Map<String, String>> sdkManifest(
   if (names.isEmpty) {
     return <String, String>{};
   }
-  final ProcResult r = await shell.run('sha256sum', <String>[
-    '--',
-    ...names,
-  ], cwd: sdk);
+  final bool shasum = Platform.isMacOS;
+  final ProcResult r = await shell.run(
+    shasum ? 'shasum' : 'sha256sum',
+    <String>[
+      if (shasum) ...<String>['-a', '256'],
+      '--',
+      ...names,
+    ],
+    cwd: sdk,
+  );
   if (!r.ok) {
-    throw GateError('sha256sum over the Flutter SDK failed: ${r.output}');
+    throw GateError('the checksum over the Flutter SDK failed: ${r.output}');
   }
   return <String, String>{
     for (final String line in const LineSplitter().convert(r.stdout))

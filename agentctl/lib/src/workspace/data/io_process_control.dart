@@ -13,7 +13,7 @@ class IoProcessControl implements ProcessControl {
   final Clock clock;
 
   Future<bool> _groupAlive(int pid) async =>
-      (await Process.run('bash', <String>[
+      (await Process.run('zsh', <String>[
         '-c',
         r'kill -0 -- "-$1"',
         '_',
@@ -27,7 +27,7 @@ class IoProcessControl implements ProcessControl {
     Duration grace = const Duration(seconds: 5),
   }) async {
     Future<void> signal(String name, ProcessSignal fallback) async {
-      final ProcessResult r = await Process.run('bash', <String>[
+      final ProcessResult r = await Process.run('zsh', <String>[
         '-c',
         'kill -$name -- "-\$1"',
         '_',

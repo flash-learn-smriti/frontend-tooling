@@ -46,10 +46,22 @@ bool isDartSource(String path) =>
 String? rootRelative(String root, String path) {
   final String abs = p.normalize(p.absolute(path));
   final String base = p.normalize(p.absolute(root));
-  if (!p.isWithin(base, abs)) {
+  if (p.isWithin(base, abs)) {
+    return p.relative(abs, from: base).replaceAll(r'\', '/');
+  }
+  final String? physical = _physical(base);
+  if (physical != null && p.isWithin(physical, abs)) {
+    return p.relative(abs, from: physical).replaceAll(r'\', '/');
+  }
+  return null;
+}
+
+String? _physical(String dir) {
+  try {
+    return Directory(dir).resolveSymbolicLinksSync();
+  } on FileSystemException {
     return null;
   }
-  return p.relative(abs, from: base).replaceAll(r'\', '/');
 }
 
 /// Every [isLintSource] file under [dir], keyed by path relative to [root].

@@ -161,7 +161,7 @@ Future<List<String>> importBoundaryViolations(
   if (script == null) {
     return const <String>[];
   }
-  final ProcResult r = await ws.run('bash', <String>[script, ...dirs]);
+  final ProcResult r = await ws.run('zsh', <String>[script, ...dirs]);
   if (r.ok) {
     return const <String>[];
   }

@@ -65,7 +65,7 @@ void main() {
       )
       ..write('tool/agentctl/config.yaml', 'steps_per_day: 10\n')
       ..write(lib, 'int x() => 0;\n')
-      ..write(hook, '#!/usr/bin/env bash\n');
+      ..write(hook, '#!/usr/bin/env zsh\n');
     await f.git(<String>['add', '.']);
     await f.git(<String>['commit', '-q', '-m', 'self hosting']);
     await f.git(<String>['push', '-q', 'origin', 'feat-topic:refs/heads/dev']);
