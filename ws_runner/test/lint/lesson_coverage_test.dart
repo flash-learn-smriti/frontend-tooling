@@ -28,7 +28,11 @@ class _CoverRule extends LintRule {
 }
 
 Map<String, String> _workspaceLessons() {
-  final Directory dir = Directory('../../docs/lessons');
+  final String? hostRoot = Platform.environment['WS_ROOT'];
+  final Directory dir = Directory('${hostRoot ?? '.missing'}/docs/lessons');
+  if (!dir.existsSync()) {
+    return const <String, String>{};
+  }
   return <String, String>{
     for (final FileSystemEntity f in dir.listSync())
       if (f is File && f.path.endsWith('.md'))

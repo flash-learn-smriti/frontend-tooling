@@ -144,7 +144,7 @@ void main() {
     final ProcessResult r = Process.runSync(
       Platform.resolvedExecutable,
       <String>[
-        '--packages=${Directory.current.parent.parent.path}/.dart_tool/package_config.json',
+        '--packages=${Directory.current.parent.path}/.dart_tool/package_config.json',
         script,
       ],
       workingDirectory: work.path,

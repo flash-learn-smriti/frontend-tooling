@@ -78,7 +78,7 @@ void main() {
   });
 
   test('the workspace itself passes', () {
-    final String repo = p.normalize(p.absolute('../..'));
+    final String repo = p.normalize(p.absolute('..'));
     expect(claudeSymlinkViolations(repo), isEmpty);
   });
 }
