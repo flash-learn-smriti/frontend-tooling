@@ -291,7 +291,7 @@ Agents never run the workspace suite; a signal-killed gate is retried once; one 
 
 *U · accepted · 2026-09-28*
 
-Goldens with alchemist. Platform goldens (real text, Linux only, never in CI) and CI goldens (text as blocks, every OS) are both committed, in `<pkg>/test/goldens/{linux,ci}/`.
+Goldens with alchemist. Only CI goldens (text as blocks, every OS) are committed, in `<pkg>/test/goldens/ci/`; platform goldens are disabled because their real-text pixels differ between operating systems.
 
 ## W44: Only a human judges goldens
 

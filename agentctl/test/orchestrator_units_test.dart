@@ -2030,9 +2030,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
           'packages/demo/test/goldens/w/tiles_golden_test.dart',
         ),
         <String>{
-          'packages/demo/test/goldens/w/linux/tile.png',
           'packages/demo/test/goldens/w/ci/tile.png',
-          'packages/demo/test/goldens/w/linux/tile_dark.png',
           'packages/demo/test/goldens/w/ci/tile_dark.png',
         },
       );
