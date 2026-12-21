@@ -533,8 +533,7 @@ Map<String, String> _synthetic() => <String, String>{
       '  });\n'
       '}\n',
   'tool/syn/lib/t.dart': "import 'package:flutter/widgets.dart';\n",
-  'tool/syn/test/a_test.dart':
-      "import 'package:test/test.dart';\n",
+  'tool/syn/test/a_test.dart': "import 'package:test/test.dart';\n",
   'apps/smriti/lib/app/smriti_app.dart':
       'final List<Object> d = <Object>[\n  AppLocalizations.delegate,\n];\n',
 };
