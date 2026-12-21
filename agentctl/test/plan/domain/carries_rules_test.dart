@@ -163,5 +163,5 @@ void main() {
     expect(section, contains('carries:'));
     expect(section, contains('cleared_by'));
     expect(section, contains('rule:'));
-  });
+  }, skip: !File('../../docs/guides/planning.md').existsSync());
 }

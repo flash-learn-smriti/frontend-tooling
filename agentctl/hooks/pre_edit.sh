@@ -21,7 +21,7 @@ rel="${path#"$wt/"}"
 # directory, the protected paths, the package roots and the specs directory. Under self hosting
 # agentctl's directory is editable; every other protected entry stays out of reach.
 spec_dir="${AGENT_SPECS_DIR:-docs/specs}"
-own="${AGENT_AGENTCTL_DIR-tool/agentctl}"
+own="${AGENT_AGENTCTL_DIR-}"
 read -ra protected <<<"${AGENT_PROTECTED:-tool .claude .github docs justfile CLAUDE.md AGENTS.md melos.yaml analysis_options.yaml pubspec.yaml}"
 read -ra roots <<<"${AGENT_PACKAGE_ROOTS:-packages/ apps/}"
 out_of_scope="workflow tooling, docs and analyzer config are out of scope"

@@ -67,12 +67,12 @@ assertion to make it pass; finish `done` and list it in `notes`.
 Add the API from `stubs:` so the tests **compile**: real signatures, bodies
 `throw UnimplementedError('tdd-stub')`. Pure data (freezed states/events/entities, enums,
 constants, abstract interfaces) has no behaviour — write it fully and run
-`dart run tool/agentctl/bin/gen.dart <package>` if it needs generation. Don't wire DI, routes or exports beyond what the tests import. Never implement
+`dart run <agentctl dir>/bin/gen.dart <package>` if it needs generation. Don't wire DI, routes or exports beyond what the tests import. Never implement
 a stubbed body.
 
 ## Check
 
-Run the listed files: `dart run tool/agentctl/bin/agentctl.dart t <files>` (workspace-relative paths; it prints only
+Run the listed files: `dart run <agentctl dir>/bin/agentctl.dart t <files>` (workspace-relative paths; it prints only
 the failures — raw `flutter test` is blocked). They must
 compile, and **every** case must fail **because of a stub or a wrong value** — not a missing mock, a
 setup error or a timeout. An `integration_test/` file can't run from your sandbox and `t` says "device runs happen in the gates"; don't retry or work around it — finish, and the gate runs it.

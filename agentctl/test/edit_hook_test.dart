@@ -44,6 +44,8 @@ void main() {
   }) => <String, String>{
     'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
     'AGENT_WT': wt,
+    'AGENT_AGENTCTL_DIR': 'tool/agentctl',
+    'AGENT_WS_RUNNER': 'tool/ws_runner',
     'AGENT_ROLE': role,
     'AGENT_PHASE': phase,
     if (selfHosting) 'AGENT_SELF_HOSTING': '1',

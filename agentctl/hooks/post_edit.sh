@@ -17,7 +17,7 @@ case "$rel" in
 esac
 # The package of the edited file: under one of the host's package roots (HostProfile), or agentctl's own directory under self hosting.
 read -ra roots <<<"${AGENT_PACKAGE_ROOTS:-packages/ apps/}"
-own="${AGENT_AGENTCTL_DIR-tool/agentctl}"
+own="${AGENT_AGENTCTL_DIR-}"
 pkg=""
 for r in "${roots[@]}"; do
   if [[ "$rel" == "$r"?*/* ]]; then
@@ -42,7 +42,7 @@ diags="$(AGENT_ANALYSIS_CACHE="$cache" "$tooling/run.sh" bash -c '
 # The custom rules (smriti/*): the same output .claude/hooks/lint_edited_file.sh gives humans.
 # The sandbox kills a detached build when run.sh exits, so ws.sh compiles its AOT exe in line
 # (seconds, once per ws_runner change in this worktree) and every later edit runs the exe.
-wsrunner="${AGENT_WS_RUNNER:-tool/ws_runner}"
+wsrunner="${AGENT_WS_RUNNER:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../../ws_runner" && pwd -P)}"
 custom="$("$tooling/run.sh" env WS_AOT_BUILD=sync "$wsrunner/ws.sh" lint --file "$rel" --root "$wt" 2>/dev/null)"
 
 msg=""

@@ -43,14 +43,14 @@ case " arbiter spec-reviewer quality-reviewer skeptic diagnostician scribe lesso
   *)
     # Writer roles: every line a command prints is re-sent on each later turn
     # (W54), so tests and codegen go through agentctl's compact wrappers.
-    ac="dart run ${AGENT_AGENTCTL_DIR:-tool/agentctl}/bin/agentctl.dart"
+    ac="dart run ${AGENT_AGENTCTL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}/bin/agentctl.dart"
     runner=flutter
     [[ "${AGENT_HOST_SDK:-flutter}" == dart ]] && runner=dart
     if grep -qE "${s}${runner}[[:space:]]+test\b" <<<"$cmd"; then
       deny "run tests with \`$ac t <test files>\`: it prints only the failures."
     fi
     if grep -qE "build_runner|${s}flutter[[:space:]]+gen-l10n|${s}just[[:space:]]+(codegen|l10n)\b|melos[[:space:]]+run[[:space:]]+(codegen|l10n)" <<<"$cmd"; then
-      deny "generate with \`dart run ${AGENT_AGENTCTL_DIR:-tool/agentctl}/bin/gen.dart <package>\`: one package, errors only. Codegen across the workspace rewrites other packages' generated files."
+      deny "generate with \`dart run ${AGENT_AGENTCTL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}/bin/gen.dart <package>\`: one package, errors only. Codegen across the workspace rewrites other packages' generated files."
     fi
     if grep -qE "${s}just[[:space:]]+(test|lint|format)\b|${s}melos[[:space:]]+run[[:space:]]+(test|analyze)" <<<"$cmd"; then
       deny "the workspace suite takes minutes and the workflow runs it (W42); run your step's test files with \`$ac t\`."

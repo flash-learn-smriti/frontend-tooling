@@ -107,7 +107,9 @@ Future<GateResult> featureStart(
       if (!r.ok) {
         throw GateError('new-spec failed: ${r.output}');
       }
-      say('✔ created $spec/requirements.md — fill it in before /plan-feature');
+      say(
+        '✔ created $spec/requirements.md — fill it in before /agentctl:plan-feature',
+      );
     }
     if (issueNumber != null && gh != null) {
       final String path = '$spec/requirements.md';
@@ -252,7 +254,7 @@ Future<GateResult> featureStart(
       'worktree': wt,
       'branch': branch,
       'next':
-          'cd $wt && claude, then /plan-feature $topic, then just publish-plan TOPIC=$topic',
+          'cd $wt && claude, then /agentctl:plan-feature $topic, then just publish-plan TOPIC=$topic',
     },
   );
 }

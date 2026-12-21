@@ -66,22 +66,34 @@ void main() {
       );
     });
 
-    test('lessons and spec templates are relative to the tooling root', () {
+    test('lessons and templates default to host-relative docs folders', () {
       final Directory host = _temp();
-      final Directory home = Directory(p.join(host.path, 'tool/agentctl'))
-        ..createSync(recursive: true);
-      _write(
-        host,
-        'tool/agentctl/config.yaml',
-        'paths:\n  lessons: ../../docs/lessons\n'
-            '  spec_templates: ../../docs/_templates\n',
-      );
+      final Directory home = _temp();
       final HostProfile profile = loadHostProfile(
         hostRoot: host.path,
         agentctlHome: home.path,
       );
       expect(profile.lessonsDir, 'docs/lessons');
+      expect(profile.specTemplatesDir, 'docs/_templates');
       expect(profile.specTemplate, 'docs/_templates/spec_requirements.md');
+    });
+
+    test('lessons_dir and templates_dir come from the host tooling.yaml', () {
+      final Directory host = _temp();
+      final Directory home = _temp();
+      _write(
+        host,
+        'tooling.yaml',
+        'agentctl:\n  lessons_dir: notes/lessons\n'
+            '  templates_dir: notes/tpl\n',
+      );
+      _write(home, 'config.yaml', 'steps_per_day: 10\n');
+      final HostProfile profile = loadHostProfile(
+        hostRoot: host.path,
+        agentctlHome: home.path,
+      );
+      expect(profile.lessonsDir, 'notes/lessons');
+      expect(profile.specTemplate, 'notes/tpl/spec_requirements.md');
     });
   });
 

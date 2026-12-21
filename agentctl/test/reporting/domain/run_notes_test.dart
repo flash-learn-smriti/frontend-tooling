@@ -1095,61 +1095,65 @@ void main() {
     });
   });
 
-  group('findings base across chains (#920)', () {
-    late Directory dir;
-    setUp(() => dir = Directory.systemTemp.createTempSync('findings_base_'));
-    tearDown(() => dir.deleteSync(recursive: true));
+  group(
+    'findings base across chains (#920)',
+    skip: !File('../../docs/bases/findings.base').existsSync(),
+    () {
+      late Directory dir;
+      setUp(() => dir = Directory.systemTemp.createTempSync('findings_base_'));
+      tearDown(() => dir.deleteSync(recursive: true));
 
-    YamlMap base() =>
-        loadYaml(File('../../docs/bases/findings.base').readAsStringSync())
-            as YamlMap;
+      YamlMap base() =>
+          loadYaml(File('../../docs/bases/findings.base').readAsStringSync())
+              as YamlMap;
 
-    List<YamlMap> views() =>
-        (base()['views'] as YamlList).cast<YamlMap>().toList();
+      List<YamlMap> views() =>
+          (base()['views'] as YamlList).cast<YamlMap>().toList();
 
-    test('filters to chain run notes in the specs folder', () {
-      final YamlMap filters = base()['filters'] as YamlMap;
-      expect(filters['and'] as YamlList, <String>[
-        'file.inFolder("specs")',
-        'file.hasTag("chain-run")',
-      ]);
-    });
+      test('filters to chain run notes in the specs folder', () {
+        final YamlMap filters = base()['filters'] as YamlMap;
+        expect(filters['and'] as YamlList, <String>[
+          'file.inFolder("specs")',
+          'file.hasTag("chain-run")',
+        ]);
+      });
 
-    test('the first view is the last 20 chains, newest first', () {
-      final YamlMap view = views().first;
-      expect(view['name'], 'Last 20 chains');
-      expect(view['limit'], 20);
-      final YamlMap firstSort = (view['sort'] as YamlList).first as YamlMap;
-      expect(firstSort['property'], 'finished');
-      expect(firstSort['direction'], 'DESC');
-      expect(view['order'] as YamlList, <String>[
-        'topic',
-        'chain',
-        'finished',
-        'findings_confirmed',
-        'findings_judgment',
-        'findings_rule_tagged',
-        'findings_rule_bugs',
-      ]);
-    });
+      test('the first view is the last 20 chains, newest first', () {
+        final YamlMap view = views().first;
+        expect(view['name'], 'Last 20 chains');
+        expect(view['limit'], 20);
+        final YamlMap firstSort = (view['sort'] as YamlList).first as YamlMap;
+        expect(firstSort['property'], 'finished');
+        expect(firstSort['direction'], 'DESC');
+        expect(view['order'] as YamlList, <String>[
+          'topic',
+          'chain',
+          'finished',
+          'findings_confirmed',
+          'findings_judgment',
+          'findings_rule_tagged',
+          'findings_rule_bugs',
+        ]);
+      });
 
-    test('every findings column in a view is a frontmatter key of a chain '
-        'note', () {
-      final Map<Object?, Object?> fm = _frontmatter(
-        _noteOf(_findingsLedger(dir)),
-      );
-      final List<String> columns = <String>[
-        for (final YamlMap view in views())
-          for (final String column
-              in (view['order'] as YamlList).cast<String>())
-            if (column.startsWith('findings_')) column,
-      ];
-      expect(columns, isNotEmpty);
-      for (final String column in columns) {
-        expect(fm.containsKey(column), isTrue, reason: column);
-      }
-    });
-  });
+      test('every findings column in a view is a frontmatter key of a chain '
+          'note', () {
+        final Map<Object?, Object?> fm = _frontmatter(
+          _noteOf(_findingsLedger(dir)),
+        );
+        final List<String> columns = <String>[
+          for (final YamlMap view in views())
+            for (final String column
+                in (view['order'] as YamlList).cast<String>())
+              if (column.startsWith('findings_')) column,
+        ];
+        expect(columns, isNotEmpty);
+        for (final String column in columns) {
+          expect(fm.containsKey(column), isTrue, reason: column);
+        }
+      });
+    },
+  );
 
   group('amendments', () {
     String note(List<(num, Map<String, Object?>)> records) {

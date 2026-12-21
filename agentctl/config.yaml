@@ -1,8 +1,3 @@
-# Where agentctl finds what it does not ship, relative to this directory.
-paths:
-  lessons: ../../docs/lessons
-  spec_templates: ../../docs/_templates
-
 steps_per_day: 10
 
 # Hard limits per agent run (W52). The ledger counts cache reads fully; phase_tokens weighs them by cache_read_weight.

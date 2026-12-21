@@ -66,7 +66,9 @@ Future<GateResult> publishMilestone(
     );
   }
   if (!ws.exists(notePath)) {
-    throw GateError('$notePath not found — write it with /plan-milestone');
+    throw GateError(
+      '$notePath not found — write it with /agentctl:plan-milestone',
+    );
   }
   final List<Change> pending = await repo.pending();
   final List<String> others = <String>[

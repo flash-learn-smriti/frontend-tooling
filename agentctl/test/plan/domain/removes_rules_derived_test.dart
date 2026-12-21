@@ -119,6 +119,6 @@ void main() {
       for (final String phrase in retiredLessonPhrases['planner']!) {
         expect(text, isNot(contains(phrase)));
       }
-    });
+    }, skip: !File('../../docs/lessons/planner.md').existsSync());
   });
 }

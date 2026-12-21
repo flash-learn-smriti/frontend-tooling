@@ -92,7 +92,8 @@ Future<GateResult> newSpec(
   return GateResult(
     'new-spec',
     ok: true,
-    summary: 'created $path — fill it in, then run /plan-feature $name',
+    summary:
+        'created $path — fill it in, then run /agentctl:plan-feature $name',
     data: <String, Object?>{'path': path},
   );
 }

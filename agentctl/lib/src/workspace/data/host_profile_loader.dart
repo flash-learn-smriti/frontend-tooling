@@ -45,7 +45,6 @@ HostProfile loadHostProfile({
     p.join(hostRoot, 'tooling.yaml'),
     'agentctl',
   );
-  final YamlMap paths = _section(p.join(agentctlHome, 'config.yaml'), 'paths');
   final String root = _real(hostRoot);
 
   String within(String path) {
@@ -53,7 +52,6 @@ HostProfile loadHostProfile({
     return p.isWithin(root, abs) ? p.relative(abs, from: root) : abs;
   }
 
-  String fromHome(String rel) => within(p.join(agentctlHome, rel));
   String text(YamlMap m, String key, String fallback) {
     final Object? v = m[key];
     return v == null ? fallback : '$v';
@@ -76,12 +74,8 @@ HostProfile loadHostProfile({
       vaultDir: text(section, 'vault_dir', base.vaultDir),
       vaultFolders: _strings(section['vault_folders'])?.toSet(),
       milestonesDir: text(section, 'milestones_dir', base.milestonesDir),
-      lessonsDir: paths['lessons'] == null
-          ? base.lessonsDir
-          : fromHome('${paths['lessons']}'),
-      specTemplatesDir: paths['spec_templates'] == null
-          ? base.specTemplatesDir
-          : fromHome('${paths['spec_templates']}'),
+      lessonsDir: text(section, 'lessons_dir', base.lessonsDir),
+      specTemplatesDir: text(section, 'templates_dir', base.specTemplatesDir),
       versionPubspec: section['version_pubspec'] as String?,
       protectedPaths: _strings(section['protected']) ?? base.protectedPaths,
       assetDirs: _strings(section['asset_dirs']) ?? const <String>[],

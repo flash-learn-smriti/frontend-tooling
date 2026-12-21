@@ -29,7 +29,7 @@ A review finding that names tests to delete or rename (the brief lists them) is 
 where removing a test is the fix: the gate allows exactly those. A correctness finding in
 `lib/` needs a new test that fails without your fix; the gate fails a fix that adds none.
 
-Run what proves each fix: the affected test files with `dart run tool/agentctl/bin/agentctl.dart t <files>` (it prints
+Run what proves each fix: the affected test files with `dart run <agentctl dir>/bin/agentctl.dart t <files>` (it prints
 only the failures; raw `flutter test` is blocked), `dart analyze` and `dart format` in the
 package. An `integration_test/` file can't run from your sandbox and `t` says "device runs happen in the gates"; don't retry or work around it — finish, and the gate runs it. When you try to
 finish, the workflow runs a quick gate over the packages you changed. Return `status`, a

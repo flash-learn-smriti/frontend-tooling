@@ -55,7 +55,7 @@ void main() {
     expect(bullet, isNonNegative);
     final int next = section.indexOf('\n- ', bullet + 1);
     expect(section.substring(bullet, next), contains('files:'));
-  });
+  }, skip: !File('../../docs/guides/planning.md').existsSync());
 
   group('Step removes accessors', () {
     test('read the tests and ponytails lists', () {
