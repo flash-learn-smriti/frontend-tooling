@@ -1,0 +1,198 @@
+import 'dart:convert';
+
+import 'package:agentctl/src/chain/domain/chain_titles.dart'
+    show chainIssueTitle, featureIssueNumber;
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/local_env.dart';
+import 'package:agentctl/src/feature/domain/tracking.dart';
+import 'package:agentctl/src/github/domain/entities/board_config.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
+import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
+import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/reporting/domain/gate_failures.dart';
+import 'package:agentctl/src/reporting/domain/run_notes.dart'
+    show gateFailuresPath, runsDir;
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:path/path.dart' as p;
+
+Future<GateResult> featureFinish(
+  Workspace ws,
+  String topic,
+  GitHubRepositoryInterface gh,
+  Say say, {
+  required bool yes,
+  required RepoFor repoFor,
+  required StatePaths state,
+  BoardRepositoryInterface? board,
+}) async {
+  if (p.basename(ws.root).contains('-wk-')) {
+    throw GateError('run feature-finish from the main checkout');
+  }
+  final String feat = featureBranch(topic);
+  final PullRequest? pr = await gh
+      .findPr(head: feat, base: HostProfile.current.baseBranch)
+      .orThrow();
+  if (pr == null || !pr.merged) {
+    throw GateError(
+      '$feat is not merged into ${HostProfile.current.baseBranch} yet${pr == null ? '' : ' (${pr.url})'}',
+    );
+  }
+  final String wt = worktreePathFor(ws.root, topic);
+  final Workspace wtWs = Workspace(wt, ws.shell, files: ws.files);
+  final Plan? plan = ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
+  final List<String> chains =
+      plan?.chains.map((Chain c) => c.tag).toList() ?? <String>[];
+  final List<String> branches = <String>[
+    for (final String c in chains) chainBranch(topic, c),
+    feat,
+  ];
+  say('Finishing $topic (${pr.url}):');
+  say('  close the chain issues and the feature issue');
+  say('  delete branches: ${branches.join(', ')} (local and origin)');
+  say('  remove the worktree $wt');
+  if (!yes) {
+    return GateResult(
+      'feature-finish',
+      ok: false,
+      summary: 're-run with YES=1 to do it',
+    );
+  }
+
+  if (ws.files.exists(wt) &&
+      (await repoFor(
+        wtWs,
+      ).pending()).any((Change c) => !c.path.startsWith('$specsRoot/'))) {
+    throw GateError(
+      '$wt has uncommitted changes; commit or discard them first',
+    );
+  }
+  final GitRepositoryInterface git = repoFor(ws).gitRepository;
+  await board?.ensureReady().orThrow();
+  for (final String c in chains) {
+    final Issue? issue = await gh
+        .findIssue(chainIssueTitle(topic, c, ''))
+        .orThrow();
+    if (issue != null && issue.open) {
+      await gh
+          .closeIssue(issue.number, comment: 'Shipped in ${pr.url}.')
+          .orThrow();
+    }
+    if (issue != null) {
+      await setCard(board, issue.number, BoardStatus.done);
+    }
+  }
+  if (plan != null) {
+    final int? feature = featureIssueNumber(wtWs.read(plan.requirements));
+    if (feature != null) {
+      final Issue issue = await gh.issue(feature).orThrow();
+      if (issue.open) {
+        await gh
+            .closeIssue(feature, comment: 'Shipped in ${pr.url}.')
+            .orThrow();
+      }
+      await board?.setStatus(feature, BoardStatus.done).orThrow();
+      if (await closeMilestoneIfDone(gh, issue.milestone)) {
+        say('✔ closed milestone "${issue.milestone}": every issue in it is');
+      }
+    }
+  }
+  if (ws.files.exists(wt)) {
+    await git.run(<String>['worktree', 'remove', '--force', wt]).orThrow();
+  }
+  for (final String b in branches) {
+    await git.run(<String>['branch', '-D', b]).orThrow();
+    await git.run(<String>['push', 'origin', '--delete', b]).orThrow();
+  }
+  final List<String> saved = saveRunRecords(state, files: ws.files, <String>[
+    ws.abs(Plan.dirOf(topic)),
+    wtWs.abs(Plan.dirOf(topic)),
+  ], into: ws.abs(runsDir(Plan.dirOf(topic))));
+  if (saved.isNotEmpty) {
+    say(
+      'Saved the run records of chains that never wrapped up, uncommitted, '
+      'in ${runsDir(Plan.dirOf(topic))}: ${saved.join(', ')}. Commit them on '
+      'the branch you keep docs on.',
+    );
+  }
+  _saveGateFailures(ws, topic, say);
+  if (ws.files.exists(state.trustedDir)) {
+    await git.run(<String>[
+      'worktree',
+      'remove',
+      '--force',
+      state.trustedDir,
+    ]).orThrow();
+  }
+  ws.files.delete(state.dir, recursive: true).orThrow();
+  await git.run(<String>['worktree', 'prune']).orThrow();
+  return GateResult('feature-finish', ok: true, summary: '$topic finished');
+}
+
+List<String> saveRunRecords(
+  StatePaths state,
+  List<String> planDirs, {
+  required FileStore files,
+  required String into,
+}) {
+  bool committed(String rel) =>
+      planDirs.any((String d) => files.exists(p.join(runsDir(d), rel)));
+  final List<String> saved = <String>[];
+  void copy(String from, String rel) {
+    if (!files.exists(from) || committed(rel)) {
+      return;
+    }
+    files.write(p.join(into, rel), files.read(from).orThrow()).orThrow();
+    saved.add(rel);
+  }
+
+  if (!files.exists(state.dir)) {
+    return saved;
+  }
+  final List<String> chains = <String>[
+    for (final FileEntry e in files.list(state.dir).orThrow())
+      if (e.type == EntryType.file)
+        if (RegExp(r'^chain-(\d+)\.jsonl$').firstMatch(p.basename(e.path))
+            case final RegExpMatch m?)
+          m[1]!,
+  ]..sort();
+  for (final String c in chains) {
+    copy(state.runNote(c), 'chain-$c.md');
+    copy(state.ledger(c), 'assets/chain-$c.jsonl');
+  }
+  return saved;
+}
+
+void _saveGateFailures(Workspace ws, String topic, Say say) {
+  final String dir = ws.abs(p.join('.agent', 'runs', topic));
+  if (!ws.files.exists(dir)) {
+    return;
+  }
+  final List<Map<String, Object?>> reports = <Map<String, Object?>>[];
+  for (final FileEntry e in ws.files.list(dir).orThrow()) {
+    if (e.type != EntryType.file || !e.path.endsWith('.json')) {
+      continue;
+    }
+    try {
+      final Object? json = jsonDecode(ws.files.read(e.path).orThrow());
+      if (json is Map<String, Object?>) {
+        reports.add(json);
+      }
+    } on FormatException {
+      continue;
+    }
+  }
+  final String? note = gateFailuresNote(topic, reports);
+  if (note != null) {
+    final String rel = gateFailuresPath(Plan.dirOf(topic));
+    ws.files.write(ws.abs(rel), note).orThrow();
+    say('Saved the gate failure summary, uncommitted, in $rel.');
+  }
+  ws.files.delete(dir, recursive: true).orThrow();
+}

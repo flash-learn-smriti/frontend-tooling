@@ -1,0 +1,107 @@
+import 'dart:io';
+
+import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/feature/domain/secrets.dart';
+import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
+
+// lint-allow: smriti/test-mirror — filesystem failure paths across secrets, state, workspace and sdk modules
+void main() {
+  late Directory dir;
+  late Workspace ws;
+
+  final bool isRoot =
+      Process.runSync('id', <String>['-u']).stdout.toString().trim() == '0';
+  final String? skipRoot = isRoot ? 'root ignores file modes' : null;
+
+  setUp(() {
+    dir = Directory.systemTemp.createTempSync('agentctl_fs_failures_');
+    ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
+  });
+  tearDown(() async {
+    await ws.shell.run('chmod', <String>['-R', 'u+rwx', dir.path]);
+    dir.deleteSync(recursive: true);
+  });
+
+  Future<void> chmod(String mode, String path) async {
+    final ProcResult r = await ws.shell.run('chmod', <String>[mode, path]);
+    expect(r.ok, isTrue);
+  }
+
+  test('the secret scan on an unreadable file throws a GateError naming the path (A13)', () async {
+    final String env = ws.abs('packages/core/env/.env.dev');
+    File(env)
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('API_KEY=abcdefghijklmnop\n');
+    expect(
+      SecretSet.load(
+        ws,
+        environment: const <String, String>{},
+      ).find('abcdefghijklmnop'),
+      <String>['API_KEY'],
+    );
+    await chmod('000', env);
+    expect(
+      () => SecretSet.load(ws, environment: const <String, String>{}),
+      throwsA(
+        isA<GateError>().having(
+          (GateError e) => e.message,
+          'message',
+          'cannot read $env for the secret scan: Permission denied',
+        ),
+      ),
+    );
+  }, skip: skipRoot);
+
+  test('flutterSdkProblem on a cache the process cannot write names the problem as today (A13)', () async {
+    final String root = dir.path;
+    File(p.join(root, 'bin', 'flutter'))
+      ..parent.createSync(recursive: true)
+      ..writeAsStringSync('');
+    final String cache = p.join(root, 'bin', 'cache');
+    Directory(p.join(cache, 'dart-sdk')).createSync(recursive: true);
+    expect(flutterSdkProblem(root, files: const IoFileStore()), isNull);
+    await chmod('555', cache);
+    expect(
+      flutterSdkProblem(root, files: const IoFileStore()),
+      'bin/cache is not writable',
+    );
+  }, skip: skipRoot);
+
+  test(
+    'readJson of a directory path is read as missing without throwing (A13)',
+    () {
+      final String path = p.join(dir.path, 'state.json');
+      Directory(path).createSync();
+      expect(
+        readJson<int>(
+          path,
+          (Map<String, Object?> j) => (j['n']! as num).toInt(),
+          files: const IoFileStore(),
+          clock: const SystemClock(),
+        ),
+        isNull,
+      );
+    },
+  );
+
+  test("Workspace.read of a missing file throws GateError '<path>: No such file or directory' (A13)", () {
+    expect(
+      () => ws.read('nope/missing.txt'),
+      throwsA(
+        isA<GateError>().having(
+          (GateError e) => e.message,
+          'message',
+          '${ws.abs('nope/missing.txt')}: No such file or directory',
+        ),
+      ),
+    );
+  });
+}

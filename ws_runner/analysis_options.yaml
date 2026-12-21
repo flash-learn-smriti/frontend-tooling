@@ -1,0 +1,134 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  exclude:
+    - build/**
+    - lib/**/*.g.dart
+    - lib/**/*.freezed.dart
+    - lib/**/*.config.dart
+  language:
+    strict-casts: true
+    strict-inference: true
+    strict-raw-types: true
+  errors:
+    avoid_catches_without_on_clauses: error
+    avoid_dynamic_calls: error
+    avoid_returning_null_for_future: error
+    body_might_complete_normally_nullable: error
+    cast_nullable_to_non_nullable: error
+    close_sinks: error
+    dead_code: error
+    deprecated_member_use: warning
+    invalid_annotation_target: ignore
+    missing_required_param: error
+    missing_return: error
+    must_be_immutable: error
+    parameter_assignments: error
+    todo: ignore
+    unawaited_futures: error
+    unnecessary_null_comparison: error
+
+linter:
+  rules:
+    always_specify_types: true
+    always_declare_return_types: true
+    always_put_required_named_parameters_first: true
+    always_use_package_imports: true
+    prefer_single_quotes: true
+    prefer_final_locals: true
+    prefer_final_fields: true
+    prefer_final_in_for_each: true
+    require_trailing_commas: true
+    eol_at_end_of_file: true
+    directives_ordering: true
+    combinators_ordering: true
+    lines_longer_than_80_chars: false
+
+    prefer_const_constructors: true
+    prefer_const_declarations: true
+    prefer_const_constructors_in_immutables: true
+    prefer_const_literals_to_create_immutables: true
+    avoid_field_initializers_in_const_classes: true
+    unnecessary_const: true
+
+    cast_nullable_to_non_nullable: true
+    avoid_annotating_with_dynamic: true
+    avoid_dynamic_calls: true
+    avoid_double_and_int_checks: true
+    avoid_type_to_string: true
+    tighten_type_of_initializing_formals: true
+    type_annotate_public_apis: true
+    unnecessary_nullable_for_final_variable_declarations: true
+    unnecessary_null_checks: true
+    unnecessary_null_aware_assignments: true
+    unnecessary_null_aware_operator_on_extension_on_nullable: true
+
+    avoid_void_async: true
+    unawaited_futures: true
+    cancel_subscriptions: true
+    avoid_slow_async_io: true
+    close_sinks: true
+
+    avoid_catches_without_on_clauses: true
+    avoid_catching_errors: true
+    only_throw_errors: true
+    throw_in_finally: true
+    use_test_throws_matchers: true
+
+    avoid_implementing_value_types: true
+    avoid_setters_without_getters: true
+    prefer_constructors_over_static_methods: true
+    sort_constructors_first: true
+    sort_unnamed_constructors_first: true
+    use_setters_to_change_properties: true
+    use_to_and_as_if_applicable: true
+    avoid_equals_and_hash_code_on_mutable_classes: true
+    hash_and_equals: true
+
+    avoid_positional_boolean_parameters: true
+    avoid_redundant_argument_values: true
+    avoid_returning_this: true
+    avoid_unused_constructor_parameters: true
+    unnecessary_lambdas: true
+    cascade_invocations: true
+    prefer_null_aware_method_calls: true
+    avoid_bool_literals_in_conditional_expressions: true
+    prefer_if_elements_to_conditional_expressions: true
+
+    prefer_interpolation_to_compose_strings: true
+    prefer_int_literals: true
+    avoid_escaping_inner_quotes: true
+    no_adjacent_strings_in_list: true
+    unnecessary_raw_strings: true
+    use_raw_strings: true
+    use_string_buffers: true
+    avoid_js_rounded_ints: true
+
+    curly_braces_in_flow_control_structures: true
+    literal_only_boolean_expressions: true
+    no_default_cases: true
+    no_duplicate_case_values: true
+    test_types_in_equals: true
+
+    use_super_parameters: true
+    prefer_void_to_null: true
+
+    avoid_multiple_declarations_per_line: true
+    noop_primitive_operations: true
+    unnecessary_constructor_name: true
+    unnecessary_late: true
+    unnecessary_parenthesis: true
+    unnecessary_statements: true
+    unnecessary_overrides: true
+
+    comment_references: true
+    deprecated_consistency: true
+
+    always_put_control_body_on_new_line: true
+    library_prefixes: true
+    prefer_asserts_in_initializer_lists: true
+    prefer_asserts_with_message: true
+    use_is_even_rather_than_modulo: true
+    use_late_for_private_fields_and_variables: true
+    use_named_constants: true
+    omit_local_variable_types: false

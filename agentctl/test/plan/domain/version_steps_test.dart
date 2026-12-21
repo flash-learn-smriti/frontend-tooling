@@ -1,0 +1,42 @@
+import 'package:agentctl/src/plan/domain/version_steps.dart';
+import 'package:test/test.dart';
+
+void main() {
+  test('isNextCore accepts the next patch, minor and major of 0.1.0 (A13)', () {
+    expect(isNextCore('0.1.0', '0.1.1'), isTrue);
+    expect(isNextCore('0.1.0', '0.2.0'), isTrue);
+    expect(isNextCore('0.1.0', '1.0.0'), isTrue);
+  });
+
+  test('isNextCore rejects a skipped minor, the same version, a lower one '
+      'and a same-patch minor (A13)', () {
+    expect(isNextCore('0.1.0', '0.3.0'), isFalse);
+    expect(isNextCore('0.1.0', '0.1.0'), isFalse);
+    expect(isNextCore('0.1.0', '0.0.9'), isFalse);
+    expect(isNextCore('0.1.1', '0.2.1'), isFalse);
+  });
+
+  test('isNextBuild accepts 0.5.9+0 to 0.5.10+1 and rejects +0 and a '
+      'dropped build (A14)', () {
+    expect(isNextBuild('0.5.9+0', '0.5.10+1'), isTrue);
+    expect(isNextBuild('0.5.9+0', '0.5.10+0'), isFalse);
+    expect(isNextBuild('0.5.9+0', '0.5.10'), isFalse);
+  });
+
+  test('isNextBuild rejects a build number on a version that had none '
+      '(A14)', () {
+    expect(isNextBuild('0.1.0', '0.2.0'), isTrue);
+    expect(isNextBuild('0.1.0', '0.2.0+1'), isFalse);
+  });
+
+  test('isVersion accepts 0.2.0 and 0.5.10+1 only in their form and rejects '
+      '0.2, v1.0.0 and 1.0.0-dev (A13)', () {
+    expect(isVersion('0.2.0', build: false), isTrue);
+    expect(isVersion('0.2.0', build: true), isFalse);
+    expect(isVersion('0.5.10+1', build: true), isTrue);
+    expect(isVersion('0.5.10+1', build: false), isFalse);
+    expect(isVersion('0.2', build: false), isFalse);
+    expect(isVersion('v1.0.0', build: false), isFalse);
+    expect(isVersion('1.0.0-dev', build: false), isFalse);
+  });
+}

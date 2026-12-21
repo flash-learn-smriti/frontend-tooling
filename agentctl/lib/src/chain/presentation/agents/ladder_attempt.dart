@@ -1,0 +1,128 @@
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/entities/run_context.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
+import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
+import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
+import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
+import 'package:agentctl/src/chain/presentation/run/run_access.dart';
+import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
+import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:injectable/injectable.dart';
+
+@LazySingleton(scope: 'run')
+class LadderAttempt with RunAccess {
+  LadderAttempt({
+    required this.ctx,
+    required this.store,
+    required this.ledger,
+    required this.agents,
+    required this.gateRunner,
+    required this.budgetGuard,
+  });
+
+  @override
+  final RunContext ctx;
+  @override
+  final RunStateStore store;
+  final Ledger ledger;
+  final AgentLauncher agents;
+  final GateRunner gateRunner;
+  final BudgetGuard budgetGuard;
+
+  Future<LadderResult?> attempt(
+    AgentSpec spec, {
+    required String key,
+    required Rung rung,
+    required int attempt,
+    required List<String> gate,
+    required String step,
+    required List<GateOutcome> failures,
+    bool arbitrated = false,
+    Halt? Function(GateOutcome g)? haltIf,
+  }) async {
+    final AgentOutcome o = await agents.runAgent(
+      spec,
+      key: key,
+      rung: rung.number,
+      attempt: attempt,
+    );
+    lastAgent = o;
+    final bool disputes = o.status == 'test_dispute';
+    if (disputes && arbitrated) {
+      return LadderResult(
+        rung: rung.number,
+        dispute: o,
+        lastFailure: failures.lastOrNull,
+      );
+    }
+    // ponytail: A run stopped at its token limit may still have finished the
+    // work, so the gate runs anyway.
+    final GateOutcome g = await gateRunner.runGate(gate, key: key);
+    if (g.ok) {
+      return passed(key, rung.number, failures);
+    }
+    final Halt? halt = haltIf?.call(g);
+    if (halt != null) {
+      throw halt;
+    }
+    if (g.broken) {
+      throw Halt(
+        key,
+        <String>[
+          'the gate could not run (exit code ${g.exitCode})',
+          g.summary,
+          tail(g.raw, 10),
+        ].where((String p) => p.trim().isNotEmpty).join(': '),
+        details: tail(g.raw, 30),
+        step: step,
+      );
+    }
+    if (g.failingErrors.isNotEmpty) {
+      return LadderResult(rung: rung.number, testFailure: g);
+    }
+    if (o.subtype == 'budget_exceeded') {
+      final Iterable<AgentRow> overruns = budgetGuard
+          .runs(key)
+          .where((AgentRow r) => r.subtype == 'budget_exceeded');
+      if (overruns.length >= budgets.overruns) {
+        throw budgetGuard.tooBig(
+          key,
+          step,
+          '${overruns.length} runs went over the ${budgets.runTokens}-token '
+          'run limit',
+          g,
+        );
+      }
+      g.json['agent_budget'] =
+          'The previous attempt was stopped at its ${budgets.runTokens}-token '
+          'limit before it finished.';
+    }
+    if (o.status == 'blocked') {
+      g.json['agent_blocked'] = o.structured?['notes'] ?? o.text;
+    }
+    if (disputes) {
+      g.json[Ladder.disputeKey] = <Object?>[
+        o.structured?['summary'],
+        o.structured?['notes'],
+      ].whereType<String>().join('\n\n');
+    }
+    failures.add(g);
+    return null;
+  }
+
+  LadderResult passed(String key, int rung, List<GateOutcome> failures) {
+    ledger.record(
+      LedgerRow.pass(
+        key: key,
+        rung: rung,
+        lastFailure: failures.isEmpty ? null : failures.last.summary,
+      ),
+    );
+    return LadderResult(rung: rung);
+  }
+}

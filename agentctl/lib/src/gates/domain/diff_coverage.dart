@@ -1,0 +1,217 @@
+import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:path/path.dart' as p;
+
+final RegExp _libDart = RegExp(r'^(packages|apps)/[^/]+/lib/.*\.dart$');
+final RegExp _hunk = RegExp(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@');
+
+bool _coverable(String path) => _libDart.hasMatch(path) && !isGenerated(path);
+
+bool hasCode(String src) {
+  final String code = stripComments(src)
+      .replaceAll(RegExp(r"'([^'\\]|\\.)*'"), "''")
+      .replaceAll(RegExp(r'"([^"\\]|\\.)*"'), '""')
+      .replaceAll('\n', ' ');
+  return RegExp(
+    r'=>|\)\s*(async\*?|sync\*)?\s*\{|\sget\s+[A-Za-z_$][\w$]*\s*\{',
+  ).hasMatch(code);
+}
+
+/// ponytail: Browser-only files (`dart:js_interop`, `package:web`) are skipped
+/// by diff coverage and checked by hand in a browser, not measured.
+bool webOnly(String src) => RegExp(
+  r"""^\s*import\s+['"](dart:js_interop|package:web/)""",
+  multiLine: true,
+).hasMatch(stripComments(src));
+
+Map<String, Set<int>> addedLineNumbers(String diff) {
+  final Map<String, Set<int>> out = <String, Set<int>>{};
+  String? file;
+  for (final String line in diff.split('\n')) {
+    if (line.startsWith('+++ ')) {
+      final String path = line.substring(4).trim();
+      file = path == '/dev/null' ? null : path.replaceFirst('b/', '');
+      continue;
+    }
+    final RegExpMatch? m = _hunk.firstMatch(line);
+    if (m == null || file == null) {
+      continue;
+    }
+    final int start = int.parse(m[1]!);
+    final int count = m[2] == null ? 1 : int.parse(m[2]!);
+    final Set<int> set = out.putIfAbsent(file, () => <int>{});
+    for (int i = 0; i < count; i++) {
+      set.add(start + i);
+    }
+  }
+  return out..removeWhere((_, Set<int> v) => v.isEmpty);
+}
+
+Map<String, Map<int, int>> parseLcov(String lcov) {
+  final Map<String, Map<int, int>> out = <String, Map<int, int>>{};
+  Map<int, int>? current;
+  for (final String line in lcov.split('\n')) {
+    if (line.startsWith('SF:')) {
+      current = out.putIfAbsent(
+        line.substring(3).trim().replaceAll(r'\', '/'),
+        () => <int, int>{},
+      );
+    } else if (current != null && line.startsWith('DA:')) {
+      final List<String> parts = line.substring(3).split(',');
+      final int? n = int.tryParse(parts[0]);
+      if (n != null) {
+        current[n] = int.tryParse(parts[1]) ?? 0;
+      }
+    } else if (line.startsWith('end_of_record')) {
+      current = null;
+    }
+  }
+  return out;
+}
+
+bool looksExecutable(String line) {
+  final String t = line.trim();
+  if (t.isEmpty) {
+    return false;
+  }
+  if (RegExp(r'^(//|/\*|\*|@)').hasMatch(t)) {
+    return false;
+  }
+  if (RegExp(r'^(import|export|part|library)\b').hasMatch(t)) {
+    return false;
+  }
+  return !RegExp(r'^[{}()\[\];,]+$').hasMatch(t);
+}
+
+class DiffCoverage {
+  DiffCoverage(this.hit, this.executable, this.uncovered, this.failures);
+
+  final int hit;
+  final int executable;
+
+  final Map<String, List<int>> uncovered;
+
+  final List<String> failures;
+
+  int get percent => executable == 0 ? 100 : hit * 100 ~/ executable;
+
+  bool meets(int threshold) => failures.isEmpty && percent >= threshold;
+}
+
+Future<Map<String, Set<int>>> changedLines(
+  Workspace ws,
+  GitRepositoryInterface git,
+  String base,
+) async {
+  final Map<String, Set<int>> changed = addedLineNumbers(
+    await git.out(<String>[
+      'diff',
+      '--no-renames',
+      '--src-prefix=a/',
+      '--dst-prefix=b/',
+      '-U0',
+      base,
+      '--',
+      'packages',
+      'apps',
+    ]).orThrow(),
+  )..removeWhere((String path, _) => !_coverable(path) || !ws.exists(path));
+  for (final Change c in await git.changesSince(base).orThrow()) {
+    if (c.status == 'A' && _coverable(c.path) && ws.exists(c.path)) {
+      final int lines = ws.read(c.path).split('\n').length;
+      changed[c.path] = <int>{for (int i = 1; i <= lines; i++) i};
+    }
+  }
+  return changed;
+}
+
+Set<String> touchedPackages(Map<String, Set<int>> changed) => <String>{
+  for (final String f in changed.keys) Workspace.owningPackage(f)!,
+};
+
+DiffCoverage coverageFromLcov(
+  Workspace ws,
+  Map<String, Set<int>> changed,
+  Map<String, String> lcovByPackage, {
+  Map<String, String> failures = const <String, String>{},
+}) {
+  final Map<String, List<String>> byPackage = <String, List<String>>{};
+  for (final String f in changed.keys.toList()..sort()) {
+    byPackage.putIfAbsent(Workspace.owningPackage(f)!, () => <String>[]).add(f);
+  }
+
+  int hit = 0;
+  int executable = 0;
+  final Map<String, List<int>> uncovered = <String, List<int>>{};
+  final List<String> failed = <String>[];
+  for (final MapEntry<String, List<String>>(
+        key: String pkg,
+        value: List<String> files,
+      )
+      in byPackage.entries) {
+    final String? failure = failures[pkg];
+    if (failure != null) {
+      failed.add('$pkg: tests failed\n$failure');
+      continue;
+    }
+    final Map<String, Map<int, int>> lcov = parseLcov(lcovByPackage[pkg] ?? '');
+    for (final String f in files) {
+      final String rel = p.posix.relative(f, from: pkg);
+      final Map<int, int>? hits = lcov.entries
+          .where(
+            (MapEntry<String, Map<int, int>> e) =>
+                e.key == rel || e.key.endsWith('/$rel'),
+          )
+          .map((MapEntry<String, Map<int, int>> e) => e.value)
+          .firstOrNull;
+      final Set<int> lines = changed[f]!;
+      final List<int> missed = <int>[];
+      if (hits == null) {
+        final String src = ws.read(f);
+        if (!hasCode(src) || webOnly(src)) {
+          continue;
+        }
+        final List<String> text = src.split('\n');
+        for (final int n in lines) {
+          if (n <= text.length && looksExecutable(text[n - 1])) {
+            missed.add(n);
+          }
+        }
+        executable += missed.length;
+      } else {
+        for (final int n in lines) {
+          final int? h = hits[n];
+          if (h == null) {
+            continue;
+          }
+          executable++;
+          if (h > 0) {
+            hit++;
+          } else {
+            missed.add(n);
+          }
+        }
+      }
+      if (missed.isNotEmpty) {
+        uncovered[f] = missed..sort();
+      }
+    }
+  }
+  return DiffCoverage(hit, executable, uncovered, failed);
+}
+
+String lineRanges(List<int> lines) {
+  final List<String> parts = <String>[];
+  for (int i = 0; i < lines.length; i++) {
+    int j = i;
+    while (j + 1 < lines.length && lines[j + 1] == lines[j] + 1) {
+      j++;
+    }
+    parts.add(i == j ? '${lines[i]}' : '${lines[i]}-${lines[j]}');
+    i = j;
+  }
+  return parts.join(', ');
+}

@@ -1,0 +1,71 @@
+import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:path/path.dart' as p;
+
+List<String> requiredTools() => <String>[
+  'git',
+  'claude',
+  'bwrap',
+  'socat',
+  'gh',
+  'just',
+  'jq',
+  if (HostProfile.current.usesFlutter) 'flutter' else 'dart',
+];
+
+/// ponytail: The gate sandbox's fixed PATH holds only system dirs: the agent
+/// sandbox hides `$HOME`, so a tool installed there is missing in both.
+const List<String> sandboxPath = <String>['/usr/local/bin', '/usr/bin', '/bin'];
+
+const List<String> sandboxTools = <String>['bash', 'git', 'just'];
+
+List<String> toolsOffSandboxPath(bool Function(String path) exists) => <String>[
+  for (final String t in sandboxTools)
+    if (!sandboxPath.any((String d) => exists('$d/$t'))) t,
+];
+
+Future<void> requireTools(Workspace ws) async {
+  final List<String> missing = <String>[];
+  for (final String t in requiredTools()) {
+    if (!(await ws.run('bash', <String>['-c', 'command -v $t'])).ok) {
+      missing.add(t);
+    }
+  }
+  if (missing.isNotEmpty) {
+    throw GateError(
+      'missing tools: ${missing.join(', ')}'
+      '${missing.contains('gh') ? '\n  gh: install it (e.g. `mise use -g gh`), then `gh auth login`' : ''}',
+    );
+  }
+  final List<String> off = toolsOffSandboxPath(ws.files.exists);
+  if (off.isNotEmpty) {
+    throw GateError(
+      'not installed system-wide: ${off.join(', ')}. The sandboxes hide '
+      '\$HOME and only search ${sandboxPath.join(':')}; install them there.',
+    );
+  }
+  if (!(await ws.run('gh', <String>['auth', 'status'])).ok) {
+    throw GateError('gh is not logged in: run `gh auth login`');
+  }
+}
+
+Workspace pinGitDir(Workspace ws) {
+  final String root = ws.files.resolveLinks(ws.root).orThrow();
+  final String dotGit = p.join(root, '.git');
+  final String? dir = gitDirOf(root, files: ws.files);
+  if (dir == null) {
+    throw GateError('$dotGit leads to no git dir');
+  }
+  if (ws.files.type(dotGit) == EntryType.file &&
+      (dir == root || p.isWithin(root, dir))) {
+    throw GateError(
+      "$dotGit points inside the worktree ($dir); a worktree's git "
+      "dir lives in the main checkout's",
+    );
+  }
+  return Workspace(ws.root, ws.shell, gitDir: dir, files: ws.files);
+}

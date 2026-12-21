@@ -1,0 +1,49 @@
+import 'package:freezed_annotation/freezed_annotation.dart';
+import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
+
+part 'linked_note.freezed.dart';
+
+final RegExp _frontmatter = RegExp(
+  r'^---\r?\n(.*?)\r?\n---\r?\n?',
+  dotAll: true,
+);
+
+@freezed
+abstract class LinkedNote with _$LinkedNote {
+  const factory LinkedNote({
+    required String path,
+    required String name,
+    required String body,
+    String? topic,
+    String? kind,
+    String? id,
+    @Default(false) bool specNote,
+  }) = _LinkedNote;
+
+  factory LinkedNote.parse(String path, String source) {
+    final RegExpMatch? match = _frontmatter.firstMatch(source);
+    Object? yaml;
+    try {
+      yaml = match == null ? null : loadYaml(match.group(1)!);
+    } on YamlException {
+      yaml = null;
+    }
+    final YamlMap? map = yaml is YamlMap ? yaml : null;
+    String? text(String key) {
+      final Object? value = map?[key];
+      return value is String ? value : null;
+    }
+
+    final Object? tags = map?['tags'];
+    return LinkedNote(
+      path: path,
+      name: p.posix.basenameWithoutExtension(path),
+      body: source.replaceFirst(_frontmatter, '').trim(),
+      topic: text('topic'),
+      kind: text('kind'),
+      id: text('id'),
+      specNote: tags is YamlList && tags.contains('spec-note'),
+    );
+  }
+}

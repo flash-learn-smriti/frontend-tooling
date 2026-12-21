@@ -1,0 +1,67 @@
+# Where agentctl finds what it does not ship, relative to this directory.
+paths:
+  lessons: ../../docs/lessons
+  spec_templates: ../../docs/_templates
+
+steps_per_day: 10
+
+# Hard limits per agent run (W52). The ledger counts cache reads fully; phase_tokens weighs them by cache_read_weight.
+budgets:
+  run_tokens: 1000000     # one claude -p launch; killed past this
+  phase_tokens: 1500000   # every launch of one unit of work (01-03/green)
+  review_tokens: 3000000  # every launch of one review unit (review/spec/03-05) by a spec-reviewer, quality-reviewer or skeptic
+  cache_read_weight: 0.1  # share of a cache-read token counted toward phase_tokens, 0 to 1
+  max_turns: 30           # on every ladder rung
+  attempts_per_rung: 2    # fresh sessions per rung before climbing
+  overruns: 2             # launches over run_tokens before "step too big"
+  disputes_per_step: 3    # arbitrated disputes per step, implementer_wrong rulings excluded; the next one halts
+  mutation_hunks_per_step: 3  # lib hunks per step the mutation gate reverts; the rest are skipped
+  auto_amend_scope: true  # a spec_wrong ruling that only widens files:/tests:/removes: is applied without halting; listed in the run note
+  brief_tokens: 15000     # plan-check: the largest implementer or test-writer brief of a step
+  step_max_test_files: 2  # plan-check warns (never fails) when a step lists more test files
+  step_max_lib_files: 4   # plan-check warns (never fails) when a step lists more lib files, AGENTS.md excluded
+  system_prompt: append   # replace: prompts/_base.md instead of Claude Code's default
+  # Watchdog: a hang is killed, never waited out. The usage-limit sleep is exempt.
+  agent_idle_minutes: 15  # no line on the agent's stream for this long; keep above 10
+  agent_max_minutes: 45   # wall clock of one launch
+  step_gate_minutes: 40   # red, green, snap, polish, check, quick, t
+  device_file_minutes: 30   # one device run: an integration file or a -d linux verify
+  device_gate_minutes: 75   # every step gate of a step with an integration file
+  workspace_gate_minutes: 45  # chain-gate, bench
+  # A gh, git fetch/push or pub get that fails like an outage is retried this long, then halts.
+  infra_retry_minutes: 30
+  # An interrupted agent session is resumed only if it was alive this recently (prompt cache); else a fresh one.
+  resume_within_minutes: 5
+  # Lessons a brief carries: the newest that match its tags (docs/lessons/, W24).
+  lessons_max: 8
+  # The same gate failure this many times in one phase halts it as stuck (W68).
+  stuck_after: 3
+  # Findings of one reviewer run that one skeptic session rules on; a larger run is split (W69).
+  skeptic_batch: 8
+  # The last rung a review fix may climb to; a finding still unfixed is deferred to the reviewer (W70).
+  review_max_rung: 3
+  # Added lines that repeat this many lines of their package are reported as a clone.
+  clone_min_lines: 8
+  # Top-level folders whose packages are scanned for clones.
+  clone_packages: [apps, packages]
+
+# The escalation ladder, rung 1 first (W13, W77). model: haiku|sonnet|opus; effort: low|medium|high.
+ladder:
+  - {model: haiku, effort: medium}
+  - {model: sonnet, effort: low}
+  - {model: sonnet, effort: medium}
+  - {model: sonnet, effort: high}
+  - {model: opus, effort: medium}
+  - {model: opus, effort: high}
+
+# Where a ladder role (test-writer, implementer, lint-fixer, fixer) starts and stops: start_rung, max_rung.
+roles:
+  lint-fixer: {start_rung: 1, max_rung: 4}
+  implementer: {start_rung: 1}  # Haiku trial (W77); start_rung 2 is the Sonnet-low default
+  fixer: {start_rung: 2, max_rung: 4}
+  test-writer: {start_rung: 1, max_rung: 4}
+  prober: {start_rung: 1, max_rung: 1}  # satisfiability probe (#904): stays on sonnet low
+
+# Regexes no lib/ line of any step may add (reported by `check`). Turn a lesson recorded a third
+# time into one; lessons are for what code cannot check. Each: {pattern: '<regex>', why: '<reason>'}.
+forbid_global: []
