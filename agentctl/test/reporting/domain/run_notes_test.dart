@@ -15,6 +15,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
+import '../../support/host_docs.dart';
+
 Map<String, Object?> _gate(String gate, {bool ok = false, String? summary}) =>
     <String, Object?>{
       'kind': 'gate',
@@ -1097,15 +1099,14 @@ void main() {
 
   group(
     'findings base across chains (#920)',
-    skip: !File('../../docs/bases/findings.base').existsSync(),
+    skip: hostDoc('docs/bases/findings.base') == null,
     () {
       late Directory dir;
       setUp(() => dir = Directory.systemTemp.createTempSync('findings_base_'));
       tearDown(() => dir.deleteSync(recursive: true));
 
       YamlMap base() =>
-          loadYaml(File('../../docs/bases/findings.base').readAsStringSync())
-              as YamlMap;
+          loadYaml(hostDocText('docs/bases/findings.base')) as YamlMap;
 
       List<YamlMap> views() =>
           (base()['views'] as YamlList).cast<YamlMap>().toList();

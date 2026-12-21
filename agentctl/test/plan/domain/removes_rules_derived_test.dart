@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/plan/domain/removes_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
@@ -7,6 +5,7 @@ import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
+import '../../support/host_docs.dart';
 import '../../support/recording_shell.dart';
 
 const String _kPath = 'docs/specs/topic/chains/01-a/01-01-a.md';
@@ -113,12 +112,11 @@ void main() {
 
   group('planner lessons', () {
     test('no longer tell the planner to list removes.tests by hand', () {
-      final String text = File('../../docs/lessons/planner.md')
-          .readAsStringSync();
+      final String text = hostDocText('docs/lessons/planner.md');
 
       for (final String phrase in retiredLessonPhrases['planner']!) {
         expect(text, isNot(contains(phrase)));
       }
-    }, skip: !File('../../docs/lessons/planner.md').existsSync());
+    }, skip: hostDoc('docs/lessons/planner.md') == null);
   });
 }

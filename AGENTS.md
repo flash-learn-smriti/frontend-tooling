@@ -17,3 +17,7 @@ Standalone Dart pub workspace holding the frontend's tooling: `agentctl/`, `ws_r
 
 - `agentctl/AGENTS.md`
 - `ws_runner/AGENTS.md`
+
+## Environment
+
+- `WS_ROOT` (optional): host-doc checks run when it points at a host checkout, and skip otherwise.

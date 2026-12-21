@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/step_rules.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
+import '../../support/host_docs.dart';
 import '../../support/plan_builders.dart';
 import '../../support/recording_shell.dart';
 
@@ -154,8 +153,7 @@ void main() {
   });
 
   test('docs/guides/planning.md documents carries: and cleared_by', () {
-    final String text = File('../../docs/guides/planning.md')
-        .readAsStringSync();
+    final String text = hostDocText('docs/guides/planning.md');
     final int step = text.indexOf('## Step files');
     expect(step, isNonNegative);
     final String section = text.substring(step);
@@ -163,5 +161,5 @@ void main() {
     expect(section, contains('carries:'));
     expect(section, contains('cleared_by'));
     expect(section, contains('rule:'));
-  }, skip: !File('../../docs/guides/planning.md').existsSync());
+  }, skip: hostDoc('docs/guides/planning.md') == null);
 }

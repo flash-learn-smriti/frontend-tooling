@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:agentctl/src/plan/domain/amendment_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/step_rules.dart';
@@ -7,6 +5,7 @@ import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
+import '../../support/host_docs.dart';
 import '../../support/plan_builders.dart';
 import '../../support/recording_shell.dart';
 
@@ -39,8 +38,7 @@ List<String> _issues(String removes) {
 void main() {
   test('docs/guides/planning.md documents removes: with tests: and '
       'ponytails:', () {
-    final File guide = File('../../docs/guides/planning.md');
-    final String text = guide.readAsStringSync();
+    final String text = hostDocText('docs/guides/planning.md');
     final int step = text.indexOf('## Step files');
     expect(step, isNonNegative);
     final String section = text.substring(step);
@@ -55,7 +53,7 @@ void main() {
     expect(bullet, isNonNegative);
     final int next = section.indexOf('\n- ', bullet + 1);
     expect(section.substring(bullet, next), contains('files:'));
-  }, skip: !File('../../docs/guides/planning.md').existsSync());
+  }, skip: hostDoc('docs/guides/planning.md') == null);
 
   group('Step removes accessors', () {
     test('read the tests and ponytails lists', () {

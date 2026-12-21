@@ -1,11 +1,8 @@
-import 'dart:io';
-
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:test/test.dart';
 
-String _vault(String path) =>
-    _kHasVault ? File('../../$path').readAsStringSync() : '';
+import 'support/host_docs.dart';
 
 const Set<String> _kTags = <String>{
   'harness',
@@ -17,14 +14,14 @@ const Set<String> _kTags = <String>{
   'general',
 };
 
-final bool _kHasVault = Directory('../../docs/lessons').existsSync();
+final bool _kHasVault = hostDoc('docs/guides/testing.md') != null;
 
 // lint-allow: smriti/test-mirror — agent guides and lessons files, not one lib file
 void main() {
   group('docs/guides/testing.md', skip: !_kHasVault, () {
     test('has a Harness pitfalls section under the size limit', () {
       final String? section = markdownSection(
-        _vault('docs/guides/testing.md'),
+        hostDocText('docs/guides/testing.md'),
         'Harness pitfalls',
       );
       expect(section, isNotNull, reason: 'add ## Harness pitfalls');
@@ -38,7 +35,7 @@ void main() {
     for (final String audience in lessonAudiences) {
       test('every $audience entry carries a known tag', () {
         final List<String> entries = <String>[
-          for (final String l in _vault(lessonsPath(audience)).split('\n'))
+          for (final String l in hostDocText(lessonsPath(audience)).split('\n'))
             if (l.startsWith('- ')) l,
         ];
         for (final String e in entries) {
@@ -50,7 +47,7 @@ void main() {
     }
 
     for (final String audience in lessonAudiences) {
-      final String text = _vault(lessonsPath(audience));
+      final String text = hostDocText(lessonsPath(audience));
       final List<String> lines = text.split('\n');
 
       test('the $audience file holds no more than $lessonsFileCap entries', () {
