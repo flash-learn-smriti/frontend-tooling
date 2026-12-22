@@ -30,7 +30,8 @@ then the frozen lock, both named under `analytics:`; needs the network, so never
 
 ## Decisions
 
-- D3: jobs default from the cores; each package gets the leftover as `--concurrency`.
+- D3: jobs default to usable cores / 2, capped by memory (`(GiB - reservedMemoryGiB) / memoryPerJobGiB`, at least 1); each package gets `cores ~/ jobs` as `--concurrency`. `probeMachine` reads usable cores (macOS: every `hw.perflevelN` but the last, the efficiency cluster) and memory (`hw.memsize`, `/proc/meminfo`; none on Windows) and falls back to `Platform.numberOfProcessors` and no cap. `--jobs` wins.
+- D3a: `ws codegen` runs one `dart run build_runner build --workspace` from the host root (build_runner orders the packages itself), then rebuilds each `codegen.cwd_members` entry of `tooling.yaml` from its own directory, deletes `<root>/lib` if it did not exist before the build, and formats the injectable outputs of every build_runner member. ponytail: hive_ce_generator's `forceWriteAsString` writes relative to the process cwd, so a workspace build leaves those files under the root and the member's own copies stale.
 - D4: the output and the `ALL TESTS PASSED` / `TESTS FAILED` tail are the old `just test`'s; agents read them.
 - D5: times go to `.dart_tool/ws_runner/timings.json` each run; `just test-timings` records the committed file `timings:` names in `tooling.yaml`.
 - D6: shards split packages by committed time, longest first, to balance.
@@ -42,3 +43,4 @@ then the frozen lock, both named under `analytics:`; needs the network, so never
   reads a `ChangeSet` (`readChangeSet`: `git diff -M -U0 <base>` plus untracked files), never git
   itself. `ws lint` runs them when a base resolves (`--base`, `LINT_BASE`, `origin/dev`); `--file`
   never does.
+- D9: `ws test` compiles per bundle, not per file (`--no-bundle` opts out). `planBundles` (`lib/src/testing/test_bundles.dart`) generates `.ws_bundle_<i>.dart` entrypoints per package, `parts` = the package's `--concurrency`, balanced by file size, each calling its members' `main` inside a `group` named by the file path (so failing test names carry it; the failure tail prints a re-run hint per file). Flutter bundles sit in the nearest `flutter_test_config.dart` directory so the same config applies; a file using `goldenTest`/`matchesGoldenFile` bundles in its own directory, since golden paths resolve against the entrypoint. A file runs standalone when it has a library-level `@TestOn`/`@Skip`/`@OnPlatform`/`@Retry`, `@Tags(['isolated'])` (a host declares `isolated` under `tags:` in each package's `dart_test.yaml` that uses it), no sync no-required-argument `main`, or fails to parse; library `@Tags`/`@Timeout` become the group's. Files in one bundle share an isolate, so they must not leak global state. Bundles are deleted after each run and are lint-invisible (`isGeneratedDart`).

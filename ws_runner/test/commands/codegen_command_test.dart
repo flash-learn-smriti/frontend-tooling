@@ -13,8 +13,9 @@ class Call {
 }
 
 class FakeRunner implements ProcessRunner {
-  FakeRunner({this.fail = const <String>{}});
+  FakeRunner({this.fail = const <String>{}, this.onRun});
   final Set<String> fail;
+  final void Function()? onRun;
   final List<Call> calls = <Call>[];
 
   @override
@@ -25,6 +26,7 @@ class FakeRunner implements ProcessRunner {
     Map<String, String>? environment,
   }) async {
     calls.add(Call(arguments, workingDirectory));
+    onRun?.call();
     // lint-allow: smriti/wall-clock-wait — keeps the fake process busy so overlapping jobs are observable
     await Future<void>.delayed(const Duration(milliseconds: 5));
     return ProcessOutput(
@@ -69,16 +71,24 @@ void main() {
     String e = 'dev',
     bool force = false,
     Set<String> fail = const <String>{},
+    List<String> cwdMembers = const <String>[],
+    void Function()? onRun,
   }) async {
-    final FakeRunner r = FakeRunner(fail: fail);
+    final FakeRunner r = FakeRunner(fail: fail, onRun: onRun);
     final StringBuffer out = StringBuffer();
     final int code = await runCodegen(
       CodegenOptions(
         root: root,
         env: e,
-        cores: 8,
         force: force,
-        host: kFixtureHost,
+        host: cwdMembers.isEmpty
+            ? kFixtureHost
+            : HostConfig.parse(
+                kFixtureHostYaml.replaceFirst(
+                  'codegen:\n',
+                  'codegen:\n  cwd_members: [${cwdMembers.join(', ')}]\n',
+                ),
+              ),
       ),
       runner: r,
       out: out,
@@ -111,35 +121,39 @@ void main() {
       'changed, or with force (A11)', () async {
     await go();
     File(p.join(root, 'packages/feat/lib/a.dart')).writeAsStringSync('// x');
-    expect((await go()).$2.calls, hasLength(2));
+    expect((await go()).$2.calls, hasLength(1));
     final File generated = File(p.join(root, 'packages/feat/lib/a.${'g'}.dart'))
       ..writeAsStringSync('g');
-    expect((await go()).$2.calls, hasLength(2));
+    expect((await go()).$2.calls, hasLength(1));
     generated.deleteSync();
-    expect((await go()).$2.calls, hasLength(2));
+    expect((await go()).$2.calls, hasLength(1));
     env('dev', 'K=2');
-    expect((await go()).$2.calls, hasLength(2));
+    expect((await go()).$2.calls, hasLength(1));
     expect((await go()).$2.calls, isEmpty);
-    expect((await go(force: true)).$2.calls, hasLength(2));
+    expect((await go(force: true)).$2.calls, hasLength(1));
   });
 
   test('keeps a separate stamp per ENV (A11)', () async {
     await go();
-    expect((await go(e: 'prod')).$2.calls, hasLength(2));
+    expect((await go(e: 'prod')).$2.calls, hasLength(1));
     expect((await go()).$2.calls, isEmpty);
     expect((await go(e: 'prod')).$2.calls, isEmpty);
   });
 
-  test("starts a dependent's build_runner only after its dependency's, "
-      'and skips it when that failed (A10)', () async {
-    final (_, FakeRunner r, _) = await go();
-    expect(p.basename(r.calls.first.dir), 'core');
-    final (int code, FakeRunner r2, _) = await go(
+  test('runs build_runner once from the root with --workspace and fails '
+      'with its output tail (A10)', () async {
+    final (int code, FakeRunner r, _) = await go();
+    expect(code, 0);
+    expect(r.calls, hasLength(1));
+    expect(r.calls.single.dir, root);
+    final (int bad, FakeRunner r2, String out) = await go(
       force: true,
-      fail: <String>{'core'},
+      fail: <String>{p.basename(root)},
     );
-    expect(code, 1);
-    expect(r2.calls.map((Call c) => p.basename(c.dir)), <String>['core']);
+    expect(bad, 1);
+    expect(r2.calls, hasLength(1));
+    expect(out, contains('out'));
+    expect(out, contains('CODEGEN FAILED'));
   });
 
   test('passes --define=envied_generator:envied=path=env/.env.<ENV> to '
@@ -149,6 +163,7 @@ void main() {
       'run',
       'build_runner',
       'build',
+      '--workspace',
       '--delete-conflicting-outputs',
       '--define=envied_generator:envied=path=env/.env.prod',
     ]);
@@ -164,24 +179,17 @@ void main() {
     File(config).writeAsStringSync('c');
     final (int code, FakeRunner r, _) = await go();
     expect(code, 0);
-    final List<Call> feat = r.calls
-        .where((Call c) => p.basename(c.dir) == 'feat')
-        .toList();
-    expect(feat, hasLength(2));
-    expect(feat.last.arguments.take(1), <String>['format']);
+    expect(r.calls, hasLength(2));
+    expect(r.calls.last.arguments.take(1), <String>['format']);
     expect(
-      feat.last.arguments.skip(1),
+      r.calls.last.arguments.skip(1),
       // lint-allow: smriti/unordered-matchers — the paths come from a set; format takes them in any order
       unorderedEquals(<dynamic>[module, config]),
-    );
-    expect(
-      r.calls.where((Call c) => p.basename(c.dir) == 'core'),
-      hasLength(1),
     );
   });
 
   test('writes the stamp only after a successful run', () async {
-    await go(fail: <String>{'core'});
+    await go(fail: <String>{p.basename(root)});
     final File stamp = File(
       p.join(root, '.dart_tool/ws_runner/codegen.dev.sha256'),
     );
@@ -197,6 +205,45 @@ void main() {
       expect(code, 1);
       expect(r.calls, isEmpty);
       expect(out, contains('packages/core/env/.env.nope'));
+    },
+  );
+
+  test('rebuilds each cwd member from its own directory after the workspace '
+      'build, and a failure there fails codegen without a stamp', () async {
+    final (int code, FakeRunner r, _) = await go(
+      cwdMembers: <String>['packages/feat'],
+    );
+    expect(code, 0);
+    expect(r.calls.map((Call c) => c.dir), <String>[
+      root,
+      p.join(root, 'packages/feat'),
+    ]);
+    expect(r.calls.first.arguments, contains('--workspace'));
+    expect(r.calls.last.arguments, isNot(contains('--workspace')));
+    final File stamp = File(
+      p.join(root, '.dart_tool/ws_runner/codegen.dev.sha256'),
+    )..deleteSync();
+    final (int bad, _, String out) = await go(
+      cwdMembers: <String>['packages/feat'],
+      fail: <String>{'feat'},
+    );
+    expect(bad, 1);
+    expect(out, contains('CODEGEN FAILED'));
+    expect(stamp.existsSync(), isFalse);
+  });
+
+  test(
+    'removes a root lib the build created, and keeps one that existed',
+    () async {
+      final Directory lib = Directory(p.join(root, 'lib'));
+      final (int code, _, _) = await go(
+        onRun: () => lib.createSync(recursive: true),
+      );
+      expect(code, 0);
+      expect(lib.existsSync(), isFalse);
+      lib.createSync();
+      await go(force: true);
+      expect(lib.existsSync(), isTrue);
     },
   );
 }

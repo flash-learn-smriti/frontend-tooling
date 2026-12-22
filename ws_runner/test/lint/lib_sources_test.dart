@@ -14,6 +14,15 @@ void main() {
     ..createSync(recursive: true)
     ..writeAsStringSync(content);
 
+  test('isGeneratedDart names the ws test bundle entrypoints', () {
+    expect(isGeneratedDart('packages/a/test/.ws_bundle_0.dart'), isTrue);
+    expect(
+      isGeneratedDart('packages/a/test/golden/.ws_bundle_12.dart'),
+      isTrue,
+    );
+    expect(isGeneratedDart('packages/a/test/ws_bundle_test.dart'), isFalse);
+  });
+
   test('isGeneratedDart names build_runner, protoc, drift (schema dumps included), mock and gen-l10n output', () {
     for (final String ext in <String>[
       'g',

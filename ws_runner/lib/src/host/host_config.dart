@@ -194,6 +194,7 @@ class HostConfig {
     this.packageRoots,
     this.appRoots,
     this.codegenEnvDir,
+    this.codegenCwdMembers = const <String>[],
     this.analytics,
     this.agentsSync,
     this.timings,
@@ -240,6 +241,9 @@ class HostConfig {
       packageRoots: _strings(map, 'package_roots'),
       appRoots: _strings(map, 'app_roots'),
       codegenEnvDir: codegen == null ? null : _string(codegen, 'env_dir'),
+      codegenCwdMembers: codegen == null
+          ? const <String>[]
+          : _strings(codegen, 'cwd_members') ?? const <String>[],
       analytics: analytics == null
           ? null
           : AnalyticsConfig(
@@ -286,6 +290,11 @@ class HostConfig {
 
   /// `codegen.env_dir`: root-relative directory of the `.env.<env>` files.
   final String? codegenEnvDir;
+
+  /// `codegen.cwd_members`: root-relative workspace members whose builders
+  /// write relative to the working directory, so they are built again from
+  /// their own directory after the workspace build.
+  final List<String> codegenCwdMembers;
   final AnalyticsConfig? analytics;
   final AgentsSyncConfig? agentsSync;
 

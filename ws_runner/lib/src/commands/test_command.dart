@@ -8,6 +8,7 @@ import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/budget.dart';
 import 'package:ws_runner/src/scheduler/job.dart';
 import 'package:ws_runner/src/scheduler/scheduler.dart';
+import 'package:ws_runner/src/testing/test_bundles.dart';
 import 'package:ws_runner/src/timings/shards.dart';
 import 'package:ws_runner/src/timings/timing_store.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
@@ -22,6 +23,7 @@ class TestOptions {
     this.totalShards,
     this.coverage = false,
     this.verbose = false,
+    this.bundle = true,
     this.recordTimingsTo,
     this.host,
   });
@@ -33,6 +35,9 @@ class TestOptions {
   final int? totalShards;
   final bool coverage;
   final bool verbose;
+
+  /// Compile each package's tests as a few generated bundles, not file by file.
+  final bool bundle;
   final String? recordTimingsTo;
 
   /// The host config; read from [root] when `null`.
@@ -86,6 +91,7 @@ Future<int> runTests(
   final Map<String, String> logs = <String, String>{};
   final List<String> failed = <String>[];
   final Map<String, Duration> finished = <String, Duration>{};
+  final Map<String, BundlePlan> plans = <String, BundlePlan>{};
 
   final List<Job> list = <Job>[
     for (final WorkspaceMember m in members)
@@ -96,17 +102,33 @@ Future<int> runTests(
           if (options.coverage) {
             _lcovFile(options.root, m.dir).deleteIfExists();
           }
-          final ProcessOutput r = await runner.run(
-            m.isFlutter ? 'flutter' : 'dart',
-            <String>[
+          final String dir = p.join(options.root, m.dir);
+          BundlePlan? plan;
+          if (options.bundle) {
+            deleteBundles(dir);
+            plan = planBundles(dir, parts: concurrency, flutter: m.isFlutter);
+            if (plan.isEmpty) {
+              plan = null;
+            } else {
+              plans[m.name] = plan;
+              writeBundles(plan);
+            }
+          }
+          final ProcessOutput r;
+          try {
+            r = await runner.run(m.isFlutter ? 'flutter' : 'dart', <String>[
               'test',
               if (m.isFlutter) '--no-pub',
               '--concurrency=$concurrency',
               if (options.coverage)
                 if (m.isFlutter) '--coverage' else '--coverage-path=$_lcovRel',
-            ],
-            workingDirectory: p.join(options.root, m.dir),
-          );
+              ...?plan?.targets,
+            ], workingDirectory: dir);
+          } finally {
+            if (plan != null) {
+              deleteBundles(dir);
+            }
+          }
           return JobResult(ok: r.exitCode == 0, output: r.output);
         },
       ),
@@ -179,7 +201,11 @@ Future<int> runTests(
           line
               .replaceFirst(prefix, '')
               .replaceAll('${options.root}/', '')
-              .replaceFirst(RegExp(r' \[E\]$'), ''),
+              .replaceFirst(RegExp(r' \[E\]$'), '')
+              .replaceFirstMapped(
+                _bundledName,
+                (Match b) => '${m.dir}/${b[1]}: ',
+              ),
     }.toList()..sort();
     if (names.isEmpty) {
       out.writeln(
@@ -190,9 +216,7 @@ Future<int> runTests(
         out.writeln('    $n');
       }
     }
-    out.writeln(
-      '    re-run: cd ${m.dir} && ${m.isFlutter ? 'flutter' : 'dart'} test',
-    );
+    _writeRerun(out, m, names, plans[name]);
   }
   if (logs.values.any(
     (String l) =>
@@ -209,6 +233,57 @@ Future<int> runTests(
 
 String _clean(String raw) =>
     raw.replaceAll('\r', '\n').replaceAll(RegExp('\x1B\\[[0-9;]*[a-zA-Z]'), '');
+
+final RegExp _bundledName = RegExp(
+  r'^\S*\.ws_bundle_\d+\.dart: (test/\S*_test\.dart) ',
+);
+final RegExp _testPath = RegExp(r'(?:^|[\s/"])(test/\S*?_test\.dart)');
+const int _maxHints = 10;
+
+void _writeRerun(
+  StringSink out,
+  WorkspaceMember m,
+  List<String> names,
+  BundlePlan? plan,
+) {
+  final String tool = m.isFlutter ? 'flutter' : 'dart';
+  final Set<String> files = <String>{};
+  bool unattributed = false;
+  for (final String n in names) {
+    if (n.startsWith('loading ') && n.contains('.ws_bundle_')) {
+      final String bundle = RegExp(r'\.ws_bundle_\d+\.dart')
+          .firstMatch(n)!
+          .group(0)!;
+      final TestBundle? b = plan?.bundles
+          .where((TestBundle b) => p.posix.basename(b.path) == bundle)
+          .firstOrNull;
+      out.writeln(
+        '    bundle $bundle failed to compile; a member file is the culprit'
+        '${b == null ? '' : ':'}',
+      );
+      for (final String f in b?.files ?? const <String>[]) {
+        out.writeln('      $f');
+      }
+      continue;
+    }
+    final String? file = _testPath.firstMatch(n)?.group(1);
+    if (file == null) {
+      unattributed = true;
+    } else {
+      files.add(file);
+    }
+  }
+  final List<String> sorted = files.toList()..sort();
+  for (final String f in sorted.take(_maxHints)) {
+    out.writeln('    re-run: cd ${m.dir} && $tool test $f');
+  }
+  if (sorted.length > _maxHints) {
+    out.writeln('    …and ${sorted.length - _maxHints} more');
+  }
+  if (sorted.isEmpty || unattributed) {
+    out.writeln('    re-run: cd ${m.dir} && $tool test');
+  }
+}
 
 const String _lcovRel = 'coverage/lcov.info';
 

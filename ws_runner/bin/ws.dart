@@ -14,6 +14,7 @@ Future<void> main(List<String> arguments) async {
         ..addOption('total-shards')
         ..addFlag('coverage', negatable: false)
         ..addFlag('verbose', negatable: false)
+        ..addFlag('bundle', defaultsTo: true)
         ..addOption('record-timings'),
     )
     ..addCommand(
@@ -116,13 +117,22 @@ Future<void> main(List<String> arguments) async {
       );
     }
 
+    final MachineResources machine = await probeMachine(
+      runner: const IoProcessRunner(),
+      workingDirectory: root,
+      fallbackCores: Platform.numberOfProcessors,
+      operatingSystem: Platform.operatingSystem,
+    );
+
     if (command.name == 'l10n') {
       exit(
         await runL10n(
           TaskOptions(
             root: root,
-            cores: Platform.numberOfProcessors,
-            jobs: intOf('jobs'),
+            cores: machine.cores,
+            jobs:
+                intOf('jobs') ??
+                defaultJobs(machine.cores, memoryBytes: machine.memoryBytes),
           ),
           runner: const IoProcessRunner(),
           out: stdout,
@@ -136,8 +146,6 @@ Future<void> main(List<String> arguments) async {
           CodegenOptions(
             root: root,
             env: command['env'] as String,
-            cores: Platform.numberOfProcessors,
-            jobs: intOf('jobs'),
             force: command['force'] as bool,
             host: host,
           ),
@@ -159,12 +167,15 @@ Future<void> main(List<String> arguments) async {
       await runTests(
         TestOptions(
           root: root,
-          cores: Platform.numberOfProcessors,
-          jobs: intOf('jobs'),
+          cores: machine.cores,
+          jobs:
+              intOf('jobs') ??
+              defaultJobs(machine.cores, memoryBytes: machine.memoryBytes),
           shardIndex: index,
           totalShards: total,
           coverage: command['coverage'] as bool,
           verbose: command['verbose'] as bool,
+          bundle: command['bundle'] as bool,
           recordTimingsTo: command['record-timings'] as String?,
           host: host,
         ),

@@ -33,6 +33,26 @@ class FakeRunner implements ProcessRunner {
   }
 }
 
+class _InspectingRunner extends FakeRunner {
+  _InspectingRunner(this.onRun) : super(<String, ProcessOutput>{});
+
+  final void Function() onRun;
+
+  @override
+  Future<ProcessOutput> run(
+    String executable,
+    List<String> arguments, {
+    required String workingDirectory,
+    Map<String, String>? environment,
+  }) {
+    calls.add(Call(executable, arguments, workingDirectory));
+    onRun();
+    return Future<ProcessOutput>.value(
+      const ProcessOutput(0, '00:01 +1: All tests passed!'),
+    );
+  }
+}
+
 void main() {
   late Directory tmp;
   late String root;
@@ -69,6 +89,7 @@ void main() {
     int? totalShards,
     bool verbose = false,
     bool coverage = false,
+    bool bundle = true,
     String? recordTimingsTo,
   }) => TestOptions(
     coverage: coverage,
@@ -78,6 +99,7 @@ void main() {
     shardIndex: shardIndex,
     totalShards: totalShards,
     verbose: verbose,
+    bundle: bundle,
     recordTimingsTo: recordTimingsTo,
     host: kFixtureHost,
   );
@@ -100,6 +122,208 @@ void main() {
     expect(byDir['b']!.executable, 'dart');
     expect(byDir['b']!.arguments, <String>['test', '--concurrency=2']);
     expect(byDir['a']!.dir, p.join(root, 'packages', 'a'));
+  });
+
+  group('bundling', () {
+    void testFile(
+      String name,
+      String rel, [
+      String content = 'void main() {}\n',
+    ]) => File(p.join(root, 'packages', name, rel))
+      ..createSync(recursive: true)
+      ..writeAsStringSync(content);
+
+    List<String> bundlesOf(String name) => <String>[
+      for (final FileSystemEntity e in Directory(
+        p.join(root, 'packages', name, 'test'),
+      ).listSync(recursive: true))
+        if (p.basename(e.path).startsWith('.ws_bundle_')) p.basename(e.path),
+    ];
+
+    test('passes the bundles and standalone files after the flags, and removes the bundles', () async {
+      pkg('a', flutter: true);
+      workspace(<String>['a']);
+      testFile('a', 'test/x_test.dart');
+      testFile('a', 'test/y_test.dart');
+      testFile(
+        'a',
+        'test/z_test.dart',
+        "@TestOn('vm')\nlibrary;\nvoid main() {}\n",
+      );
+      final List<String> seen = <String>[];
+      final FakeRunner runner = _InspectingRunner(
+        () => seen.addAll(bundlesOf('a')),
+      );
+      await runTests(opts(jobs: 4), runner: runner, out: StringBuffer());
+      expect(runner.calls.single.arguments, <String>[
+        'test',
+        '--no-pub',
+        '--concurrency=2',
+        'test/.ws_bundle_0.dart',
+        'test/.ws_bundle_1.dart',
+        'test/z_test.dart',
+      ]);
+      expect(seen, hasLength(2));
+      expect(bundlesOf('a'), isEmpty);
+    });
+
+    test('removes the bundles even when the run throws', () async {
+      pkg('a');
+      workspace(<String>['a']);
+      testFile('a', 'test/x_test.dart');
+      final FakeRunner runner = _InspectingRunner(
+        () => throw StateError('boom'),
+      );
+      await runTests(opts(jobs: 1), runner: runner, out: StringBuffer());
+      expect(bundlesOf('a'), isEmpty);
+    });
+
+    test('--no-bundle passes no file arguments and writes nothing', () async {
+      pkg('a');
+      workspace(<String>['a']);
+      testFile('a', 'test/x_test.dart');
+      final List<String> seen = <String>[];
+      final FakeRunner runner = _InspectingRunner(
+        () => seen.addAll(bundlesOf('a')),
+      );
+      await runTests(
+        opts(jobs: 4, bundle: false),
+        runner: runner,
+        out: StringBuffer(),
+      );
+      expect(runner.calls.single.arguments, <String>[
+        'test',
+        '--concurrency=2',
+      ]);
+      expect(seen, isEmpty);
+    });
+
+    test(
+      'hints a re-run per failing file, from the group name in the test name',
+      () async {
+        pkg('a', flutter: true);
+        workspace(<String>['a']);
+        testFile('a', 'test/x_test.dart');
+        final FakeRunner runner = FakeRunner(<String, ProcessOutput>{
+          'a': const ProcessOutput(
+            1,
+            '00:01 +0 -1: test/x_test.dart does X [E]\n'
+            '00:02 +0 -2: test/sub/y_test.dart does Y [E]\n'
+            '00:02 +0 -3: test/sub/y_test.dart does Z [E]\n',
+          ),
+        });
+        final StringBuffer out = StringBuffer();
+        await runTests(opts(jobs: 1), runner: runner, out: out);
+        expect(
+          out.toString(),
+          contains(
+            '    re-run: cd packages/a && flutter test test/sub/y_test.dart\n'
+            '    re-run: cd packages/a && flutter test test/x_test.dart\n',
+          ),
+        );
+        expect(
+          out.toString(),
+          isNot(contains('re-run: cd packages/a && flutter test\n')),
+        );
+      },
+    );
+
+    test('caps the per-file hints and counts the rest', () async {
+      pkg('a');
+      workspace(<String>['a']);
+      final StringBuffer log = StringBuffer();
+      for (int i = 0; i < 12; i++) {
+        log.writeln(
+          '00:01 +0 -1: test/f${i.toString().padLeft(2, '0')}_test.dart t [E]',
+        );
+      }
+      final StringBuffer out = StringBuffer();
+      await runTests(
+        opts(jobs: 1),
+        runner: FakeRunner(<String, ProcessOutput>{
+          'a': ProcessOutput(1, log.toString()),
+        }),
+        out: out,
+      );
+      expect('re-run:'.allMatches(out.toString()), hasLength(10));
+      expect(out.toString(), contains('…and 2 more'));
+    });
+
+    test(
+      'falls back to the generic hint when no file can be derived',
+      () async {
+        pkg('a');
+        workspace(<String>['a']);
+        final StringBuffer out = StringBuffer();
+        await runTests(
+          opts(jobs: 1),
+          runner: FakeRunner(<String, ProcessOutput>{
+            'a': const ProcessOutput(1, '00:01 +0 -1: some test [E]\n'),
+          }),
+          out: out,
+        );
+        expect(
+          out.toString(),
+          contains('    re-run: cd packages/a && dart test\n'),
+        );
+      },
+    );
+
+    test(
+      'a failing bundled test reads as its file and is not a compile failure',
+      () async {
+        pkg('a');
+        workspace(<String>['a']);
+        testFile('a', 'test/x_test.dart');
+        final StringBuffer out = StringBuffer();
+        await runTests(
+          opts(jobs: 1, cores: 1),
+          runner: FakeRunner(<String, ProcessOutput>{
+            'a': ProcessOutput(
+              1,
+              '00:01 +0 -1: $root/packages/a/test/.ws_bundle_0.dart: '
+              'test/x_test.dart adds two [E]\n',
+            ),
+          }),
+          out: out,
+        );
+        expect(
+          out.toString(),
+          contains('    packages/a/test/x_test.dart: adds two\n'),
+        );
+        expect(out.toString(), isNot(contains('failed to compile')));
+        expect(
+          out.toString(),
+          contains('    re-run: cd packages/a && dart test test/x_test.dart\n'),
+        );
+      },
+    );
+
+    test('a bundle that fails to compile lists its member files', () async {
+      pkg('a');
+      workspace(<String>['a']);
+      testFile('a', 'test/x_test.dart');
+      testFile('a', 'test/y_test.dart');
+      final StringBuffer out = StringBuffer();
+      await runTests(
+        opts(jobs: 1, cores: 1),
+        runner: FakeRunner(<String, ProcessOutput>{
+          'a': const ProcessOutput(
+            1,
+            '00:01 +0 -1: loading test/.ws_bundle_0.dart [E]\n',
+          ),
+        }),
+        out: out,
+      );
+      expect(
+        out.toString(),
+        contains('bundle .ws_bundle_0.dart failed to compile'),
+      );
+      expect(
+        out.toString(),
+        contains('      test/x_test.dart\n      test/y_test.dart\n'),
+      );
+    });
   });
 
   test('prints the ALL TESTS PASSED tail and returns 0 (A4)', () async {
