@@ -1,16 +1,18 @@
+import 'dart:io' show Platform;
+
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
 List<String> requiredTools() => <String>[
   'git',
   'claude',
-  'bwrap',
-  'socat',
+  if (!Platform.isWindows) ...<String>['bwrap', 'socat'],
   'gh',
   'just',
   'jq',
@@ -31,7 +33,10 @@ List<String> toolsOffSandboxPath(bool Function(String path) exists) => <String>[
 Future<void> requireTools(Workspace ws) async {
   final List<String> missing = <String>[];
   for (final String t in requiredTools()) {
-    if (!(await ws.run('zsh', <String>['-c', 'command -v $t'])).ok) {
+    final ProcResult found = Platform.isWindows
+        ? await ws.run('where.exe', <String>[t])
+        : await ws.run('zsh', <String>['-c', 'command -v $t']);
+    if (!found.ok) {
       missing.add(t);
     }
   }
@@ -41,7 +46,9 @@ Future<void> requireTools(Workspace ws) async {
       '${missing.contains('gh') ? '\n  gh: install it (e.g. `mise use -g gh`), then `gh auth login`' : ''}',
     );
   }
-  final List<String> off = toolsOffSandboxPath(ws.files.exists);
+  final List<String> off = Platform.isWindows
+      ? const <String>[]
+      : toolsOffSandboxPath(ws.files.exists);
   if (off.isNotEmpty) {
     throw GateError(
       'not installed system-wide: ${off.join(', ')}. The sandboxes hide '

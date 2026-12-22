@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show pid;
+import 'dart:io' show Platform, pid;
 
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -21,9 +21,18 @@ class StatePaths {
     required FileStore files,
   }) => StatePaths(p.join(_base(host), 'agentctl', topic), files: files);
 
-  static String _base(HostEnvironment host) {
-    final Map<String, String> env = host.all;
-    return env['XDG_STATE_HOME'] ?? p.join(_home(env), '.local', 'state');
+  static String _base(HostEnvironment host) => stateBase(host.all);
+
+  static String stateBase(Map<String, String> env, {bool? windows}) {
+    final String? xdg = env['XDG_STATE_HOME'];
+    if (xdg != null) {
+      return xdg;
+    }
+    if (windows ?? Platform.isWindows) {
+      return env['LOCALAPPDATA'] ??
+          (throw GateError('LOCALAPPDATA is not set'));
+    }
+    return p.join(_home(env), '.local', 'state');
   }
 
   static String history({required HostEnvironment host}) =>
@@ -52,13 +61,15 @@ class StatePaths {
   String get binDir => p.join(dir, 'bin');
 
   String get gateCacheDir => p.join(dir, 'gate-cache');
-  String get agentctlBin => p.join(binDir, 'agentctl');
+  String get agentctlBin => p.join(binDir, _exe);
 
   String get toolingDir => p.join(dir, 'tooling');
   String get runSh => p.join(toolingDir, 'run.sh');
 
   String get trustedDir => p.join(dir, 'trusted');
-  String get trustedBin => p.join(dir, 'trusted-bin', 'agentctl');
+  String get trustedBin => p.join(dir, 'trusted-bin', _exe);
+
+  static String get _exe => Platform.isWindows ? 'agentctl.exe' : 'agentctl';
 
   String settings(String role) => p.join(dir, 'settings', '$role.json');
   String brief(String session) => p.join(dir, 'briefs', '$session.md');
@@ -116,19 +127,25 @@ Future<String> resolveHostSdk(
   if (override != null && override.isNotEmpty) {
     root = override;
   } else {
-    final ProcResult r = await shell.run('zsh', <String>[
-      '-c',
-      r'dirname "$(dirname "$(readlink -f "$(command -v dart)")")"',
-    ]);
+    final ProcResult r = Platform.isWindows
+        ? await shell.run('where.exe', <String>['dart'])
+        : await shell.run('zsh', <String>[
+            '-c',
+            r'dirname "$(dirname "$(readlink -f "$(command -v dart)")")"',
+          ]);
+    final String found = Platform.isWindows
+        ? p.dirname(p.dirname(r.stdout.trim().split(RegExp(r'\r?\n')).first))
+        : r.stdout.trim();
     root = r.ok && r.stdout.trim().isNotEmpty
-        ? r.stdout.trim()
+        ? found
         : throw GateError(
             'could not locate the Dart SDK (is dart on PATH?):\n'
             '${tail(r.output, 10)}',
           );
   }
   final String resolved = files.resolveLinks(root).orThrow();
-  if (!files.exists(p.join(resolved, 'bin', 'dart'))) {
+  final String dartBin = Platform.isWindows ? 'dart.exe' : 'dart';
+  if (!files.exists(p.join(resolved, 'bin', dartBin))) {
     throw GateError(
       'Dart SDK $resolved: no bin/dart; point AGENT_DART_SDK at one.',
     );
@@ -188,7 +205,9 @@ String? flutterRootFrom(String output) {
 /// ponytail: Flutter writes its own `bin/cache` on every call, so an SDK root
 /// that is read-only cannot serve the sandboxes.
 String? flutterSdkProblem(String root, {required FileStore files}) {
-  if (!files.exists(p.join(root, 'bin', 'flutter'))) {
+  if (!files.exists(
+    p.join(root, 'bin', Platform.isWindows ? 'flutter.bat' : 'flutter'),
+  )) {
     return 'no bin/flutter';
   }
   final String cache = p.join(root, 'bin', 'cache');
