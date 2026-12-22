@@ -19,6 +19,8 @@ class TestOptions {
     required this.root,
     required this.cores,
     this.jobs,
+    this.concurrency,
+    this.admit,
     this.shardIndex,
     this.totalShards,
     this.coverage = false,
@@ -31,6 +33,12 @@ class TestOptions {
   final String root;
   final int cores;
   final int? jobs;
+
+  /// Each package's `--concurrency`; `cores ~/ jobs` when `null`.
+  final int? concurrency;
+
+  /// Asked before a package starts while another runs (`Scheduler.admit`).
+  final Future<bool> Function()? admit;
   final int? shardIndex;
   final int? totalShards;
   final bool coverage;
@@ -78,7 +86,8 @@ Future<int> runTests(
   );
   final Map<String, Duration> timings = localStore.read();
   final int jobs = options.jobs ?? defaultJobs(options.cores);
-  final int concurrency = perPackageConcurrency(options.cores, jobs);
+  final int concurrency =
+      options.concurrency ?? perPackageConcurrency(options.cores, jobs);
   final int total0 = members.length;
   final Map<String, WorkspaceMember> byName = <String, WorkspaceMember>{
     for (final WorkspaceMember m in members) m.name: m,
@@ -134,7 +143,10 @@ Future<int> runTests(
       ),
   ];
 
-  await for (final JobOutcome o in Scheduler(jobs: jobs).run(list)) {
+  await for (final JobOutcome o in Scheduler(
+    jobs: jobs,
+    admit: options.admit,
+  ).run(list)) {
     final WorkspaceMember m = byName[o.id]!;
     final String log = _clean(o.output);
     logs[m.name] = log;

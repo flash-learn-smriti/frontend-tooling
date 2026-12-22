@@ -124,6 +124,49 @@ void main() {
     expect(byDir['a']!.dir, p.join(root, 'packages', 'a'));
   });
 
+  test('a given concurrency wins over cores / jobs', () async {
+    pkg('a');
+    workspace(<String>['a']);
+    final FakeRunner runner = FakeRunner(<String, ProcessOutput>{});
+    await runTests(
+      TestOptions(
+        root: root,
+        cores: 20,
+        jobs: 3,
+        concurrency: 2,
+        bundle: false,
+        host: kFixtureHost,
+      ),
+      runner: runner,
+      out: StringBuffer(),
+    );
+    expect(runner.calls.single.arguments, <String>['test', '--concurrency=2']);
+  });
+
+  test('asks admit before starting a package beyond the first', () async {
+    pkg('a');
+    pkg('b');
+    workspace(<String>['a', 'b']);
+    int asked = 0;
+    final int code = await runTests(
+      TestOptions(
+        root: root,
+        cores: 8,
+        jobs: 2,
+        bundle: false,
+        host: kFixtureHost,
+        admit: () async {
+          asked++;
+          return true;
+        },
+      ),
+      runner: FakeRunner(<String, ProcessOutput>{}),
+      out: StringBuffer(),
+    );
+    expect(code, 0);
+    expect(asked, 1);
+  });
+
   group('bundling', () {
     void testFile(
       String name,

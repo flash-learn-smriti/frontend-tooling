@@ -10,6 +10,7 @@ Future<void> main(List<String> arguments) async {
       'test',
       ArgParser()
         ..addOption('jobs', abbr: 'j')
+        ..addOption('concurrency', abbr: 'c')
         ..addOption('shard-index')
         ..addOption('total-shards')
         ..addFlag('coverage', negatable: false)
@@ -163,14 +164,33 @@ Future<void> main(List<String> arguments) async {
         '--shard-index and --total-shards go together, 0 <= index < total',
       );
     }
+    final TestBudget budget = testBudget(
+      machine.cores,
+      memoryBytes: machine.memoryBytes,
+      availableBytes: machine.availableBytes,
+      jobs: intOf('jobs'),
+      concurrency: intOf('concurrency'),
+    );
+    final int? available = machine.availableBytes;
+    stdout.writeln(
+      'ws test: $budget on ${machine.cores} cores'
+      '${available == null ? '' : ', ${(available / bytesPerGiB).toStringAsFixed(1)} GiB free'}',
+    );
+    final MemoryGate gate = MemoryGate(
+      jobBytes: (jobGiB(budget.concurrency) * bytesPerGiB).round(),
+      reserveBytes: (availableReserveGiB * bytesPerGiB).round(),
+      available: () =>
+          availableMemory(operatingSystem: Platform.operatingSystem),
+    );
     exit(
       await runTests(
         TestOptions(
           root: root,
           cores: machine.cores,
-          jobs:
-              intOf('jobs') ??
-              defaultJobs(machine.cores, memoryBytes: machine.memoryBytes),
+          jobs: budget.jobs,
+          concurrency: budget.concurrency,
+          admit: available == null ? null : gate.admit,
+
           shardIndex: index,
           totalShards: total,
           coverage: command['coverage'] as bool,
