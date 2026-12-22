@@ -49,7 +49,9 @@ HostProfile loadHostProfile({
 
   String within(String path) {
     final String abs = _real(p.absolute(path));
-    return p.isWithin(root, abs) ? p.relative(abs, from: root) : abs;
+    return p.isWithin(root, abs)
+        ? p.posix.joinAll(p.split(p.relative(abs, from: root)))
+        : abs;
   }
 
   String text(YamlMap m, String key, String fallback) {

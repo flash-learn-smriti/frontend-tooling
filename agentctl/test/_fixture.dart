@@ -178,6 +178,7 @@ class Fixture {
     // ponytail: Pins `diff.mnemonicprefix` in the test repo so a developer's
     // git config cannot change the diff output the parsers read.
     await f.git(<String>['config', 'diff.mnemonicprefix', 'true']);
+    await f.git(<String>['config', 'core.autocrlf', 'false']);
     await f.git(<String>['add', '.']);
     await f.git(<String>['commit', '-q', '-m', 'init']);
     return f;

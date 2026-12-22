@@ -28,6 +28,7 @@ void main() {
     clock: u.clock,
     host: const MapHostEnvironment(<String, String>{
       'HOME': '/home/t',
+      'XDG_STATE_HOME': '/home/t/.state',
       'PATH': '/usr/bin:/bin',
     }),
     git: GitRepository(u.ws, InfraRetry(clock: const SystemClock())),

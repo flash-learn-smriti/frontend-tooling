@@ -10,6 +10,8 @@ import 'package:fpdart/fpdart.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
 
+import '../../support/posix_only.dart';
+
 bool _exists(int pid) =>
     Process.runSync('kill', <String>['-0', '$pid']).exitCode == 0;
 
@@ -20,11 +22,16 @@ Future<void> _gone(int pid) async {
   }
 }
 
+(String, List<String>) _sleeper() => Platform.isWindows
+    ? ('ping', <String>['-n', '300', '127.0.0.1'])
+    : ('sleep', <String>['300']);
+
 void main() {
   const IoProcessControl control = IoProcessControl(SystemClock());
 
   test(
     'killGroup stops every member of a setsid process group (A10)',
+    skip: posixOnly('setsid process groups and zsh children are POSIX-only'),
     () async {
       final Process leader = await Process.start('setsid', <String>[
         'zsh',
@@ -51,7 +58,8 @@ void main() {
   );
 
   test('killGroup stops a child that leads no group (A10)', () async {
-    final Process child = await Process.start('sleep', <String>['300']);
+    final (String, List<String>) sleeper = _sleeper();
+    final Process child = await Process.start(sleeper.$1, sleeper.$2);
     addTearDown(() => Process.killPid(child.pid, ProcessSignal.sigkill));
 
     await control.killGroup(child.pid, grace: const Duration(seconds: 2));
@@ -62,18 +70,25 @@ void main() {
 
   test('isAlive is true for this process and false for an exited child '
       '(A10)', () async {
-    final Process child = await Process.start('true', <String>[]);
+    final Process child = await Process.start(
+      Platform.isWindows ? 'cmd' : 'true',
+      Platform.isWindows ? <String>['/c', 'exit', '0'] : <String>[],
+    );
     await child.exitCode;
     expect(control.isAlive(pid), isTrue);
     expect(control.isAlive(child.pid), isFalse);
   });
 
-  test('userId is the number id -u prints (A10)', () async {
-    final int printed = int.parse(
-      (Process.runSync('id', <String>['-u']).stdout as String).trim(),
-    );
-    expect(await control.userId(), Either<Object, int>.of(printed));
-  });
+  test(
+    'userId is the number id -u prints (A10)',
+    skip: posixOnly('id -u is POSIX-only'),
+    () async {
+      final int printed = int.parse(
+        (Process.runSync('id', <String>['-u']).stdout as String).trim(),
+      );
+      expect(await control.userId(), Either<Object, int>.of(printed));
+    },
+  );
 
   test('userId is a process Failure when id is missing', () async {
     final Either<Failure, int> r = await control.userId(
@@ -91,50 +106,60 @@ void main() {
     );
   });
 
-  test('userId is a parse Failure when id prints no number', () async {
-    final Either<Failure, int> r = await control.userId(id: 'echo');
-    expect(
-      r.getLeft().toNullable(),
-      isA<ParseFailure>()
-          .having((ParseFailure f) => f.source, 'source', 'id -u')
-          .having((ParseFailure f) => f.reason, 'reason', 'not a number: -u'),
-    );
-  });
-
-  group('nestedUsernsBlocked', () {
-    late Directory dir;
-    setUp(() => dir = Directory.systemTemp.createTempSync('bwrap_stub'));
-    tearDown(() => dir.deleteSync(recursive: true));
-
-    Future<bool> probe(String body) {
-      final File stub = File('${dir.path}/bwrap')
-        ..writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
-      Process.runSync('chmod', <String>['+x', stub.path]);
-      return control.nestedUsernsBlocked(bwrap: stub.path);
-    }
-
-    test(
-      'is true when the outer bwrap starts and the nested one fails',
-      () async {
-        expect(await probe(r'[ "$#" -le 5 ]'), isTrue);
-      },
-    );
-
-    test('is false when both bwrap calls start', () async {
-      expect(await probe('exit 0'), isFalse);
-    });
-
-    test('is false when the outer bwrap fails', () async {
-      expect(await probe('exit 1'), isFalse);
-    });
-
-    test('is false when bwrap is missing', () async {
+  test(
+    'userId is a parse Failure when id prints no number',
+    skip: posixOnly(
+      'echo is a POSIX binary; Windows has no id to stand in for',
+    ),
+    () async {
+      final Either<Failure, int> r = await control.userId(id: 'echo');
       expect(
-        await control.nestedUsernsBlocked(bwrap: '${dir.path}/absent'),
-        isFalse,
+        r.getLeft().toNullable(),
+        isA<ParseFailure>()
+            .having((ParseFailure f) => f.source, 'source', 'id -u')
+            .having((ParseFailure f) => f.reason, 'reason', 'not a number: -u'),
       );
-    });
-  });
+    },
+  );
+
+  group(
+    'nestedUsernsBlocked',
+    skip: posixOnly('bwrap user namespaces are Linux-only'),
+    () {
+      late Directory dir;
+      setUp(() => dir = Directory.systemTemp.createTempSync('bwrap_stub'));
+      tearDown(() => dir.deleteSync(recursive: true));
+
+      Future<bool> probe(String body) {
+        final File stub = File('${dir.path}/bwrap')
+          ..writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
+        Process.runSync('chmod', <String>['+x', stub.path]);
+        return control.nestedUsernsBlocked(bwrap: stub.path);
+      }
+
+      test(
+        'is true when the outer bwrap starts and the nested one fails',
+        () async {
+          expect(await probe(r'[ "$#" -le 5 ]'), isTrue);
+        },
+      );
+
+      test('is false when both bwrap calls start', () async {
+        expect(await probe('exit 0'), isFalse);
+      });
+
+      test('is false when the outer bwrap fails', () async {
+        expect(await probe('exit 1'), isFalse);
+      });
+
+      test('is false when bwrap is missing', () async {
+        expect(
+          await control.nestedUsernsBlocked(bwrap: '${dir.path}/absent'),
+          isFalse,
+        );
+      });
+    },
+  );
 
   test('the container resolves ProcessControl to an IoProcessControl '
       '(A7)', () {

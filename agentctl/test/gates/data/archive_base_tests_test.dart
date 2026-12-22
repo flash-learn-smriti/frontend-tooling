@@ -83,8 +83,8 @@ void main() {
     expect(
       cwds,
       orderedEquals(<dynamic>[
-        p.join(extract, 'packages/demo'),
-        p.join(extract, 'apps/smriti'),
+        p.posix.join(extract, 'packages/demo'),
+        p.posix.join(extract, 'apps/smriti'),
       ]),
     );
     expect(runs.keys, orderedEquals(<dynamic>['packages/demo', 'apps/smriti']));

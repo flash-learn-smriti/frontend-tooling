@@ -35,7 +35,10 @@ void main() {
       },
       orElse: () => '',
     );
-    expect(reason, contains('No such file'));
+    expect(
+      reason,
+      contains(Platform.isWindows ? 'cannot find the file' : 'No such file'),
+    );
   });
 
   test('readBytes returns the raw bytes of a file (A1)', () {

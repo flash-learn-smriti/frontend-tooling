@@ -516,7 +516,9 @@ ladder:
         File(p.join(paths.toolingDir, 'pre_edit.sh')).readAsStringSync(),
         contains('trusted tool/agentctl/hooks/pre_edit.sh'),
       );
-      expect(File(paths.runSh).statSync().modeString(), 'rwxr-xr-x');
+      if (!Platform.isWindows) {
+        expect(File(paths.runSh).statSync().modeString(), 'rwxr-xr-x');
+      }
     });
 
     test("(guard) snapshotTooling without the flag writes HEAD's run.sh "

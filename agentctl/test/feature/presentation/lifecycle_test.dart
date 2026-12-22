@@ -287,7 +287,7 @@ void main() {
         ((String, List<dynamic>) c) => c.$1 == 'dart' && c.$2.contains('test'),
       );
       expect(i, isNonNegative, reason: 'no dart test run');
-      expect(shell.cwds[i], p.join(wt, 'tool/agentctl'));
+      expect(shell.cwds[i], p.posix.join(wt, 'tool/agentctl'));
       expect(
         shell.calls.indexWhere(
           ((String, List<dynamic>) c) =>

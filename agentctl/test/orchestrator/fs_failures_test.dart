@@ -12,21 +12,31 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../support/posix_only.dart';
+
 // lint-allow: smriti/test-mirror — filesystem failure paths across secrets, state, workspace and sdk modules
 void main() {
   late Directory dir;
   late Workspace ws;
 
   final bool isRoot =
+      !Platform.isWindows &&
       Process.runSync('id', <String>['-u']).stdout.toString().trim() == '0';
-  final String? skipRoot = isRoot ? 'root ignores file modes' : null;
+  final String? skipRoot =
+      posixOnly('file modes are POSIX-only') ??
+      (isRoot ? 'root ignores file modes' : null);
+  final String missingUnderFile = Platform.isWindows
+      ? 'The system cannot find the path specified'
+      : 'No such file or directory';
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('agentctl_fs_failures_');
     ws = Workspace(dir.path, const IoShell(), files: const IoFileStore());
   });
   tearDown(() async {
-    await ws.shell.run('chmod', <String>['-R', 'u+rwx', dir.path]);
+    if (!Platform.isWindows) {
+      await ws.shell.run('chmod', <String>['-R', 'u+rwx', dir.path]);
+    }
     dir.deleteSync(recursive: true);
   });
 
@@ -92,14 +102,14 @@ void main() {
     },
   );
 
-  test("Workspace.read of a missing file throws GateError '<path>: No such file or directory' (A13)", () {
+  test("Workspace.read of a missing file throws GateError '<path>: <OS not-found message>' (A13)", () {
     expect(
       () => ws.read('nope/missing.txt'),
       throwsA(
         isA<GateError>().having(
           (GateError e) => e.message,
           'message',
-          '${ws.abs('nope/missing.txt')}: No such file or directory',
+          '${ws.abs('nope/missing.txt')}: $missingUnderFile',
         ),
       ),
     );

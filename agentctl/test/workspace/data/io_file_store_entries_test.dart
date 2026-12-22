@@ -13,6 +13,12 @@ void main() {
   late String sub;
   late String link;
   const IoFileStore store = IoFileStore();
+  final String missingFile = Platform.isWindows
+      ? 'The system cannot find the file specified'
+      : 'No such file or directory';
+  final String missingDir = Platform.isWindows
+      ? 'The system cannot find the path specified'
+      : 'No such file or directory';
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('agentctl_fse_');
@@ -70,9 +76,7 @@ void main() {
     final String missing = p.join(dir.path, 'nope');
     expect(
       store.list(missing),
-      Left<Failure, List<FileEntry>>(
-        Failure.fileSystem(missing, 'No such file or directory'),
-      ),
+      Left<Failure, List<FileEntry>>(Failure.fileSystem(missing, missingDir)),
     );
   });
 
@@ -96,9 +100,7 @@ void main() {
     final String missing = p.join(dir.path, 'missing');
     expect(
       store.setModified(missing, time),
-      Left<Failure, Unit>(
-        Failure.fileSystem(missing, 'No such file or directory'),
-      ),
+      Left<Failure, Unit>(Failure.fileSystem(missing, missingFile)),
     );
   });
 }

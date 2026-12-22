@@ -1171,7 +1171,8 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         flutterSdkProblem(root.path, files: files),
         contains('bin/flutter'),
       );
-      File('${root.path}/bin/flutter').createSync(recursive: true);
+      File('${root.path}/bin/${Platform.isWindows ? 'flutter.bat' : 'flutter'}')
+          .createSync(recursive: true);
       expect(flutterSdkProblem(root.path, files: files), contains('dart-sdk'));
       Directory('${root.path}/bin/cache/dart-sdk').createSync(recursive: true);
       expect(flutterSdkProblem(root.path, files: files), isNull);
@@ -1202,9 +1203,15 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       expect(toolsOffSandboxPath(other.contains), hasLength(3));
     });
 
-    test('socat is a required tool (the agent sandbox needs it)', () {
-      expect(requiredTools(), contains('socat'));
-    });
+    test(
+      'socat is a required tool off Windows (the agent sandbox needs it)',
+      () {
+        expect(
+          requiredTools(),
+          Platform.isWindows ? isNot(contains('socat')) : contains('socat'),
+        );
+      },
+    );
   });
 
   group('dummy env', () {

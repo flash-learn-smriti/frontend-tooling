@@ -139,7 +139,7 @@ Future<int> _runChain(
     files: ws.files,
     host: host,
   );
-  await requireSdkUnchanged(ws.shell, sdk, host: host, files: ws.files);
+  await requireSdkUnchanged(sdk, host: host, files: ws.files);
   await requireGateSandbox(ws, sdk, launcher);
   await compileAgentctl(ws, paths, root: root);
   writeSettings(

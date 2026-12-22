@@ -55,8 +55,10 @@ void main() {
 
   test('state paths fall back to HOME of the host', () {
     expect(
-      StatePaths.history(
-        host: const MapHostEnvironment(<String, String>{'HOME': '/h'}),
+      p.join(
+        StatePaths.stateBase(<String, String>{'HOME': '/h'}, windows: false),
+        'agentctl',
+        'chain-totals.jsonl',
       ),
       p.join('/h', '.local', 'state', 'agentctl', 'chain-totals.jsonl'),
     );

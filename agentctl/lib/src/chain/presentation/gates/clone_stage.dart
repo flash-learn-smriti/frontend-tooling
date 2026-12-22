@@ -95,7 +95,8 @@ class CloneStage with RunAccess {
         if (entry.type == EntryType.file &&
             entry.path.endsWith('.dart') &&
             !isGenerated(entry.path))
-          p.posix.relative(entry.path, from: ws.root): ws.files
+          p.posix.joinAll(p.split(p.relative(entry.path, from: ws.root))): ws
+              .files
               .read(entry.path)
               .getOrElse((_) => ''),
   };

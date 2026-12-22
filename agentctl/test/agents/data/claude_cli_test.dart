@@ -11,21 +11,22 @@ import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import '../../support/fake_executable.dart';
+
 void main() {
   late Directory dir;
   setUp(() => dir = Directory.systemTemp.createTempSync('agentctl_cli_'));
   tearDown(() => dir.deleteSync(recursive: true));
 
-  String script(String body) {
-    final File file = File(p.join(dir.path, 'claude'))
-      ..writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
-    Process.runSync('chmod', <String>['0755', file.path]);
-    return file.path;
-  }
+  String script({required String sh, required String cmd}) =>
+      fakeExecutable(dir.path, 'claude', sh: sh, cmd: cmd);
 
   ClaudeCli cli(String executable, {String? worktree}) => ClaudeCli(
     worktree: worktree ?? dir.path,
-    baseEnv: <String, String>{'PATH': Platform.environment['PATH']!},
+    baseEnv: <String, String>{
+      'PATH': Platform.environment['PATH']!,
+      if (Platform.isWindows) 'SystemRoot': Platform.environment['SystemRoot']!,
+    },
     transcriptPath: (String s) => p.join(dir.path, '$s.jsonl'),
     clock: const SystemClock(),
     control: const IoProcessControl(SystemClock()),
@@ -45,7 +46,7 @@ void main() {
   );
 
   test('a process that cannot start (missing worktree) is Left(process failure 127) (A6)', () async {
-    final String claude = script('exit 0');
+    final String claude = script(sh: 'exit 0', cmd: 'exit /b 0');
     final Either<Failure, AgentOutcome> result = await cli(
       claude,
       worktree: p.join(dir.path, 'missing'),
@@ -73,7 +74,7 @@ void main() {
       'num_turns': 1,
     });
     final Either<Failure, AgentOutcome> result = await cli(
-      script("echo '$line'"),
+      script(sh: "echo '$line'", cmd: 'echo $line'),
     ).run(spec);
     final AgentOutcome? outcome = result.getRight().toNullable();
     expect(outcome, isNotNull);
@@ -84,8 +85,9 @@ void main() {
   test(
     'a run that dies without a result returns a Right with subtype crash',
     () async {
-      final Either<Failure, AgentOutcome> result = await cli(script('exit 3'))
-          .run(spec);
+      final Either<Failure, AgentOutcome> result = await cli(
+        script(sh: 'exit 3', cmd: 'exit /b 3'),
+      ).run(spec);
       final AgentOutcome? outcome = result.getRight().toNullable();
       expect(outcome, isNotNull);
       expect(outcome!.subtype, 'crash');

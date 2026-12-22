@@ -7,6 +7,7 @@ import 'package:agentctl/src/gates/domain/mutation_hunks.dart';
 import 'package:agentctl/src/workspace/data/cp_tree_copier.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/domain/tree_copier.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -50,6 +51,18 @@ const MutationHunk _kAbsentHunk = MutationHunk(
   removed: <String>['  old line'],
   added: <String>['  this line is nowhere in the file'],
 );
+
+class _NoGnuCopier implements TreeCopier {
+  @override
+  Future<bool> available() async => false;
+
+  @override
+  Future<Either<Failure, Unit>> copy(
+    String root,
+    List<String> relPaths,
+    String to,
+  ) => throw StateError('cp is unavailable');
+}
 
 class _TrackingStore extends IoFileStore {
   final List<String> temps = <String>[];
@@ -192,6 +205,31 @@ void main() {
     expect(FileSystemEntity.isLinkSync(t.path), isFalse);
     expect(read(t.path, '.dart_tool/pub/workspace_ref.json'), '{}');
   });
+
+  test(
+    'without GNU cp the native copy still carries directory trees',
+    () async {
+      File(p.join(root.path, _kPackage, 'lib/nested/deep.dart'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('deep\n');
+      const IoFileStore files = IoFileStore();
+      final ScratchHunkReverter native = ScratchHunkReverter(
+        root: root.path,
+        package: _kPackage,
+        copier: _NoGnuCopier(),
+        files: files,
+      );
+      final Either<Failure, ScratchTree> r = await native.tryRevert(
+        _kClockHunk,
+      );
+      final ScratchTree t = r.getOrElse((Failure f) => fail(f.message));
+      made.add(t);
+
+      expect(read(t.path, 'lib/nested/deep.dart'), 'deep\n');
+      expect(read(t.path, _kLibRel), contains('DateTime.now()'));
+      expect(read(t.path, _kTestRel), 'void main() {}\n');
+    },
+  );
 
   test('dispose deletes the copy', () async {
     final ScratchTree t = await revert(_kClockHunk);

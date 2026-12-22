@@ -25,7 +25,7 @@ class Workspace {
 
   final String? gitDir;
 
-  String abs(String rel) => p.normalize(p.join(root, rel));
+  String abs(String rel) => p.posix.normalize(p.posix.join(root, rel));
 
   bool exists(String rel) => files.exists(abs(rel));
 

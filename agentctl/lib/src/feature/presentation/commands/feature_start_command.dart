@@ -46,7 +46,7 @@ class FeatureStartCommand extends GateCommand {
       files: ws.files,
       host: host,
     );
-    await requireSdkUnchanged(ws.shell, sdk, host: host, files: ws.files);
+    await requireSdkUnchanged(sdk, host: host, files: ws.files);
     return featureStart(
       ws,
       arg(0, 'topic'),

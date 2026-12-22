@@ -93,7 +93,7 @@ class CheckPhase with RunAccess implements Phase {
     final List<String> gate = GateCall.check(
       topic,
       s.id,
-      config: selfHosting ? p.join(paths.binDir, 'config.yaml') : null,
+      config: selfHosting ? p.posix.join(paths.binDir, 'config.yaml') : null,
     ).toArgs();
     final InProgress? record = InProgress.load(
       paths.inProgress,

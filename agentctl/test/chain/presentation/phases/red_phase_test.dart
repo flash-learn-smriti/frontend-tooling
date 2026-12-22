@@ -34,7 +34,7 @@ MockGitRepositoryInterface _fixtureListingGit(Workspace ws) {
     final List<String> rels = <String>[
       for (final FileEntry e
           in ws.files.list(ws.root, recursive: true).orThrow())
-        if (e.type == EntryType.file) p.relative(e.path, from: ws.root),
+        if (e.type == EntryType.file) p.posix.relative(e.path, from: ws.root),
     ];
     return Right<Failure, List<String>>(rels);
   });

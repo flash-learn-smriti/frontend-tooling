@@ -20,7 +20,7 @@ Set<String> _listTree(String root) => <String>{
   for (final FileSystemEntity e in Directory(
     root,
   ).listSync(recursive: true, followLinks: false))
-    if (e is File) p.relative(e.path, from: root),
+    if (e is File) p.posix.joinAll(p.split(p.relative(e.path, from: root))),
 };
 
 void main() {

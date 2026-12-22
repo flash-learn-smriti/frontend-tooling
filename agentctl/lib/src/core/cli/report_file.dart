@@ -15,7 +15,7 @@ String writeReport(
   final String rel = p.posix.join('.agent', 'runs', topic, '$name.json');
   files
       .write(
-        p.join(root, rel),
+        p.posix.join(root, rel),
         const JsonEncoder.withIndent('  ')
             .convert(<String, Object?>{...r.toJson(), 'details': r.details}),
       )
