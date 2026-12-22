@@ -1183,6 +1183,25 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       expect(toolsOffSandboxPath((String p) => true), isEmpty);
     });
 
+    test('on NixOS the system profile joins the sandbox PATH', () {
+      final Set<String> nixos = <String>{
+        '/etc/NIXOS',
+        '/run/current-system/sw/bin/zsh',
+        '/run/current-system/sw/bin/git',
+      };
+      expect(toolsOffSandboxPath(nixos.contains), <String>['just']);
+      nixos.add('/run/current-system/sw/bin/just');
+      expect(toolsOffSandboxPath(nixos.contains), isEmpty);
+      expect(sandboxPathFor(nixos.contains), <String>[
+        ...sandboxPath,
+        '/run/current-system/sw/bin',
+      ]);
+      // Elsewhere the profile dir is ignored, even if a tool sits there.
+      final Set<String> other = nixos.difference(<String>{'/etc/NIXOS'});
+      expect(sandboxPathFor(other.contains), sandboxPath);
+      expect(toolsOffSandboxPath(other.contains), hasLength(3));
+    });
+
     test('socat is a required tool (the agent sandbox needs it)', () {
       expect(requiredTools(), contains('socat'));
     });

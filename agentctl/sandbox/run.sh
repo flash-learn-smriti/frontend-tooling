@@ -98,9 +98,13 @@ if [[ -n "${AGENT_CACHE_DIR:-}" ]]; then
   mkdir -p "$AGENT_CACHE_DIR"
   args+=(--bind "$AGENT_CACHE_DIR" "$AGENT_CACHE_DIR")
 fi
-# NixOS keeps no coreutils, git or zsh under /usr/bin: the caller's read-only store dirs join the PATH, and nix-ld (the SDK's loader) stays reachable.
+# NixOS keeps no coreutils, git or zsh under /usr/bin: the system profile (zsh, git, just, jq,
+# Xvfb ...) and the caller's read-only store dirs (native build tools that mise adds from
+# `nix print-dev-env`) join the PATH, and nix-ld (the SDK's loader) stays reachable.
+# Keep in step with sandboxPathFor in host_tools.dart.
 sandbox_path="$SDK/bin:/usr/local/bin:/usr/bin:/bin"
 if [[ -e /etc/NIXOS ]]; then
+  sandbox_path+=":/run/current-system/sw/bin"
   for d in ${(s.:.)PATH}; do
     [[ $d == /nix/store/* && -d $d ]] && sandbox_path+=":$d"
   done
@@ -110,7 +114,6 @@ args+=(
   --clearenv
   --setenv HOME "$HOME"
   --setenv XDG_RUNTIME_DIR "/run/user/$uid"
-  # Keep in step with sandboxPath in orchestrator/entry.dart.
   --setenv PATH "$sandbox_path"
   --setenv LANG "${LANG:-C.UTF-8}"
   --setenv TERM dumb

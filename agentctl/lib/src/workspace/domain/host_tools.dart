@@ -23,12 +23,26 @@ List<String> requiredTools() => <String>[
 /// sandbox hides `$HOME`, so a tool installed there is missing in both.
 const List<String> sandboxPath = <String>['/usr/local/bin', '/usr/bin', '/bin'];
 
+/// NixOS keeps its system tools in the system profile, not in /usr/bin. run.sh
+/// ro-binds /run/current-system and appends this dir on NixOS (/etc/NIXOS).
+const String nixosSystemBin = '/run/current-system/sw/bin';
+
+/// [sandboxPath] plus the NixOS system profile when [exists] sees /etc/NIXOS.
+/// Keep in step with `sandbox_path` in sandbox/run.sh.
+List<String> sandboxPathFor(bool Function(String path) exists) => <String>[
+  ...sandboxPath,
+  if (exists('/etc/NIXOS')) nixosSystemBin,
+];
+
 const List<String> sandboxTools = <String>['zsh', 'git', 'just'];
 
-List<String> toolsOffSandboxPath(bool Function(String path) exists) => <String>[
-  for (final String t in sandboxTools)
-    if (!sandboxPath.any((String d) => exists('$d/$t'))) t,
-];
+List<String> toolsOffSandboxPath(bool Function(String path) exists) {
+  final List<String> dirs = sandboxPathFor(exists);
+  return <String>[
+    for (final String t in sandboxTools)
+      if (!dirs.any((String d) => exists('$d/$t'))) t,
+  ];
+}
 
 Future<void> requireTools(Workspace ws) async {
   final List<String> missing = <String>[];
@@ -52,7 +66,7 @@ Future<void> requireTools(Workspace ws) async {
   if (off.isNotEmpty) {
     throw GateError(
       'not installed system-wide: ${off.join(', ')}. The sandboxes hide '
-      '\$HOME and only search ${sandboxPath.join(':')}; install them there.',
+      '\$HOME and only search ${sandboxPathFor(ws.files.exists).join(':')}; install them there.',
     );
   }
   if (!(await ws.run('gh', <String>['auth', 'status'])).ok) {
