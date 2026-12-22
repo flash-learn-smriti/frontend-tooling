@@ -77,13 +77,12 @@ Map<String, String> readDartSources(String root, String dir) {
   if (prefix == null || !start.existsSync()) {
     return out;
   }
-  final String separator = Platform.pathSeparator;
   void walk(String path, String rel) {
     for (final FileSystemEntity e in Directory(
       path,
     ).listSync(followLinks: false)) {
       final String full = e.path;
-      final String name = full.substring(full.lastIndexOf(separator) + 1);
+      final String name = p.basename(full);
       if (e is Directory) {
         if (name == 'build' || name.startsWith('.')) {
           continue;

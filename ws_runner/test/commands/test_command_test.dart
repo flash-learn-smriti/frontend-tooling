@@ -121,7 +121,7 @@ void main() {
     ]);
     expect(byDir['b']!.executable, 'dart');
     expect(byDir['b']!.arguments, <String>['test', '--concurrency=2']);
-    expect(byDir['a']!.dir, p.join(root, 'packages', 'a'));
+    expect(p.normalize(byDir['a']!.dir), p.join(root, 'packages', 'a'));
   });
 
   test('a given concurrency wins over cores / jobs', () async {

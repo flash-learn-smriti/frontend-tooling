@@ -182,9 +182,9 @@ void main() {
     expect(r.calls, hasLength(2));
     expect(r.calls.last.arguments.take(1), <String>['format']);
     expect(
-      r.calls.last.arguments.skip(1),
+      r.calls.last.arguments.skip(1).map(p.normalize),
       // lint-allow: smriti/unordered-matchers — the paths come from a set; format takes them in any order
-      unorderedEquals(<dynamic>[module, config]),
+      unorderedEquals(<dynamic>[p.normalize(module), p.normalize(config)]),
     );
   });
 

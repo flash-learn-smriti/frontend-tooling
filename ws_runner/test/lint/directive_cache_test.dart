@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
 import 'package:ws_runner/ws_runner.dart';
@@ -140,8 +141,8 @@ void main() {
       expect(
         Directory(File(file).parent.path)
             .listSync()
-            .map((FileSystemEntity e) => e.path),
-        <String>[file],
+            .map((FileSystemEntity e) => p.normalize(e.path)),
+        <String>[p.normalize(file)],
       );
     });
 
@@ -177,8 +178,8 @@ void main() {
       expect(
         Directory(File(file).parent.path)
             .listSync()
-            .map((FileSystemEntity e) => e.path),
-        <String>[file],
+            .map((FileSystemEntity e) => p.normalize(e.path)),
+        <String>[p.normalize(file)],
       );
     });
 
