@@ -291,7 +291,7 @@ Agents never run the workspace suite; a signal-killed gate is retried once; one 
 
 *U · accepted · 2026-09-28*
 
-Goldens with alchemist. Platform goldens (real text, Linux only, never in CI) and CI goldens (text as blocks, every OS) are both committed, in `<pkg>/test/goldens/{linux,ci}/`.
+Goldens with alchemist. Only CI goldens (text as blocks, every OS) are committed, in `<pkg>/test/goldens/ci/`; platform goldens are disabled because their real-text pixels differ between operating systems.
 
 ## W44: Only a human judges goldens
 
@@ -583,7 +583,7 @@ sleep) feeds `agentctl status`, which reports `DEAD` for a dead pid unless the s
 **Why:** a lock file with a pid and a liveness check goes stale and races; an OS lock cannot. fcntl
 locks belong to the process, so a second lock inside it succeeds and closing any descriptor of the file
 frees it: the holder never reads its lock file, and the tests hold the lock from a second process.
-`run.sh` stays a bash parent of bubblewrap ([[workflow_sandbox_findings#Findings that shape the design|finding 23]]):
+`run.sh` stays a zsh parent of bubblewrap ([[workflow_sandbox_findings#Findings that shape the design|finding 23]]):
 killing the group takes the wrapper and the sandbox together. The idle limit defaults to 15 minutes
 because a package's test run inside an agent's Bash is silent on the stream for minutes. Accepted
 residual risk: `git`, `gh` and `flutter pub get` calls through `Process.run` have no timeout yet.

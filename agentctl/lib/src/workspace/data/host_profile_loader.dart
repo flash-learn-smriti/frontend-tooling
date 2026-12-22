@@ -48,7 +48,7 @@ HostProfile loadHostProfile({
   final String root = _real(hostRoot);
 
   String within(String path) {
-    final String abs = p.normalize(p.absolute(path));
+    final String abs = _real(p.absolute(path));
     return p.isWithin(root, abs) ? p.relative(abs, from: root) : abs;
   }
 

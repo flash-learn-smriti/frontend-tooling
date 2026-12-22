@@ -12,22 +12,27 @@ class IoProcessControl implements ProcessControl {
 
   final Clock clock;
 
-  Future<bool> _groupAlive(int pid) async =>
-      (await Process.run('bash', <String>[
-        '-c',
-        r'kill -0 -- "-$1"',
-        '_',
-        '$pid',
-      ])).exitCode ==
-      0;
+  Future<bool> _groupAlive(int pid) async => Platform.isWindows
+      ? isAlive(pid)
+      : (await Process.run('zsh', <String>[
+              '-c',
+              r'kill -0 -- "-$1"',
+              '_',
+              '$pid',
+            ])).exitCode ==
+            0;
 
   @override
   Future<void> killGroup(
     int pid, {
     Duration grace = const Duration(seconds: 5),
   }) async {
+    if (Platform.isWindows) {
+      await Process.run('taskkill.exe', <String>['/T', '/F', '/PID', '$pid']);
+      return;
+    }
     Future<void> signal(String name, ProcessSignal fallback) async {
-      final ProcessResult r = await Process.run('bash', <String>[
+      final ProcessResult r = await Process.run('zsh', <String>[
         '-c',
         'kill -$name -- "-\$1"',
         '_',
@@ -50,8 +55,15 @@ class IoProcessControl implements ProcessControl {
   }
 
   @override
-  bool isAlive(int pid) =>
-      Process.runSync('kill', <String>['-0', '$pid']).exitCode == 0;
+  bool isAlive(int pid) => Platform.isWindows
+      ? Process.runSync('tasklist.exe', <String>[
+          '/FI',
+          'PID eq $pid',
+          '/NH',
+          '/FO',
+          'CSV',
+        ]).stdout.toString().contains('"$pid"')
+      : Process.runSync('kill', <String>['-0', '$pid']).exitCode == 0;
 
   @override
   Future<bool> nestedUsernsBlocked({String bwrap = 'bwrap'}) async {

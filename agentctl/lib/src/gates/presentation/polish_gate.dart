@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -153,6 +154,10 @@ Future<List<Diagnostic>> analyze(Workspace ws, List<String> dirs) async {
   return out;
 }
 
+String windowsScript(String script) => script.endsWith('.sh')
+    ? '${script.substring(0, script.length - 3)}.ps1'
+    : script;
+
 Future<List<String>> importBoundaryViolations(
   Workspace ws,
   List<String> dirs,
@@ -161,7 +166,15 @@ Future<List<String>> importBoundaryViolations(
   if (script == null) {
     return const <String>[];
   }
-  final ProcResult r = await ws.run('bash', <String>[script, ...dirs]);
+  final ProcResult r = Platform.isWindows
+      ? await ws.run('pwsh', <String>[
+          '-NoLogo',
+          '-NoProfile',
+          '-File',
+          windowsScript(script),
+          ...dirs,
+        ])
+      : await ws.run('zsh', <String>[script, ...dirs]);
   if (r.ok) {
     return const <String>[];
   }

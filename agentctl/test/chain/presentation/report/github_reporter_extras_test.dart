@@ -16,7 +16,7 @@ import '../../../support/fake_github.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
-const String _kGolden = 'packages/demo/test/goldens/linux/a.png';
+const String _kGolden = 'packages/demo/test/goldens/ci/a.png';
 
 void main() {
   late RunUnit u;

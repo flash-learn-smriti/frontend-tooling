@@ -18,7 +18,7 @@ void main() {
 
   String script(String body) {
     final File file = File(p.join(dir.path, 'claude'))
-      ..writeAsStringSync('#!/usr/bin/env bash\n$body\n');
+      ..writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
     Process.runSync('chmod', <String>['0755', file.path]);
     return file.path;
   }

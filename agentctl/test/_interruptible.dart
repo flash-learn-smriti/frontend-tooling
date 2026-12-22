@@ -15,7 +15,7 @@ Future<void> main() async {
     onInterrupt: () => stdout.writeln('recorded'),
     body: () async {
       stdout.writeln('started');
-      await shell.runWithEnv('bash', <String>[
+      await shell.runWithEnv('zsh', <String>[
         '-c',
         'sleep 31344 & wait',
       ], timeout: const Duration(minutes: 10));

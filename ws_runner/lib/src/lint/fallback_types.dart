@@ -11,7 +11,6 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_provider.dart';
 import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/source/line_info.dart';
-import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/analyzer_cache.dart';
 
 typedef MatcherFallbackType = (String, String, int);
@@ -53,7 +52,7 @@ Future<List<MatcherLookup>> matcherLookups({
 }) async {
   final List<MatcherLookup> found = <MatcherLookup>[];
   for (final String file in testFiles) {
-    final String absolute = p.absolute(file);
+    final String absolute = analyzerPath(file);
     if (!File(absolute).existsSync()) {
       continue;
     }

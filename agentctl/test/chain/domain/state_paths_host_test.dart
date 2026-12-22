@@ -14,6 +14,26 @@ void main() {
     'HOME': '/h',
   });
 
+  test('state base on Windows falls back to LOCALAPPDATA', () {
+    expect(
+      StatePaths.stateBase(<String, String>{
+        'LOCALAPPDATA': r'C:\L',
+      }, windows: true),
+      r'C:\L',
+    );
+    expect(
+      StatePaths.stateBase(<String, String>{
+        'XDG_STATE_HOME': '/x',
+        'LOCALAPPDATA': r'C:\L',
+      }, windows: true),
+      '/x',
+    );
+    expect(
+      StatePaths.stateBase(<String, String>{'HOME': '/h'}, windows: false),
+      p.join('/h', '.local', 'state'),
+    );
+  });
+
   test('state paths follow the host XDG_STATE_HOME', () {
     expect(
       StatePaths.forTopic('t', host: host, files: const IoFileStore()).dir,

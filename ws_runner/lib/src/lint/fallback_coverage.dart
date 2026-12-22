@@ -105,7 +105,7 @@ Future<TypeSystem> _typeSystem(
   String packageRoot,
 ) async {
   final AnalysisSession session = collection
-      .contextFor(p.absolute(packageRoot))
+      .contextFor(analyzerPath(packageRoot))
       .currentSession;
   return (await mocktailDefaults(session)).typeSystem;
 }
@@ -118,7 +118,7 @@ Future<Map<String, _Registration>> _registrations(
   if (!File(config).existsSync()) {
     return <String, _Registration>{};
   }
-  final String absolute = p.absolute(config);
+  final String absolute = analyzerPath(config);
   final AnalysisSession session = collection
       .contextFor(absolute)
       .currentSession;

@@ -596,16 +596,13 @@ void main() {
     test(
       'the tooling snapshot comes from HEAD, never the working tree',
       () async {
-        f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env bash\n# v1\n');
+        f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env zsh\n# v1\n');
         for (final String h in trustedHooks) {
-          f.write('tool/agentctl/hooks/$h', '#!/usr/bin/env bash\n# $h\n');
+          f.write('tool/agentctl/hooks/$h', '#!/usr/bin/env zsh\n# $h\n');
         }
         await f.git(<String>['add', '.']);
         await f.git(<String>['commit', '-q', '-m', 'tooling']);
-        f.write(
-          'tool/agentctl/sandbox/run.sh',
-          '#!/usr/bin/env bash\n# evil\n',
-        );
+        f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env zsh\n# evil\n');
         final StatePaths paths = StatePaths(
           Directory.systemTemp.createTempSync('agentctl_state_').path,
           files: const IoFileStore(),

@@ -1049,7 +1049,6 @@ void main() {
     await commitRed();
     f
       ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
-      ..write('packages/demo/test/goldens/linux/tile.png', 'png')
       ..write('packages/demo/test/goldens/ci/tile.png', 'png');
     final GateResult ok = await check(
       await ctx(),
@@ -1057,14 +1056,14 @@ void main() {
     );
     expect(ok.ok, isTrue, reason: '${ok.summary} ${ok.data}');
 
-    f.write('packages/demo/test/goldens/linux/other.png', 'png');
+    f.write('packages/demo/test/goldens/ci/other.png', 'png');
     final GateResult r = await check(
       await ctx(),
       configFiles: IoConfigFiles(f.ws.files),
     );
     expect(r.ok, isFalse);
     expect(r.data['undeclared_images'], <String>[
-      'A packages/demo/test/goldens/linux/other.png',
+      'A packages/demo/test/goldens/ci/other.png',
     ]);
   });
 

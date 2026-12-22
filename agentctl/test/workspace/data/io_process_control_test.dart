@@ -27,7 +27,7 @@ void main() {
     'killGroup stops every member of a setsid process group (A10)',
     () async {
       final Process leader = await Process.start('setsid', <String>[
-        'bash',
+        'zsh',
         '-c',
         r'sleep 300 & echo $!; sleep 300 & echo $!; wait',
       ]);
@@ -108,7 +108,7 @@ void main() {
 
     Future<bool> probe(String body) {
       final File stub = File('${dir.path}/bwrap')
-        ..writeAsStringSync('#!/bin/sh\n$body\n');
+        ..writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
       Process.runSync('chmod', <String>['+x', stub.path]);
       return control.nestedUsernsBlocked(bwrap: stub.path);
     }

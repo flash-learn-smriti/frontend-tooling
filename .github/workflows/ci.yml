@@ -23,6 +23,8 @@ jobs:
           channel: "stable"
           cache: true
           pub-cache-key: flutter-pub-${{ runner.os }}-${{ hashFiles('pubspec.lock') }}
+      - name: Install zsh
+        run: sudo apt-get install -y zsh
       - name: Install just
         uses: extractions/setup-just@v4
       - run: just deps

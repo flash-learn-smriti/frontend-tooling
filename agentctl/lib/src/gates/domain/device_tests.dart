@@ -109,9 +109,9 @@ TestRun combineRuns(List<TestRun> runs) {
 /// the check gate runs them with `--step`.
 Future<ProcResult> runVerifyCommand(Workspace ws, String command) async {
   if (!isDeviceCommand(command)) {
-    return ws.runWithEnv('bash', <String>['-c', command], env: verifyEnv);
+    return ws.runWithEnv('zsh', <String>['-c', command], env: verifyEnv);
   }
-  return _onDisplay(ws, 'bash', <String>['-c', command], env: verifyEnv);
+  return _onDisplay(ws, 'zsh', <String>['-c', command], env: verifyEnv);
 }
 
 const Map<String, String> verifyEnv = <String, String>{'LINT_BASE': ''};

@@ -3,7 +3,7 @@ import 'package:path/path.dart' as p;
 
 final RegExp _fileName = RegExp(r'''fileName:\s*['"]([^'"]+)['"]''');
 
-const List<String> goldenEnvironments = <String>['linux', 'ci'];
+const List<String> goldenEnvironments = <String>['ci'];
 
 bool isGoldenImage(String path) =>
     path.endsWith('.png') &&

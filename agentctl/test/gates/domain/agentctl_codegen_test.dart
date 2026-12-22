@@ -40,7 +40,7 @@ List<String> _codegenArgs(StatePaths paths) => <String>[
 ];
 
 bool _isCodegen(String exe, List<dynamic> args) =>
-    exe == 'bash' && args.contains('build_runner');
+    exe == 'zsh' && args.contains('build_runner');
 
 void main() {
   group('wantsCodegen', () {
@@ -103,7 +103,7 @@ void main() {
       );
 
       expect(r.ok, isTrue);
-      expect(shell.calls.single.$1, 'bash');
+      expect(shell.calls.single.$1, 'zsh');
       expect(shell.calls.single.$2, _codegenArgs(paths));
       expect(shell.cwds.single, p.join(dir.path, 'tool/agentctl'));
       expect(shell.envs.single['AGENT_SELF_HOSTING'], '1');
@@ -289,7 +289,7 @@ void main() {
       expect(await run(runner()).run(), 0);
 
       final int i = codegenCalls().first;
-      expect(shell.calls[i].$1, 'bash');
+      expect(shell.calls[i].$1, 'zsh');
       expect(shell.calls[i].$2, _codegenArgs(paths));
       expect(shell.envs[i]['AGENT_SELF_HOSTING'], '1');
       expect(shell.envs[i]['AGENT_SDK'], '/sdk');

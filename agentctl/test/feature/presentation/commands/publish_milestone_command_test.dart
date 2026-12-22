@@ -11,7 +11,7 @@ void main() {
 
   setUp(() {
     harness = CommandHarness();
-    for (final String tool in <String>['bash', 'git', 'just']) {
+    for (final String tool in <String>['zsh', 'git', 'just']) {
       harness.files.write('/usr/bin/$tool', '');
     }
     GetIt.instance.registerSingleton<ConfigRepositoryInterface>(

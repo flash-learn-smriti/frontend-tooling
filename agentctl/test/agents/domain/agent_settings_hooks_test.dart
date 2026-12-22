@@ -9,7 +9,7 @@ Future<({int code, String err})> runHook(
   Map<String, Object?> toolInput, {
   required Map<String, String> env,
 }) async {
-  final Process proc = await Process.start('bash', <String>[
+  final Process proc = await Process.start('zsh', <String>[
     'hooks/$script',
   ], environment: env);
   proc.stdin.write(

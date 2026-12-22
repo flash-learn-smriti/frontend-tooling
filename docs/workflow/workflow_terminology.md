@@ -45,7 +45,7 @@ flowchart TD
 | **Amendment** | The plan change that follows a dispute ruled `spec_wrong`: [[workflow_amendment]]. |
 | **Trusted root** | The detached checkout of the merge-base with `origin/dev` that a self-hosting run executes: [[workflow_self_hosting#Trusted root]]. |
 | **green** | Workspace-green: the chain gate passes ([[workflow_gates#chain gate]]). |
-| **Golden** | An alchemist image test in `<pkg>/test/goldens/`: a PNG with real text (`linux/`, what you review) and one with text as blocks (`ci/`, what CI checks). |
+| **Golden** | An alchemist image test in `<pkg>/test/goldens/`: a PNG with text as blocks (`ci/`), checked on every OS and reviewed in the PR diff. |
 | **Perf budget** | A performance requirement written as a count (queries, rows, builds, states) and pinned by an ordinary test. Timings are report-only. |
 | **Ledger** | The orchestrator's per-chain JSONL log of every agent invocation and gate, kept outside the worktree in `~/.local/state/agentctl/<topic>/`. |
 

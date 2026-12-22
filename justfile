@@ -1,4 +1,5 @@
-set shell := ["bash", "-c"]
+set shell := ["zsh", "-c"]
+set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 
 PKG := ""
 
@@ -12,8 +13,9 @@ analyze:
     cd agentctl && dart analyze --fatal-infos
     cd ws_runner && dart analyze --fatal-infos
 
+[unix]
 test:
-    #!/usr/bin/env bash
+    #!/usr/bin/env zsh
     set -euo pipefail
     if [ -n "{{PKG}}" ]; then
         cd "{{PKG}}" && dart test
@@ -21,6 +23,18 @@ test:
         (cd ws_runner && dart test)
         (cd agentctl && dart test)
     fi
+
+[windows]
+[script("pwsh", "-NoLogo", "-NoProfile")]
+test:
+    $ErrorActionPreference = 'Stop'
+    $PSNativeCommandUseErrorActionPreference = $true
+    if ('{{PKG}}') {
+        Set-Location '{{PKG}}'; dart test
+    } else {
+        Push-Location ws_runner; dart test; Pop-Location
+        Push-Location agentctl; dart test; Pop-Location
+    }
 
 format:
     dart format agentctl ws_runner
