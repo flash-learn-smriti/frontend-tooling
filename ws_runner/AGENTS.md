@@ -1,7 +1,7 @@
 # ws_runner — agent guide
 
 The workspace task runner: a pure Dart package (`resolution: workspace`, no Flutter) behind
-`tool/ws_runner/ws.sh test` (the justfile's `WS`). Its tests run with `dart test`.
+`tool/ws_runner/ws.sh test` (the justfile's `WS`; on Windows its twin `ws.ps1`). Its tests run with `dart test`.
 
 It knows no host repo: everything a host-specific rule or command needs comes from the host's
 `tooling.yaml` (`HostConfig`, `lib/src/host/`). The host root is `--root`, else `$WS_ROOT`, else the

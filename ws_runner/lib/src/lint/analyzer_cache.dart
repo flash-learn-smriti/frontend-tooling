@@ -20,12 +20,14 @@ const String _pruneMarker = '.pruned';
 
 final Map<String, ByteStore> _stores = <String, ByteStore>{};
 
+String analyzerPath(String path) => p.normalize(p.absolute(path));
+
 AnalysisContextCollection analysisCollection(
   String packageRoot, {
   String? cacheRoot,
 }) => AnalysisContextCollectionImpl(
   byteStore: cacheRoot == null ? null : analyzerByteStore(cacheRoot),
-  includedPaths: <String>[p.absolute(packageRoot)],
+  includedPaths: <String>[analyzerPath(packageRoot)],
   sdkPath: dartSdkPath(),
 );
 
