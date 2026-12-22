@@ -71,7 +71,7 @@ void main() {
     String e = 'dev',
     bool force = false,
     Set<String> fail = const <String>{},
-    List<String> cwdMembers = const <String>[],
+    String? cwdMember,
     void Function()? onRun,
   }) async {
     final FakeRunner r = FakeRunner(fail: fail, onRun: onRun);
@@ -81,12 +81,12 @@ void main() {
         root: root,
         env: e,
         force: force,
-        host: cwdMembers.isEmpty
+        host: cwdMember == null
             ? kFixtureHost
             : HostConfig.parse(
                 kFixtureHostYaml.replaceFirst(
                   'codegen:\n',
-                  'codegen:\n  cwd_members: [${cwdMembers.join(', ')}]\n',
+                  'codegen:\n  cwd_member: $cwdMember\n',
                 ),
               ),
       ),
@@ -208,42 +208,12 @@ void main() {
     },
   );
 
-  test('rebuilds each cwd member from its own directory after the workspace '
-      'build, and a failure there fails codegen without a stamp', () async {
-    final (int code, FakeRunner r, _) = await go(
-      cwdMembers: <String>['packages/feat'],
-    );
+  test('runs the one workspace build from the cwd member when one is '
+      'set, so a later build finds the build cache still warm', () async {
+    final (int code, FakeRunner r, _) = await go(cwdMember: 'packages/feat');
     expect(code, 0);
-    expect(r.calls.map((Call c) => c.dir), <String>[
-      root,
-      p.join(root, 'packages/feat'),
-    ]);
-    expect(r.calls.first.arguments, contains('--workspace'));
-    expect(r.calls.last.arguments, isNot(contains('--workspace')));
-    final File stamp = File(
-      p.join(root, '.dart_tool/ws_runner/codegen.dev.sha256'),
-    )..deleteSync();
-    final (int bad, _, String out) = await go(
-      cwdMembers: <String>['packages/feat'],
-      fail: <String>{'feat'},
-    );
-    expect(bad, 1);
-    expect(out, contains('CODEGEN FAILED'));
-    expect(stamp.existsSync(), isFalse);
+    expect(r.calls, hasLength(1));
+    expect(r.calls.single.dir, p.join(root, 'packages/feat'));
+    expect(r.calls.single.arguments, contains('--workspace'));
   });
-
-  test(
-    'removes a root lib the build created, and keeps one that existed',
-    () async {
-      final Directory lib = Directory(p.join(root, 'lib'));
-      final (int code, _, _) = await go(
-        onRun: () => lib.createSync(recursive: true),
-      );
-      expect(code, 0);
-      expect(lib.existsSync(), isFalse);
-      lib.createSync();
-      await go(force: true);
-      expect(lib.existsSync(), isTrue);
-    },
-  );
 }

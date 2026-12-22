@@ -67,57 +67,31 @@ Future<int> runCodegen(
   out.writeln(
     'Running build_runner once for ${builders.length} packages (--workspace)',
   );
-  final bool rootLibExisted = Directory(p.join(options.root, 'lib'))
-      .existsSync();
-  final List<String> define = <String>['run', 'build_runner', 'build'];
-  final String defineEnv =
-      '--define=envied_generator:envied=path=env/.env.${options.env}';
-
-  Future<bool> build(String label, List<String> args, String dir) async {
-    final ProcessOutput r = await runner.run(
-      'dart',
-      args,
-      workingDirectory: dir,
-    );
-    if (r.exitCode == 0) {
-      return true;
-    }
+  final String? cwdMember = host.codegenCwdMember;
+  // ponytail: hive_ce_generator's forceWriteAsString writes relative to the
+  // process cwd, so the build runs from codegen.cwd_member; only that one
+  // member's force-written files land in place.
+  final ProcessOutput r = await runner.run(
+    'dart',
+    <String>[
+      'run',
+      'build_runner',
+      'build',
+      '--workspace',
+      '--delete-conflicting-outputs',
+      '--define=envied_generator:envied=path=env/.env.${options.env}',
+    ],
+    workingDirectory: cwdMember == null
+        ? options.root
+        : p.join(options.root, cwdMember),
+  );
+  if (r.exitCode != 0) {
     out
       ..writeln()
-      ..writeln('---------------- output: $label ----------------')
+      ..writeln('---------------- output: build_runner ----------------')
       ..writeln(_tail(r.output))
       ..writeln()
-      ..writeln('CODEGEN FAILED  ($label exit ${r.exitCode})');
-    return false;
-  }
-
-  bool ok = await build('build_runner', <String>[
-    ...define,
-    '--workspace',
-    '--delete-conflicting-outputs',
-    defineEnv,
-  ], options.root);
-  // ponytail: hive_ce_generator's forceWriteAsString writes relative to the
-  // process cwd, so a workspace build puts those files under the root; the
-  // cwd_members are rebuilt from their own directory and the stray root lib
-  // is removed when it did not exist before.
-  if (ok) {
-    for (final String dir in host.codegenCwdMembers) {
-      ok = await build('build_runner $dir', <String>[
-        ...define,
-        '--delete-conflicting-outputs',
-        defineEnv,
-      ], p.join(options.root, dir));
-      if (!ok) {
-        break;
-      }
-    }
-  }
-  final Directory strayLib = Directory(p.join(options.root, 'lib'));
-  if (!rootLibExisted && strayLib.existsSync()) {
-    strayLib.deleteSync(recursive: true);
-  }
-  if (!ok) {
+      ..writeln('CODEGEN FAILED  (build_runner exit ${r.exitCode})');
     return 1;
   }
   // ponytail: Reformats the output because `injectable_generator` always
