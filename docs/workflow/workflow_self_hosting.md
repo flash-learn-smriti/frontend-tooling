@@ -52,6 +52,8 @@ The snapshot the gate sandbox runs (`run.sh`, hooks) is taken from the trusted r
 
 Under the flag the chain gate runs more when the chain changed `tool/agentctl` ([[workflow_gates#chain gate]]): `dart analyze --fatal-infos` there, then its whole test suite, and the coverage check in [[#Coverage floor]]. A red `tool/agentctl` goes to the chain-gate fixer; without the flag it halts with no fixer, since no agent may write it.
 
+The platform tiers ([[workflow_gates#Platform tiers]]) run on a self-hosting chain only where the host opts in with `platforms:`; a host without it gets the single `chain-gate` tier, and a host with it also tests and builds `tool/agentctl`'s changes on its platform machines, with the same unreachable-host halt.
+
 A step's `verify:` in `tool/agentctl` names test files (`dart test test/foo_test.dart` from `tool/agentctl`). A `dart test` or `flutter test` command with no `.dart` argument, and `just agentctl-test`, run the whole suite and `plan-check` rejects them. A package without a Flutter dependency runs with `dart test`, others with `flutter test`.
 
 ## Coverage floor

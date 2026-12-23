@@ -67,7 +67,7 @@ An integration file runs alone on a virtual display, each top-level case in a pr
 
 ## chain gate
 
-`agentctl chain-gate` is the only workspace gate, run after the last step ([[workflow_decisions#W57: Format 1 and the old workflow are retired|W57]]). It checks that every package's tests pass, `just lint` and the format check are clean, the docs check passes, and the diff coverage of the chain's changed non-generated `lib/` lines is at least 90 %. Under self hosting it runs more: [[workflow_self_hosting#Chain gate]].
+`agentctl chain-gate` is the workspace gate of a host without `platforms:`, run after the last step ([[workflow_decisions#W57: Format 1 and the old workflow are retired|W57]]). With `platforms:` the chain gate runs in tiers instead ([[#Platform tiers]]). It checks that every package's tests pass, `just lint` and the format check are clean, the docs check passes, and the diff coverage of the chain's changed non-generated `lib/` lines is at least 90 %. Under self hosting it runs more: [[workflow_self_hosting#Chain gate]].
 
 Before the workspace gate, each added block of at least `clone_min_lines` normalised lines (identifiers kept; whitespace, comments and directives dropped) that repeats a block in the same package (scope `clone_packages`, both in `tool/agentctl/config.yaml`) goes to a `fixer` as a `convention` finding under the review stage `clone`. An unfixed one is deferred ([[workflow_review#Deferral]]), never a halt.
 
@@ -84,6 +84,55 @@ Verdict keys:
 A red gate that is only failing tests gets one `fixer` per failing package, told that package's failures. Anything still red goes to a workspace-wide `fixer` on the ladder. A failure reaching for pub.dev means stale dependency resolution, never the code: the orchestrator resolves dependencies and runs the gate once more before any agent, and a second such failure halts.
 
 **Halts without a fixer:** a red `tool/agentctl` when the run is not self hosting, since no agent may write it then. The phase commit carries `Agent-Phase: chain-gate`.
+
+### Platform tiers
+
+A host whose `tooling.yaml` has `agentctl: platforms:` runs the chain gate in four tiers, in order. A red tier goes through its own fixer ladder ([[workflow_ladder]]); a tier still red after the ladder halts the chain and no later tier runs. Each tier commits its own phase (`Agent-Phase:` is the tier's key), so a resumed run skips the tiers already committed and runs the rest.
+
+| Tier | Phase | Runs | Where |
+| --- | --- | --- | --- |
+| 1 | `chain-lint` | the static checks: `lint`, `format`, `docs` | sandbox |
+| 2 | `chain-gate` | `chain-gate --skip-static` (the linux tests, coverage, `agentctl_coverage`) and `remote-tests` at the same time, merged into one verdict | sandbox and direct |
+| 3 | `platform-builds` | every `platforms.builds` entry: local ones one after another, remote ones concurrently with them | direct |
+| 4 | `route-walk` | `platforms.route_walk` on its host | direct |
+
+The tests tier keeps the phase name `chain-gate`, so a chain committed before the tiers existed still counts as tested, and as lint-green. Without `platforms:` the chain gate is the one `chain-gate` tier with the static checks included, as before.
+
+**Unsandboxed tiers.** The gate sandbox has no network and hides `/home`, so ssh and the platform SDKs (gradle, pub) cannot run in it. `remote-tests`, `platform-builds` and `route-walk` run as direct commands (`DirectGates`: the same binary, arguments and environment, through the workspace shell with the gate's timeout). Tier 2's linux leg stays sandboxed. `TieredGates` routes each gate name and runs the tier 2 composite.
+
+**Remote checkouts.** The remote tiers use the user's own checkouts on the platform hosts, not copies, and leave them as they were found (`RemoteCheckout`):
+
+1. snapshot the worktree, committed or not, including untracked files, into a commit made with a temporary index;
+2. push it force to `refs/agentctl/gate` on the host (no branch is touched);
+3. record the host's HEAD; if its tree is dirty, `git stash push -u`; detach to the snapshot;
+4. run the command;
+5. always, even on failure: check out the recorded HEAD and `git stash pop` if step 3 stashed. A restore failure goes into the gate's `details` and does not flip `ok`.
+
+**Unreachable hosts.** An ssh that fails with its own error (exit 255) or times out (`ConnectTimeout=15`, `BatchMode=yes`) is retried once after 30 s. Still unreachable, the gate reports `"unreachable": [<host>]` with `ok: false`, and the chain halts with an infrastructure halt before any fixer runs: no agent can wake a machine. Rerun `just chain` once the host answers.
+
+**Configuration** (`tooling.yaml` → `agentctl:` → `platforms:`, read into `HostProfile.platforms`):
+
+```yaml
+agentctl:
+  platforms:
+    hosts:
+      mac: {ssh: mac, shell: zsh, dir: Projects/smriti-mono/frontend}
+      win: {ssh: win, shell: pwsh, dir: Projects/smriti-mono/frontend}
+    tests: [mac, win]
+    test_command: just test
+    builds:
+      - {name: web, run: just build-gate web}
+      - {name: linux, run: just build-gate linux}
+      - {name: windows, host: win, run: just build-gate windows}
+    route_walk: {host: win, run: just route-walk}
+```
+
+- `dir` is relative to the remote home. A `zsh` host runs `zsh -lic` (a login shell, so mise puts the tools on PATH); a `pwsh` host runs `mise exec -- pwsh` through `-EncodedCommand`, since Windows PowerShell 5.1 is what ssh lands in.
+- A build or the route walk without `host` runs locally in the worktree.
+- An unknown host name, or a missing `run`, is a config error thrown at load.
+- `platform_gate_minutes` in `config.yaml` bounds `chain-tests`, `platform-builds` and `route-walk`; `remote-tests` keeps `workspace_gate_minutes`.
+
+**Fixer briefs.** A red check named `<kind>:<host>` (`test:win`, `route-walk:win`) or `build:<name>` with a remote build gets a section "Reproduce on other hosts" that names the exact ssh command rerunning that command on that host. The fixer runs on Linux and may ssh to the host to rerun one test.
 
 ## quick
 

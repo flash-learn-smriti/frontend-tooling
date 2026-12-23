@@ -1,0 +1,202 @@
+import 'dart:convert';
+
+import 'package:meta/meta.dart';
+import 'package:yaml/yaml.dart';
+
+/// The shell a remote host runs commands in.
+enum RemoteShell { zsh, pwsh }
+
+/// A machine that runs the platform tiers over ssh, in the user's own checkout.
+@immutable
+class PlatformHost {
+  const PlatformHost({
+    required this.name,
+    required this.ssh,
+    required this.shell,
+    required this.dir,
+  });
+
+  final String name;
+
+  /// The ssh destination, e.g. an alias from `~/.ssh/config`.
+  final String ssh;
+
+  final RemoteShell shell;
+
+  /// The checkout, relative to the remote home directory.
+  final String dir;
+
+  @override
+  bool operator ==(Object other) =>
+      other is PlatformHost &&
+      other.name == name &&
+      other.ssh == ssh &&
+      other.shell == shell &&
+      other.dir == dir;
+
+  @override
+  int get hashCode => Object.hash(name, ssh, shell, dir);
+}
+
+/// One command of a platform tier. `host` is null when it runs locally.
+class PlatformCommand {
+  const PlatformCommand({required this.name, required this.run, this.host});
+
+  final String name;
+  final String run;
+  final PlatformHost? host;
+}
+
+/// The `agentctl: platforms:` section of the host's `tooling.yaml`.
+class PlatformsConfig {
+  const PlatformsConfig({
+    required this.hosts,
+    required this.tests,
+    required this.testCommand,
+    required this.builds,
+    this.routeWalk,
+  });
+
+  final Map<String, PlatformHost> hosts;
+
+  /// Hosts that run [testCommand] besides the local sandbox run.
+  final List<String> tests;
+
+  final String testCommand;
+
+  final List<PlatformCommand> builds;
+
+  final PlatformCommand? routeWalk;
+}
+
+/// Reads the `platforms:` map. A malformed entry throws a [FormatException].
+PlatformsConfig parsePlatforms(YamlMap node) {
+  final Map<String, PlatformHost> hosts = <String, PlatformHost>{};
+  final Object? rawHosts = node['hosts'];
+  if (rawHosts != null) {
+    for (final MapEntry<Object?, Object?> e in _map(
+      rawHosts,
+      'hosts',
+    ).entries) {
+      hosts['${e.key}'] = _host('${e.key}', e.value);
+    }
+  }
+
+  PlatformHost hostNamed(String name, String where) =>
+      hosts[name] ??
+      (throw FormatException('$where names undeclared host "$name"'));
+
+  final List<String> tests = _names(node['tests'], 'tests');
+  for (final String t in tests) {
+    hostNamed(t, 'platforms.tests');
+  }
+  final Object? testCommand = node['test_command'];
+
+  final List<PlatformCommand> builds = <PlatformCommand>[];
+  final Object? rawBuilds = node['builds'];
+  if (rawBuilds != null) {
+    for (final Object? b in _list(rawBuilds, 'builds')) {
+      builds.add(_command(b, 'platforms.builds', hosts));
+    }
+  }
+
+  final Object? routeWalk = node['route_walk'];
+  return PlatformsConfig(
+    hosts: hosts,
+    tests: tests,
+    testCommand: testCommand == null ? 'just test' : '$testCommand',
+    builds: builds,
+    routeWalk: routeWalk == null
+        ? null
+        : _command(
+            routeWalk,
+            'platforms.route_walk',
+            hosts,
+            name: 'route-walk',
+          ),
+  );
+}
+
+/// The ssh argument that runs [command] in [host]'s checkout, in its shell.
+String remoteInvocation(PlatformHost host, String command) =>
+    switch (host.shell) {
+      RemoteShell.zsh => _zshInvocation(host, command),
+      RemoteShell.pwsh => _pwshInvocation(host, command),
+    };
+
+String _zshInvocation(PlatformHost host, String command) {
+  final String script = 'cd ~/${host.dir} && $command'.replaceAll("'", r"'\''");
+  return "zsh -lic '$script'";
+}
+
+String _pwshInvocation(PlatformHost host, String command) {
+  final List<int> bytes = <int>[
+    for (final int unit in command.codeUnits) ...<int>[unit & 0xff, unit >> 8],
+  ];
+  return 'Set-Location ~/${host.dir}; mise exec -- pwsh -NoProfile '
+      '-EncodedCommand ${base64Encode(bytes)}';
+}
+
+PlatformHost _host(String name, Object? raw) {
+  final Map<Object?, Object?> m = _map(raw, 'platforms.hosts.$name');
+  final String ssh = _text(m, 'ssh', 'platforms.hosts.$name');
+  final String dir = _text(m, 'dir', 'platforms.hosts.$name');
+  final String shell = _text(m, 'shell', 'platforms.hosts.$name');
+  final RemoteShell? parsed = switch (shell) {
+    'zsh' => RemoteShell.zsh,
+    'pwsh' => RemoteShell.pwsh,
+    _ => null,
+  };
+  if (parsed == null) {
+    throw FormatException(
+      'platforms.hosts.$name.shell must be zsh or pwsh, not "$shell"',
+    );
+  }
+  return PlatformHost(name: name, ssh: ssh, shell: parsed, dir: dir);
+}
+
+PlatformCommand _command(
+  Object? raw,
+  String where,
+  Map<String, PlatformHost> hosts, {
+  String? name,
+}) {
+  final Map<Object?, Object?> m = _map(raw, where);
+  final String commandName = name ?? _text(m, 'name', where);
+  final String run = _text(m, 'run', where);
+  final Object? host = m['host'];
+  if (host == null) {
+    return PlatformCommand(name: commandName, run: run);
+  }
+  final PlatformHost? target = hosts['$host'];
+  if (target == null) {
+    throw FormatException('$where names undeclared host "$host"');
+  }
+  return PlatformCommand(name: commandName, run: run, host: target);
+}
+
+Map<Object?, Object?> _map(Object? raw, String where) {
+  if (raw is! Map<Object?, Object?>) {
+    throw FormatException('$where must be a map');
+  }
+  return raw;
+}
+
+List<Object?> _list(Object? raw, String where) {
+  if (raw is! List<Object?>) {
+    throw FormatException('$where must be a list');
+  }
+  return raw;
+}
+
+List<String> _names(Object? raw, String where) => raw == null
+    ? const <String>[]
+    : <String>[for (final Object? e in _list(raw, where)) '$e'];
+
+String _text(Map<Object?, Object?> m, String key, String where) {
+  final Object? v = m[key];
+  if (v == null || '$v'.trim().isEmpty) {
+    throw FormatException('$where.$key is required');
+  }
+  return '$v';
+}

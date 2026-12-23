@@ -3,6 +3,7 @@ import 'dart:math' hide log;
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
+import 'package:agentctl/src/chain/domain/chain_tiers.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
@@ -12,6 +13,7 @@ import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/agents/lessons.dart';
 import 'package:agentctl/src/chain/presentation/gates/clone_stage.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
+import 'package:agentctl/src/chain/presentation/gates/reproduce_hints.dart';
 import 'package:agentctl/src/chain/presentation/run/committer.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/chain/presentation/run/run_support.dart';
@@ -21,11 +23,28 @@ import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
+import 'package:agentctl/src/workspace/domain/platforms.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
+
+class _Tier {
+  const _Tier({
+    required this.phase,
+    required this.args,
+    required this.title,
+    required this.what,
+    required this.subject,
+  });
+
+  final String phase;
+  final List<String> args;
+  final String title;
+  final String what;
+  final String subject;
+}
 
 @LazySingleton(scope: 'run')
 class ChainGate with RunAccess {
@@ -60,22 +79,68 @@ class ChainGate with RunAccess {
   final Ledger ledger;
 
   Future<void> runChainGate() async {
-    if (has('chain-gate')) {
+    final PlatformsConfig? platforms = HostProfile.current.platforms;
+    if (chainTiersDone(platforms, has)) {
       return;
     }
     await clones.run();
-    log('▶ chain gate  whole chain diff');
-    final List<String> gate = GateCall.chainGate(
-      topic,
-      tag,
-      base: await committer.chainBase(),
-    ).toArgs();
-    final int rung = await greenOrFix('chain-gate', gate, 'chain $tag');
-    await committer.commitPhase(
-      subject: 'chore($topic): chain $tag green',
-      trailers: trailersFor('chain-gate', rung: rung),
-      scope: CommitScope(allowed: inRunPackages),
-    );
+    final String base = await committer.chainBase();
+    for (final _Tier t in _tiers(platforms, base)) {
+      if (chainTierCommitted(t.phase, has)) {
+        continue;
+      }
+      log('▶ ${t.title}');
+      final int rung = await greenOrFix(t.phase, t.args, t.what);
+      await committer.commitPhase(
+        subject: t.subject,
+        trailers: trailersFor(t.phase, rung: rung),
+        scope: CommitScope(allowed: inRunPackages),
+      );
+    }
+  }
+
+  List<_Tier> _tiers(PlatformsConfig? platforms, String base) {
+    if (platforms == null) {
+      return <_Tier>[
+        _Tier(
+          phase: 'chain-gate',
+          args: GateCall.chainGate(topic, tag, base: base).toArgs(),
+          title: 'chain gate  whole chain diff',
+          what: 'chain $tag',
+          subject: 'chore($topic): chain $tag green',
+        ),
+      ];
+    }
+    return <_Tier>[
+      _Tier(
+        phase: 'chain-lint',
+        args: GateCall.chainLint(topic, tag, base: base).toArgs(),
+        title: 'chain lint  lint, format, docs',
+        what: 'the chain lint',
+        subject: 'chore($topic): chain $tag lint green',
+      ),
+      _Tier(
+        phase: 'chain-gate',
+        args: GateCall.chainTests(topic, tag, base: base).toArgs(),
+        title: 'chain tests  linux, then every platform test host',
+        what: 'the chain tests',
+        subject: 'chore($topic): chain $tag tests green',
+      ),
+      _Tier(
+        phase: 'platform-builds',
+        args: GateCall.platformBuilds(topic, tag).toArgs(),
+        title: 'platform builds',
+        what: 'the platform builds',
+        subject: 'chore($topic): chain $tag platform builds green',
+      ),
+      _Tier(
+        phase: 'route-walk',
+        args: GateCall.routeWalk(topic, tag).toArgs(),
+        title: 'route walk',
+        what: 'the route walk',
+        subject: 'chore($topic): chain $tag route walk green',
+      ),
+    ];
   }
 
   Future<void> runBench() async {
@@ -102,6 +167,7 @@ class ChainGate with RunAccess {
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
       g = await gateRunner.runGate(gate, key: key);
+      _haltIfUnreachable(g, where);
       if (g.ok) {
         return 0;
       }
@@ -121,6 +187,7 @@ class ChainGate with RunAccess {
     if (g != null && _onlyTestsFail(g)) {
       final int rung = await _fixPackages(key, g, what);
       g = await gateRunner.runGate(gate, key: key);
+      _haltIfUnreachable(g, where);
       if (g.ok) {
         return rung;
       }
@@ -163,10 +230,29 @@ class ChainGate with RunAccess {
         ('Chain', 'Steps: `${chain.dir}/`. Plan: `${plan.dir}/plan.md`.'),
         ('Lessons from earlier chains', lessons.forRole(role('fixer'))),
         ('Deferred polish items', _deferredPolish()),
+        (
+          'Reproduce on other hosts',
+          reproduceOnHosts(failures, HostProfile.current.platforms),
+        ),
         ('Diagnosis of earlier failures', notes ?? ''),
       ]),
     );
     return r.rung;
+  }
+
+  void _haltIfUnreachable(GateOutcome g, String where) {
+    final Object? hosts = g.json['unreachable'];
+    if (hosts is List<Object?> && hosts.isNotEmpty) {
+      throw Halt(
+        where,
+        '${hosts.join(', ')} unreachable over ssh',
+        details:
+            'ssh failed twice, 30 s apart. The machine is asleep or its ssh '
+            'is down; no agent can fix that. Check `ssh <host>`, then rerun '
+            'the chain.',
+        infra: true,
+      );
+    }
   }
 
   String _deferredPolish() {

@@ -4,11 +4,14 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/gates/chain_gate.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
-import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
+import 'package:agentctl/src/workspace/domain/platforms.dart';
+import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
+import '../../../support/host_profiles.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
@@ -399,5 +402,246 @@ void main() {
     final String text = await deferredBrief();
 
     expect(text, isNot(contains('Deferred polish items')));
+  });
+
+  PlatformsConfig platforms() {
+    const PlatformHost win = PlatformHost(
+      name: 'win',
+      ssh: 'win',
+      shell: RemoteShell.pwsh,
+      dir: 'Projects/smriti-mono/frontend',
+    );
+    return const PlatformsConfig(
+      hosts: <String, PlatformHost>{'win': win},
+      tests: <String>['win'],
+      testCommand: 'just test',
+      builds: <PlatformCommand>[
+        PlatformCommand(name: 'web', run: 'just build-gate web'),
+      ],
+      routeWalk: PlatformCommand(
+        name: 'route-walk',
+        run: 'just route-walk',
+        host: win,
+      ),
+    );
+  }
+
+  void withPlatforms() => useProfile(HostProfile(platforms: platforms()));
+
+  List<String> answerGates(Map<String, GateOutcome> byName) {
+    final List<String> ran = <String>[];
+    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+        .thenAnswer((Invocation i) async {
+          final List<String> args = i.positionalArguments.first as List<String>;
+          ran.add(args.join(' '));
+          return byName[args.first] ?? GateOutcome(0, <String, Object?>{}, '');
+        });
+    return ran;
+  }
+
+  Future<LadderResult> climbCall() => ladder.climb(
+    key: any(named: 'key'),
+    role: any(named: 'role'),
+    gate: any(named: 'gate'),
+    phase: any(named: 'phase'),
+    step: any(named: 'step'),
+    brief: any(named: 'brief'),
+    prior: any(named: 'prior'),
+    gateFirst: any(named: 'gateFirst'),
+    startRung: any(named: 'startRung'),
+    packages: any(named: 'packages'),
+    arbitrated: any(named: 'arbitrated'),
+    haltIf: any(named: 'haltIf'),
+    maxRung: any(named: 'maxRung'),
+    diagnoseLast: any(named: 'diagnoseLast'),
+    inlined: any(named: 'inlined'),
+  );
+
+  test('with platforms configured the tiers run in order chain-lint, '
+      'chain-tests, platform-builds, route-walk, each with its key and phase '
+      'commit (V3)', () async {
+    withPlatforms();
+    final List<String> ran = answerGates(<String, GateOutcome>{});
+
+    await gate.runChainGate();
+
+    expect(ran, <String>[
+      'chain-lint topic 01 --base=base',
+      'chain-tests topic 01 --base=base',
+      'platform-builds topic 01',
+      'route-walk topic 01',
+    ]);
+    verify(
+      () => gateRunner.runGate(<String>[
+        'chain-lint',
+        'topic',
+        '01',
+        '--base=base',
+      ], key: 'chain-lint'),
+    ).called(1);
+    verify(
+      () => gateRunner.runGate(<String>[
+        'chain-tests',
+        'topic',
+        '01',
+        '--base=base',
+      ], key: 'chain-gate'),
+    ).called(1);
+    verify(
+      () => gateRunner.runGate(<String>[
+        'platform-builds',
+        'topic',
+        '01',
+      ], key: 'platform-builds'),
+    ).called(1);
+    verify(
+      () => gateRunner.runGate(<String>[
+        'route-walk',
+        'topic',
+        '01',
+      ], key: 'route-walk'),
+    ).called(1);
+    final List<String?> phases =
+        verify(
+              () => committer.commitPhase(
+                subject: any(named: 'subject'),
+                trailers: captureAny(named: 'trailers'),
+                scope: any(named: 'scope'),
+                body: any(named: 'body'),
+              ),
+            ).captured
+            .map((Object? t) => (t! as Map<String, String>)['Phase'])
+            .toList();
+    expect(phases, <String>[
+      'chain-lint',
+      'chain-gate',
+      'platform-builds',
+      'route-walk',
+    ]);
+  });
+
+  test('without platforms the chain gate is one chain-gate call with no '
+      '--skip-static and no platform tiers (V3)', () async {
+    final List<String> ran = answerGates(<String, GateOutcome>{});
+
+    await gate.runChainGate();
+
+    expect(ran, <String>['chain-gate topic 01 --base=base']);
+  });
+
+  test('a tier already committed is skipped and the later tiers still run '
+      '(V3)', () async {
+    withPlatforms();
+    u.commit('abcdef123', '', 'chain-lint');
+    final List<String> ran = answerGates(<String, GateOutcome>{});
+
+    await gate.runChainGate();
+
+    expect(ran, <String>[
+      'chain-tests topic 01 --base=base',
+      'platform-builds topic 01',
+      'route-walk topic 01',
+    ]);
+  });
+
+  test('a chain-gate commit from before the tiers existed skips the '
+      'chain-tests tier; platform-builds still runs (V3)', () async {
+    withPlatforms();
+    u.commit('abcdef123', '', 'chain-gate');
+    final List<String> ran = answerGates(<String, GateOutcome>{});
+
+    await gate.runChainGate();
+
+    expect(ran, isNot(contains('chain-tests topic 01 --base=base')));
+    expect(ran, contains('platform-builds topic 01'));
+  });
+
+  test('a chain-lint still red after the ladder halts the chain; no later '
+      'tier runs (V3)', () async {
+    withPlatforms();
+    final List<String> ran = answerGates(<String, GateOutcome>{
+      'chain-lint': GateOutcome(1, <String, Object?>{
+        'checks': <String, bool>{'lint': false},
+        'summary': 'lint failed',
+      }, ''),
+    });
+    when(climbCall).thenAnswer(
+      (_) => Future<LadderResult>.error(
+        Halt('chain-lint', 'still red after the ladder'),
+      ),
+    );
+
+    await expectLater(gate.runChainGate(), throwsA(isA<Halt>()));
+
+    expect(ran, <String>['chain-lint topic 01 --base=base']);
+  });
+
+  test('an unreachable host halts with infra set and never climbs the ladder '
+      '(V3)', () async {
+    withPlatforms();
+    final List<String> ran = answerGates(<String, GateOutcome>{
+      'chain-tests': GateOutcome(1, <String, Object?>{
+        'ok': false,
+        'checks': <String, bool>{'test:win': false},
+        'unreachable': <String>['win'],
+        'summary': 'win unreachable',
+      }, ''),
+    });
+
+    await expectLater(
+      gate.runChainGate(),
+      throwsA(
+        isA<Halt>()
+            .having((Halt h) => h.infra, 'infra', isTrue)
+            .having(
+              (Halt h) => h.reason,
+              'reason',
+              allOf(contains('win'), contains('unreachable')),
+            ),
+      ),
+    );
+
+    verifyNever(climbCall);
+    expect(ran, isNot(contains('platform-builds topic 01')));
+  });
+
+  test('the fixer brief for a red test:win gives the ssh host and the command '
+      'to rerun the tests there (V3)', () async {
+    withPlatforms();
+    stubClimb();
+    final GateOutcome red = GateOutcome(1, <String, Object?>{
+      'ok': false,
+      'checks': <String, bool>{'test:win': false},
+      'summary': 'failed: test:win',
+    }, '');
+    answerGates(<String, GateOutcome>{'chain-tests': red});
+
+    await gate.runChainGate();
+
+    final String Function(int, List<GateOutcome>, String?) brief =
+        verify(
+              () => ladder.climb(
+                key: 'chain-gate',
+                role: any(named: 'role'),
+                gate: any(named: 'gate'),
+                phase: any(named: 'phase'),
+                step: any(named: 'step'),
+                brief: captureAny(named: 'brief'),
+                prior: any(named: 'prior'),
+                gateFirst: any(named: 'gateFirst'),
+                startRung: any(named: 'startRung'),
+                packages: any(named: 'packages'),
+                arbitrated: any(named: 'arbitrated'),
+                haltIf: any(named: 'haltIf'),
+                maxRung: any(named: 'maxRung'),
+                diagnoseLast: any(named: 'diagnoseLast'),
+                inlined: any(named: 'inlined'),
+              ),
+            ).captured.single
+            as String Function(int, List<GateOutcome>, String?);
+    final String text = brief(1, <GateOutcome>[red], null);
+
+    expect(text, contains('ssh win'));
+    expect(text, contains('just test'));
   });
 }

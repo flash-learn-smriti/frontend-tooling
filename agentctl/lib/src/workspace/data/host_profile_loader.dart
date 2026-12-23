@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
+import 'package:agentctl/src/workspace/domain/platforms.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/ws_runner.dart' show HostConfig, HostSdk;
 import 'package:yaml/yaml.dart';
@@ -64,6 +65,7 @@ HostProfile loadHostProfile({
   final YamlMap secrets = _section(p.join(hostRoot, 'tooling.yaml'), 'secrets');
   final String? secretsManifest = secrets['manifest'] as String?;
   final HostSdk sdk = host.sdk;
+  final Object? platforms = section['platforms'];
   try {
     return HostProfile(
       sdk: sdk,
@@ -93,6 +95,7 @@ HostProfile loadHostProfile({
       uiRoots: _strings(section['ui_roots']) ?? const <String>[],
       importBoundaries: section['import_boundaries'] as String?,
       motionSkip: _strings(section['motion_skip']) ?? const <String>[],
+      platforms: platforms is YamlMap ? parsePlatforms(platforms) : null,
       configOverrides: <String, Object?>{
         for (final String key in _configKeys)
           if (section.containsKey(key)) key: section[key],

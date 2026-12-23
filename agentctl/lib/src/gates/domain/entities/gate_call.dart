@@ -33,6 +33,23 @@ sealed class GateCall with _$GateCall {
     required String base,
   }) = ChainGateCall;
 
+  const factory GateCall.chainLint(
+    String topic,
+    String tag, {
+    required String base,
+  }) = ChainLintCall;
+
+  const factory GateCall.chainTests(
+    String topic,
+    String tag, {
+    required String base,
+  }) = ChainTestsCall;
+
+  const factory GateCall.platformBuilds(String topic, String tag) =
+      PlatformBuildsCall;
+
+  const factory GateCall.routeWalk(String topic, String tag) = RouteWalkCall;
+
   const factory GateCall.bench(String topic) = BenchCall;
 
   const factory GateCall.quick(
@@ -71,6 +88,24 @@ sealed class GateCall with _$GateCall {
       <String>['check', topic, step, if (config != null) '--config=$config'],
     ChainGateCall(:final String topic, :final String tag, :final String base) =>
       <String>['chain-gate', topic, tag, '--base=$base'],
+    ChainLintCall(:final String topic, :final String tag, :final String base) =>
+      <String>['chain-lint', topic, tag, '--base=$base'],
+    ChainTestsCall(
+      :final String topic,
+      :final String tag,
+      :final String base,
+    ) =>
+      <String>['chain-tests', topic, tag, '--base=$base'],
+    PlatformBuildsCall(:final String topic, :final String tag) => <String>[
+      'platform-builds',
+      topic,
+      tag,
+    ],
+    RouteWalkCall(:final String topic, :final String tag) => <String>[
+      'route-walk',
+      topic,
+      tag,
+    ],
     BenchCall(:final String topic) => <String>['bench', topic],
     QuickCall(
       :final String topic,

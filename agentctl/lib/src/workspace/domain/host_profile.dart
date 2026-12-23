@@ -1,3 +1,4 @@
+import 'package:agentctl/src/workspace/domain/platforms.dart';
 import 'package:ws_runner/ws_runner.dart' show HostLayout, HostSdk;
 
 class Recipe {
@@ -108,6 +109,7 @@ class HostProfile {
     this.nativeAssets,
     this.nativeAssetsHint,
     this.motionSkip = const <String>['apps/smriti/lib/dev/'],
+    this.platforms,
   });
 
   static const List<String> defaultProtectedPaths = <String>[
@@ -170,6 +172,8 @@ class HostProfile {
 
   final List<String> motionSkip;
 
+  final PlatformsConfig? platforms;
+
   Recipes get commands => recipes ?? Recipes.forSdk(sdk);
 
   bool get usesFlutter => sdk == HostSdk.flutter;
@@ -227,6 +231,7 @@ class HostProfile {
     nativeAssets: nativeAssets,
     nativeAssetsHint: nativeAssetsHint,
     motionSkip: motionSkip,
+    platforms: platforms,
   );
 }
 

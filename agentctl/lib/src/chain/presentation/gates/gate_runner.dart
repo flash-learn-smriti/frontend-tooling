@@ -170,14 +170,16 @@ class GateRunner with RunAccess {
   }
 
   List<String> _cacheFlag(List<String> args) {
-    if (args.first != 'chain-gate') {
+    if (!_cachedGates.contains(args.first)) {
       return const <String>[];
     }
     final bool ran = ledger.rows().any(
-      (LedgerRow r) => r is GateRow && r.gate.startsWith('chain-gate '),
+      (LedgerRow r) => r is GateRow && r.gate.startsWith('${args.first} '),
     );
     return ran ? const <String>[] : const <String>['--no-cache'];
   }
+
+  static const Set<String> _cachedGates = <String>{'chain-gate', 'chain-tests'};
 
   Future<GateOutcome> _launchGate(
     List<String> args,

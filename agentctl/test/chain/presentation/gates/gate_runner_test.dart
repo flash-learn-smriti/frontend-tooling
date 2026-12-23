@@ -163,6 +163,24 @@ void main() {
     expect(rows.first.packagesCached, 2);
   });
 
+  test('the first chain-tests run gets --no-cache like the first chain-gate; the next has none (V3)', () async {
+    const List<String> tests = <String>[
+      'chain-tests',
+      'topic',
+      '01',
+      '--base=b',
+    ];
+    await runner.runGate(tests, key: 'chain');
+    await runner.runGate(tests, key: 'chain');
+    expect(gates.calls, <String>[
+      'chain-tests topic 01 --base=b --no-cache',
+      'chain-tests topic 01 --base=b',
+    ]);
+    final List<GateRow> rows = u.ledger.rows().whereType<GateRow>().toList();
+    expect(rows, hasLength(2));
+    expect(rows.first.gate, 'chain-tests topic 01 --base=b');
+  });
+
   test("a pending override passes one run as 'overridden: <reason>', then the next run gates (A14)", () async {
     setUpUnit(override: GateOverride('01-01/red', 'flaky'));
     gates.script['red'] = <bool>[false];

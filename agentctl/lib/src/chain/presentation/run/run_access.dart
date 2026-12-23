@@ -1,4 +1,5 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/chain_tiers.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
@@ -9,6 +10,7 @@ import 'package:agentctl/src/chain/domain/package_paths.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart' show Supervisor;
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
@@ -157,7 +159,7 @@ mixin RunAccess {
       }
       return '${s.id}/check';
     }
-    if (!has('chain-gate')) {
+    if (!chainTiersDone(HostProfile.current.platforms, has)) {
       return 'chain-gate';
     }
     for (final String stage in <String>['spec', 'quality']) {

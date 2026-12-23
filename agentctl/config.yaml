@@ -25,6 +25,7 @@ budgets:
   workspace_gate_minutes: 45  # chain-gate, bench
   # A gh, git fetch/push or pub get that fails like an outage is retried this long, then halts.
   infra_retry_minutes: 30
+  platform_gate_minutes: 120  # chain-tests, platform-builds and route-walk: the tiers that run on other machines
   # An interrupted agent session is resumed only if it was alive this recently (prompt cache); else a fresh one.
   resume_within_minutes: 5
   # Lessons a brief carries: the newest that match its tags (docs/lessons/, W24).

@@ -32,6 +32,7 @@ abstract class Budgets with _$Budgets {
     @Default(75) int deviceGateMinutes,
     @Default(45) int workspaceGateMinutes,
     @Default(30) int infraRetryMinutes,
+    @Default(120) int platformGateMinutes,
     @Default(5) int resumeWithinMinutes,
     @Default(8) int lessonsMax,
     @Default(3) int stuckAfter,
@@ -42,7 +43,18 @@ abstract class Budgets with _$Budgets {
   }) = _Budgets;
   const Budgets._();
 
-  static const Set<String> workspaceGates = <String>{'chain-gate', 'bench'};
+  static const Set<String> workspaceGates = <String>{
+    'chain-gate',
+    'chain-lint',
+    'remote-tests',
+    'bench',
+  };
+
+  static const Set<String> platformGates = <String>{
+    'chain-tests',
+    'platform-builds',
+    'route-walk',
+  };
 
   Duration get agentIdle => Duration(minutes: agentIdleMinutes);
   Duration get agentMax => Duration(minutes: agentMaxMinutes);
@@ -50,7 +62,9 @@ abstract class Budgets with _$Budgets {
   Duration get resumeWithin => Duration(minutes: resumeWithinMinutes);
 
   Duration gateTimeout(String name, {bool device = false}) => Duration(
-    minutes: workspaceGates.contains(name)
+    minutes: platformGates.contains(name)
+        ? platformGateMinutes
+        : workspaceGates.contains(name)
         ? workspaceGateMinutes
         : device
         ? deviceGateMinutes
@@ -144,6 +158,7 @@ Either<Failure, Budgets> parseBudgets(Object? node) {
     deviceGateMinutes: at('device_gate_minutes', d.deviceGateMinutes),
     workspaceGateMinutes: at('workspace_gate_minutes', d.workspaceGateMinutes),
     infraRetryMinutes: at('infra_retry_minutes', d.infraRetryMinutes),
+    platformGateMinutes: at('platform_gate_minutes', d.platformGateMinutes),
     resumeWithinMinutes: at('resume_within_minutes', d.resumeWithinMinutes),
     lessonsMax: at('lessons_max', d.lessonsMax),
     stuckAfter: at('stuck_after', d.stuckAfter),

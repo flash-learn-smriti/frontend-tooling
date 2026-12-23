@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/data/host_profile_loader.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
+import 'package:agentctl/src/workspace/domain/platforms.dart';
 import 'package:agentctl/src/workspace/domain/protected_paths.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -277,6 +279,62 @@ agentctl:
           selfHosting: true,
         ),
         isTrue,
+      );
+    });
+  });
+
+  group('platforms', () {
+    const String platforms = '''
+agentctl:
+  platforms:
+    hosts:
+      win: {ssh: win, shell: pwsh, dir: Projects/smriti-mono/frontend}
+    tests: [win]
+    builds:
+      - {name: web, run: just build-gate web}
+      - {name: windows, host: win, run: just build-gate windows}
+    route_walk: {host: win, run: just route-walk}
+''';
+
+    test('agentctl.platforms in tooling.yaml is parsed into the profile', () {
+      final Directory host = _temp();
+      _write(host, 'tooling.yaml', platforms);
+      final PlatformsConfig config = loadHostProfile(
+        hostRoot: host.path,
+        agentctlHome: host.path,
+      ).platforms!;
+
+      expect(config.hosts['win']!.shell, RemoteShell.pwsh);
+      expect(config.tests, <String>['win']);
+      expect(config.testCommand, 'just test');
+      expect(config.builds.map((PlatformCommand b) => b.name), <String>[
+        'web',
+        'windows',
+      ]);
+      expect(config.builds[1].host?.name, 'win');
+      expect(config.routeWalk?.run, 'just route-walk');
+    });
+
+    test('a host without agentctl.platforms has no platforms', () {
+      final Directory host = _temp();
+      _write(host, 'tooling.yaml', 'agentctl:\n  base_branch: dev\n');
+      expect(
+        loadHostProfile(hostRoot: host.path, agentctlHome: host.path).platforms,
+        isNull,
+      );
+      expect(const HostProfile().platforms, isNull);
+    });
+
+    test('an invalid agentctl.platforms fails the load as a GateError', () {
+      final Directory host = _temp();
+      _write(
+        host,
+        'tooling.yaml',
+        'agentctl:\n  platforms:\n    hosts: {}\n    tests: [win]\n',
+      );
+      expect(
+        () => loadHostProfile(hostRoot: host.path, agentctlHome: host.path),
+        throwsA(isA<GateError>()),
       );
     });
   });
