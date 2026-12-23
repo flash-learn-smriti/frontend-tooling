@@ -45,6 +45,8 @@ const List<String> _secretCliDenies = <String>[
   'Bash(secretspec import:*)',
   'Bash(bw:*)',
   'Bash(bws:*)',
+  'Bash(secret-tool:*)',
+  'Bash(security:*)',
 ];
 
 // lint-allow: smriti/test-mirror — unit checks spanning the agents, gates and workspace modules, not one source file
@@ -995,6 +997,8 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
           'Bash(secretspec import:*)',
           'Bash(bw:*)',
           'Bash(bws:*)',
+          'Bash(secret-tool:*)',
+          'Bash(security:*)',
           'Read(**/tls/**)',
         ]),
       );

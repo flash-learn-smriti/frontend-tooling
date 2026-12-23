@@ -201,6 +201,8 @@ Map<String, Object?> agentSettings(
         'Bash(secretspec import:*)',
         'Bash(bw:*)',
         'Bash(bws:*)',
+        'Bash(secret-tool:*)',
+        'Bash(security:*)',
         if (role.writes) 'Read(/$wt/.agent/runs/**)',
         for (final String path in protectedAbs) ...<String>[
           'Edit(/$path)',
