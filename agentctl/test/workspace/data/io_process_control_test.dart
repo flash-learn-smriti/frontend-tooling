@@ -90,13 +90,24 @@ void main() {
       final int printed = int.parse(
         (Process.runSync('id', <String>['-u']).stdout as String).trim(),
       );
-      expect(await control.userId(), Either<Object, int>.of(printed));
+      expect(
+        await control.userId(),
+        Either<Failure, Option<int>>.of(Some<int>(printed)),
+      );
     },
   );
 
+  test('userId is none on Windows, which has no uid', () async {
+    expect(
+      await control.userId(id: 'no_such_id_binary', windows: true),
+      Either<Failure, Option<int>>.of(const None()),
+    );
+  });
+
   test('userId is a process Failure when id is missing', () async {
-    final Either<Failure, int> r = await control.userId(
+    final Either<Failure, Option<int>> r = await control.userId(
       id: 'no_such_id_binary',
+      windows: false,
     );
     expect(r.isLeft(), isTrue);
     final Failure? failure = r.getLeft().toNullable();
@@ -116,7 +127,7 @@ void main() {
       'echo is a POSIX binary; Windows has no id to stand in for',
     ),
     () async {
-      final Either<Failure, int> r = await control.userId(id: 'echo');
+      final Either<Failure, Option<int>> r = await control.userId(id: 'echo');
       expect(
         r.getLeft().toNullable(),
         isA<ParseFailure>()
