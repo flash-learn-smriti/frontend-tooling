@@ -248,6 +248,30 @@ void main() {
       expect(shell.envs[i]['PATH'], '/sdk/bin:/host/bin:/host/sbin');
     });
 
+    test(
+      'codegen runs with the host PATH only, no env from the profile',
+      () async {
+        final GateResult r = await featureStart(
+          host: const MapHostEnvironment(<String, String>{
+            'PATH': '/usr/bin:/bin',
+          }),
+          clock: const SystemClock(),
+          ws,
+          'selfhost',
+          null,
+          '/sdk',
+          (_) {},
+          repoFor: repoFor,
+        );
+
+        expect(r.ok, isTrue, reason: r.summary);
+        expect(shell.envs, isNotEmpty);
+        for (final Map<String, String> env in shell.envs) {
+          expect(env.keys, <String>['PATH']);
+        }
+      },
+    );
+
     test('without --self-hosting writes no self_hosting key (A3)', () async {
       final GateResult r = await featureStart(
         host: const MapHostEnvironment(<String, String>{

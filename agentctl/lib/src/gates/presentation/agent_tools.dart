@@ -3,8 +3,6 @@ library;
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/gen.dart';
-import 'package:agentctl/src/workspace/domain/host_environment.dart';
-import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -92,11 +90,7 @@ String _head(String error) {
   ].join('\n');
 }
 
-Future<GateResult> generate(
-  Workspace ws,
-  String package, {
-  required HostEnvironment host,
-}) async {
+Future<GateResult> generate(Workspace ws, String package) async {
   final GenOutcome r;
   try {
     r = await generatePackage(
@@ -107,7 +101,6 @@ Future<GateResult> generate(
         final ProcResult r = await ws.run(exe, args, cwd: cwd);
         return (exitCode: r.exitCode, output: r.output);
       },
-      env: HostProfile.current.usesFlutter ? host['ENV'] ?? 'dev' : null,
       packageRoots: HostLayout.codeRoots,
     );
   } on GenUsageError catch (e) {

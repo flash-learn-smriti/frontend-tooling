@@ -144,6 +144,94 @@ void main() {
     });
   });
 
+  group('tls and secrets keys', () {
+    test(
+      'the built-in default carries the frontend TLS dir and secretspec',
+      () {
+        const HostProfile profile = HostProfile();
+        expect(profile.tlsDir, 'apps/smriti/tls');
+        expect(profile.secretsManifest, 'secretspec.toml');
+        expect(profile.secretsProfile, 'dev');
+      },
+    );
+
+    test('tls_dir and secrets come from the host tooling.yaml', () {
+      final Directory host = _temp();
+      _write(
+        host,
+        'tooling.yaml',
+        'agentctl:\n  tls_dir: certs/tls\n'
+            'secrets:\n  manifest: config/secretspec.toml\n'
+            '  profile: staging\n',
+      );
+      final HostProfile profile = loadHostProfile(
+        hostRoot: host.path,
+        agentctlHome: host.path,
+      );
+      expect(profile.tlsDir, 'certs/tls');
+      expect(profile.secretsManifest, 'config/secretspec.toml');
+      expect(profile.secretsProfile, 'staging');
+    });
+
+    test('secrets.profile defaults to dev when only the manifest is set', () {
+      final Directory host = _temp();
+      _write(host, 'tooling.yaml', 'secrets:\n  manifest: secretspec.toml\n');
+      final HostProfile profile = loadHostProfile(
+        hostRoot: host.path,
+        agentctlHome: host.path,
+      );
+      expect(profile.secretsManifest, 'secretspec.toml');
+      expect(profile.secretsProfile, 'dev');
+    });
+
+    test(
+      'agentctl.secrets is ignored, secrets are read from the top level',
+      () {
+        final Directory host = _temp();
+        _write(
+          host,
+          'tooling.yaml',
+          'agentctl:\n  secrets:\n    manifest: nested/secretspec.toml\n',
+        );
+        final HostProfile profile = loadHostProfile(
+          hostRoot: host.path,
+          agentctlHome: host.path,
+        );
+        expect(profile.secretsManifest, isNull);
+        expect(profile.secretsProfile, isNull);
+      },
+    );
+
+    test('a profile without the keys has no tls dir and no secrets', () {
+      final Directory host = _temp();
+      final HostProfile profile = loadHostProfile(
+        hostRoot: host.path,
+        agentctlHome: host.path,
+      );
+      expect(profile.tlsDir, isNull);
+      expect(profile.secretsManifest, isNull);
+      expect(profile.secretsProfile, isNull);
+    });
+
+    test('the retired env section is ignored, not an error', () {
+      final Directory host = _temp();
+      _write(
+        host,
+        'tooling.yaml',
+        'agentctl:\n  env:\n    dir: packages/core/env\n'
+            '    tls_dir: apps/smriti/tls\n'
+            '  codegen_env: {ENV: dev}\n  base_branch: main\n',
+      );
+      final HostProfile profile = loadHostProfile(
+        hostRoot: host.path,
+        agentctlHome: host.path,
+      );
+      expect(profile.baseBranch, 'main');
+      expect(profile.tlsDir, isNull);
+      expect(profile.secretsManifest, isNull);
+    });
+  });
+
   group('the host section', () {
     test('base branch, recipes and protected paths come from tooling.yaml', () {
       final Directory host = _temp();

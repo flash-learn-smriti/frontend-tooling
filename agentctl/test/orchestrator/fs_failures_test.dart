@@ -45,30 +45,42 @@ void main() {
     expect(r.ok, isTrue);
   }
 
-  test('the secret scan on an unreadable file throws a GateError naming the path (A13)', () async {
-    final String env = ws.abs('packages/core/env/.env.dev');
-    File(env)
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('API_KEY=abcdefghijklmnop\n');
-    expect(
-      SecretSet.load(
-        ws,
-        environment: const <String, String>{},
-      ).find('abcdefghijklmnop'),
-      <String>['API_KEY'],
-    );
-    await chmod('000', env);
-    expect(
-      () => SecretSet.load(ws, environment: const <String, String>{}),
-      throwsA(
-        isA<GateError>().having(
-          (GateError e) => e.message,
-          'message',
-          'cannot read $env for the secret scan: Permission denied',
+  test(
+    'the secret manifest unreadable throws a GateError naming its path (A13)',
+    () async {
+      final String manifest = ws.abs('secretspec.toml');
+      File(manifest).writeAsStringSync(
+        '[profiles.default]\n'
+        'API_KEY = { description = "api", required = true }\n',
+      );
+      ProcResult fakeExport(List<String> args, String cwd) =>
+          const ProcResult(0, '{"API_KEY":"abcdefghijklmnop"}', '');
+      expect(
+        SecretSet.load(
+          ws,
+          environment: const <String, String>{},
+          export: fakeExport,
+        ).find('abcdefghijklmnop'),
+        <String>['API_KEY'],
+      );
+      await chmod('000', manifest);
+      expect(
+        () => SecretSet.load(
+          ws,
+          environment: const <String, String>{},
+          export: fakeExport,
         ),
-      ),
-    );
-  }, skip: skipRoot);
+        throwsA(
+          isA<GateError>().having(
+            (GateError e) => e.message,
+            'message',
+            contains(manifest),
+          ),
+        ),
+      );
+    },
+    skip: skipRoot,
+  );
 
   test('flutterSdkProblem on a cache the process cannot write names the problem as today (A13)', () async {
     final String root = dir.path;

@@ -29,7 +29,6 @@ Future<GenOutcome> generatePackage(
   required bool Function(String path) exists,
   required String Function(String path) read,
   required GenRun run,
-  String? env = 'dev',
   List<String> packageRoots = const <String>['packages/', 'apps/'],
 }) async {
   final String dir =
@@ -49,7 +48,6 @@ Future<GenOutcome> generatePackage(
       'build_runner',
       'build',
       '--delete-conflicting-outputs',
-      if (env != null) '--define=envied_generator:envied=path=env/.env.$env',
     ], dir);
     ran.add('build_runner');
     if (r.exitCode != 0) {

@@ -9,6 +9,10 @@ import '../../support/mocks.dart';
 import '../../support/run_unit.dart';
 
 void main() {
+  test('a generated env.g.dart is no longer kept out of commits', () {
+    expect(neverStaged('packages/core/lib/src/config/env/env.g.dart'), isFalse);
+  });
+
   test('a commit with a change outside its scope and no step trailer halts at '
       'its phase with no step (A17)', () async {
     final RunUnit u = RunUnit();

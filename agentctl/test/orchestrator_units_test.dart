@@ -30,6 +30,7 @@ import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
@@ -37,7 +38,17 @@ import 'package:test/test.dart';
 
 import '_fixture.dart';
 
+const List<String> _secretCliDenies = <String>[
+  'Bash(secretspec get:*)',
+  'Bash(secretspec export:*)',
+  'Bash(secretspec run:*)',
+  'Bash(secretspec import:*)',
+  'Bash(bw:*)',
+  'Bash(bws:*)',
+];
+
 // lint-allow: smriti/test-mirror — unit checks spanning the agents, gates and workspace modules, not one source file
+
 void main() {
   group('trailers', () {
     test('render in key order and parse back', () {
@@ -502,6 +513,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
             'Read(**/.env.prod)',
             'Read(**/.env.staging)',
             'Read(**/tls/**)',
+            ..._secretCliDenies,
             'Read(/${wt.path}/.agent/runs/**)',
             'Edit(/${wt.path}/tool/ci)',
             'Edit(/${wt.path}/tool/ci/**)',
@@ -607,6 +619,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
             'Read(**/.env.prod)',
             'Read(**/.env.staging)',
             'Read(**/tls/**)',
+            ..._secretCliDenies,
             'Read(/${wt.path}/.agent/runs/**)',
             'Edit(/${wt.path}/tool/ci)',
             'Edit(/${wt.path}/tool/ci/**)',
@@ -907,6 +920,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
           'Read(**/.env.prod)',
           'Read(**/.env.staging)',
           'Read(**/tls/**)',
+          ..._secretCliDenies,
           'Read(//w/frontend-wk-t/.agent/runs/**)',
           'Edit(//w/frontend-wk-t/tool)',
           'Edit(//w/frontend-wk-t/tool/**)',
@@ -962,7 +976,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       );
     });
 
-    test('agents read .env.dev, never prod, staging or tls', () {
+    test('agents cannot run the secret CLIs or read tls', () {
       final Map<String, Object?> s = agentSettings(
         layout,
         role('implementer'),
@@ -972,12 +986,15 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       final List<dynamic> deny =
           (s['permissions']! as Map<dynamic, dynamic>)['deny']!
               as List<dynamic>;
-      expect(deny.where((Object? r) => '$r'.contains('.env.dev')), isEmpty);
       expect(
         deny,
-        containsAllInOrder(<dynamic>[
-          'Read(**/.env.prod)',
-          'Read(**/.env.staging)',
+        containsAll(<dynamic>[
+          'Bash(secretspec get:*)',
+          'Bash(secretspec export:*)',
+          'Bash(secretspec run:*)',
+          'Bash(secretspec import:*)',
+          'Bash(bw:*)',
+          'Bash(bws:*)',
           'Read(**/tls/**)',
         ]),
       );
@@ -1214,84 +1231,45 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     );
   });
 
-  group('dummy env', () {
-    const String envDart = '''
-  @EnviedField(varName: 'API_URL')
-  static const String apiUrl = _Env.apiUrl;
-  @EnviedField(varName: 'POSTHOG_API_KEY')
-  static const String posthogApiKey = _Env.posthogApiKey;
-  @EnviedField(varName: 'POSTHOG_DEBUG', defaultValue: false)
-  static const bool posthogDebug = _Env.posthogDebug;
-  @EnviedField(varName: 'MAX_REDIRECTS', defaultValue: 5)
-  static const int maxRedirects = _Env.maxRedirects;
-''';
-    const String example =
-        '# comment\nAPI_URL=...\nPOSTHOG_API_KEY=...\n'
-        'POSTHOG_DEBUG=...\nMAX_REDIRECTS=3\n';
-
-    test('keeps valid values, fakes URLs and keys, drops the rest', () {
-      final String env = dummyEnv(example, envDart);
-      expect(env, contains('# comment'));
-      expect(env, contains('API_URL=https://example.invalid'));
-      expect(env, contains('POSTHOG_API_KEY=dummy'));
-      expect(env, contains('MAX_REDIRECTS=3'));
-      expect(env, isNot(contains('POSTHOG_DEBUG')));
-    });
-
-    test(
-      'writeDummyEnv creates .env.dev once and never overwrites it',
-      () async {
-        final Fixture f = await Fixture.create();
-        addTearDown(f.dispose);
-        expect(writeDummyEnv(f.ws), isFalse, reason: 'no .env.example yet');
-
-        f
-          ..write('$envDir/.env.example', example)
-          ..write('packages/core/lib/src/config/env/env.dart', envDart);
-        expect(writeDummyEnv(f.ws), isTrue);
-        expect(f.ws.read('$envDir/.env.dev'), contains('example.invalid'));
-
-        f.write('$envDir/.env.dev', 'API_URL=https://real\n');
-        expect(writeDummyEnv(f.ws), isFalse);
-        expect(f.ws.read('$envDir/.env.dev'), 'API_URL=https://real\n');
-      },
-    );
-
-    test(
-      'copyLocalEnv brings the real .env.dev and tls over a dummy',
-      () async {
-        final Fixture main = await Fixture.create();
-        final Fixture wt = await Fixture.create();
-        addTearDown(main.dispose);
-        addTearDown(wt.dispose);
-        main
-          ..write('$envDir/.env.dev', 'API_URL=https://real\n')
-          ..write('$tlsDir/cert.pem', 'CERT')
-          ..write('$tlsDir/key.pem', 'KEY');
-        wt
-          ..write('$envDir/.env.example', example)
-          ..write('packages/core/lib/src/config/env/env.dart', envDart);
-        expect(writeDummyEnv(wt.ws), isTrue);
-
-        expect(copyLocalEnv(main.ws, wt.ws), hasLength(2));
-        expect(wt.ws.read('$envDir/.env.dev'), 'API_URL=https://real\n');
-        expect(wt.ws.read('$tlsDir/cert.pem'), 'CERT');
-        expect(wt.ws.read('$tlsDir/key.pem'), 'KEY');
-      },
-    );
-
-    test('copyLocalEnv falls back to a dummy without a real one', () async {
+  group('worktree setup copies only the TLS dir', () {
+    test('copies the tls dir and writes no env file', () async {
       final Fixture main = await Fixture.create();
       final Fixture wt = await Fixture.create();
       addTearDown(main.dispose);
       addTearDown(wt.dispose);
-      wt
-        ..write('$envDir/.env.example', example)
-        ..write('packages/core/lib/src/config/env/env.dart', envDart);
+      main
+        ..write('$tlsDir/cert.pem', 'CERT')
+        ..write('$tlsDir/key.pem', 'KEY')
+        ..write('packages/core/env/.env.dev', 'API_URL=https://real\n');
 
       expect(copyLocalEnv(main.ws, wt.ws), hasLength(1));
-      expect(wt.ws.read('$envDir/.env.dev'), contains('example.invalid'));
+      expect(wt.ws.read('$tlsDir/cert.pem'), 'CERT');
+      expect(wt.ws.read('$tlsDir/key.pem'), 'KEY');
+      expect(wt.ws.exists('packages/core/env/.env.dev'), isFalse);
+      expect(wt.ws.exists('packages/core/env/.env.example'), isFalse);
+    });
+
+    test('copies nothing when the main checkout has no tls dir', () async {
+      final Fixture main = await Fixture.create();
+      final Fixture wt = await Fixture.create();
+      addTearDown(main.dispose);
+      addTearDown(wt.dispose);
+
+      expect(copyLocalEnv(main.ws, wt.ws), isEmpty);
       expect(wt.ws.exists(tlsDir), isFalse);
+    });
+
+    test('copies nothing when the host sets no tls_dir', () async {
+      HostProfile.current = const HostProfile(tlsDir: null);
+      addTearDown(HostProfile.reset);
+      final Fixture main = await Fixture.create();
+      final Fixture wt = await Fixture.create();
+      addTearDown(main.dispose);
+      addTearDown(wt.dispose);
+      main.write('apps/smriti/tls/cert.pem', 'CERT');
+
+      expect(copyLocalEnv(main.ws, wt.ws), isEmpty);
+      expect(wt.ws.exists('apps/smriti/tls'), isFalse);
     });
   });
 

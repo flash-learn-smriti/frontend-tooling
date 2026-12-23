@@ -60,10 +60,9 @@ HostProfile loadHostProfile({
   }
 
   const HostProfile base = HostProfile();
-  final YamlMap? env = section['env'] is YamlMap
-      ? section['env'] as YamlMap
-      : null;
   final Object? recipes = section['recipes'];
+  final YamlMap secrets = _section(p.join(hostRoot, 'tooling.yaml'), 'secrets');
+  final String? secretsManifest = secrets['manifest'] as String?;
   final HostSdk sdk = host.sdk;
   try {
     return HostProfile(
@@ -81,23 +80,14 @@ HostProfile loadHostProfile({
       versionPubspec: section['version_pubspec'] as String?,
       protectedPaths: _strings(section['protected']) ?? base.protectedPaths,
       assetDirs: _strings(section['asset_dirs']) ?? const <String>[],
-      env: env == null
+      tlsDir: section['tls_dir'] as String?,
+      secretsManifest: secretsManifest,
+      secretsProfile: secretsManifest == null
           ? null
-          : EnvLayout(
-              dir: text(env, 'dir', ''),
-              tlsDir: env['tls_dir'] as String?,
-              generated: env['generated'] as String?,
-              source: env['source'] as String?,
-            ),
+          : text(secrets, 'profile', 'dev'),
       testSupportLib: section['test_support_lib'] as String?,
       testingGuide: section['testing_guide'] as String?,
       recipes: recipes is YamlMap ? Recipes.forSdk(sdk).merge(recipes) : null,
-      codegenEnv: <String, String>{
-        if (section['codegen_env'] is YamlMap)
-          for (final MapEntry<Object?, Object?> e
-              in (section['codegen_env'] as YamlMap).entries)
-            '${e.key}': '${e.value}',
-      },
       nativeAssets: section['native_assets'] as bool?,
       nativeAssetsHint: section['native_assets_hint'] as String?,
       uiRoots: _strings(section['ui_roots']) ?? const <String>[],

@@ -24,7 +24,6 @@ part 'repo_scope.dart';
 
 bool neverStaged(String path) =>
     path.startsWith('.agent/') ||
-    path.endsWith('lib/src/config/env/env.g.dart') ||
     RegExp(r'(^|/)env/\.env\.[a-z]+$').hasMatch(path) ||
     RegExp('(^|/)tls/').hasMatch(path) ||
     RegExp('(^|/)coverage/').hasMatch(path);

@@ -22,6 +22,7 @@ import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -699,12 +700,21 @@ void main() {
       );
       await f.git(<String>['add', '.']);
       await f.git(<String>['commit', '-q', '-m', 'templates']);
-      f.write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$secret\n');
+      f.write(
+        'secretspec.toml',
+        '[profiles.default]\n'
+            'POSTHOG_API_KEY = { description = "PostHog key", required = true }\n',
+      );
       repo = Repo(
         f.ws,
         environment: const <String, String>{},
         git: gitFor(f.ws),
-        secrets: SecretSet.load(f.ws, environment: const <String, String>{}),
+        secrets: SecretSet.load(
+          f.ws,
+          environment: const <String, String>{},
+          export: (List<String> args, String cwd) =>
+              const ProcResult(0, '{"POSTHOG_API_KEY":"$secret"}', ''),
+        ),
       );
       head = await f.git(<String>['rev-parse', 'HEAD']);
     });
