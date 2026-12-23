@@ -213,18 +213,21 @@ class GateRunner with RunAccess {
   }
 
   String _evidence(GateOutcome g) {
+    final Object? details = _details(g);
+    return details is Map
+        ? reportEvidence(details.cast<String, Object?>())
+        : '';
+  }
+
+  Object? _details(GateOutcome g) {
     final String? report = g.report;
     if (report == null || !ws.exists(report)) {
-      return '';
+      return g.json['details'];
     }
     try {
-      final Object? details =
-          (jsonDecode(ws.read(report)) as Map<String, Object?>)['details'];
-      return details is Map
-          ? reportEvidence(details.cast<String, Object?>())
-          : '';
+      return (jsonDecode(ws.read(report)) as Map<String, Object?>)['details'];
     } on FormatException {
-      return '';
+      return null;
     }
   }
 }

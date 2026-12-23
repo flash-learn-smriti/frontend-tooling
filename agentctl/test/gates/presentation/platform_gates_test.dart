@@ -43,13 +43,22 @@ feature_core  (packages/feature_core)
 
 /// A remote runner whose calls complete only when the test completes them.
 class _Fake {
+  _Fake({this.throwing = const <String>{}});
+
+  /// The `host|command` keys whose runner throws instead of running.
+  final Set<String> throwing;
   final List<(PlatformHost, String)> calls = <(PlatformHost, String)>[];
+  final Map<String, Duration?> timeouts = <String, Duration?>{};
   final Map<String, Completer<RemoteRun>> pending =
       <String, Completer<RemoteRun>>{};
 
   RemoteRunner get runner =>
       (PlatformHost host, String command, {Duration? timeout}) {
         calls.add((host, command));
+        timeouts['${host.name}|$command'] = timeout;
+        if (throwing.contains('${host.name}|$command')) {
+          throw StateError('ssh exploded: ${host.name}');
+        }
         final Completer<RemoteRun> c = Completer<RemoteRun>();
         pending['${host.name}|$command'] = c;
         return c.future;
@@ -60,12 +69,21 @@ class _Fake {
 }
 
 class _Local {
+  _Local({this.throwing = const <String>{}});
+
+  /// The commands whose runner throws instead of running.
+  final Set<String> throwing;
   final List<String> started = <String>[];
+  final Map<String, Duration?> timeouts = <String, Duration?>{};
   final Map<String, Completer<ProcResult>> pending =
       <String, Completer<ProcResult>>{};
 
   LocalRunner get runner => (String command, {Duration? timeout}) {
     started.add(command);
+    timeouts[command] = timeout;
+    if (throwing.contains(command)) {
+      throw StateError('no shell for $command');
+    }
     final Completer<ProcResult> c = Completer<ProcResult>();
     pending[command] = c;
     return c.future;
@@ -80,7 +98,45 @@ RemoteRun _red(String out) =>
 
 const RemoteRun _down = RemoteRun(reachable: false);
 
+/// A ws_runner failure summary with the rerun hints it prints after each
+/// failing package: `re-run:` lines, a bundle that did not compile, its member
+/// files, and the `…and N more` overflow. None of them is a test name.
+const String _noisyWinTests = '''
+  feature_core       FAIL
+
+---------------- output: feature_core ----------------
+00:01 +0 -2: core adds [E]
+  test/core_test.dart 12:5 [E]
+  Expected: 3
+================================================================
+TESTS FAILED  (2/3 packages)
+================================================================
+feature_core  (packages/feature_core)
+    core adds
+    core subtracts
+    re-run: cd packages/feature_core && flutter test test/core_test.dart
+    bundle .ws_bundle_1.dart failed to compile; a member file is the culprit:
+      test/a_test.dart
+      test/b_test.dart
+    …and 3 more
+    re-run: cd packages/feature_core && flutter test
+feature_ui  (packages/feature_ui)
+    re-run: cd packages/feature_ui && flutter test
+    ...and 2 more
+    (no test names — the package failed to build; see its output above)
+''';
+
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
+
+PlatformsConfig _buildsOf() => platformsOf('''
+hosts:
+  win: {ssh: win, shell: pwsh, dir: Projects/smriti-mono/frontend}
+builds:
+  - {name: web, run: just build-gate web}
+  - {name: linux, run: just build-gate linux}
+  - {name: android, run: just build-gate android}
+  - {name: windows, host: win, run: just build-gate windows}
+''');
 
 void main() {
   group('remoteTestsGate', () {
@@ -556,5 +612,223 @@ route_walk: {name: route-walk, run: just route-walk}
       expect(remote.calls, isEmpty);
       expect(local.started, isEmpty);
     });
+  });
+
+  group('resilience', () {
+    test('a remote runner that throws is a false check with its error in '
+        'details, and the other host is still reported', () async {
+      final _Fake remote = _Fake(throwing: <String>{'win|just test'});
+      final Future<GateResult> gate = remoteTestsGate(
+        platformsOf(),
+        remote.runner,
+      );
+      await _settle();
+      remote.finish('mac', 'just test', _ok());
+
+      final GateResult r = await gate;
+
+      expect(r.ok, isFalse);
+      expect(r.summary, 'failed: test:win');
+      expect(r.data['checks'], <String, bool>{
+        'test:mac': true,
+        'test:win': false,
+      });
+      expect(r.details['test:win'], contains('ssh exploded: win'));
+      expect(r.details.containsKey('test:mac'), isFalse);
+    });
+
+    test('a remote build that throws is a false check with its error in '
+        'details, and the local builds still run', () async {
+      final _Local local = _Local();
+      final _Fake remote = _Fake(
+        throwing: <String>{'win|just build-gate windows'},
+      );
+      final Future<GateResult> gate = platformBuildsGate(
+        _buildsOf(),
+        remote.runner,
+        local.runner,
+      );
+      await _settle();
+      for (final String c in <String>[
+        'just build-gate web',
+        'just build-gate linux',
+        'just build-gate android',
+      ]) {
+        local.pending[c]!.complete(const ProcResult(0, '', ''));
+        await _settle();
+      }
+
+      final GateResult r = await gate;
+
+      expect(r.ok, isFalse);
+      expect(r.data['checks'], <String, bool>{
+        'build:web': true,
+        'build:linux': true,
+        'build:android': true,
+        'build:windows': false,
+      });
+      expect(r.details['build:windows'], contains('ssh exploded: win'));
+    });
+
+    test('a local build that throws is a false check with its error in '
+        'details, and the next local build still runs', () async {
+      final _Local local = _Local(throwing: <String>{'just build-gate web'});
+      final _Fake remote = _Fake();
+      final Future<GateResult> gate = platformBuildsGate(
+        _buildsOf(),
+        remote.runner,
+        local.runner,
+      );
+      await _settle();
+
+      expect(local.started, contains('just build-gate linux'));
+      local.pending['just build-gate linux']!.complete(
+        const ProcResult(0, '', ''),
+      );
+      await _settle();
+      local.pending['just build-gate android']!.complete(
+        const ProcResult(0, '', ''),
+      );
+      remote.finish('win', 'just build-gate windows', _ok());
+
+      final GateResult r = await gate;
+
+      expect(r.ok, isFalse);
+      expect(r.data['checks'], <String, bool>{
+        'build:web': false,
+        'build:linux': true,
+        'build:android': true,
+        'build:windows': true,
+      });
+      expect(r.details['build:web'], contains('no shell for'));
+    });
+  });
+
+  group('CRLF and rerun noise in remote test output', () {
+    test('output with CRLF line endings, as ssh -tt produces, yields the same '
+        'failing packages and test names as LF output', () async {
+      final _Fake remote = _Fake();
+      final Future<GateResult> gate = remoteTestsGate(
+        platformsOf(),
+        remote.runner,
+      );
+      await _settle();
+      remote
+        ..finish('mac', 'just test', _ok())
+        ..finish(
+          'win',
+          'just test',
+          _red(_failingWinTests.replaceAll('\n', '\r\n')),
+        );
+
+      final GateResult r = await gate;
+
+      expect(r.data['failing_packages'], <String, List<String>>{
+        'win:feature_core': <String>['core adds', 'core subtracts'],
+      });
+    });
+
+    test('rerun hints, a bundle that did not compile, its member files, the '
+        'overflow line and parenthesised notes are not test names', () async {
+      final _Fake remote = _Fake();
+      final Future<GateResult> gate = remoteTestsGate(
+        platformsOf(),
+        remote.runner,
+      );
+      await _settle();
+      remote
+        ..finish('mac', 'just test', _ok())
+        ..finish('win', 'just test', _red(_noisyWinTests));
+
+      final GateResult r = await gate;
+
+      expect(r.data['failing_packages'], <String, List<String>>{
+        'win:feature_core': <String>['core adds', 'core subtracts'],
+        'win:feature_ui': <String>[],
+      });
+    });
+  });
+
+  group('restore visibility', () {
+    test('a restore note from a remote test host is named in the summary, '
+        'with the host, and ok stays true', () async {
+      final _Fake remote = _Fake();
+      final Future<GateResult> gate = remoteTestsGate(
+        platformsOf(),
+        remote.runner,
+      );
+      await _settle();
+      remote
+        ..finish('mac', 'just test', _ok())
+        ..finish(
+          'win',
+          'just test',
+          const RemoteRun(
+            reachable: true,
+            result: ProcResult(0, '', ''),
+            notes: <String>[
+              'stash pop of "agentctl-gate-x" on win failed: conflict',
+            ],
+          ),
+        );
+
+      final GateResult r = await gate;
+
+      expect(r.ok, isTrue);
+      expect(r.summary, contains('restore'));
+      expect(r.summary, contains('win'));
+    });
+
+    test(
+      'a restore note from a route walk host is named in the summary too',
+      () async {
+        final _Fake remote = _Fake();
+        final Future<GateResult> gate = routeWalkGate(
+          platformsOf(),
+          remote.runner,
+          (String c, {Duration? timeout}) => throw StateError('local: $c'),
+        );
+        await _settle();
+        remote.finish(
+          'win',
+          'just route-walk',
+          const RemoteRun(
+            reachable: true,
+            result: ProcResult(0, '', ''),
+            notes: <String>['restoring main on win failed: cannot restore'],
+          ),
+        );
+
+        final GateResult r = await gate;
+
+        expect(r.ok, isTrue);
+        expect(r.summary, contains('restore'));
+        expect(r.summary, contains('win'));
+      },
+    );
+  });
+
+  group('verdict JSON', () {
+    test(
+      'the remote-tests verdict JSON carries the failure tail under details',
+      () async {
+        final _Fake remote = _Fake();
+        final Future<GateResult> gate = remoteTestsGate(
+          platformsOf(),
+          remote.runner,
+        );
+        await _settle();
+        remote
+          ..finish('mac', 'just test', _ok())
+          ..finish('win', 'just test', _red(_failingWinTests));
+
+        final GateResult r = await gate;
+
+        expect(
+          r.toJson()['details'],
+          containsPair('test:win', contains('Expected: 3')),
+        );
+      },
+    );
   });
 }

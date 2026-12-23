@@ -644,4 +644,261 @@ void main() {
     expect(text, contains('ssh win'));
     expect(text, contains('just test'));
   });
+
+  /// Answers each gate with its scripted outcomes in order; the last one repeats.
+  List<String> answerSequence(Map<String, List<GateOutcome>> byName) {
+    final List<String> ran = <String>[];
+    final Map<String, int> seen = <String, int>{};
+    when(() => gateRunner.runGate(any(), key: any(named: 'key')))
+        .thenAnswer((Invocation i) async {
+          final List<String> args = i.positionalArguments.first as List<String>;
+          ran.add(args.join(' '));
+          final List<GateOutcome> seq =
+              byName[args.first] ??
+              <GateOutcome>[GateOutcome(0, <String, Object?>{}, '')];
+          final int n = seen[args.first] ?? 0;
+          seen[args.first] = n + 1;
+          return seq[n < seq.length ? n : seq.length - 1];
+        });
+    return ran;
+  }
+
+  test('a broken first gate run halts with the gate could not run and its '
+      'summary, without climbing the ladder (V3)', () async {
+    stubClimb();
+    answerGates(<String, GateOutcome>{
+      'chain-gate': GateOutcome(2, <String, Object?>{
+        'summary': 'gradle crashed',
+      }, ''),
+    });
+
+    await expectLater(
+      gate.runChainGate(),
+      throwsA(
+        isA<Halt>()
+            .having((Halt h) => h.reason, 'reason', contains('could not run'))
+            .having(
+              (Halt h) => '${h.reason}\n${h.details}',
+              'text',
+              contains('gradle crashed'),
+            ),
+      ),
+    );
+
+    verifyNever(climbCall);
+  });
+
+  test('the ladder gets a haltIf that turns an outcome with unreachable hosts '
+      'into an infra halt, and passes every other outcome (V3)', () async {
+    stubClimb();
+    answerGates(<String, GateOutcome>{
+      'chain-gate': GateOutcome(1, <String, Object?>{
+        'checks': <String, bool>{'lint': false},
+        'summary': 'red',
+      }, ''),
+    });
+
+    await gate.runChainGate();
+
+    final Halt? Function(GateOutcome)? haltIf =
+        verify(
+              () => ladder.climb(
+                key: any(named: 'key'),
+                role: any(named: 'role'),
+                gate: any(named: 'gate'),
+                phase: any(named: 'phase'),
+                step: any(named: 'step'),
+                brief: any(named: 'brief'),
+                prior: any(named: 'prior'),
+                gateFirst: any(named: 'gateFirst'),
+                startRung: any(named: 'startRung'),
+                packages: any(named: 'packages'),
+                arbitrated: any(named: 'arbitrated'),
+                haltIf: captureAny(named: 'haltIf'),
+                maxRung: any(named: 'maxRung'),
+                diagnoseLast: any(named: 'diagnoseLast'),
+                inlined: any(named: 'inlined'),
+              ),
+            ).captured.single
+            as Halt? Function(GateOutcome)?;
+    expect(haltIf, isNotNull);
+
+    final Halt? halt = haltIf!(
+      GateOutcome(1, <String, Object?>{
+        'unreachable': <String>['win'],
+        'summary': 'win unreachable',
+      }, ''),
+    );
+    expect(halt, isNotNull);
+    expect(halt!.infra, isTrue);
+    expect(halt.reason, allOf(contains('win'), contains('unreachable')));
+
+    expect(
+      haltIf(
+        GateOutcome(1, <String, Object?>{
+          'checks': <String, bool>{'lint': false},
+        }, ''),
+      ),
+      isNull,
+    );
+    expect(haltIf(GateOutcome(0, <String, Object?>{}, '')), isNull);
+  });
+
+  test('a platform-builds fixer rung makes the chain re-run chain-lint and '
+      'chain-tests after the last tier, under recheck keys (V3)', () async {
+    withPlatforms();
+    stubClimb();
+    final List<String> ran = answerSequence(<String, List<GateOutcome>>{
+      'platform-builds': <GateOutcome>[
+        GateOutcome(1, <String, Object?>{
+          'checks': <String, bool>{'build:web': false},
+        }, ''),
+        GateOutcome(0, <String, Object?>{}, ''),
+      ],
+    });
+
+    await gate.runChainGate();
+
+    verify(
+      () => gateRunner.runGate(<String>[
+        'chain-lint',
+        'topic',
+        '01',
+        '--base=base',
+      ], key: 'chain-recheck-lint'),
+    ).called(1);
+    verify(
+      () => gateRunner.runGate(<String>[
+        'chain-tests',
+        'topic',
+        '01',
+        '--base=base',
+      ], key: 'chain-recheck-tests'),
+    ).called(1);
+    expect(ran.sublist(ran.length - 2), <String>[
+      'chain-lint topic 01 --base=base',
+      'chain-tests topic 01 --base=base',
+    ]);
+    expect(ran.indexOf('route-walk topic 01'), lessThan(ran.length - 2));
+  });
+
+  test('a route-walk fixer rung makes the chain re-run chain-lint and '
+      'chain-tests too (V3)', () async {
+    withPlatforms();
+    stubClimb();
+    final List<String> ran = answerSequence(<String, List<GateOutcome>>{
+      'route-walk': <GateOutcome>[
+        GateOutcome(1, <String, Object?>{
+          'checks': <String, bool>{'route-walk:win': false},
+        }, ''),
+        GateOutcome(0, <String, Object?>{}, ''),
+      ],
+    });
+
+    await gate.runChainGate();
+
+    expect(ran.sublist(ran.length - 2), <String>[
+      'chain-lint topic 01 --base=base',
+      'chain-tests topic 01 --base=base',
+    ]);
+    verify(() => gateRunner.runGate(any(), key: 'chain-recheck-tests'))
+        .called(1);
+  });
+
+  test('when no tier needed a fixer, no recheck runs (V3)', () async {
+    withPlatforms();
+    final List<String> ran = answerSequence(<String, List<GateOutcome>>{});
+
+    await gate.runChainGate();
+
+    expect(ran, <String>[
+      'chain-lint topic 01 --base=base',
+      'chain-tests topic 01 --base=base',
+      'platform-builds topic 01',
+      'route-walk topic 01',
+    ]);
+    verifyNever(() => gateRunner.runGate(any(), key: 'chain-recheck-lint'));
+    verifyNever(() => gateRunner.runGate(any(), key: 'chain-recheck-tests'));
+  });
+
+  test(
+    'a recheck whose phase is already committed is not run again (V3)',
+    () async {
+      withPlatforms();
+      stubClimb();
+      answerSequence(<String, List<GateOutcome>>{
+        'platform-builds': <GateOutcome>[
+          GateOutcome(1, <String, Object?>{
+            'checks': <String, bool>{'build:web': false},
+          }, ''),
+          GateOutcome(0, <String, Object?>{}, ''),
+        ],
+      });
+      u
+        ..commit('abcdef123', '', 'chain-recheck-lint')
+        ..commit('abcdef124', '', 'chain-recheck-tests');
+
+      await gate.runChainGate();
+
+      verifyNever(() => gateRunner.runGate(any(), key: 'chain-recheck-lint'));
+      verifyNever(() => gateRunner.runGate(any(), key: 'chain-recheck-tests'));
+    },
+  );
+
+  test('a red gate whose only failing check is test:<host> never gets the '
+      'per-package fixer: the climb keys the whole chain gate (V3)', () async {
+    withPlatforms();
+    stubClimb();
+    answerGates(<String, GateOutcome>{
+      'chain-tests': GateOutcome(1, <String, Object?>{
+        'ok': false,
+        'checks': <String, bool>{'test:win': false, 'test:mac': true},
+        'failing_packages': <String, Object?>{
+          'win:feature_core': <String>['core adds'],
+        },
+        'summary': 'failed: test:win',
+      }, ''),
+    });
+
+    await gate.runChainGate();
+
+    verify(
+      () => ladder.climb(
+        key: 'chain-gate',
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: any(named: 'brief'),
+        prior: any(named: 'prior'),
+        gateFirst: any(named: 'gateFirst'),
+        startRung: any(named: 'startRung'),
+        packages: any(named: 'packages'),
+        arbitrated: any(named: 'arbitrated'),
+        haltIf: any(named: 'haltIf'),
+        maxRung: any(named: 'maxRung'),
+        diagnoseLast: any(named: 'diagnoseLast'),
+        inlined: any(named: 'inlined'),
+      ),
+    ).called(1);
+    verifyNever(
+      () => ladder.climb(
+        key: any(named: 'key', that: startsWith('chain-gate/')),
+        role: any(named: 'role'),
+        gate: any(named: 'gate'),
+        phase: any(named: 'phase'),
+        step: any(named: 'step'),
+        brief: any(named: 'brief'),
+        prior: any(named: 'prior'),
+        gateFirst: any(named: 'gateFirst'),
+        startRung: any(named: 'startRung'),
+        packages: any(named: 'packages'),
+        arbitrated: any(named: 'arbitrated'),
+        haltIf: any(named: 'haltIf'),
+        maxRung: any(named: 'maxRung'),
+        diagnoseLast: any(named: 'diagnoseLast'),
+        inlined: any(named: 'inlined'),
+      ),
+    );
+  });
 }

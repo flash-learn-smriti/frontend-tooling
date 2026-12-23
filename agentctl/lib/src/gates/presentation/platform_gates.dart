@@ -26,7 +26,7 @@ Future<GateResult> remoteTestsGate(
   ];
   final List<RemoteRun> runs = await Future.wait(<Future<RemoteRun>>[
     for (final PlatformHost host in hosts)
-      run(host, cfg.testCommand, timeout: timeout),
+      _remote(run, host, cfg.testCommand, timeout),
   ]);
   final _Board board = _Board('remote-tests');
   final Map<String, List<String>> failingPackages = <String, List<String>>{};
@@ -52,24 +52,38 @@ Future<GateResult> platformBuildsGate(
   RemoteRunner run,
   LocalRunner local, {
   Duration? timeout,
+  DateTime Function()? now,
 }) async {
   final _Board board = _Board('platform-builds');
+  final DateTime Function() clock = now ?? _elapsedClock();
+  final DateTime? deadline = timeout == null ? null : clock().add(timeout);
 
   Future<void> remoteBuild(PlatformCommand build, PlatformHost host) async {
     board.remote(
       'build:${build.name}',
       host,
-      await run(host, build.run, timeout: timeout),
+      await _remote(run, host, build.run, timeout),
     );
+  }
+
+  Future<void> localBuild(PlatformCommand build) async {
+    final String check = 'build:${build.name}';
+    if (deadline == null) {
+      board.local(check, await _local(local, build.run, null));
+      return;
+    }
+    final Duration left = deadline.difference(clock());
+    if (left <= Duration.zero) {
+      board.skipped(check, 'skipped: platform-builds deadline reached');
+      return;
+    }
+    board.local(check, await _local(local, build.run, left));
   }
 
   Future<void> localBuilds() async {
     for (final PlatformCommand build in cfg.builds) {
       if (build.host == null) {
-        board.local(
-          'build:${build.name}',
-          await local(build.run, timeout: timeout),
-        );
+        await localBuild(build);
       }
     }
   }
@@ -101,15 +115,49 @@ Future<GateResult> routeWalkGate(
   final _Board board = _Board('route-walk');
   final PlatformHost? host = walk.host;
   if (host == null) {
-    board.local('route-walk:local', await local(walk.run, timeout: timeout));
+    board.local('route-walk:local', await _local(local, walk.run, timeout));
   } else {
     board.remote(
       'route-walk:${host.name}',
       host,
-      await run(host, walk.run, timeout: timeout),
+      await _remote(run, host, walk.run, timeout),
     );
   }
   return board.result('route-walk green: ${host?.name ?? 'local'}');
+}
+
+Future<RemoteRun> _remote(
+  RemoteRunner run,
+  PlatformHost host,
+  String command,
+  Duration? timeout,
+) async {
+  try {
+    return await run(host, command, timeout: timeout);
+  } on Object catch (e) {
+    return RemoteRun(
+      reachable: true,
+      result: ProcResult(1, '', '$command could not run on ${host.name}: $e'),
+    );
+  }
+}
+
+Future<ProcResult> _local(
+  LocalRunner local,
+  String command,
+  Duration? timeout,
+) async {
+  try {
+    return await local(command, timeout: timeout);
+  } on Object catch (e) {
+    return ProcResult(1, '', '$command could not run: $e');
+  }
+}
+
+DateTime Function() _elapsedClock() {
+  final Stopwatch watch = Stopwatch()..start();
+  final DateTime origin = DateTime.utc(2000);
+  return () => origin.add(watch.elapsed);
 }
 
 PlatformHost _hostNamed(PlatformsConfig cfg, String name) =>
@@ -120,7 +168,7 @@ Map<String, List<String>> _failingPackages(String host, String output) {
   final Map<String, List<String>> packages = <String, List<String>>{};
   String? current;
   bool summary = false;
-  for (final String line in output.split('\n')) {
+  for (final String line in output.replaceAll('\r\n', '\n').split('\n')) {
     if (line.startsWith('TESTS FAILED')) {
       summary = true;
       continue;
@@ -132,13 +180,23 @@ Map<String, List<String>> _failingPackages(String host, String output) {
     if (header != null) {
       current = '$host:${header.group(1)}';
       packages[current] = <String>[];
-    } else if (current != null &&
-        line.startsWith('    ') &&
-        !line.trimLeft().startsWith('(')) {
+    } else if (current != null && _isTestName(line)) {
       packages[current]!.add(line.trim());
     }
   }
   return packages;
+}
+
+bool _isTestName(String line) {
+  if (!line.startsWith('    ') || line.startsWith('     ')) {
+    return false;
+  }
+  final String text = line.trim();
+  return !text.startsWith('(') &&
+      !text.startsWith('re-run:') &&
+      !text.startsWith('…and') &&
+      !text.startsWith('...and') &&
+      !text.startsWith('bundle ');
 }
 
 class _Board {
@@ -148,6 +206,7 @@ class _Board {
   final Map<String, bool> checks = <String, bool>{};
   final Map<String, Object?> details = <String, Object?>{};
   final List<String> unreachable = <String>[];
+  final List<String> restored = <String>[];
 
   void remote(String check, PlatformHost host, RemoteRun run) {
     final ProcResult? result = run.result;
@@ -163,6 +222,7 @@ class _Board {
     }
     if (run.notes.isNotEmpty) {
       details['restore:${host.name}'] = run.notes.join('\n');
+      restored.add(host.name);
     }
   }
 
@@ -173,6 +233,11 @@ class _Board {
     }
   }
 
+  void skipped(String check, String reason) {
+    checks[check] = false;
+    details[check] = reason;
+  }
+
   GateResult result(
     String green, {
     Map<String, Object?> extra = const <String, Object?>{},
@@ -181,13 +246,19 @@ class _Board {
       for (final MapEntry<String, bool> e in checks.entries)
         if (!e.value) e.key,
     ];
+    final String verdict = failed.isEmpty
+        ? green
+        : 'failed: ${failed.join(', ')}';
     return GateResult(
       gate,
       ok: failed.isEmpty,
-      summary: failed.isEmpty ? green : 'failed: ${failed.join(', ')}',
+      summary: restored.isEmpty
+          ? verdict
+          : '$verdict; restore notes on ${restored.join(', ')}',
       data: <String, Object?>{
         'checks': checks,
         if (unreachable.isNotEmpty) 'unreachable': unreachable,
+        if (details.isNotEmpty) 'details': details,
         ...extra,
       },
       details: details,

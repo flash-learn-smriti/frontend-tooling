@@ -306,7 +306,7 @@ agentctl:
 
       expect(config.hosts['win']!.shell, RemoteShell.pwsh);
       expect(config.tests, <String>['win']);
-      expect(config.testCommand, 'just test');
+      expect(config.testCommand, 'just deps && just codegen && just test');
       expect(config.builds.map((PlatformCommand b) => b.name), <String>[
         'web',
         'windows',

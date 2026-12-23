@@ -46,12 +46,12 @@ abstract class Budgets with _$Budgets {
   static const Set<String> workspaceGates = <String>{
     'chain-gate',
     'chain-lint',
-    'remote-tests',
     'bench',
   };
 
   static const Set<String> platformGates = <String>{
     'chain-tests',
+    'remote-tests',
     'platform-builds',
     'route-walk',
   };

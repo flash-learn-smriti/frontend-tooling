@@ -400,10 +400,17 @@ void main() {
       },
     );
 
-    test('chain-lint and remote-tests are workspace gates', () {
-      const Budgets b = Budgets(stepGateMinutes: 20, workspaceGateMinutes: 60);
+    test('chain-lint is a workspace gate; remote-tests is a platform gate, '
+        'since a Windows test run takes longer than the workspace budget', () {
+      const Budgets b = Budgets(
+        stepGateMinutes: 20,
+        workspaceGateMinutes: 60,
+        platformGateMinutes: 90,
+      );
       expect(b.gateTimeout('chain-lint'), const Duration(minutes: 60));
-      expect(b.gateTimeout('remote-tests'), const Duration(minutes: 60));
+      expect(b.gateTimeout('remote-tests'), const Duration(minutes: 90));
+      expect(Budgets.platformGates, contains('remote-tests'));
+      expect(Budgets.workspaceGates, isNot(contains('remote-tests')));
     });
 
     test('config.yaml sets platform_gate_minutes to 120', () {

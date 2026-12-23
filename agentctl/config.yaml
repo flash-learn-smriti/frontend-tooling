@@ -22,10 +22,10 @@ budgets:
   step_gate_minutes: 40   # red, green, snap, polish, check, quick, t
   device_file_minutes: 30   # one device run: an integration file or a -d linux verify
   device_gate_minutes: 75   # every step gate of a step with an integration file
-  workspace_gate_minutes: 45  # chain-gate, bench
+  workspace_gate_minutes: 45  # chain-lint, chain-gate, bench
   # A gh, git fetch/push or pub get that fails like an outage is retried this long, then halts.
   infra_retry_minutes: 30
-  platform_gate_minutes: 120  # chain-tests, platform-builds and route-walk: the tiers that run on other machines
+  platform_gate_minutes: 120  # remote-tests, platform-builds and route-walk, and chain-tests: the tiers that run on other machines
   # An interrupted agent session is resumed only if it was alive this recently (prompt cache); else a fresh one.
   resume_within_minutes: 5
   # Lessons a brief carries: the newest that match its tags (docs/lessons/, W24).

@@ -25,6 +25,10 @@ class RemoteCheckout {
   static final Random _random = Random.secure();
 
   static const String gateRef = 'refs/agentctl/gate';
+  static const String _pidFile = '.dart_tool/agentctl-gate.pid';
+  static const String _mkdirPwsh =
+      'New-Item -ItemType Directory -Force -Path .dart_tool | Out-Null';
+  static const String _mkdirZsh = 'mkdir -p .dart_tool';
   static const int _sshFailure = 255;
   static const Duration _probeTimeout = Duration(seconds: 60);
   static const Duration _gitTimeout = Duration(minutes: 5);
@@ -92,13 +96,7 @@ class RemoteCheckout {
       final ProcResult detach = await _ssh(
         'git checkout --force --detach $sha',
       );
-      result = detach.ok
-          ? await _ssh(
-              command,
-              timeout: timeout,
-              tty: host.shell == RemoteShell.zsh,
-            )
-          : detach;
+      result = detach.ok ? await _mainCommand(command, timeout, notes) : detach;
     } finally {
       await _restore(branch, stash, notes);
     }
@@ -108,6 +106,54 @@ class RemoteCheckout {
       );
     }
     return RemoteRun(reachable: true, result: result, notes: notes);
+  }
+
+  Future<ProcResult> _mainCommand(
+    String command,
+    Duration? timeout,
+    List<String> notes,
+  ) async {
+    await _ssh(host.shell == RemoteShell.pwsh ? _mkdirPwsh : _mkdirZsh);
+    final ProcResult r = await _ssh(
+      _recordingPid(command),
+      timeout: timeout,
+      tty: host.shell == RemoteShell.zsh,
+    );
+    if (r.timedOut) {
+      await _killTree(notes);
+    }
+    return r;
+  }
+
+  String _recordingPid(String command) => host.shell == RemoteShell.pwsh
+      ? '\$PID | Set-Content $_pidFile; $command'
+      : 'echo \$\$ > $_pidFile; $command';
+
+  Future<void> _killTree(List<String> notes) async {
+    try {
+      final ProcResult read = await _ssh(
+        host.shell == RemoteShell.pwsh
+            ? 'Get-Content $_pidFile'
+            : 'cat $_pidFile',
+      );
+      final int? pid = int.tryParse(read.stdout.trim());
+      if (!read.ok || pid == null) {
+        notes.add('no pid was recorded on ${host.name}; nothing was killed');
+        return;
+      }
+      final ProcResult kill = await _ssh(
+        host.shell == RemoteShell.pwsh
+            ? 'taskkill /T /F /PID $pid'
+            : 'pkill -TERM -P $pid; kill -TERM $pid',
+      );
+      if (!kill.ok) {
+        notes.add(
+          'killing pid $pid on ${host.name} failed: ${kill.output.trim()}',
+        );
+      }
+    } on Object catch (e) {
+      notes.add('killing the timed out command on ${host.name} threw: $e');
+    }
   }
 
   Future<bool> _reachable() async {

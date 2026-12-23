@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/gates/domain/tiered_gates.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:test/test.dart';
 
 typedef _Reply = Future<GateOutcome> Function(List<String> args);
@@ -243,4 +244,144 @@ void main() {
     expect(g.raw, contains('LINUX-TAIL'));
     expect(g.raw, contains('WIN-TAIL'));
   });
+
+  group('merged exit codes', () {
+    test('both legs ok merge to 0', () async {
+      expect(
+        (await _merged(
+          sandbox: _green(<String, Object?>{}),
+          remote: _green(<String, Object?>{}),
+        )).exitCode,
+        0,
+      );
+    });
+
+    test(
+      'a leg that exited 1 merges to 1, even when the other leg is broken',
+      () async {
+        expect(
+          (await _merged(
+            sandbox: GateOutcome(2, <String, Object?>{}, 'crash'),
+            remote: _red(<String, Object?>{}),
+          )).exitCode,
+          1,
+        );
+        expect(
+          (await _merged(
+            sandbox: _red(<String, Object?>{}),
+            remote: GateOutcome(2, <String, Object?>{}, 'crash'),
+          )).exitCode,
+          1,
+        );
+        expect(
+          (await _merged(
+            sandbox: GateOutcome(
+              ProcResult.timedOutCode,
+              <String, Object?>{},
+              '',
+            ),
+            remote: _red(<String, Object?>{}),
+          )).exitCode,
+          1,
+        );
+      },
+    );
+
+    test(
+      'a timeout on either leg merges to 124 when no leg exited 1',
+      () async {
+        expect(
+          (await _merged(
+            sandbox: GateOutcome(
+              ProcResult.timedOutCode,
+              <String, Object?>{},
+              '',
+            ),
+            remote: _green(<String, Object?>{}),
+          )).exitCode,
+          ProcResult.timedOutCode,
+        );
+        expect(
+          (await _merged(
+            sandbox: _green(<String, Object?>{}),
+            remote: GateOutcome(
+              ProcResult.timedOutCode,
+              <String, Object?>{},
+              '',
+            ),
+          )).exitCode,
+          ProcResult.timedOutCode,
+        );
+        expect(
+          (await _merged(
+            sandbox: GateOutcome(
+              ProcResult.timedOutCode,
+              <String, Object?>{},
+              '',
+            ),
+            remote: GateOutcome(2, <String, Object?>{}, 'crash'),
+          )).exitCode,
+          ProcResult.timedOutCode,
+        );
+      },
+    );
+
+    test('otherwise the merged exit is the larger code', () async {
+      expect(
+        (await _merged(
+          sandbox: GateOutcome(2, <String, Object?>{}, 'crash'),
+          remote: _green(<String, Object?>{}),
+        )).exitCode,
+        2,
+      );
+    });
+  });
+
+  group('a broken leg', () {
+    test(
+      'its error is set on the merged outcome and named in the summary',
+      () async {
+        final GateOutcome g = await _merged(
+          sandbox: _green(<String, Object?>{'summary': 'chain ok'}),
+          remote: GateOutcome(2, <String, Object?>{'error': 'ssh: kaboom'}, ''),
+        );
+
+        expect(g.exitCode, 2);
+        expect(g.json['error'], contains('kaboom'));
+        expect(g.json['summary'], contains('kaboom'));
+      },
+    );
+
+    test('with no error key, the tail of its raw output is named in the '
+        'summary and set as the error', () async {
+      final GateOutcome g = await _merged(
+        sandbox: _green(<String, Object?>{'summary': 'chain ok'}),
+        remote: GateOutcome(
+          2,
+          <String, Object?>{},
+          'Segmentation fault while starting\nRAW-BOOM-LINE',
+        ),
+      );
+
+      expect(g.json['error'], isNotNull);
+      expect(g.json['error'], contains('RAW-BOOM-LINE'));
+      expect(g.json['summary'], contains('RAW-BOOM-LINE'));
+    });
+  });
+
+  test(
+    'the merged feedback carries the failing host tail from details',
+    () async {
+      final GateOutcome g = await _merged(
+        sandbox: _green(<String, Object?>{'summary': 'chain ok'}),
+        remote: _red(<String, Object?>{
+          'summary': 'failed: test:win',
+          'checks': <String, bool>{'test:win': false},
+          'details': <String, String>{'test:win': 'WIN-TAIL: Expected: 3'},
+        }),
+      );
+
+      expect(g.feedback, contains('WIN-TAIL: Expected: 3'));
+    },
+  );
 }

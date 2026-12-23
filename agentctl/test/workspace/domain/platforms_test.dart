@@ -82,14 +82,40 @@ void main() {
       expect(c.routeWalk?.host?.name, 'win');
     });
 
-    test('test_command defaults to just test, and the route walk may be '
-        'absent', () {
+    test('test_command defaults to deps, codegen, then the tests, and the '
+        'route walk may be absent', () {
       final PlatformsConfig c = _parse('hosts: {}\ntests: []\nbuilds: []\n');
 
-      expect(c.testCommand, 'just test');
+      expect(c.testCommand, 'just deps && just codegen && just test');
       expect(c.tests, isEmpty);
       expect(c.builds, isEmpty);
       expect(c.routeWalk, isNull);
+    });
+
+    test('an explicit test_command is kept verbatim', () {
+      expect(
+        _parse('hosts: {}\ntests: []\nbuilds: []\ntest_command: just test\n')
+            .testCommand,
+        'just test',
+      );
+    });
+
+    test('builds and the route walk keep their configured run verbatim, with '
+        'no deps or codegen step added', () {
+      final PlatformsConfig c = _parse('''
+hosts:
+  win: {ssh: win, shell: pwsh, dir: d}
+builds:
+  - {name: web, run: just build-gate web}
+  - {name: windows, host: win, run: just build-gate windows}
+route_walk: {host: win, run: just route-walk}
+''');
+
+      expect(c.builds.map((PlatformCommand b) => b.run).toList(), <String>[
+        'just build-gate web',
+        'just build-gate windows',
+      ]);
+      expect(c.routeWalk?.run, 'just route-walk');
     });
 
     test('a tests entry that names no declared host is a FormatException', () {

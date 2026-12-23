@@ -98,6 +98,20 @@ A host whose `tooling.yaml` has `agentctl: platforms:` runs the chain gate in fo
 
 The tests tier keeps the phase name `chain-gate`, so a chain committed before the tiers existed still counts as tested, and as lint-green. Without `platforms:` the chain gate is the one `chain-gate` tier with the static checks included, as before.
 
+**Broken gates.** A tier's first run that exits with neither 0 nor 1 (a crash, not a verdict) halts the chain with "could not run" and the gate's JSON as details; no ladder runs. A tier that is merely red climbs its ladder as before. A leg of the tests tier that throws, or a build or the route walk whose runner throws, is a failed check with the error in its `details`; the other checks still report. Merged exits: a leg that exited 1 makes the tier exit 1, even when the other leg crashed or timed out; otherwise a timeout beats a crash, and the larger code wins. A broken leg's error (its `error` key, or the tail of its output) is named in the merged summary and set as `error`.
+
+**Fixer feedback.** A failing platform check puts the tail of its output in the gate's JSON `details`, keyed by check (`test:win`, `build:windows`, `route-walk:win`). `GateResult` writes `details` into the verdict, and the fixer receives the verdict as feedback, so the failing host's output reaches the fixer. The rerun hints ws_runner prints under a failing package (`re-run:`, a bundle that did not compile and its files, `…and N more`) are not test names. The remote tests tolerate CRLF output, as `ssh -tt` produces.
+
+**Restore notes.** A restore note from a remote checkout (a stash pop or a checkout that failed) goes into the gate's `details` under `restore:<host>` and into the summary as `restore notes on <host>`. It does not flip `ok`, but it is never silent.
+
+**Re-verification.** A fixer rung on a source tier (`chain-gate`, `platform-builds` or `route-walk`) means the static and test tiers may have drifted from the platform code the fixer touched. After the last tier the chain runs `chain-lint` and `chain-tests` again under the phases `chain-recheck-lint` and `chain-recheck-tests`. The recheck runs only when a source tier committed with a `Rung` trailer, in this run or an earlier one; a chain with no such rung has no recheck. Each recheck phase is committed like the others, and `chainTiersDone` requires the recheck phases once a source has a rung, so a resumed run skips the committed ones and `nextUnit` never names a tier that is already committed.
+
+**Deadlines.** `platform-builds` shares one deadline (`platform_gate_minutes`) across its local builds: each local build gets the time left, and one that starts past the deadline is failed as `skipped: platform-builds deadline reached`. The remote builds start at once with the whole budget. The commands read the budgets from `config.yaml`.
+
+**Snapshot race (limitation).** The remote snapshot is taken while the sandboxed linux leg of the tests tier may still write files (coverage, reports). Paths git ignores are left out of the snapshot, but a file the leg writes that is not ignored can reach the remote checkout.
+
+**Security.** Platform tiers run agent-authored code outside the sandbox. Local builds run the worktree's gradle, CMake and `build_runner` with network access and the user's home directory. Remote hosts run tests, builds and the route walk in the user's own checkouts. So the protected paths (`agentctl: protected:` in the host's `tooling.yaml`) should cover the build scripts the user does not want an agent to change.
+
 **Unsandboxed tiers.** The gate sandbox has no network and hides `/home`, so ssh and the platform SDKs (gradle, pub) cannot run in it. `remote-tests`, `platform-builds` and `route-walk` run as direct commands (`DirectGates`: the same binary, arguments and environment, through the workspace shell with the gate's timeout). Tier 2's linux leg stays sandboxed. `TieredGates` routes each gate name and runs the tier 2 composite.
 
 **Remote checkouts.** The remote tiers use the user's own checkouts on the platform hosts, not copies, and leave them as they were found (`RemoteCheckout`):
@@ -130,7 +144,7 @@ agentctl:
 - `dir` is relative to the remote home. A `zsh` host runs `zsh -lic` (a login shell, so mise puts the tools on PATH); a `pwsh` host runs `mise exec -- pwsh` through `-EncodedCommand`, since Windows PowerShell 5.1 is what ssh lands in.
 - A build or the route walk without `host` runs locally in the worktree.
 - An unknown host name, or a missing `run`, is a config error thrown at load.
-- `platform_gate_minutes` in `config.yaml` bounds `chain-tests`, `platform-builds` and `route-walk`; `remote-tests` keeps `workspace_gate_minutes`.
+- `platform_gate_minutes` in `config.yaml` bounds `remote-tests`, `platform-builds`, `route-walk` and `chain-tests`; `chain-lint` and `chain-gate` keep `workspace_gate_minutes`.
 
 **Fixer briefs.** A red check named `<kind>:<host>` (`test:win`, `route-walk:win`) or `build:<name>` with a remote build gets a section "Reproduce on other hosts" that names the exact ssh command rerunning that command on that host. The fixer runs on Linux and may ssh to the host to rerun one test.
 

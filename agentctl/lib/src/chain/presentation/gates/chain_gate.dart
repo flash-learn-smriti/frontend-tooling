@@ -80,24 +80,54 @@ class ChainGate with RunAccess {
 
   Future<void> runChainGate() async {
     final PlatformsConfig? platforms = HostProfile.current.platforms;
-    if (chainTiersDone(platforms, has)) {
+    if (chainTiersDone(platforms, has, hasRung)) {
       return;
     }
     await clones.run();
     final String base = await committer.chainBase();
+    bool climbed = false;
     for (final _Tier t in _tiers(platforms, base)) {
-      if (chainTierCommitted(t.phase, has)) {
-        continue;
+      final int rung = await _runTier(t);
+      climbed = climbed || (rung > 0 && chainRecheckSources.contains(t.phase));
+    }
+    if (platforms != null &&
+        (climbed || chainRecheckNeeded(platforms, hasRung))) {
+      for (final _Tier t in _rechecks(base)) {
+        await _runTier(t);
       }
-      log('▶ ${t.title}');
-      final int rung = await greenOrFix(t.phase, t.args, t.what);
-      await committer.commitPhase(
-        subject: t.subject,
-        trailers: trailersFor(t.phase, rung: rung),
-        scope: CommitScope(allowed: inRunPackages),
-      );
     }
   }
+
+  Future<int> _runTier(_Tier t) async {
+    if (chainTierCommitted(t.phase, has)) {
+      return 0;
+    }
+    log('▶ ${t.title}');
+    final int rung = await greenOrFix(t.phase, t.args, t.what);
+    await committer.commitPhase(
+      subject: t.subject,
+      trailers: trailersFor(t.phase, rung: rung),
+      scope: CommitScope(allowed: inRunPackages),
+    );
+    return rung;
+  }
+
+  List<_Tier> _rechecks(String base) => <_Tier>[
+    _Tier(
+      phase: 'chain-recheck-lint',
+      args: GateCall.chainLint(topic, tag, base: base).toArgs(),
+      title: 'chain lint again  after a platform fixer',
+      what: 'the chain lint',
+      subject: 'chore($topic): chain $tag lint re-verified',
+    ),
+    _Tier(
+      phase: 'chain-recheck-tests',
+      args: GateCall.chainTests(topic, tag, base: base).toArgs(),
+      title: 'chain tests again  after a platform fixer',
+      what: 'the chain tests',
+      subject: 'chore($topic): chain $tag tests re-verified',
+    ),
+  ];
 
   List<_Tier> _tiers(PlatformsConfig? platforms, String base) {
     if (platforms == null) {
@@ -167,7 +197,7 @@ class ChainGate with RunAccess {
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
       g = await gateRunner.runGate(gate, key: key);
-      _haltIfUnreachable(g, where);
+      _throwIfBroken(g, what, where);
       if (g.ok) {
         return 0;
       }
@@ -187,7 +217,7 @@ class ChainGate with RunAccess {
     if (g != null && _onlyTestsFail(g)) {
       final int rung = await _fixPackages(key, g, what);
       g = await gateRunner.runGate(gate, key: key);
-      _haltIfUnreachable(g, where);
+      _throwIfBroken(g, what, where);
       if (g.ok) {
         return rung;
       }
@@ -200,6 +230,7 @@ class ChainGate with RunAccess {
       phase: 'fix',
       step: key,
       prior: <GateOutcome>[?g],
+      haltIf: (GateOutcome o) => _unreachableHalt(o, where),
       brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
         (String, String)
       >[
@@ -240,10 +271,24 @@ class ChainGate with RunAccess {
     return r.rung;
   }
 
-  void _haltIfUnreachable(GateOutcome g, String where) {
+  void _throwIfBroken(GateOutcome g, String what, String where) {
+    final Halt? unreachable = _unreachableHalt(g, where);
+    if (unreachable != null) {
+      throw unreachable;
+    }
+    if (g.broken) {
+      throw Halt(
+        where,
+        '$what could not run (exit ${g.exitCode})',
+        details: fenced(g.feedback, 'json'),
+      );
+    }
+  }
+
+  Halt? _unreachableHalt(GateOutcome g, String where) {
     final Object? hosts = g.json['unreachable'];
     if (hosts is List<Object?> && hosts.isNotEmpty) {
-      throw Halt(
+      return Halt(
         where,
         '${hosts.join(', ')} unreachable over ssh',
         details:
@@ -253,6 +298,7 @@ class ChainGate with RunAccess {
         infra: true,
       );
     }
+    return null;
   }
 
   String _deferredPolish() {

@@ -125,6 +125,13 @@ mixin RunAccess {
             (finding == null || c.findings.contains(finding)),
       );
 
+  bool hasRung(String phase) => commits.any(
+    (TrailerCommit c) =>
+        c.chain == tag &&
+        c.phase == phase &&
+        (int.tryParse(c.trailers['Rung'] ?? '') ?? 0) > 0,
+  );
+
   TrailerCommit? lastFor(String step) =>
       commits.where((TrailerCommit c) => c.step == step).lastOrNull;
 
@@ -159,7 +166,7 @@ mixin RunAccess {
       }
       return '${s.id}/check';
     }
-    if (!chainTiersDone(HostProfile.current.platforms, has)) {
+    if (!chainTiersDone(HostProfile.current.platforms, has, hasRung)) {
       return 'chain-gate';
     }
     for (final String stage in <String>['spec', 'quality']) {

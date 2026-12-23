@@ -8,6 +8,7 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
+import '../../support/platforms_fixture.dart';
 import '../../support/recording_shell.dart';
 
 const String _dir = 'Projects/smriti-mono/frontend';
@@ -30,7 +31,7 @@ const ProcResult _ok = ProcResult(0, '', '');
 
 final RegExp _encodedTail = RegExp(r'-EncodedCommand (\S+)$');
 
-final RegExp _pushedStash = RegExp(r'stash push -u -m (agentctl-gate-\S+)');
+final RegExp _pushedStash = RegExp(r"stash push -u -m (agentctl-gate-[^\s']+)");
 
 /// Decodes the UTF-16LE base64 of a pwsh `-EncodedCommand`.
 String _decodeUtf16Le(String base64Text) {
@@ -149,7 +150,21 @@ RemoteCheckout _checkout(RecordingShell s, [PlatformHost host = _win]) {
   return RemoteCheckout(ws, host, retryDelay: Duration.zero);
 }
 
-String _invocation(String run) => remoteInvocation(_win, run);
+/// The main command as the host runs it: prefixed with the line that records
+/// the remote shell's pid in the checkout, for the timeout kill.
+String _wrapped(PlatformHost host, String run) => host.shell == RemoteShell.pwsh
+    ? r'$PID | Set-Content .dart_tool/agentctl-gate.pid; ' + run
+    : r'echo $$ > .dart_tool/agentctl-gate.pid; ' + run;
+
+String _invocation(String run) => remoteInvocation(_win, _wrapped(_win, run));
+
+bool _isKill(String e, List<dynamic> a) {
+  final List<String> args = <String>[for (final Object? x in a) '$x'];
+  return _sshHas(e, args, 'taskkill') || _sshHas(e, args, 'pkill');
+}
+
+bool _isPidRead(String e, List<String> a) =>
+    _sshHas(e, a, 'agentctl-gate.pid') && !_sshHas(e, a, 'just test');
 
 void main() {
   test(
@@ -324,7 +339,7 @@ void main() {
     final RecordingShell s = _shell();
     await _checkout(s, _mac).run('just test');
 
-    final String command = remoteInvocation(_mac, 'just test');
+    final String command = remoteInvocation(_mac, _wrapped(_mac, 'just test'));
     final int i = s.calls.indexWhere(
       ((String, List<dynamic>) c) => c.$1 == 'ssh' && c.$2.last == command,
     );
@@ -622,5 +637,118 @@ void main() {
     expect(run.reachable, isTrue);
     expect(run.result?.ok, isFalse);
     expect(_lines(s).any((String l) => l.contains('just test')), isFalse);
+  });
+
+  group('timeout kill', () {
+    test(
+      'a pwsh main command records its pid in the checkout before it runs',
+      () async {
+        final RecordingShell s = _shell();
+        await _checkout(s).run('just test');
+
+        final String main = s.calls
+            .map(((String, List<dynamic>) c) => remoteCommandText(c.$2.last))
+            .firstWhere((String t) => t.endsWith('; just test'));
+        expect(
+          main,
+          r'$PID | Set-Content .dart_tool/agentctl-gate.pid; just test',
+        );
+      },
+    );
+
+    test('a zsh main command records its shell pid in the checkout before it '
+        'runs', () async {
+      final RecordingShell s = _shell();
+      await _checkout(s, _mac).run('just test');
+
+      expect(
+        _lines(s).any(
+          (String l) =>
+              l.contains(r'echo $$ > .dart_tool/agentctl-gate.pid; just test'),
+        ),
+        isTrue,
+      );
+    });
+
+    test('a timed out pwsh command kills its tree by the pid in the file, '
+        'before the branch is restored', () async {
+      final RecordingShell s = _shell(dirty: true)
+        ..on(
+          (String e, List<String> a) => _sshHas(e, a, 'just test'),
+          const ProcResult(ProcResult.timedOutCode, '', ''),
+        )
+        ..on(_isPidRead, const ProcResult(0, '4242\n', ''))
+        ..on((String e, List<String> a) => _sshHas(e, a, 'taskkill'), _ok);
+      await _checkout(s).run('just test');
+
+      _inOrder(s, <String>[
+        'just test',
+        'taskkill /T /F /PID 4242',
+        'checkout --force main',
+        'stash pop --index',
+      ]);
+      final int k = s.calls.indexWhere(
+        ((String, List<dynamic>) c) => _isKill(c.$1, c.$2),
+      );
+      expect(remoteCommandText(s.calls[k].$2.last), 'taskkill /T /F /PID 4242');
+    });
+
+    test('a timed out zsh command terminates its children, then its shell, by '
+        'the pid in the file, before the branch is restored', () async {
+      final RecordingShell s = _shell(dirty: true)
+        ..on(
+          (String e, List<String> a) => _sshHas(e, a, 'just test'),
+          const ProcResult(ProcResult.timedOutCode, '', ''),
+        )
+        ..on(_isPidRead, const ProcResult(0, '4242\n', ''))
+        ..on((String e, List<String> a) => _sshHas(e, a, 'pkill'), _ok);
+      await _checkout(s, _mac).run('just test');
+
+      _inOrder(s, <String>[
+        'just test',
+        'pkill -TERM -P 4242; kill -TERM 4242',
+        'checkout --force main',
+        'stash pop --index',
+      ]);
+    });
+
+    test('a failed kill is noted, and the restore still runs', () async {
+      final RecordingShell s = _shell(dirty: true)
+        ..on(
+          (String e, List<String> a) => _sshHas(e, a, 'just test'),
+          const ProcResult(ProcResult.timedOutCode, '', ''),
+        )
+        ..on(_isPidRead, const ProcResult(0, '4242\n', ''))
+        ..on(
+          (String e, List<String> a) => _sshHas(e, a, 'taskkill'),
+          const ProcResult(1, '', 'access denied'),
+        );
+      final RemoteRun run = await _checkout(s).run('just test');
+
+      expect(
+        run.notes.any(
+          (String n) => RegExp('kill', caseSensitive: false).hasMatch(n),
+        ),
+        isTrue,
+      );
+      _inOrder(s, <String>['taskkill', 'checkout --force main']);
+      expect(
+        _lines(s).any((String l) => l.contains('stash pop --index')),
+        isTrue,
+      );
+    });
+
+    test('a command that finishes runs no kill step', () async {
+      final RecordingShell s = _shell()
+        ..on(_isPidRead, const ProcResult(0, '4242\n', ''));
+      await _checkout(s).run('just test');
+
+      expect(_lines(s).any((String l) => l.contains('taskkill')), isFalse);
+      expect(_lines(s).any((String l) => l.contains('pkill')), isFalse);
+      expect(
+        s.calls.where(((String, List<dynamic>) c) => _isKill(c.$1, c.$2)),
+        isEmpty,
+      );
+    });
   });
 }

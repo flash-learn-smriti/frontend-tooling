@@ -1,6 +1,7 @@
 import 'dart:math' show max;
 
 import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 
 /// Routes each gate to the sandbox or to the direct (unsandboxed) launcher, and
 /// runs `chain-tests`: the sandboxed chain-gate without its static checks and
@@ -29,6 +30,9 @@ class TieredGates implements Gates {
     return sandboxed.run(args, device: device);
   }
 
+  // ponytail: the remote snapshot is taken while the sandboxed leg may still be
+  // writing files (coverage, reports); ignored paths are left out by git, so a
+  // file the leg writes can reach the remote checkout.
   Future<GateOutcome> _chainTests(
     List<String> args, {
     required bool device,
@@ -52,14 +56,19 @@ class TieredGates implements Gates {
   static GateOutcome _merge(GateOutcome chain, GateOutcome remote) {
     final bool ok = chain.ok && remote.ok;
     final Object? remoteUnreachable = remote.json['unreachable'];
+    final List<String> errors = <String>[
+      for (final GateOutcome leg in <GateOutcome>[chain, remote])
+        if (leg.broken) (leg.json['error'] as String?) ?? tail(leg.raw, 5),
+    ];
     final Map<String, Object?> json = <String, Object?>{
       ...chain.json,
       'gate': 'chain-tests',
       'ok': ok,
-      'summary': <Object?>[
-        chain.json['summary'],
-        remote.json['summary'],
-      ].where((Object? s) => s != null).join('; '),
+      'summary': <String>[
+        if (chain.json['summary'] != null) '${chain.json['summary']}',
+        if (remote.json['summary'] != null) '${remote.json['summary']}',
+        for (final String e in errors) 'error: $e',
+      ].join('; '),
       'checks': _union(chain.json['checks'], remote.json['checks']),
       'details': _union(chain.json['details'], remote.json['details']),
       if (chain.json['failing_packages'] != null ||
@@ -68,15 +77,26 @@ class TieredGates implements Gates {
           chain.json['failing_packages'],
           remote.json['failing_packages'],
         ),
+      if (errors.isNotEmpty) 'error': errors.join('\n'),
     }..remove('unreachable');
     if (remoteUnreachable is List<Object?> && remoteUnreachable.isNotEmpty) {
       json['unreachable'] = remoteUnreachable;
     }
     return GateOutcome(
-      <int>[chain.exitCode, remote.exitCode].reduce(max),
+      _exitCode(<int>[chain.exitCode, remote.exitCode]),
       json,
       '${chain.raw}\n${remote.raw}',
     );
+  }
+
+  static int _exitCode(List<int> codes) {
+    if (codes.contains(1)) {
+      return 1;
+    }
+    if (codes.contains(ProcResult.timedOutCode)) {
+      return ProcResult.timedOutCode;
+    }
+    return codes.reduce(max);
   }
 
   static Map<String, Object?> _union(Object? a, Object? b) => <String, Object?>{

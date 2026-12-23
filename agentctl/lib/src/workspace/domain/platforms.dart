@@ -104,7 +104,9 @@ PlatformsConfig parsePlatforms(YamlMap node) {
   return PlatformsConfig(
     hosts: hosts,
     tests: tests,
-    testCommand: testCommand == null ? 'just test' : '$testCommand',
+    testCommand: testCommand == null
+        ? 'just deps && just codegen && just test'
+        : '$testCommand',
     builds: builds,
     routeWalk: routeWalk == null
         ? null
