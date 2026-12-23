@@ -31,6 +31,8 @@ const ProcResult _ok = ProcResult(0, '', '');
 
 final RegExp _encodedTail = RegExp(r'-EncodedCommand (\S+)$');
 
+final RegExp _zshWrapper = RegExp(r"^zsh -lic '(.*)'$", dotAll: true);
+
 final RegExp _pushedStash = RegExp(r"stash push -u -m (agentctl-gate-[^\s']+)");
 
 /// Decodes the UTF-16LE base64 of a pwsh `-EncodedCommand`.
@@ -43,12 +45,30 @@ String _decodeUtf16Le(String base64Text) {
   return String.fromCharCodes(units);
 }
 
-/// An ssh argument, with a pwsh encoded command shown as the command it holds.
+/// An ssh argument, with a pwsh encoded command shown as the command it holds
+/// and a zsh script's quote escaping undone.
 String _plain(Object? arg) {
   final String text = '$arg';
   final RegExpMatch? m = _encodedTail.firstMatch(text);
-  return m == null ? text : _decodeUtf16Le(m.group(1)!);
+  return m == null
+      ? text.replaceAll(r"'\''", "'")
+      : _decodeUtf16Le(m.group(1)!);
 }
+
+/// The command a zsh invocation runs, with the outer quoting undone.
+String _zshScript(String text) {
+  final RegExpMatch? m = _zshWrapper.firstMatch(text);
+  return m == null ? text : m.group(1)!.replaceAll(r"'\''", "'");
+}
+
+/// The command each ssh call runs on its host, for pwsh and zsh invocations.
+List<String> _remoteCommands(RecordingShell s) => <String>[
+  for (final (String, List<dynamic>) c in s.calls)
+    if (c.$1 == 'ssh') _zshScript(remoteCommandText(c.$2.last)),
+];
+
+bool _hasCommand(List<String> commands, String needle) =>
+    commands.any((String c) => c.contains(needle));
 
 String _line(String exe, List<dynamic> args) =>
     '$exe ${args.map(_plain).join(' ')}';
@@ -244,7 +264,7 @@ void main() {
       'status --porcelain',
       'checkout --force --detach snapsha',
       'just test',
-      'checkout --force main',
+      "checkout --force 'main'",
     ]);
     expect(_lines(s).where((String l) => l.contains('stash')), isEmpty);
     expect(run.reachable, isTrue);
@@ -266,8 +286,8 @@ void main() {
         'stash list',
         'checkout --force --detach snapsha',
         'just test',
-        'checkout --force main',
-        'stash pop --index stash@{0}',
+        "checkout --force 'main'",
+        "stash pop --index 'stash@{0}'",
       ]);
     },
   );
@@ -287,8 +307,8 @@ void main() {
     await _checkout(s).run('just test');
 
     _inOrder(s, <String>[
-      'checkout --force main',
-      'stash pop --index stash@{1}',
+      "checkout --force 'main'",
+      "stash pop --index 'stash@{1}'",
     ]);
     expect(_lines(s).any((String l) => l.contains('stash@{0}')), isFalse);
   });
@@ -378,7 +398,7 @@ void main() {
     expect(run.result?.exitCode, 1);
     _inOrder(s, <String>[
       'just test',
-      'checkout --force main',
+      "checkout --force 'main'",
       'stash pop --index',
     ]);
   });
@@ -404,7 +424,7 @@ void main() {
       );
       _inOrder(s, <String>[
         'just test',
-        'checkout --force main',
+        "checkout --force 'main'",
         'stash pop --index',
       ]);
     },
@@ -415,7 +435,8 @@ void main() {
     () async {
       final RecordingShell s = _shell()
         ..on(
-          (String e, List<String> a) => _sshHas(e, a, 'checkout --force main'),
+          (String e, List<String> a) =>
+              _sshHas(e, a, "checkout --force 'main'"),
           const ProcResult(1, '', 'cannot restore'),
         );
       final RemoteRun run = await _checkout(s).run('just test');
@@ -428,14 +449,14 @@ void main() {
   test('a failed branch restore does not stop the stash pop', () async {
     final RecordingShell s = _shell(dirty: true)
       ..on(
-        (String e, List<String> a) => _sshHas(e, a, 'checkout --force main'),
+        (String e, List<String> a) => _sshHas(e, a, "checkout --force 'main'"),
         const ProcResult(1, '', 'cannot restore'),
       );
     final RemoteRun run = await _checkout(s).run('just test');
 
     _inOrder(s, <String>[
-      'checkout --force main',
-      'stash pop --index stash@{0}',
+      "checkout --force 'main'",
+      "stash pop --index 'stash@{0}'",
     ]);
     expect(run.notes, isNotEmpty);
   });
@@ -445,14 +466,15 @@ void main() {
     () async {
       final RecordingShell s = _shell(dirty: true)
         ..onCall(
-          (String e, List<String> a) => _sshHas(e, a, 'checkout --force main'),
+          (String e, List<String> a) =>
+              _sshHas(e, a, "checkout --force 'main'"),
           (_) => throw StateError('ssh dropped'),
         );
       final RemoteRun run = await _checkout(s).run('just test');
 
       _inOrder(s, <String>[
-        'checkout --force main',
-        'stash pop --index stash@{0}',
+        "checkout --force 'main'",
+        "stash pop --index 'stash@{0}'",
       ]);
       expect(run.notes, isNotEmpty);
     },
@@ -492,10 +514,10 @@ void main() {
       _inOrder(s, <String>[
         'checkout --force --detach snapsha',
         'just test',
-        'checkout --force headsha',
+        "checkout --force 'headsha'",
       ]);
       expect(
-        _lines(s).any((String l) => l.contains('checkout --force main')),
+        _lines(s).any((String l) => l.contains("checkout --force 'main'")),
         isFalse,
       );
     },
@@ -639,6 +661,93 @@ void main() {
     expect(_lines(s).any((String l) => l.contains('just test')), isFalse);
   });
 
+  group('remote refs are quoted and output is cleaned', () {
+    test('a pwsh restore quotes the branch and the stash ref', () async {
+      final RecordingShell s = _shell(dirty: true);
+      await _checkout(s).run('just test');
+
+      final List<String> cmds = _remoteCommands(s);
+      expect(
+        _hasCommand(cmds, "git stash pop --index 'stash@{0}'"),
+        isTrue,
+        reason: cmds.join('\n'),
+      );
+      expect(
+        _hasCommand(cmds, "git checkout --force 'main'"),
+        isTrue,
+        reason: cmds.join('\n'),
+      );
+    });
+
+    test('a zsh restore quotes the branch and the stash ref inside its '
+        'script', () async {
+      final RecordingShell s = _shell(dirty: true);
+      await _checkout(s, _mac).run('just test');
+
+      final List<String> cmds = _remoteCommands(s);
+      expect(
+        _hasCommand(cmds, "git stash pop --index 'stash@{0}'"),
+        isTrue,
+        reason: cmds.join('\n'),
+      );
+      expect(
+        _hasCommand(cmds, "git checkout --force 'main'"),
+        isTrue,
+        reason: cmds.join('\n'),
+      );
+    });
+
+    test('a failed stash pop note keeps the output but drops ssh banner '
+        'lines', () async {
+      final RecordingShell s = _shell(dirty: true)
+        ..on(
+          (String e, List<String> a) => _sshHas(e, a, 'stash pop'),
+          const ProcResult(
+            1,
+            '** WARNING: connection is not using a post-quantum key exchange\n'
+                'conflict in lib/a.dart',
+            '** This session may be vulnerable to "store now, decrypt later"\n',
+          ),
+        );
+      final RemoteRun run = await _checkout(s).run('just test');
+
+      expect(
+        run.notes.any((String n) => n.contains('conflict in lib/a.dart')),
+        isTrue,
+        reason: run.notes.join('\n'),
+      );
+      expect(
+        run.notes.any(
+          (String n) => n.split('\n').any((String l) => l.startsWith('** ')),
+        ),
+        isFalse,
+        reason: run.notes.join('\n'),
+      );
+    });
+
+    test('a branch name with a single quote aborts the restore before the '
+        'checkout is touched, with a note', () async {
+      final RecordingShell s = _shell()
+        ..on(
+          (String e, List<String> a) => _sshHas(e, a, 'symbolic-ref'),
+          const ProcResult(0, "it's\n", ''),
+        );
+      final RemoteRun run = await _checkout(s).run('just test');
+
+      expect(run.result?.ok, isFalse);
+      expect(run.notes, isNotEmpty);
+      final List<String> cmds = _remoteCommands(s);
+      expect(
+        cmds.any(
+          (String c) => c.contains('checkout --force') && c.contains("it's"),
+        ),
+        isFalse,
+        reason: cmds.join('\n'),
+      );
+      expect(cmds.any((String c) => c.contains('just test')), isFalse);
+    });
+  });
+
   group('timeout kill', () {
     test(
       'a pwsh main command records its pid in the checkout before it runs',
@@ -684,7 +793,7 @@ void main() {
       _inOrder(s, <String>[
         'just test',
         'taskkill /T /F /PID 4242',
-        'checkout --force main',
+        "checkout --force 'main'",
         'stash pop --index',
       ]);
       final int k = s.calls.indexWhere(
@@ -707,7 +816,7 @@ void main() {
       _inOrder(s, <String>[
         'just test',
         'pkill -TERM -P 4242; kill -TERM 4242',
-        'checkout --force main',
+        "checkout --force 'main'",
         'stash pop --index',
       ]);
     });
@@ -731,7 +840,7 @@ void main() {
         ),
         isTrue,
       );
-      _inOrder(s, <String>['taskkill', 'checkout --force main']);
+      _inOrder(s, <String>['taskkill', "checkout --force 'main'"]);
       expect(
         _lines(s).any((String l) => l.contains('stash pop --index')),
         isTrue,

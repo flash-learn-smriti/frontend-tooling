@@ -56,9 +56,7 @@ class RemoteCheckout {
       return RemoteRun(
         reachable: true,
         result: push,
-        notes: <String>[
-          'pushing to ${host.name} failed: ${push.output.trim()}',
-        ],
+        notes: <String>['pushing to ${host.name} failed: ${_detail(push)}'],
       );
     }
     final String? branch = await _branch();
@@ -68,13 +66,23 @@ class RemoteCheckout {
         result: ProcResult(1, '', 'cannot read HEAD on ${host.name}'),
       );
     }
+    if (branch.contains("'")) {
+      final String note =
+          'branch "$branch" on ${host.name} has a quote in its name; '
+          'refusing to check out over it and ran nothing';
+      return RemoteRun(
+        reachable: true,
+        result: ProcResult(1, '', note),
+        notes: <String>[note],
+      );
+    }
     final ProcResult status = await _ssh('git status --porcelain');
     if (!status.ok) {
       return RemoteRun(
         reachable: true,
         result: status,
         notes: <String>[
-          'git status --porcelain failed on ${host.name}: ${status.output.trim()}',
+          'git status --porcelain failed on ${host.name}: ${_detail(status)}',
         ],
       );
     }
@@ -147,9 +155,7 @@ class RemoteCheckout {
             : 'pkill -TERM -P $pid; kill -TERM $pid',
       );
       if (!kill.ok) {
-        notes.add(
-          'killing pid $pid on ${host.name} failed: ${kill.output.trim()}',
-        );
+        notes.add('killing pid $pid on ${host.name} failed: ${_detail(kill)}');
       }
     } on Object catch (e) {
       notes.add('killing the timed out command on ${host.name} threw: $e');
@@ -236,7 +242,7 @@ class RemoteCheckout {
         '${_random.nextInt(0x7fffffff).toRadixString(36)}';
     final ProcResult push = await _ssh('git stash push -u -m $message');
     if (!push.ok) {
-      notes.add('stashing on ${host.name} failed: ${push.output.trim()}');
+      notes.add('stashing on ${host.name} failed: ${_detail(push)}');
       return null;
     }
     final String? ref = await _stashRef(message);
@@ -272,13 +278,13 @@ class RemoteCheckout {
     await _step(
       notes,
       'restoring $branch on ${host.name}',
-      () => _ssh('git checkout --force $branch'),
+      () => _ssh("git checkout --force '$branch'"),
     );
     if (stash != null) {
       await _step(
         notes,
         'stash pop of "${stash.message}" on ${host.name}',
-        () => _ssh('git stash pop --index ${stash.ref}'),
+        () => _ssh("git stash pop --index '${stash.ref}'"),
       );
     }
   }
@@ -293,7 +299,7 @@ class RemoteCheckout {
     try {
       final ProcResult r = await step();
       if (!r.ok) {
-        notes.add('$label failed: ${r.output.trim()}');
+        notes.add('$label failed: ${_detail(r)}');
       }
     } on Object catch (e) {
       notes.add('$label threw: $e');
@@ -325,3 +331,11 @@ class _Stash {
 }
 
 final RegExp _stashLine = RegExp(r'^(stash@\{\d+\}):');
+
+/// The output of a failed step as a note: ssh banner lines (`** ...`) are
+/// warnings about the connection, not the failure, so they are dropped.
+String _detail(ProcResult r) => const LineSplitter()
+    .convert(r.output)
+    .where((String line) => !line.startsWith('** '))
+    .join('\n')
+    .trim();
