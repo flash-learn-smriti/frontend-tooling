@@ -25,6 +25,7 @@ Future<void> main(List<String> arguments) async {
         ..addOption('jobs', abbr: 'j')
         ..addFlag('force', negatable: false),
     )
+    ..addCommand('env-defines', ArgParser()..addOption('env', mandatory: true))
     ..addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'))
     ..addCommand('boundary-report')
     ..addCommand(
@@ -53,7 +54,7 @@ Future<void> main(List<String> arguments) async {
     final HostConfig host = HostConfig.load(root);
     if (command == null) {
       throw const FormatException(
-        'usage: ws [--root <dir>] <test|codegen|l10n|boundary-report|agents-sync|analytics-sync|'
+        'usage: ws [--root <dir>] <test|codegen|env-defines --env <name>|l10n|boundary-report|agents-sync|analytics-sync|'
         'lint [--file <path|dir>]…> '
         '[options]',
       );
@@ -107,6 +108,21 @@ Future<void> main(List<String> arguments) async {
           out: stdout,
           dryRun: command['dry-run'] as bool,
           host: host,
+        ),
+      );
+    }
+
+    if (command.name == 'env-defines') {
+      exit(
+        await runEnvDefines(
+          EnvDefinesOptions(
+            root: root,
+            host: host,
+            env: command['env'] as String,
+          ),
+          runner: const IoProcessRunner(),
+          out: stdout,
+          err: stderr,
         ),
       );
     }

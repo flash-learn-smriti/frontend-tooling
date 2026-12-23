@@ -30,14 +30,6 @@ Future<int> runCodegen(
   required StringSink out,
 }) async {
   final HostConfig host = options.host ?? HostConfig.load(options.root);
-  final String? envDir = host.codegenEnvDir;
-  if (envDir != null) {
-    final String envRel = p.posix.join(envDir, '.env.${options.env}');
-    if (!File(p.join(options.root, envRel)).existsSync()) {
-      out.writeln('missing env file: $envRel');
-      return 1;
-    }
-  }
   final List<WorkspaceMember> members = loadWorkspace(options.root);
   final File stampFile = File(
     p.join(
@@ -47,12 +39,7 @@ Future<int> runCodegen(
       'codegen.${options.env}.sha256',
     ),
   );
-  final String before = codegenStamp(
-    options.root,
-    members,
-    options.env,
-    envDir: envDir,
-  );
+  final String before = codegenStamp(options.root, members, options.env);
   if (!options.force &&
       stampFile.existsSync() &&
       stampFile.readAsStringSync().trim() == before) {
@@ -79,7 +66,6 @@ Future<int> runCodegen(
       'build',
       '--workspace',
       '--delete-conflicting-outputs',
-      '--define=envied_generator:envied=path=env/.env.${options.env}',
     ],
     workingDirectory: cwdMember == null
         ? options.root
@@ -117,9 +103,7 @@ Future<int> runCodegen(
     }
   }
   stampFile.parent.createSync(recursive: true);
-  stampFile.writeAsStringSync(
-    codegenStamp(options.root, members, options.env, envDir: envDir),
-  );
+  stampFile.writeAsStringSync(codegenStamp(options.root, members, options.env));
   out.writeln('CODEGEN DONE');
   return 0;
 }

@@ -6,10 +6,16 @@ import 'dart:io';
 const String buildHashVariable = 'WS_BUILD_HASH';
 
 class ProcessOutput {
-  const ProcessOutput(this.exitCode, this.output);
+  const ProcessOutput(this.exitCode, this.output, {String? stdout})
+    : stdout = stdout ?? output;
 
   final int exitCode;
+
+  /// stdout and stderr interleaved, for messages.
   final String output;
+
+  /// stdout alone; equals [output] for a runner that does not keep the streams apart.
+  final String stdout;
 }
 
 abstract interface class ProcessRunner {
@@ -41,12 +47,20 @@ class IoProcessRunner implements ProcessRunner {
       runInShell: Platform.isWindows,
     );
     final StringBuffer buffer = StringBuffer();
+    final StringBuffer stdoutBuffer = StringBuffer();
     final Future<List<void>> done = Future.wait(<Future<void>>[
-      process.stdout.transform(utf8.decoder).forEach(buffer.write),
+      process.stdout.transform(utf8.decoder).forEach((String chunk) {
+        stdoutBuffer.write(chunk);
+        buffer.write(chunk);
+      }),
       process.stderr.transform(utf8.decoder).forEach(buffer.write),
     ]);
     final int code = await process.exitCode;
     await done;
-    return ProcessOutput(code, buffer.toString());
+    return ProcessOutput(
+      code,
+      buffer.toString(),
+      stdout: stdoutBuffer.toString(),
+    );
   }
 }

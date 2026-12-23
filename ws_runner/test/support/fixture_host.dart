@@ -6,7 +6,9 @@ app_roots: [apps/]
 package_roots: [packages/]
 member_roots: [apps/, packages/, tool/]
 codegen:
-  env_dir: packages/core/env
+secrets:
+  manifest: secretspec.toml
+  out_dir: packages/core/env
 analytics:
   catalogue: apps/demo/test/analytics/catalogue.json
   frozen: tool/analytics/frozen.json

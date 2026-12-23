@@ -23,6 +23,7 @@ barrel, deps, map, and the design widget index).
 `just test` (`J=`, `ws test --concurrency`, `SHARDS=`/`SHARD=`, `COVERAGE=1`, `VERBOSE=1`), `just test-timings`, `just lint`,
 `ws agents-sync [--check] [--file <dir>]` (rewrites the generated blocks; `--check` fails on drift;
 `just agents-sync`, which `polish` runs),
+`ws env-defines --env <name>` (`secrets:` in `tooling.yaml`: runs `secretspec export -P <name>` in the root and writes `<out_dir>/<name>.json`, mode 600, for `flutter --dart-define-from-file`; prints the path only),
 `ws lint --file <path|dir>` (custom rules only; what the hooks and `polish` run),
 `ws lint --changes-only --base <ref> [--step <file>]` (change rules only; agentctl's `check`),
 `ws boundary-report` (per member, how many test files are boundary (`test/boundary/`), inner (import their own `src/`) or other; report-only, run by the host's `just lint`),
