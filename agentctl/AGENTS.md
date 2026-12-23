@@ -90,6 +90,11 @@ editing the root. Tests pass `GetIt.asNewInstance()`.
 4. **Versions are the plan's**: a feature's steps carry `version:` and `deps:` and the workflow writes them; a direct change outside the workflow bumps this package's `pubspec.yaml` by hand (`docs/guides/code_style.md#Versioning`).
 5. The chain gate runs package tests on `ws_runner`'s `Scheduler`.
 6. `ponytail:` marks a deliberate limitation — don't remove it in passing.
+7. **Secrets come from secretspec**, never an env file
+   (`docs/workflow/workflow_decisions.md`, W79). `SecretSet` (`feature/domain/secrets.dart`)
+   reads the vault values with `secretspec export --reason`, and a failure, a warning or a
+   report names keys only, never a value. A new CLI that can read a secret store goes on the
+   deny list in `agents/domain/agent_settings.dart`, with a test.
 
 ## Before you finish
 
