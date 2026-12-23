@@ -13,6 +13,10 @@ import 'package:test/test.dart';
 import '../../_fixture.dart';
 import '../../support/recording_shell.dart';
 
+final String _kBoundaryScript = Platform.isWindows
+    ? 'tool/check_import_boundaries.ps1'
+    : 'tool/check_import_boundaries.sh';
+
 Map<String, Object?> _snap(List<String> tests, int assertions) =>
     <String, Object?>{'tests': tests, 'assertions': assertions};
 
@@ -565,8 +569,7 @@ void main() {
       ]);
       expect(
         shell.calls.where(
-          ((String, List<dynamic>) c) =>
-              c.$2.contains('tool/check_import_boundaries.sh'),
+          ((String, List<dynamic>) c) => c.$2.contains(_kBoundaryScript),
         ),
         hasLength(1),
       );
@@ -580,8 +583,7 @@ void main() {
         await polish(ctx, thenVerify: true);
 
         final Iterable<(String, List<dynamic>)> calls = shell.calls.where(
-          ((String, List<dynamic>) c) =>
-              c.$2.contains('tool/check_import_boundaries.sh'),
+          ((String, List<dynamic>) c) => c.$2.contains(_kBoundaryScript),
         );
         expect(calls, hasLength(1));
         expect(calls.single.$2, contains('tool/agentctl'));

@@ -26,8 +26,7 @@ class Dependencies with RunAccess {
   }) {
     resolveDependencies = ctx.resolveDependencies ?? pubGet;
     checkSdk =
-        ctx.checkSdk ??
-        () => verifySdk(ws.shell, sdk, host: host, files: ws.files);
+        ctx.checkSdk ?? () => verifySdk(sdk, host: host, files: ws.files);
   }
 
   @override

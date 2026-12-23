@@ -14,9 +14,12 @@ import 'package:test/test.dart';
 /// ponytail: Holds the lock from a second process, since fcntl locks do not
 /// conflict inside one process.
 class _Holder {
-  _Holder(this.process);
+  _Holder(this.process, this.pid);
 
   final Process process;
+  // ponytail: Windows' dart.exe runs the VM in a child, so Process.pid is the
+  // launcher's pid, not the one the holder records; the holder reports its own.
+  final int pid;
 
   static Future<_Holder> start(String path) async {
     final Process process = await Process.start(
@@ -28,11 +31,9 @@ class _Holder {
         .transform(const LineSplitter())
         .first
         .timeout(const Duration(seconds: 60));
-    expect(line, 'locked');
-    return _Holder(process);
+    expect(line, startsWith('locked '));
+    return _Holder(process, int.parse(line.substring('locked '.length)));
   }
-
-  int get pid => process.pid;
 
   Future<void> stop() async {
     await process.stdin.close();

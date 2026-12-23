@@ -41,12 +41,14 @@ class SandboxLayout {
   /// children.
   List<String> get writableCaches => <String>[
     sdk,
-    p.join(home, '.dartServer'),
-    p.join(home, '.dart-tool'),
-    p.join(home, '.config', 'flutter'),
+    p.posix.join(home, '.dartServer'),
+    p.posix.join(home, '.dart-tool'),
+    p.posix.join(home, '.config', 'flutter'),
   ];
 
-  List<String> get readOnlyToolchain => <String>[p.join(home, '.pub-cache')];
+  List<String> get readOnlyToolchain => <String>[
+    p.posix.join(home, '.pub-cache'),
+  ];
 
   List<String> get toolchainWriteDenies => <String>{
     for (final String rel in <String>[
@@ -65,15 +67,15 @@ class SandboxLayout {
       'bin/cache/flutter.version.json',
       'bin/cache/flutter_web_sdk',
     ])
-      p.join(sdk, rel),
+      p.posix.join(sdk, rel),
   }.toList();
 }
 
 List<String> listSdkEntries(String sdk, {required FileStore files}) => <String>[
   for (final String dir in <String>['', 'bin'])
-    if (files.type(p.join(sdk, dir)) == EntryType.directory)
-      for (final FileEntry e in files.list(p.join(sdk, dir)).orThrow())
-        p.join(dir, p.basename(e.path)),
+    if (files.type(p.posix.join(sdk, dir)) == EntryType.directory)
+      for (final FileEntry e in files.list(p.posix.join(sdk, dir)).orThrow())
+        p.posix.join(dir, p.basename(e.path)),
 ]..sort();
 
 List<String> hostSocketCandidates(int uid, Iterable<String> tmpNames) =>
@@ -107,7 +109,7 @@ bool needsUnixSocketWorkaround(
 /// later is not denied here and `Repo.protectedChanges` must halt on it.
 List<String> _toolDenies(String wt, String rel, FileStore files) {
   final String own = HostProfile.current.agentctlDir;
-  final String dir = p.join(wt, rel);
+  final String dir = p.posix.join(wt, rel);
   return <String>[
     if (files.type(dir) == EntryType.directory)
       for (final FileEntry e in files.list(dir).orThrow())
@@ -116,8 +118,8 @@ List<String> _toolDenies(String wt, String rel, FileStore files) {
           if (own.startsWith('$child/'))
             ..._toolDenies(wt, child, files)
           else
-            e.path,
-    p.join(wt, own, 'analysis_options.yaml'),
+            p.posix.join(wt, child),
+    p.posix.join(wt, own, 'analysis_options.yaml'),
   ];
 }
 
@@ -137,7 +139,7 @@ Map<String, Object?> agentSettings(
   bool selfHosting = false,
 }) {
   final String wt = l.worktree;
-  String abs(String rel) => p.join(wt, rel);
+  String abs(String rel) => p.posix.join(wt, rel);
   final List<String> protectedAbs = <String>[
     for (final String rel in <String>[...protectedPaths, '.git'])
       if (selfHosting &&
@@ -147,7 +149,7 @@ Map<String, Object?> agentSettings(
       else
         abs(rel),
   ];
-  String hook(String name) => '"${p.join(tooling, name)}"';
+  String hook(String name) => '"${p.posix.join(tooling, name)}"';
 
   return <String, Object?>{
     'sandbox': <String, Object>{

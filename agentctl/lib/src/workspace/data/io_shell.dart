@@ -7,6 +7,7 @@ import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
+import 'package:path/path.dart' as p;
 
 class IoShell implements Shell {
   const IoShell({
@@ -47,7 +48,7 @@ class IoShell implements Shell {
         args,
         workingDirectory: cwd,
         environment: env.isEmpty ? null : env,
-        runInShell: Platform.isWindows,
+        runInShell: _runInShell(executable, env),
         stdoutEncoding: utf8,
         stderrEncoding: utf8,
       );
@@ -59,6 +60,27 @@ class IoShell implements Shell {
       result.stdout as String,
       result.stderr as String,
     );
+  }
+
+  static bool _runInShell(String executable, Map<String, String> env) =>
+      needsWindowsShell(
+        executable,
+        windows: Platform.isWindows,
+        path: _pathOf(env),
+      );
+
+  static String? _pathOf(Map<String, String> env) {
+    for (final Map<String, String> vars in <Map<String, String>>[
+      env,
+      Platform.environment,
+    ]) {
+      for (final MapEntry<String, String> e in vars.entries) {
+        if (e.key.toUpperCase() == 'PATH') {
+          return e.value;
+        }
+      }
+    }
+    return null;
   }
 
   Future<ProcResult> _runWatched(
@@ -81,7 +103,7 @@ class IoShell implements Shell {
         ],
         workingDirectory: cwd,
         environment: env.isEmpty ? null : env,
-        runInShell: Platform.isWindows,
+        runInShell: _runInShell(grouped ? 'setsid' : executable, env),
       );
     } on ProcessException catch (e) {
       return ProcResult(127, '', e.message);
@@ -153,4 +175,35 @@ class IoShell implements Shell {
         });
     return (done: done, text: text);
   }
+}
+
+/// Whether a Windows child must go through `cmd.exe`. CreateProcess runs `.exe`
+/// files directly and passes arguments through intact, so the shell is needed
+/// only for `.bat`/`.cmd` tools (a bare `flutter` resolves to `flutter.bat`).
+/// The shell truncates a multi-line argument, such as a commit message, at its
+/// first newline.
+bool needsWindowsShell(
+  String executable, {
+  required bool windows,
+  required String? path,
+}) {
+  if (!windows) {
+    return false;
+  }
+  final String ext = p.extension(executable).toLowerCase();
+  if (ext == '.bat' || ext == '.cmd') {
+    return true;
+  }
+  if (ext.isNotEmpty) {
+    return false;
+  }
+  if (executable.contains(r'\') || executable.contains('/')) {
+    return !File('$executable.exe').existsSync();
+  }
+  for (final String dir in (path ?? '').split(';')) {
+    if (dir.isNotEmpty && File(p.join(dir, '$executable.exe')).existsSync()) {
+      return false;
+    }
+  }
+  return true;
 }

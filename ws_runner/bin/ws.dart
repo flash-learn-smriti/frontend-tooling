@@ -10,10 +10,12 @@ Future<void> main(List<String> arguments) async {
       'test',
       ArgParser()
         ..addOption('jobs', abbr: 'j')
+        ..addOption('concurrency', abbr: 'c')
         ..addOption('shard-index')
         ..addOption('total-shards')
         ..addFlag('coverage', negatable: false)
         ..addFlag('verbose', negatable: false)
+        ..addFlag('bundle', defaultsTo: true)
         ..addOption('record-timings'),
     )
     ..addCommand(
@@ -116,13 +118,22 @@ Future<void> main(List<String> arguments) async {
       );
     }
 
+    final MachineResources machine = await probeMachine(
+      runner: const IoProcessRunner(),
+      workingDirectory: root,
+      fallbackCores: Platform.numberOfProcessors,
+      operatingSystem: Platform.operatingSystem,
+    );
+
     if (command.name == 'l10n') {
       exit(
         await runL10n(
           TaskOptions(
             root: root,
-            cores: Platform.numberOfProcessors,
-            jobs: intOf('jobs'),
+            cores: machine.cores,
+            jobs:
+                intOf('jobs') ??
+                defaultJobs(machine.cores, memoryBytes: machine.memoryBytes),
           ),
           runner: const IoProcessRunner(),
           out: stdout,
@@ -136,8 +147,6 @@ Future<void> main(List<String> arguments) async {
           CodegenOptions(
             root: root,
             env: command['env'] as String,
-            cores: Platform.numberOfProcessors,
-            jobs: intOf('jobs'),
             force: command['force'] as bool,
             host: host,
           ),
@@ -155,16 +164,38 @@ Future<void> main(List<String> arguments) async {
         '--shard-index and --total-shards go together, 0 <= index < total',
       );
     }
+    final TestBudget budget = testBudget(
+      machine.cores,
+      memoryBytes: machine.memoryBytes,
+      availableBytes: machine.availableBytes,
+      jobs: intOf('jobs'),
+      concurrency: intOf('concurrency'),
+    );
+    final int? available = machine.availableBytes;
+    stdout.writeln(
+      'ws test: $budget on ${machine.cores} cores'
+      '${available == null ? '' : ', ${(available / bytesPerGiB).toStringAsFixed(1)} GiB free'}',
+    );
+    final MemoryGate gate = MemoryGate(
+      jobBytes: (jobGiB(budget.concurrency) * bytesPerGiB).round(),
+      reserveBytes: (availableReserveGiB * bytesPerGiB).round(),
+      available: () =>
+          availableMemory(operatingSystem: Platform.operatingSystem),
+    );
     exit(
       await runTests(
         TestOptions(
           root: root,
-          cores: Platform.numberOfProcessors,
-          jobs: intOf('jobs'),
+          cores: machine.cores,
+          jobs: budget.jobs,
+          concurrency: budget.concurrency,
+          admit: available == null ? null : gate.admit,
+
           shardIndex: index,
           totalShards: total,
           coverage: command['coverage'] as bool,
           verbose: command['verbose'] as bool,
+          bundle: command['bundle'] as bool,
           recordTimingsTo: command['record-timings'] as String?,
           host: host,
         ),

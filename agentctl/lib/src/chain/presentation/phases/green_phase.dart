@@ -116,7 +116,7 @@ class GreenPhase with RunAccess implements Phase {
       final List<String> gate = GateCall.green(
         topic,
         s.id,
-        config: selfHosting ? p.join(paths.binDir, 'config.yaml') : null,
+        config: selfHosting ? p.posix.join(paths.binDir, 'config.yaml') : null,
       ).toArgs();
       final LadderResult r = await ladder.climb(
         key: '${s.id}/green',

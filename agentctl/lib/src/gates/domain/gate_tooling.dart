@@ -1,4 +1,4 @@
-import 'dart:io' show stdout;
+import 'dart:io' show Platform, stdout;
 
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -76,12 +76,14 @@ Future<void> snapshotTooling(
     writeAtomic(path, text, files: ws.files);
     written.add(path);
   }
-  final ProcResult r = await ws.shell.run('chmod', <String>[
-    '0755',
-    ...written,
-  ]);
-  if (!r.ok) {
-    throw GateError('chmod of the tooling snapshot failed: ${r.stderr}');
+  if (!Platform.isWindows) {
+    final ProcResult r = await ws.shell.run('chmod', <String>[
+      '0755',
+      ...written,
+    ]);
+    if (!r.ok) {
+      throw GateError('chmod of the tooling snapshot failed: ${r.stderr}');
+    }
   }
   if (trusted) {
     writeAtomic(

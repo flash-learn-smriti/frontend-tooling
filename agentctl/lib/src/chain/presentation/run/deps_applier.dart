@@ -88,7 +88,7 @@ class DepsApplier {
         final ProcResult r = await ws.runWithEnv(
           tool,
           <String>['pub', verb, ...args],
-          cwd: ws.abs(dir),
+          cwd: dir,
           env: env,
         );
         if (r.ok) {

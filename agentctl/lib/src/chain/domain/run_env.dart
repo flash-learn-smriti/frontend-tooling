@@ -26,7 +26,7 @@ Map<String, String> commonEnv({
 
 Map<String, String> hostEnv(String worktree) {
   final HostProfile host = HostProfile.current;
-  String abs(String path) => p.normalize(p.join(worktree, path));
+  String abs(String path) => p.posix.normalize(p.posix.join(worktree, path));
   final List<String> outside = <String>[
     for (final String dir in <String>[
       abs(host.agentctlDir),

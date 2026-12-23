@@ -147,7 +147,9 @@ List<String> testFilesIn(Workspace ws, Iterable<String> packageDirs) {
           );
       for (final FileEntry entry in entries) {
         if (entry.type == EntryType.file && entry.path.endsWith('.dart')) {
-          out.add(p.posix.relative(entry.path, from: ws.root));
+          out.add(
+            p.posix.joinAll(p.split(p.relative(entry.path, from: ws.root))),
+          );
         }
       }
     }

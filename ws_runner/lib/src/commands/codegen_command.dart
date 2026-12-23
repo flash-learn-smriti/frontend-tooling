@@ -5,9 +5,6 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/codegen/codegen_stamp.dart';
 import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
-import 'package:ws_runner/src/scheduler/budget.dart';
-import 'package:ws_runner/src/scheduler/job.dart';
-import 'package:ws_runner/src/scheduler/scheduler.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
@@ -15,8 +12,6 @@ class CodegenOptions {
   const CodegenOptions({
     required this.root,
     required this.env,
-    required this.cores,
-    this.jobs,
     this.force = false,
     this.host,
   });
@@ -26,8 +21,6 @@ class CodegenOptions {
   /// The host config; read from [root] when `null`.
   final HostConfig? host;
   final String env;
-  final int cores;
-  final int? jobs;
   final bool force;
 }
 
@@ -67,93 +60,61 @@ Future<int> runCodegen(
     return 0;
   }
 
-  final Map<String, WorkspaceMember> byName = <String, WorkspaceMember>{
-    for (final WorkspaceMember m in members) m.name: m,
-  };
-  Set<String> reach(WorkspaceMember m, Set<String> seen) {
-    final Set<String> found = <String>{};
-    for (final String d in m.workspaceDeps) {
-      if (!seen.add(d)) {
-        continue;
-      }
-      final WorkspaceMember? dep = byName[d];
-      if (dep == null) {
-        continue;
-      }
-      if (dep.hasBuildRunner) {
-        found.add(d);
-      }
-      found.addAll(reach(dep, seen));
-    }
-    return found;
-  }
-
-  final int jobs = options.jobs ?? defaultJobs(options.cores);
-  final List<Job> list = <Job>[
+  final List<WorkspaceMember> builders = <WorkspaceMember>[
     for (final WorkspaceMember m in members)
-      if (m.hasBuildRunner)
-        Job(
-          id: m.name,
-          after: reach(m, <String>{m.name}),
-          run: () async {
-            final ProcessOutput r = await runner.run('dart', <String>[
-              'run',
-              'build_runner',
-              'build',
-              '--delete-conflicting-outputs',
-              '--define=envied_generator:envied=path=env/.env.${options.env}',
-            ], workingDirectory: p.join(options.root, m.dir));
-            if (r.exitCode != 0) {
-              return JobResult(ok: false, output: r.output);
-            }
-            // ponytail: Reformats the output because `injectable_generator`
-            // always writes the short format style, so a build would otherwise
-            // dirty the committed files.
-            final List<String> injectable = _injectableOutputs(
-              p.join(options.root, m.dir),
-            );
-            if (injectable.isEmpty) {
-              return JobResult(ok: true, output: r.output);
-            }
-            final ProcessOutput f = await runner.run('dart', <String>[
-              'format',
-              ...injectable,
-            ], workingDirectory: p.join(options.root, m.dir));
-            return JobResult(
-              ok: f.exitCode == 0,
-              output: '${r.output}\n${f.output}',
-            );
-          },
-        ),
+      if (m.hasBuildRunner) m,
   ];
-
-  out.writeln('Running build_runner in ${list.length} packages');
-  final List<String> failed = <String>[];
-  final Map<String, String> logs = <String, String>{};
-  await for (final JobOutcome o in Scheduler(jobs: jobs).run(list)) {
-    logs[o.id] = o.output;
-    if (o.status != JobStatus.passed) {
-      failed.add(o.id);
-    }
-    final String label = switch (o.status) {
-      JobStatus.passed => 'OK',
-      JobStatus.failed => 'FAIL',
-      JobStatus.skipped => 'SKIPPED',
-    };
-    out.writeln('  ${o.id.padRight(18)} $label');
-  }
-  if (failed.isNotEmpty) {
-    failed.sort();
-    for (final String n in failed) {
-      out
-        ..writeln()
-        ..writeln('---------------- output: $n ----------------')
-        ..writeln(logs[n]);
-    }
+  out.writeln(
+    'Running build_runner once for ${builders.length} packages (--workspace)',
+  );
+  final String? cwdMember = host.codegenCwdMember;
+  // ponytail: hive_ce_generator's forceWriteAsString writes relative to the
+  // process cwd, so the build runs from codegen.cwd_member; only that one
+  // member's force-written files land in place.
+  final ProcessOutput r = await runner.run(
+    'dart',
+    <String>[
+      'run',
+      'build_runner',
+      'build',
+      '--workspace',
+      '--delete-conflicting-outputs',
+      '--define=envied_generator:envied=path=env/.env.${options.env}',
+    ],
+    workingDirectory: cwdMember == null
+        ? options.root
+        : p.join(options.root, cwdMember),
+  );
+  if (r.exitCode != 0) {
     out
       ..writeln()
-      ..writeln('CODEGEN FAILED  (${failed.length}/${list.length} packages)');
+      ..writeln('---------------- output: build_runner ----------------')
+      ..writeln(_tail(r.output))
+      ..writeln()
+      ..writeln('CODEGEN FAILED  (build_runner exit ${r.exitCode})');
     return 1;
+  }
+  // ponytail: Reformats the output because `injectable_generator` always
+  // writes the short format style, so a build would otherwise dirty the
+  // committed files.
+  final List<String> injectable = <String>[
+    for (final WorkspaceMember m in builders)
+      ..._injectableOutputs(p.join(options.root, m.dir)),
+  ];
+  if (injectable.isNotEmpty) {
+    final ProcessOutput f = await runner.run('dart', <String>[
+      'format',
+      ...injectable,
+    ], workingDirectory: options.root);
+    if (f.exitCode != 0) {
+      out
+        ..writeln()
+        ..writeln('---------------- output: dart format ----------------')
+        ..writeln(_tail(f.output))
+        ..writeln()
+        ..writeln('CODEGEN FAILED  (dart format exit ${f.exitCode})');
+      return 1;
+    }
   }
   stampFile.parent.createSync(recursive: true);
   stampFile.writeAsStringSync(
@@ -161,6 +122,15 @@ Future<int> runCodegen(
   );
   out.writeln('CODEGEN DONE');
   return 0;
+}
+
+const int _tailLines = 80;
+
+String _tail(String output) {
+  final List<String> lines = output.trimRight().split('\n');
+  return lines.length <= _tailLines
+      ? lines.join('\n')
+      : lines.sublist(lines.length - _tailLines).join('\n');
 }
 
 List<String> _injectableOutputs(String packageDir) {

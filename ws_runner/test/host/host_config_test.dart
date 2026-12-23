@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
@@ -109,7 +110,7 @@ void main() {
       final HostConfig c = HostConfig.load(dir.path);
       expect(c.timings, 't.json');
       expect(c.root, dir.path);
-      expect(c.resolve('t.json'), '${dir.path}/t.json');
+      expect(c.resolve('t.json'), p.join(dir.path, 't.json'));
     });
 
     test('without the file everything is absent', () {

@@ -17,8 +17,8 @@ import 'package:ws_runner/ws_runner.dart';
 
 Future<void> main() async {
   final ProcessOutput e = await const IoProcessRunner().run(
-    '/usr/bin/env',
-    <String>[],
+    '${Platform.isWindows ? 'cmd' : '/usr/bin/env'}',
+    <String>[if (Platform.isWindows) ...['/c', 'set']],
     workingDirectory: Directory.current.path,
     environment: ${explicit ? "<String, String>{'WS_BUILD_HASH': 'x', 'PATH': Platform.environment['PATH']!, 'KEEP_ME': 'y'}" : 'null'},
   );

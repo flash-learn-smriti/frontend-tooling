@@ -1,3 +1,6 @@
+@TestOn('!windows')
+library;
+
 import 'dart:io';
 
 import 'package:agentctl/src/plan/domain/spec.dart' show frontmatterFlag;

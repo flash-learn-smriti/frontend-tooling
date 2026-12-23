@@ -12,7 +12,7 @@ Future<void> main(List<String> args) async {
     locks: const IoLockStore(),
     clock: const SystemClock(),
   );
-  stdout.writeln('locked');
+  stdout.writeln('locked $pid');
   await stdin.drain<void>();
   lock.release();
 }

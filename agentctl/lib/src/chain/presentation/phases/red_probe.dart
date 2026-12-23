@@ -73,12 +73,12 @@ class RedProbe with RunAccess {
 
   static Iterable<String> _resolutionOf(Iterable<String> tracked) sync* {
     for (final String rel in tracked) {
-      if (p.basename(rel) != 'pubspec.yaml') {
+      if (p.posix.basename(rel) != 'pubspec.yaml') {
         continue;
       }
-      final String dir = p.dirname(rel);
+      final String dir = p.posix.dirname(rel);
       for (final String file in _resolutionFiles) {
-        yield p.normalize(p.join(dir, file));
+        yield p.posix.normalize(p.posix.join(dir, file));
       }
     }
   }
@@ -88,7 +88,7 @@ class RedProbe with RunAccess {
         git ?? (throw StateError('RedProbe has no git repository'));
     final String state = ws.files.createTemp('agentctl_probe_').orThrow();
     try {
-      final String worktree = p.join(state, 'worktree');
+      final String worktree = p.posix.join(state, 'worktree');
       await _copyTree(repo, worktree);
       final Workspace scratch = Workspace(
         worktree,
@@ -138,8 +138,8 @@ class RedProbe with RunAccess {
   void _copyEach(List<String> rels, String to) {
     final Set<String> madeDirs = <String>{};
     for (final String rel in rels) {
-      final String dst = p.join(to, rel);
-      final String dir = p.dirname(dst);
+      final String dst = p.posix.join(to, rel);
+      final String dir = p.posix.dirname(dst);
       if (madeDirs.add(dir)) {
         ws.files.createDir(dir).orThrow();
       }

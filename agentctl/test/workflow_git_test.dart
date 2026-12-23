@@ -521,16 +521,20 @@ void main() {
     });
 
     test('pins the git dir through the workspace file store', () {
+      final String top = p.rootPrefix(p.absolute('.'));
+      final String root = p.join(top, 'w');
+      final String common = p.join(top, 'main', '.git');
+      final String worktree = p.join(common, 'worktrees', 'w');
       final MemoryFileStore files = MemoryFileStore(
         files: <String, String>{
-          '/w/.git': 'gitdir: /main/.git/worktrees/w\n',
-          '/main/.git/x': '',
+          p.join(root, '.git'): 'gitdir: $worktree\n',
+          p.join(common, 'x'): '',
         },
-      )..createDir('/main/.git/worktrees/w');
+      )..createDir(worktree);
       final Workspace ws = pinGitDir(
-        Workspace('/w', RecordingShell(), files: files),
+        Workspace(root, RecordingShell(), files: files),
       );
-      expect(ws.gitDir, '/main/.git/worktrees/w');
+      expect(ws.gitDir, worktree);
     });
 
     test('every orchestrator git call is pinned, with hooks and fsmonitor '
@@ -613,7 +617,9 @@ void main() {
 
         final File runSh = File(p.join(paths.toolingDir, 'run.sh'));
         expect(runSh.readAsStringSync(), contains('# v1'));
-        expect(runSh.statSync().modeString(), 'rwxr-xr-x');
+        if (!Platform.isWindows) {
+          expect(runSh.statSync().modeString(), 'rwxr-xr-x');
+        }
         for (final String h in trustedHooks) {
           expect(
             File(p.join(paths.toolingDir, h)).readAsStringSync(),

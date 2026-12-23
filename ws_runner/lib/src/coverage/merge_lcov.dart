@@ -14,7 +14,9 @@ String mergeLcov(String root, Map<String, String> lcovByPackageDir) {
         final String path = line.substring(3);
         final String fixed;
         if (p.isAbsolute(path)) {
-          fixed = p.isWithin(root, path) ? p.relative(path, from: root) : path;
+          fixed = p.isWithin(root, path)
+              ? p.posix.joinAll(p.split(p.relative(path, from: root)))
+              : path;
         } else {
           fixed = p.posix.normalize(p.posix.join(dir, path));
         }

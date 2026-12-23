@@ -25,35 +25,53 @@ class ArchiveBaseTests implements BaseTests {
           pkg: await runFlutterTests(extract, pkg, files[pkg]!),
       };
     } finally {
-      await ws.shell.run('rm', <String>['-rf', dir], cwd: ws.root);
+      ws.files.delete(dir, recursive: true);
     }
   }
 
   Future<void> _extract(Workspace ws, String base, String dir) async {
-    final List<List<String>> steps = <List<String>>[
-      <String>['rm', '-rf', dir],
-      <String>['mkdir', '-p', dir],
-      <String>['git', 'archive', '--format=tar', '-o', '$dir.tar', base],
-      <String>['tar', '-xf', '$dir.tar', '-C', dir],
-      <String>['rm', '-f', '$dir.tar'],
+    ws.files.delete(dir, recursive: true).orThrow();
+    ws.files.createDir(dir).orThrow();
+    final String parent = p.dirname(dir);
+    final List<(List<String>, String)> steps = <(List<String>, String)>[
+      (
+        <String>[
+          'git',
+          '-c',
+          'core.autocrlf=false',
+          '-c',
+          'core.eol=lf',
+          'archive',
+          '--format=tar',
+          '-o',
+          '$dir.tar',
+          base,
+        ],
+        ws.root,
+      ),
+      (
+        <String>['tar', '-xf', p.basename('$dir.tar'), '-C', p.basename(dir)],
+        parent,
+      ),
     ];
-    for (final List<String> step in steps) {
+    for (final (List<String> step, String cwd) in steps) {
       final ProcResult r = await ws.shell.run(
         step.first,
         step.sublist(1),
-        cwd: ws.root,
+        cwd: cwd,
       );
       if (!r.ok) {
         throw GateError('${step.join(' ')} failed: ${r.stderr}');
       }
     }
+    ws.files.delete('$dir.tar').orThrow();
   }
 
   void _copyPubState(Workspace ws, String dir) {
     final List<String> state = <String>[
       '.dart_tool/package_config.json',
       for (final String m in ws.members())
-        p.join(m, '.dart_tool/pub/workspace_ref.json'),
+        p.posix.join(m, '.dart_tool/pub/workspace_ref.json'),
     ];
     for (final String rel in state.where(ws.exists)) {
       final String to = p.join(dir, rel);

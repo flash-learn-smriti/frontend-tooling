@@ -8,6 +8,7 @@ import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
+import 'package:path/path.dart' as p;
 
 @Injectable(as: AgentctlCommand)
 class StatusCommand extends AgentctlCommand {
@@ -31,7 +32,9 @@ class StatusCommand extends AgentctlCommand {
           files: GetIt.instance<FileStore>(),
           clock: GetIt.instance<Clock>(),
         ) ??
-        (throw GateError('no run has written a status yet: $file'));
+        (throw GateError(
+          'no run has written a status yet: ${p.normalize(file)}',
+        ));
     final StatusReport report = renderStatus(
       record,
       now: GetIt.instance<Clock>().now().toUtc(),

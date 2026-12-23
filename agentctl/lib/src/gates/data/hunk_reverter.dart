@@ -32,9 +32,9 @@ class ScratchHunkReverter implements HunkReverter {
     final List<String> rels = <String>[
       for (final FileEntry e in top.getRight().toNullable()!)
         if (!_skipped.contains(p.basename(e.path)))
-          p.join(package, p.basename(e.path)),
+          p.posix.join(package, p.basename(e.path)),
       if (files.exists(p.join(source, _workspaceRef)))
-        p.join(package, _workspaceRef),
+        p.posix.join(package, _workspaceRef),
     ];
     final Either<Failure, String> made = files.createTemp('mutation_');
     if (made.isLeft()) {
@@ -105,11 +105,7 @@ class ScratchHunkReverter implements HunkReverter {
     String container,
     List<String> rels,
   ) async {
-    final Either<Failure, Unit> copied = await copier.copy(
-      root,
-      rels,
-      container,
-    );
+    final Either<Failure, Unit> copied = await _copyRels(rels, container);
     if (copied.isLeft()) {
       return left(copied.getLeft().toNullable()!);
     }
@@ -135,6 +131,51 @@ class ScratchHunkReverter implements HunkReverter {
         files: files,
       ),
     );
+  }
+
+  Future<Either<Failure, Unit>> _copyRels(List<String> rels, String to) async {
+    if (await copier.available()) {
+      return copier.copy(root, rels, to);
+    }
+    return _copyEach(rels, to);
+  }
+
+  Either<Failure, Unit> _copyEach(List<String> rels, String to) {
+    for (final String rel in rels) {
+      final Either<Failure, Unit> copied = _copyRel(rel, to);
+      if (copied.isLeft()) {
+        return copied;
+      }
+    }
+    return right(unit);
+  }
+
+  Either<Failure, Unit> _copyRel(String rel, String to) {
+    final String src = p.normalize(p.join(root, rel));
+    if (files.type(src, followLinks: false) != EntryType.directory) {
+      return files.copy(src, p.normalize(p.join(to, rel)));
+    }
+    final Either<Failure, List<FileEntry>> entries = files.list(
+      src,
+      recursive: true,
+      followLinks: false,
+    );
+    if (entries.isLeft()) {
+      return left(entries.getLeft().toNullable()!);
+    }
+    for (final FileEntry e in entries.getRight().toNullable()!) {
+      if (e.type == EntryType.directory) {
+        continue;
+      }
+      final Either<Failure, Unit> copied = files.copy(
+        e.path,
+        p.normalize(p.join(to, rel, p.relative(e.path, from: src))),
+      );
+      if (copied.isLeft()) {
+        return copied;
+      }
+    }
+    return right(unit);
   }
 
   Either<Failure, String> _revert(MutationHunk hunk, String text, String path) {

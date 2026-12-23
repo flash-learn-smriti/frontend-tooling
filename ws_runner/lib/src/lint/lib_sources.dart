@@ -9,15 +9,17 @@ final RegExp _generatedSuffix = RegExp(
   r'\.(g|freezed|gr|config|module|mocks?|steps|pb|pbenum|pbjson|pbgrpc|pbserver)\.dart$',
 );
 final RegExp _l10nOutput = RegExp(r'/lib/l10n/[^/]+\.dart$');
+final RegExp _wsBundle = RegExp(r'(^|/)\.ws_bundle_\d+\.dart$');
 final RegExp _driftSchemas = RegExp('/test/drift/.+/generated/');
 
 /// Whether the root-relative [path] is generated Dart: build_runner, freezed,
 /// injectable, auto_route, drift (with its `test/drift/**/generated/` schema
-/// dumps), protoc and mock output, or `flutter gen-l10n`'s `lib/l10n/`.
+/// dumps), protoc and mock output, `ws test`'s `.ws_bundle_N.dart` entrypoints, or `flutter gen-l10n`'s `lib/l10n/`.
 bool isGeneratedDart(String path) =>
     _generatedSuffix.hasMatch(path) ||
     _l10nOutput.hasMatch(path) ||
-    _driftSchemas.hasMatch(path);
+    _driftSchemas.hasMatch(path) ||
+    _wsBundle.hasMatch(path);
 
 const Set<String> _structureFiles = <String>{
   'analysis_options.yaml',
@@ -75,13 +77,12 @@ Map<String, String> readDartSources(String root, String dir) {
   if (prefix == null || !start.existsSync()) {
     return out;
   }
-  final String separator = Platform.pathSeparator;
   void walk(String path, String rel) {
     for (final FileSystemEntity e in Directory(
       path,
     ).listSync(followLinks: false)) {
       final String full = e.path;
-      final String name = full.substring(full.lastIndexOf(separator) + 1);
+      final String name = p.basename(full);
       if (e is Directory) {
         if (name == 'build' || name.startsWith('.')) {
           continue;

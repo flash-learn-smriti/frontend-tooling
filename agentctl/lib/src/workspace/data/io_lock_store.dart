@@ -11,12 +11,17 @@ import 'package:injectable/injectable.dart';
 class IoLockStore implements LockStore {
   const IoLockStore();
 
+  // ponytail: The lock sits on one byte far past any record. Windows locks are
+  // mandatory, so a lock on the record's own bytes would stop other processes
+  // from reading the holder's pid.
+  static const int _lockOffset = 0x40000000;
+
   @override
   Either<Failure, HeldLock> acquire(String path, LockRecord record) {
     File(path).parent.createSync(recursive: true);
     final RandomAccessFile raf = File(path).openSync(mode: FileMode.append);
     try {
-      raf.lockSync();
+      raf.lockSync(FileLock.exclusive, _lockOffset, _lockOffset + 1);
     } on FileSystemException {
       raf.closeSync();
       return left(
