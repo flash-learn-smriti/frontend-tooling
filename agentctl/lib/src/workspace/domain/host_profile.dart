@@ -80,22 +80,6 @@ class Recipes {
   }
 }
 
-class EnvLayout {
-  const EnvLayout({
-    required this.dir,
-    this.tlsDir,
-    this.generated,
-    this.source,
-  });
-
-  final String dir;
-  final String? tlsDir;
-
-  final String? generated;
-
-  final String? source;
-}
-
 class HostProfile {
   const HostProfile({
     this.sdk = HostSdk.flutter,
@@ -112,17 +96,13 @@ class HostProfile {
     this.versionPubspec = 'apps/smriti/pubspec.yaml',
     this.protectedPaths = defaultProtectedPaths,
     this.assetDirs = const <String>['apps/smriti/assets'],
-    this.env = const EnvLayout(
-      dir: 'packages/core/env',
-      tlsDir: 'apps/smriti/tls',
-      generated: 'packages/core/lib/src/config/env/env.g.dart',
-      source: 'packages/core/lib/src/config/env/env.dart',
-    ),
+    this.tlsDir = 'apps/smriti/tls',
+    this.secretsManifest = 'secretspec.toml',
+    this.secretsProfile = 'dev',
     this.testSupportLib = 'packages/test_support/lib',
     this.testingGuide = 'docs/guides/testing.md',
     this.recipes,
     this.configOverrides = const <String, Object?>{},
-    this.codegenEnv = const <String, String>{},
     this.importBoundaries = 'tool/check_import_boundaries.sh',
     this.uiRoots = const <String>['packages/design/lib/'],
     this.nativeAssets,
@@ -169,15 +149,15 @@ class HostProfile {
   final List<String> protectedPaths;
 
   final List<String> assetDirs;
-  final EnvLayout? env;
+  final String? tlsDir;
+  final String? secretsManifest;
+  final String? secretsProfile;
   final String? testSupportLib;
 
   final String? testingGuide;
   final Recipes? recipes;
 
   final Map<String, Object?> configOverrides;
-
-  final Map<String, String> codegenEnv;
 
   final String? importBoundaries;
 
@@ -235,12 +215,13 @@ class HostProfile {
     versionPubspec: versionPubspec,
     protectedPaths: protectedPaths ?? this.protectedPaths,
     assetDirs: assetDirs,
-    env: env,
+    tlsDir: tlsDir,
+    secretsManifest: secretsManifest,
+    secretsProfile: secretsProfile,
     testSupportLib: testSupportLib,
     testingGuide: testingGuide,
     recipes: recipes ?? this.recipes,
     configOverrides: configOverrides,
-    codegenEnv: codegenEnv,
     importBoundaries: importBoundaries,
     uiRoots: uiRoots,
     nativeAssets: nativeAssets,

@@ -14,7 +14,8 @@ void main() {
       final HostConfig c = HostConfig.parse('');
       expect(c.sdk, HostSdk.dart);
       expect(c.memberRoots, isNull);
-      expect(c.codegenEnvDir, isNull);
+      expect(c.secretsManifest, isNull);
+      expect(c.secretsOutDir, isNull);
       expect(c.analytics, isNull);
       expect(c.agentsSync, isNull);
       expect(c.timings, isNull);
@@ -28,12 +29,23 @@ void main() {
       final HostConfig c = kFixtureHost;
       expect(c.sdk, HostSdk.flutter);
       expect(c.memberRoots, <String>['apps/', 'packages/', 'tool/']);
-      expect(c.codegenEnvDir, 'packages/core/env');
+      expect(c.secretsManifest, 'secretspec.toml');
+      expect(c.secretsOutDir, 'packages/core/env');
       expect(c.analytics!.app, 'apps/demo');
       expect(c.analytics!.catalogueTest, 'test/analytics/catalogue_test.dart');
       expect(c.agentsSync!.packagesDir, 'packages/');
       expect(c.agentsSync!.designDir, 'packages/design');
       expect(c.timings, 'tool/ws_runner/timings.json');
+    });
+
+    test('reads the secrets section and ignores codegen.env_dir', () {
+      final HostConfig c = HostConfig.parse(
+        'codegen:\n  env_dir: packages/core/env\n'
+        'secrets: {manifest: secretspec.toml, out_dir: build/env}\n',
+      );
+      expect(c.codegenCwdMember, isNull);
+      expect(c.secretsManifest, 'secretspec.toml');
+      expect(c.secretsOutDir, 'build/env');
     });
 
     test('reads the lint section', () {

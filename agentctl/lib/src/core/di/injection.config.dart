@@ -90,10 +90,6 @@ import 'package:agentctl/src/chain/presentation/run/run_records.dart' as _i1024;
 import 'package:agentctl/src/chain/presentation/run/run_support.dart' as _i265;
 import 'package:agentctl/src/chain/presentation/run/wrap_up.dart' as _i378;
 import 'package:agentctl/src/core/cli/agentctl_command.dart' as _i134;
-import 'package:agentctl/src/feature/presentation/commands/dev_env_command.dart'
-    as _i586;
-import 'package:agentctl/src/feature/presentation/commands/env_check_command.dart'
-    as _i471;
 import 'package:agentctl/src/feature/presentation/commands/feature_finish_command.dart'
     as _i646;
 import 'package:agentctl/src/feature/presentation/commands/feature_run_command.dart'
@@ -211,8 +207,6 @@ extension GetItInjectableX on _i174.GetIt {
     gh.factory<_i134.AgentctlCommand>(() => _i1057.GreenCommand());
     gh.lazySingleton<_i117.FileStore>(() => const _i824.IoFileStore());
     gh.factory<_i134.AgentctlCommand>(() => _i930.MotionCheckCommand());
-    gh.factory<_i134.AgentctlCommand>(() => _i586.DevEnvCommand());
-    gh.factory<_i134.AgentctlCommand>(() => _i471.EnvCheckCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i180.RunChainCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i788.StepDepsCommand());
     gh.factory<_i134.AgentctlCommand>(() => _i942.NewSpecCommand());

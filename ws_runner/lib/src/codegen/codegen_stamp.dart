@@ -6,12 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
 /// SHA-256 over every codegen input and output (see the codegen stamp note).
-String codegenStamp(
-  String root,
-  List<WorkspaceMember> members,
-  String env, {
-  String? envDir,
-}) {
+String codegenStamp(String root, List<WorkspaceMember> members, String env) {
   final Set<String> files = <String>{};
   for (final WorkspaceMember m in members.where(
     (WorkspaceMember m) => m.hasBuildRunner,
@@ -34,10 +29,7 @@ String codegenStamp(
       }
     }
   }
-  for (final String f in <String>[
-    p.join(root, 'pubspec.lock'),
-    if (envDir != null) p.join(root, envDir, '.env.$env'),
-  ]) {
+  for (final String f in <String>[p.join(root, 'pubspec.lock')]) {
     if (File(f).existsSync()) {
       files.add(f);
     }

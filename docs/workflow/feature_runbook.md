@@ -58,7 +58,7 @@ just feature-start TOPIC=<topic> ISSUE=<n>
 
 It refuses while the issue is blocked by an open issue; add `FORCE=1` to start anyway (the
 requirements table records it). Add `SELF_HOSTING=1` when the feature changes `tool/agentctl` itself ([[workflow_self_hosting#The flag]]). Board: Draft. It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
-copy of your `.env.dev` and `apps/smriti/tls/` (a dummy `.env.dev` if you have none). It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
+copy of `apps/smriti/tls/` (env values come from secretspec, nothing to copy). It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
 template, so the spec is on the feature branch from the start and never on `dev`. If you drafted
 the spec in the main checkout anyway, `feature-start` moves it in.
 
@@ -272,6 +272,5 @@ chain and feature branches, and removes the worktree. Board: Done.
 | — | `just migrate-notes TOPIC=<name>` (convert a finished old-format spec to notes) | main checkout |
 | — | `just estimates` (median steps per day of the finished features) | anywhere |
 
-Helpers: `just progress TOPIC=<topic>` refreshes the Progress block. `just env-check` shows
-the env keys without values. `dart run tool/agentctl/bin/agentctl.dart --help` lists every
-command.
+Helpers: `just progress TOPIC=<topic>` refreshes the Progress block.
+`dart run tool/agentctl/bin/agentctl.dart --help` lists every command.

@@ -72,6 +72,7 @@ void main() {
     bool force = false,
     Set<String> fail = const <String>{},
     String? cwdMember,
+    HostConfig? host,
     void Function()? onRun,
   }) async {
     final FakeRunner r = FakeRunner(fail: fail, onRun: onRun);
@@ -81,14 +82,16 @@ void main() {
         root: root,
         env: e,
         force: force,
-        host: cwdMember == null
-            ? kFixtureHost
-            : HostConfig.parse(
-                kFixtureHostYaml.replaceFirst(
-                  'codegen:\n',
-                  'codegen:\n  cwd_member: $cwdMember\n',
-                ),
-              ),
+        host:
+            host ??
+            (cwdMember == null
+                ? kFixtureHost
+                : HostConfig.parse(
+                    kFixtureHostYaml.replaceFirst(
+                      'codegen:\n',
+                      'codegen:\n  cwd_member: $cwdMember\n',
+                    ),
+                  )),
       ),
       runner: r,
       out: out,
@@ -127,10 +130,15 @@ void main() {
     expect((await go()).$2.calls, hasLength(1));
     generated.deleteSync();
     expect((await go()).$2.calls, hasLength(1));
-    env('dev', 'K=2');
-    expect((await go()).$2.calls, hasLength(1));
     expect((await go()).$2.calls, isEmpty);
     expect((await go(force: true)).$2.calls, hasLength(1));
+  });
+
+  test('an env file changing does not rerun codegen: no env file is '
+      'read', () async {
+    await go();
+    env('dev', 'K=2');
+    expect((await go()).$2.calls, isEmpty);
   });
 
   test('keeps a separate stamp per ENV (A11)', () async {
@@ -156,8 +164,7 @@ void main() {
     expect(out, contains('CODEGEN FAILED'));
   });
 
-  test('passes --define=envied_generator:envied=path=env/.env.<ENV> to '
-      'build_runner (A11)', () async {
+  test('runs build_runner with no argument naming envied (A11)', () async {
     final (_, FakeRunner r, _) = await go(e: 'prod');
     expect(r.calls.first.arguments, <String>[
       'run',
@@ -165,8 +172,11 @@ void main() {
       'build',
       '--workspace',
       '--delete-conflicting-outputs',
-      '--define=envied_generator:envied=path=env/.env.prod',
     ]);
+    expect(
+      r.calls.first.arguments.where((String a) => a.contains('envied')),
+      isEmpty,
+    );
   });
 
   test('dart-formats injectable output after build_runner, in packages '
@@ -198,15 +208,21 @@ void main() {
     expect(stamp.existsSync(), isTrue);
   });
 
-  test(
-    'a missing env file exits 1 naming it before any build_runner',
-    () async {
-      final (int code, FakeRunner r, String out) = await go(e: 'nope');
-      expect(code, 1);
-      expect(r.calls, isEmpty);
-      expect(out, contains('packages/core/env/.env.nope'));
-    },
-  );
+  test('runs with no .env file at all for the ENV', () async {
+    final (int code, FakeRunner r, _) = await go(e: 'nope');
+    expect(code, 0);
+    expect(r.calls, hasLength(1));
+  });
+
+  test('a codegen.env_dir in tooling.yaml is ignored, so a missing env file '
+      'does not block the build', () async {
+    final (int code, FakeRunner r, _) = await go(
+      e: 'nope',
+      host: HostConfig.parse('codegen:\n  env_dir: packages/core/env\n'),
+    );
+    expect(code, 0);
+    expect(r.calls, hasLength(1));
+  });
 
   test('runs the one workspace build from the cwd member when one is '
       'set, so a later build finds the build cache still warm', () async {

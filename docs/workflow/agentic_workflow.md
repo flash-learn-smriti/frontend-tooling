@@ -63,7 +63,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     milestone["<b>you + Opus, then script</b> · /plan-milestone, then just publish-milestone SLUG=#lt;slug#gt;<br/>docs/milestones note committed to dev; GitHub milestone, issues, blocked-by links, board cards"]
-    start["<b>script</b> · just feature-start TOPIC=#lt;topic#gt; ISSUE=#lt;n#gt;<br/>board → Draft · worktree, feat-#lt;topic#gt; from dev, requirements.md, dummy .env.dev, codegen<br/>refuses while a blocker is open, unless FORCE=1"]
+    start["<b>script</b> · just feature-start TOPIC=#lt;topic#gt; ISSUE=#lt;n#gt;<br/>board → Draft · worktree, feat-#lt;topic#gt; from dev, requirements.md, codegen<br/>refuses while a blocker is open, unless FORCE=1"]
     spec["<b>you</b> · fill requirements.md<br/>inside the worktree"]
     plan["<b>you + Opus</b> · /plan-feature #lt;topic#gt;<br/>inside the worktree; interactive"]
     publish["<b>script</b> · just publish-plan TOPIC=#lt;topic#gt;<br/>board → Ready · commit plan, chain sub-issues, draft PR → dev"]

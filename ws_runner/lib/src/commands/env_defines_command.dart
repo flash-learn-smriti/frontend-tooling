@@ -1,0 +1,122 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/process/process_runner.dart';
+
+/// `ws env-defines`: the inputs of [runEnvDefines].
+class EnvDefinesOptions {
+  const EnvDefinesOptions({
+    required this.root,
+    required this.host,
+    required this.env,
+  });
+
+  /// The host root; secretspec runs here, so it reads the host's manifest.
+  final String root;
+
+  /// Supplies `secrets.out_dir`.
+  final HostConfig host;
+
+  /// The profile name, which is also the `ENV` the app is built for.
+  final String env;
+}
+
+const int _cmdNotFound = 9009;
+
+const String _missingBinary =
+    'secretspec is not on PATH; run `mise install` in the frontend checkout';
+
+final RegExp _envName = RegExp(r'^[A-Za-z0-9_-]+$');
+
+/// Exports the secrets of [EnvDefinesOptions.env] through secretspec into
+/// `<out_dir>/<env>.json`, a flat JSON object for `--dart-define-from-file`,
+/// readable by its owner only. Prints the file's absolute path and nothing
+/// else; values never reach the output.
+Future<int> runEnvDefines(
+  EnvDefinesOptions options, {
+  required ProcessRunner runner,
+  required StringSink out,
+  required StringSink err,
+}) async {
+  final String? outDir = options.host.secretsOutDir;
+  if (outDir == null) {
+    err.writeln('tooling.yaml has no secrets section (secrets.out_dir)');
+    return 1;
+  }
+  if (!_envName.hasMatch(options.env)) {
+    err.writeln('ENV must be letters, digits, _ or -: ${options.env}');
+    return 1;
+  }
+  final ProcessOutput r;
+  try {
+    r = await runner.run('secretspec', <String>[
+      'export',
+      '-P',
+      options.env,
+      '--format',
+      'json',
+      '--reason',
+      'ws env-defines: dart-defines for ENV=${options.env}',
+    ], workingDirectory: options.root);
+  } on ProcessException {
+    err.writeln(_missingBinary);
+    return 1;
+  }
+  if (r.exitCode == _cmdNotFound) {
+    err.writeln(_missingBinary);
+    return 1;
+  }
+  if (r.exitCode != 0) {
+    err
+      ..writeln(r.output.trimRight())
+      ..writeln(
+        'secretspec export failed (exit ${r.exitCode}); fix the keys it names, '
+        'then run `just env-check` to see what is missing',
+      );
+    return 1;
+  }
+  final Map<String, String> values = <String, String>{};
+  final Object? decoded;
+  try {
+    decoded = jsonDecode(r.stdout);
+  } on FormatException {
+    err.writeln('secretspec export did not print JSON');
+    return 1;
+  }
+  if (decoded is! Map<String, Object?>) {
+    err.writeln('secretspec export did not print a JSON object');
+    return 1;
+  }
+  for (final MapEntry<String, Object?> entry in decoded.entries) {
+    final Object? value = entry.value;
+    if (value is! String) {
+      err.writeln('secretspec export value for ${entry.key} is not a string');
+      return 1;
+    }
+    values[entry.key] = value;
+  }
+  final String path = p.joinAll(<String>[
+    options.root,
+    ...p.posix.split(outDir),
+    '${options.env}.json',
+  ]);
+  final File file = File(path)
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('');
+  if (!Platform.isWindows) {
+    final ProcessResult chmod = await Process.run('chmod', <String>[
+      '600',
+      path,
+    ]);
+    if (chmod.exitCode != 0) {
+      err.writeln('chmod 600 failed for $path');
+      return 1;
+    }
+  }
+  file.writeAsStringSync(jsonEncode(values));
+  out.writeln(p.normalize(p.absolute(path)));
+  return 0;
+}

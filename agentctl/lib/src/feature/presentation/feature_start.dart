@@ -142,24 +142,8 @@ Future<GateResult> featureStart(
   for (final String line in copyLocalEnv(ws, wtWs)) {
     say('✔ $line');
   }
-  final ProcResult generated = hasEnvFiles
-      ? await wtRepo.gitRepository.run(<String>[
-          'ls-files',
-          '--error-unmatch',
-          envGenerated,
-        ]).orThrow()
-      : const ProcResult(1, '', '');
-  if (generated.ok) {
-    await wtRepo.gitRepository.out(<String>[
-      'update-index',
-      '--skip-worktree',
-      envGenerated,
-    ]).orThrow();
-  }
-
   final Map<String, String> env = <String, String>{
     'PATH': '$sdk/bin:${host['PATH']}',
-    ...HostProfile.current.codegenEnv,
   };
   final Recipes recipes = HostProfile.current.commands;
   for (final (String cmd, List<String> args) in <(String, List<String>)>[
@@ -193,7 +177,7 @@ Future<GateResult> featureStart(
   if ((await wtRepo.pending()).isNotEmpty) {
     await wtRepo.commit(
       subject: 'chore($topic): regenerate code',
-      body: 'Codegen output at feature start (ENV=dev).',
+      body: 'Codegen output at feature start.',
       trailers: <String, String>{'Topic': topic, 'Phase': 'plan'},
       scope: CommitScope(
         allowed: (String path) =>

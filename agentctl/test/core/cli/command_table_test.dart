@@ -56,8 +56,6 @@ final Map<String, _Row> _kRows = <String, _Row>{
   'restack': _kNone,
   'gh-sync': _kNone,
   'publish-milestone': _kNone,
-  'env-check': _kNone,
-  'dev-env': _kNone,
   'migrate-notes': _row(flags: <String>{'force'}),
 };
 
@@ -102,7 +100,7 @@ void main() {
     }
   }
 
-  test('the container registers exactly the 35 commands of the CLI', () {
+  test('the container registers exactly the 33 commands of the CLI', () {
     expect(commands.keys.toSet(), <String>{
       'red',
       'green',
@@ -135,12 +133,16 @@ void main() {
       'restack',
       'gh-sync',
       'publish-milestone',
-      'env-check',
-      'dev-env',
       'migrate-notes',
       'precheck',
     });
-    expect(commands, hasLength(35));
+    expect(commands, hasLength(33));
+  });
+
+  test('dev-env and env-check are gone: secrets come from secretspec at build '
+      'time, not from env files', () {
+    expect(commands.keys, isNot(contains('dev-env')));
+    expect(commands.keys, isNot(contains('env-check')));
   });
 
   test('migrate-notes is registered and declares only --force (A8)', () {
@@ -197,8 +199,6 @@ void main() {
       'feature-run',
       'gh-sync',
       'publish-milestone',
-      'env-check',
-      'dev-env',
     ]);
   });
 

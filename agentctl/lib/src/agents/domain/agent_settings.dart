@@ -194,10 +194,15 @@ Map<String, Object?> agentSettings(
       'deny': <String>[
         'Read(**/.env.prod)',
         'Read(**/.env.staging)',
-        // ponytail: Reads `**/tls/**` rather than `.env.dev`, because a Read
-        // deny becomes a sandbox read-deny that would starve codegen of the
-        // file it bakes `env.g.dart` from.
         'Read(**/tls/**)',
+        'Bash(secretspec get:*)',
+        'Bash(secretspec export:*)',
+        'Bash(secretspec run:*)',
+        'Bash(secretspec import:*)',
+        'Bash(bw:*)',
+        'Bash(bws:*)',
+        'Bash(secret-tool:*)',
+        'Bash(security:*)',
         if (role.writes) 'Read(/$wt/.agent/runs/**)',
         for (final String path in protectedAbs) ...<String>[
           'Edit(/$path)',

@@ -29,7 +29,7 @@ case "$rel" in
   pubspec.yaml|*/pubspec.yaml|pubspec_overrides.yaml|*/pubspec_overrides.yaml|pubspec.lock|*/pubspec.lock)
     deny "dependencies and versions are the plan's: the workflow applied this step's deps: and version:. If the work needs a dependency the step doesn't declare, end with test_dispute naming it" ;;
   analysis_options.yaml|*/analysis_options.yaml) deny "$out_of_scope" ;;
-  */env/.env*|.env*|*lib/src/config/env/env.g.dart) deny "env files are off limits" ;;
+  */env/.env*|.env*) deny "env files are off limits" ;;
   */.dart_tool/*) deny "tool caches are off limits" ;;
   */test/goldens/*.png) deny "golden images are rendered by the snap phase; declare the golden test in the step's goldens: instead" ;;
   */benchmark/baseline.json) deny "benchmark baselines change only through a human's just bench-baseline" ;;

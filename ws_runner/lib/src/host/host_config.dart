@@ -199,8 +199,9 @@ class HostConfig {
     this.memberRoots,
     this.packageRoots,
     this.appRoots,
-    this.codegenEnvDir,
     this.codegenCwdMember,
+    this.secretsManifest,
+    this.secretsOutDir,
     this.analytics,
     this.agentsSync,
     this.timings,
@@ -231,6 +232,7 @@ class HostConfig {
     final YamlMap map = _map(doc, hostConfigFile);
     final String? sdk = _string(map, 'sdk');
     final YamlMap? codegen = _optMap(map, 'codegen');
+    final YamlMap? secrets = _optMap(map, 'secrets');
     final YamlMap? analytics = _optMap(map, 'analytics');
     final YamlMap? agents = _optMap(map, 'agents_sync');
     return HostConfig(
@@ -246,7 +248,8 @@ class HostConfig {
       memberRoots: _strings(map, 'member_roots'),
       packageRoots: _strings(map, 'package_roots'),
       appRoots: _strings(map, 'app_roots'),
-      codegenEnvDir: codegen == null ? null : _string(codegen, 'env_dir'),
+      secretsManifest: secrets == null ? null : _string(secrets, 'manifest'),
+      secretsOutDir: secrets == null ? null : _string(secrets, 'out_dir'),
       codegenCwdMember: codegen == null ? null : _string(codegen, 'cwd_member'),
       analytics: analytics == null
           ? null
@@ -292,13 +295,17 @@ class HostConfig {
   /// `app_roots`: directories holding apps.
   final List<String>? appRoots;
 
-  /// `codegen.env_dir`: root-relative directory of the `.env.<env>` files.
-  final String? codegenEnvDir;
-
   /// `codegen.cwd_member`: the root-relative workspace member to run the
   /// workspace build from, for builders that write relative to the working
   /// directory.
   final String? codegenCwdMember;
+
+  /// `secrets.manifest`: root-relative path of the secretspec manifest.
+  final String? secretsManifest;
+
+  /// `secrets.out_dir`: root-relative directory `ws env-defines` writes the
+  /// `<env>.json` dart-define files to.
+  final String? secretsOutDir;
   final AnalyticsConfig? analytics;
   final AgentsSyncConfig? agentsSync;
 

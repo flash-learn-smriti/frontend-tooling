@@ -174,6 +174,9 @@ Future<int> _runChain(
     configFiles: IoConfigFiles(ws.files),
   );
   final SecretSet secrets = SecretSet.load(ws, environment: host.all);
+  if (secrets.warning case final String warning) {
+    stderr.writeln(warning);
+  }
   final GetIt getIt = GetIt.instance;
   configureDependencies(getIt);
   final Clock clock = getIt<Clock>();

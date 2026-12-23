@@ -10,6 +10,7 @@ export 'src/commands/analytics_sync_command.dart';
 export 'src/commands/analytics_sync_plan.dart';
 export 'src/commands/boundary_report_command.dart';
 export 'src/commands/codegen_command.dart';
+export 'src/commands/env_defines_command.dart';
 export 'src/commands/l10n_command.dart';
 export 'src/commands/lint_command.dart';
 export 'src/commands/test_command.dart';
