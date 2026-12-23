@@ -54,6 +54,10 @@ void main() {
       expect(l.designWidgets, 'packages/design/lib/src/widgets/');
       expect(l.notificationBypass!.owners, hasLength(2));
       expect(l.rawExceptionExempt, hasLength(2));
+      expect(l.narrowEntryBarrels, <String>[
+        'package:core/core.dart',
+        'package:design/design.dart',
+      ]);
       expect(l.ioNativeOnly, <String>{'test_support'});
       expect(l.analysisIncludeExempt, <String>['tool/self']);
     });

@@ -52,6 +52,7 @@ import 'package:ws_runner/src/lint/l10n_delegates_rule.dart';
 import 'package:ws_runner/src/lint/left_to_null_rule.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/literal_ui_string_rule.dart';
+import 'package:ws_runner/src/lint/narrow_entry_rule.dart';
 import 'package:ws_runner/src/lint/no_nosuchmethod_rule.dart';
 import 'package:ws_runner/src/lint/notification_bypass_rule.dart';
 import 'package:ws_runner/src/lint/one_public_type_rule.dart';
@@ -112,6 +113,7 @@ List<LintRule> _hostRules(DirectiveCache? directiveCache, HostConfig config) {
     FeatureAnatomyRule(config: lint.featureAnatomy),
     IoConditionalRule(nativeOnly: lint.ioNativeOnly),
     L10nDelegatesRule(appFile: lint.l10nAppFile),
+    NarrowEntryRule(barrels: lint.narrowEntryBarrels),
     NotificationBypassRule(config: lint.notificationBypass),
     PureEntryRule(cache: directiveCache, config: lint.pureEntry),
     RawExceptionRule(exempt: lint.rawExceptionExempt),

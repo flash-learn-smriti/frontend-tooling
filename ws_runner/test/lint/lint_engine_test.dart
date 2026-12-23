@@ -200,6 +200,7 @@ void main() {
         'smriti/l10n-delegates',
         'smriti/left-to-null',
         'smriti/literal-ui-string',
+        'smriti/narrow-entry',
         'smriti/no-nosuchmethod',
         'smriti/notification-bypass',
         'smriti/one-public-type',

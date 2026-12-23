@@ -80,6 +80,7 @@ export 'src/lint/lib_sources.dart';
 export 'src/lint/lint_engine.dart';
 export 'src/lint/lint_rule.dart';
 export 'src/lint/literal_ui_string_rule.dart';
+export 'src/lint/narrow_entry_rule.dart';
 export 'src/lint/no_nosuchmethod_rule.dart';
 export 'src/lint/notification_bypass_rule.dart';
 export 'src/lint/one_public_type_rule.dart';

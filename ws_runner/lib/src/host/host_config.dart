@@ -135,6 +135,7 @@ class LintConfig {
     this.toolOnlyDependencies = const <String>{},
     this.notificationBypass,
     this.rawExceptionExempt = const <String>[],
+    this.narrowEntryBarrels = const <String>[],
     this.ioNativeOnly = const <String>{},
     this.analysisIncludeExempt = const <String>[],
   });
@@ -169,6 +170,11 @@ class LintConfig {
 
   /// `raw_exception.exempt`: member directories where raw exceptions pass.
   final List<String> rawExceptionExempt;
+
+  /// `narrow_entry.barrels`: package-import URIs of wide barrels that
+  /// `smriti/narrow-entry` flags outside their own package; empty turns the
+  /// rule off for the host.
+  final List<String> narrowEntryBarrels;
 
   /// `io_conditional.native_only`: package names where `dart:io` is fine.
   final Set<String> ioNativeOnly;
@@ -355,6 +361,7 @@ LintConfig _lint(YamlMap? map) {
   final YamlMap? unused = _optMap(map, 'unused_dependency');
   final YamlMap? bypass = _optMap(map, 'notification_bypass');
   final YamlMap? raw = _optMap(map, 'raw_exception');
+  final YamlMap? narrow = _optMap(map, 'narrow_entry');
   final YamlMap? io = _optMap(map, 'io_conditional');
   final YamlMap? include = _optMap(map, 'analysis_include');
   final YamlMap? support = _optMap(map, 'duplicate_test_double');
@@ -412,6 +419,9 @@ LintConfig _lint(YamlMap? map) {
     rawExceptionExempt: raw == null
         ? const <String>[]
         : _strings(raw, 'exempt') ?? const <String>[],
+    narrowEntryBarrels: narrow == null
+        ? const <String>[]
+        : _strings(narrow, 'barrels') ?? const <String>[],
     ioNativeOnly: io == null
         ? const <String>{}
         : (_strings(io, 'native_only') ?? const <String>[]).toSet(),
