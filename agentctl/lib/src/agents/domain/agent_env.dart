@@ -53,7 +53,7 @@ Future<SandboxLayout> sandboxLayout(
   String? gitRoot,
 }) async {
   final String common = (await git.commonDir()).getOrElse((_) => '');
-  final int uid = await control.userId().orThrow();
+  final Option<int> uid = await control.userId().orThrow();
   final List<String> tmpNames = ws.files.exists('/tmp')
       ? <String>[
           for (final FileEntry e

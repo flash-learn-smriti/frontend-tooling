@@ -94,23 +94,33 @@ class IoProcessControl implements ProcessControl {
   }
 
   @override
-  Future<Either<Failure, int>> userId({String id = 'id'}) async {
+  Future<Either<Failure, Option<int>>> userId({
+    String id = 'id',
+    bool? windows,
+  }) async {
+    if (windows ?? Platform.isWindows) {
+      return const Right<Failure, Option<int>>(None());
+    }
     final ProcessResult r;
     try {
       r = await Process.run(id, <String>['-u']);
     } on ProcessException catch (e) {
-      return Left<Failure, int>(Failure.process('id -u', 127, e.message));
+      return Left<Failure, Option<int>>(
+        Failure.process('id -u', 127, e.message),
+      );
     }
     if (r.exitCode != 0) {
-      return Left<Failure, int>(
+      return Left<Failure, Option<int>>(
         Failure.process('id -u', r.exitCode, '${r.stderr}'),
       );
     }
     final String out = '${r.stdout}'.trim();
     final int? uid = int.tryParse(out);
     if (uid == null) {
-      return Left<Failure, int>(Failure.parse('id -u', 'not a number: $out'));
+      return Left<Failure, Option<int>>(
+        Failure.parse('id -u', 'not a number: $out'),
+      );
     }
-    return Right<Failure, int>(uid);
+    return Right<Failure, Option<int>>(Some<int>(uid));
   }
 }

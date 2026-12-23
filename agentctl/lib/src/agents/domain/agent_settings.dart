@@ -5,6 +5,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/protected_paths.dart';
+import 'package:fpdart/fpdart.dart' show Option;
 import 'package:path/path.dart' as p;
 
 export '../../workspace/domain/protected_paths.dart' show protectedPaths;
@@ -78,23 +79,28 @@ List<String> listSdkEntries(String sdk, {required FileStore files}) => <String>[
         p.posix.join(dir, p.basename(e.path)),
 ]..sort();
 
-List<String> hostSocketCandidates(int uid, Iterable<String> tmpNames) =>
-    <String>[
-      '/run/user/$uid',
-      '/run/dbus',
-      '/tmp/.X11-unix',
-      '/tmp/.ICE-unix',
-      '/tmp/tmux-$uid',
-      '/run/screen',
-      '/run/docker.sock',
-      '/run/containerd',
-      '/run/podman',
-      '/run/libvirt',
-      '/run/snapd.socket',
-      '/run/snapd-snap.socket',
-      for (final String n in tmpNames)
-        if (n.startsWith('ssh-')) '/tmp/$n',
-    ];
+List<String> hostSocketCandidates(
+  Option<int> userId,
+  Iterable<String> tmpNames,
+) => userId.match(
+  () => <String>[],
+  (int uid) => <String>[
+    '/run/user/$uid',
+    '/run/dbus',
+    '/tmp/.X11-unix',
+    '/tmp/.ICE-unix',
+    '/tmp/tmux-$uid',
+    '/run/screen',
+    '/run/docker.sock',
+    '/run/containerd',
+    '/run/podman',
+    '/run/libvirt',
+    '/run/snapd.socket',
+    '/run/snapd-snap.socket',
+    for (final String n in tmpNames)
+      if (n.startsWith('ssh-')) '/tmp/$n',
+  ],
+);
 
 /// ponytail: Works around Ubuntu's AppArmor profile, which breaks Claude Code's
 /// seccomp helper by forbidding the nested user namespace it unshares; the

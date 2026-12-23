@@ -34,6 +34,7 @@ import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:fpdart/fpdart.dart' show None, Some;
 import 'package:test/test.dart';
 
 import '_fixture.dart';
@@ -1143,11 +1144,10 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     test(
       'host socket candidates cover containers, multiplexers and agents',
       () {
-        final List<String> c = hostSocketCandidates(1000, <String>[
-          'ssh-XyZ',
-          'other',
-          'tmux-1000',
-        ]);
+        final List<String> c = hostSocketCandidates(
+          const Some<int>(1000),
+          <String>['ssh-XyZ', 'other', 'tmux-1000'],
+        );
         expect(
           c,
           orderedEquals(<String>[
@@ -1169,6 +1169,13 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         expect(c, isNot(contains('/tmp/other')));
       },
     );
+
+    test('a host without a uid has no host socket candidates', () {
+      expect(
+        hostSocketCandidates(const None(), <String>['ssh-XyZ', 'tmux-1000']),
+        isEmpty,
+      );
+    });
   });
 
   group('host portability', () {
