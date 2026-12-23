@@ -6,14 +6,21 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 
 final RegExp _concrete = RegExp(r'^_?[A-Z]\w*(Bloc|Cubit)$');
 
+final RegExp _boundary = RegExp('(^|/)test/boundary/');
+
 const Set<String> _plainTests = <String>{'test', 'blocTest'};
 
 /// `smriti/widget-test-real-bloc`: a file with `testWidgets` constructs no
 /// concrete bloc or cubit outside `test` and `blocTest` bodies; it uses a
-/// mocktail mock or `MockBloc`.
+/// mocktail mock or `MockBloc`. Exempt: files under a member's `test/boundary/`
+/// directory, which exercise real blocs on purpose.
 class WidgetTestRealBlocRule extends TestLintRule {
   @override
   String get id => 'smriti/widget-test-real-bloc';
+
+  @override
+  bool appliesTo(String path) =>
+      isTestSource(path) && !_boundary.hasMatch(path);
 
   @override
   List<String> get covers => const <String>[

@@ -26,6 +26,7 @@ Future<void> main(List<String> arguments) async {
         ..addFlag('force', negatable: false),
     )
     ..addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'))
+    ..addCommand('boundary-report')
     ..addCommand(
       'analytics-sync',
       ArgParser()..addFlag('dry-run', negatable: false),
@@ -52,7 +53,7 @@ Future<void> main(List<String> arguments) async {
     final HostConfig host = HostConfig.load(root);
     if (command == null) {
       throw const FormatException(
-        'usage: ws [--root <dir>] <test|codegen|l10n|agents-sync|analytics-sync|'
+        'usage: ws [--root <dir>] <test|codegen|l10n|boundary-report|agents-sync|analytics-sync|'
         'lint [--file <path|dir>]…> '
         '[options]',
       );
@@ -92,6 +93,10 @@ Future<void> main(List<String> arguments) async {
           fatalWarnings: command['fatal-warnings'] as bool,
         ),
       );
+    }
+
+    if (command.name == 'boundary-report') {
+      exit(await runBoundaryReport(root: root, out: stdout));
     }
 
     if (command.name == 'analytics-sync') {

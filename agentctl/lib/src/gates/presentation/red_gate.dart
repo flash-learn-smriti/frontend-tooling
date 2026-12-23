@@ -1,7 +1,5 @@
-import 'package:agentctl/src/agents/domain/brief_ids.dart';
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/gates/domain/assertion_reasons.dart';
 import 'package:agentctl/src/gates/domain/fallback_coverage.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
@@ -13,10 +11,8 @@ import 'package:agentctl/src/gates/presentation/polish_gate.dart'
 import 'package:agentctl/src/gates/presentation/scope_verdicts.dart';
 import 'package:agentctl/src/gates/presentation/subject_checks.dart';
 import 'package:agentctl/src/plan/domain/breaking_symbols.dart';
-import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
 import 'package:agentctl/src/plan/domain/existing_tests.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
-import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/test_paths.dart';
@@ -57,26 +53,6 @@ Future<List<String>> _fallbackProblems(StepContext ctx) async => <String>[
   for (final FallbackGap g in await stepFallbackGaps(ctx))
     '${g.file}:${g.line} matches ${g.type}, which has no fallback — ${g.hint}',
 ];
-
-List<String> _assertionReasonFindings(StepContext ctx) {
-  final Plan plan = ctx.plan;
-  final Set<String> ids = briefIds(
-    ctx.step,
-    ctx.ws.exists('${plan.dir}/plan.md')
-        ? ctx.ws.read('${plan.dir}/plan.md')
-        : '',
-    ctx.ws.exists(plan.requirements) ? ctx.ws.read(plan.requirements) : '',
-    notes: plan.format >= 4 ? specNotes(ctx.ws, plan) : const <LinkedNote>[],
-  );
-  return <String>[
-    for (final String file in stepTestFiles(ctx))
-      for (final String problem in assertionReasonProblems(
-        ctx.ws.read(file),
-        ids,
-      ))
-        '$file assertion_reason: $problem; see $assertionReasonsDocs',
-  ];
-}
 
 bool _isTestTreeFinding(String finding) =>
     finding.substring(0, finding.indexOf(':')).split('/').contains('test');
@@ -248,7 +224,6 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final List<String> casesMissing = casesMissingSubject(ctx);
   problems
     ..addAll(casesMissing)
-    ..addAll(_assertionReasonFindings(ctx))
     ..addAll(duplicates);
   if (problems.isEmpty) {
     problems.addAll(

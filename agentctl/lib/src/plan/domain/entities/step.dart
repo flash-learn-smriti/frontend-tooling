@@ -98,6 +98,33 @@ abstract class Step with _$Step {
 
   List<String> get bench => _strings('bench');
 
+  Map<String, List<String>> get covers {
+    final Object? v = fields['covers'];
+    if (v is! Map) {
+      return const <String, List<String>>{};
+    }
+    return <String, List<String>>{
+      for (final MapEntry<dynamic, dynamic> e in v.entries)
+        '${e.key}': e.value is List
+            ? <String>[for (final Object? s in e.value! as List<Object?>) '$s']
+            : <String>['${e.value}'],
+    };
+  }
+
+  Map<String, String> get innerTests {
+    final Object? raw = fields['tests'];
+    if (raw is! List) {
+      return const <String, String>{};
+    }
+    return <String, String>{
+      for (final Object? t in raw)
+        if (t is Map &&
+            t['file'] != null &&
+            '${t['inner'] ?? ''}'.trim().isNotEmpty)
+          '${t['file']}': '${t['inner']}'.trim(),
+    };
+  }
+
   List<String> get removesTests => _removes('tests');
 
   List<String> get removesPonytails => _removes('ponytails');

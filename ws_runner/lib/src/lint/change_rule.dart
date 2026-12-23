@@ -2,6 +2,7 @@ import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/deleted_tests_rule.dart';
 import 'package:ws_runner/src/lint/do_deletions_rule.dart';
+import 'package:ws_runner/src/lint/inner_test_declared_rule.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/ponytail_removed_rule.dart';
 import 'package:ws_runner/src/lint/prompt_stub_rule.dart';
@@ -37,6 +38,7 @@ List<ChangeRule> defaultChangeRules({HostConfig config = HostConfig.empty}) =>
     <ChangeRule>[
       DeletedTestsRule(),
       DoDeletionsRule(),
+      InnerTestDeclaredRule(),
       PonytailRemovedRule(),
       PromptStubRule(promptDir: config.lint.promptDir),
       StepScopeRule(),

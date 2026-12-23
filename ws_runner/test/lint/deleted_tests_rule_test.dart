@@ -390,4 +390,72 @@ void main() {
       expect(v.single.line, 8);
     });
   });
+
+  group('spec tags', () {
+    test('a rename that only drops a spec tag is no deletion', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(3, "  test('loads the deck (A3, D2)', () {")],
+            added: <ChangedLine>[_line(3, "  test('loads the deck', () {")],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('a tag in its own adjacent literal is dropped too', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[
+              _line(3, "  test('loads the deck '"),
+              _line(4, "      '(A3)', () {"),
+            ],
+            added: <ChangedLine>[_line(3, "  test('loads the deck', () {")],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('reads a name that starts on the line after the call', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(3, "  test('loads the deck (A3)', () {")],
+            added: <ChangedLine>[
+              _line(3, '  test('),
+              _line(4, "    'loads the deck',"),
+            ],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('flags a removed name that started on the line after the call', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(3, '  testWidgets('),
+            _line(4, "    'shows the deck',"),
+          ]),
+        ]),
+        <String>['$_kPath:3 ${_message('shows the deck')}'],
+      );
+    });
+
+    test('a rename that changes more than the tag is still a deletion', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(3, "  test('loads the deck (A3)', () {")],
+            added: <ChangedLine>[_line(3, "  test('loads a deck', () {")],
+          ),
+        ]),
+        <String>['$_kPath:3 ${_message('loads the deck (A3)')}'],
+      );
+    });
+  });
 }

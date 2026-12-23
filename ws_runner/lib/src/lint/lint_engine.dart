@@ -12,9 +12,10 @@ import 'package:ws_runner/src/lint/arb_descriptions_rule.dart';
 import 'package:ws_runner/src/lint/arb_parity_rule.dart';
 import 'package:ws_runner/src/lint/arb_unused_rule.dart';
 import 'package:ws_runner/src/lint/bloc_barrel_import_rule.dart';
-import 'package:ws_runner/src/lint/bloc_deps_rule.dart';
 import 'package:ws_runner/src/lint/bloc_handlers_rule.dart';
 import 'package:ws_runner/src/lint/bloc_layout_rule.dart';
+import 'package:ws_runner/src/lint/boundary_test_imports_rule.dart';
+import 'package:ws_runner/src/lint/boundary_test_real_rule.dart';
 import 'package:ws_runner/src/lint/called_zero_rule.dart';
 import 'package:ws_runner/src/lint/caret_constraint_rule.dart';
 import 'package:ws_runner/src/lint/catch_is_rethrow_rule.dart';
@@ -78,6 +79,7 @@ import 'package:ws_runner/src/lint/ui_config_shared_rule.dart';
 import 'package:ws_runner/src/lint/unordered_matchers_rule.dart';
 import 'package:ws_runner/src/lint/unreported_failure_rule.dart';
 import 'package:ws_runner/src/lint/unused_dependency_rule.dart';
+import 'package:ws_runner/src/lint/usecase_depth_rule.dart';
 import 'package:ws_runner/src/lint/usecase_shape_rule.dart';
 import 'package:ws_runner/src/lint/vacuous_asserts_rule.dart';
 import 'package:ws_runner/src/lint/verify_once_rule.dart';
@@ -133,9 +135,10 @@ List<LintRule> _plainRules() => <LintRule>[
   ArbParityRule(),
   ArbUnusedRule(),
   BlocBarrelImportRule(),
-  BlocDepsRule(),
   BlocHandlersRule(),
   BlocLayoutRule(),
+  BoundaryTestImportsRule(),
+  BoundaryTestRealRule(),
   CalledZeroRule(),
   CaretConstraintRule(),
   CatchIsRethrowRule(),
@@ -186,6 +189,7 @@ List<LintRule> _plainRules() => <LintRule>[
   TestSrcImportsRule(),
   UnorderedMatchersRule(),
   UnreportedFailureRule(),
+  UsecaseDepthRule(),
   UsecaseShapeRule(),
   VacuousAssertsRule(),
   VerifyOnceRule(),

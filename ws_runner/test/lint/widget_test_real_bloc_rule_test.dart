@@ -42,6 +42,36 @@ void main() {
     );
   });
 
+  test('exempts boundary tests', () {
+    expect(
+      violationLines(
+        WidgetTestRealBlocRule(),
+        'void main() {\n'
+        '  testWidgets("a", (t) async {\n'
+        '    final b = DeckBloc(repository: repo);\n'
+        '  });\n'
+        '}\n',
+        path: 'packages/feature_x/test/boundary/deck_flow_test.dart',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('still flags a real bloc in a nested non-boundary directory', () {
+    expect(
+      violationLines(
+        WidgetTestRealBlocRule(),
+        'void main() {\n'
+        '  testWidgets("a", (t) async {\n'
+        '    final b = DeckBloc(repository: repo);\n'
+        '  });\n'
+        '}\n',
+        path: 'packages/feature_x/test/presentation/boundary_widget_test.dart',
+      ),
+      <int>[3],
+    );
+  });
+
   test(
     'allows real blocs in test and blocTest bodies of a widget-test file',
     () {

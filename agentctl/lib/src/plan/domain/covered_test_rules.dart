@@ -11,6 +11,11 @@ String? _mirrorOf(String lib) {
   return '${lib.substring(0, at)}/test/${rest}_test.dart';
 }
 
+bool _isBoundaryOf(String test, String lib) {
+  final int at = lib.indexOf('/lib/');
+  return at >= 0 && test.startsWith('${lib.substring(0, at)}/test/boundary/');
+}
+
 List<String> stepPaths(Workspace ws, Step step, Iterable<String> entries) {
   final List<String> dirs = <String>[
     for (final String name in step.packages)
@@ -39,7 +44,8 @@ List<String> coveredTestIssues(
           final String? mirror = _mirrorOf(lib);
           if (mirror != null &&
               earlier.contains(mirror) &&
-              !own.contains(mirror)) {
+              !own.contains(mirror) &&
+              !own.any((String t) => _isBoundaryOf(t, lib))) {
             issues.add(
               '${step.path}: files: $lib is covered by $mirror from an '
               'earlier step; list $mirror in tests:',
