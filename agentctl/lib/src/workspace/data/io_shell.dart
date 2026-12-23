@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:agentctl/src/workspace/data/io_process_control.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
+import 'package:agentctl/src/workspace/domain/process_group.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:path/path.dart' as p;
@@ -92,18 +93,15 @@ class IoShell implements Shell {
     required Settle? settle,
   }) async {
     supervisor?.guard();
-    final bool grouped = Platform.isLinux;
+    final GroupedCommand command = groupedCommand(executable, args);
     final Process process;
     try {
       process = await Process.start(
-        grouped ? 'setsid' : executable,
-        <String>[
-          if (grouped) ...<String>['--wait', executable],
-          ...args,
-        ],
+        command.executable,
+        command.args,
         workingDirectory: cwd,
         environment: env.isEmpty ? null : env,
-        runInShell: _runInShell(grouped ? 'setsid' : executable, env),
+        runInShell: _runInShell(command.executable, env),
       );
     } on ProcessException catch (e) {
       return ProcResult(127, '', e.message);

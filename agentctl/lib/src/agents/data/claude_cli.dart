@@ -9,6 +9,7 @@ import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
+import 'package:agentctl/src/workspace/domain/process_group.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:fpdart/fpdart.dart';
 
@@ -66,13 +67,10 @@ class ClaudeCli implements AgentRunner {
     final Map<String, String> env = agentEnv(baseEnv, spec.env);
     final Process process;
     try {
-      final bool grouped = Platform.isLinux;
+      final GroupedCommand command = groupedCommand(executable, spec.args());
       process = await Process.start(
-        grouped ? 'setsid' : executable,
-        <String>[
-          if (grouped) ...<String>['--wait', executable],
-          ...spec.args(),
-        ],
+        command.executable,
+        command.args,
         workingDirectory: worktree,
         environment: env,
         includeParentEnvironment: false,

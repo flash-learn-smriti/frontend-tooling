@@ -6,6 +6,7 @@ import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/workspace/data/io_process_control.dart';
 import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
+import 'package:agentctl/src/workspace/domain/process_group.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
@@ -33,11 +34,14 @@ void main() {
     'killGroup stops every member of a setsid process group (A10)',
     skip: posixOnly('setsid process groups and zsh children are POSIX-only'),
     () async {
-      final Process leader = await Process.start('setsid', <String>[
-        'zsh',
+      final GroupedCommand command = groupedCommand('zsh', <String>[
         '-c',
         r'sleep 300 & echo $!; sleep 300 & echo $!; wait',
       ]);
+      final Process leader = await Process.start(
+        command.executable,
+        command.args,
+      );
       addTearDown(() => Process.killPid(leader.pid, ProcessSignal.sigkill));
       final List<int> members = await leader.stdout
           .transform(utf8.decoder)
