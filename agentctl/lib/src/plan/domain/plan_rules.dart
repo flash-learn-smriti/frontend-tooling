@@ -1,7 +1,9 @@
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/plan/domain/boundary_cover_rules.dart';
 import 'package:agentctl/src/plan/domain/covered_test_rules.dart';
+import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
 import 'package:agentctl/src/plan/domain/entities/package_baseline.dart';
 import 'package:agentctl/src/plan/domain/format3_rules.dart';
 import 'package:agentctl/src/plan/domain/format4_rules.dart';
@@ -9,6 +11,7 @@ import 'package:agentctl/src/plan/domain/identifier_rules.dart';
 import 'package:agentctl/src/plan/domain/lessons/lesson_rules.dart';
 import 'package:agentctl/src/plan/domain/package_baselines.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/plan/domain/step_rules.dart';
 import 'package:agentctl/src/plan/domain/step_size_rules.dart';
 import 'package:agentctl/src/plan/domain/test_import_rules.dart';
@@ -109,7 +112,14 @@ List<String> planIssues(
     }
   }
   if (plan.format >= 4) {
-    issues.addAll(format4Issues(ws, plan));
+    issues
+      ..addAll(format4Issues(ws, plan))
+      ..addAll(
+        boundaryCoverIssues(plan, <String>{
+          for (final LinkedNote n in specNotes(ws, plan))
+            if (n.kind == 'behaviour' && n.id != null) n.id!,
+        }),
+      );
   }
   return issues;
 }

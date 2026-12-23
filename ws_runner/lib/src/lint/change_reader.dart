@@ -48,6 +48,15 @@ StepAllowances stepAllowances(
           if (e is YamlMap && e['file'] != null) '${e['file']}',
     ],
     goldens: _strings(doc['goldens']),
+    innerTests: <String, String>{
+      if (tests is YamlList)
+        for (final Object? e in tests)
+          if (e is YamlMap &&
+              e['file'] != null &&
+              e['inner'] != null &&
+              '${e['inner']}'.trim().isNotEmpty)
+            '${e['file']}': '${e['inner']}',
+    },
     doDeletes: <String>[
       for (final String bullet in _section(body, <String>{'Do'}))
         if (_deleteBullet.hasMatch(bullet)) ..._paths(bullet),

@@ -66,6 +66,8 @@ lint:
     notifier: AppNotifier.show
   raw_exception:
     exempt: [packages/test_support, packages/fuzz_support]
+  narrow_entry:
+    barrels: [package:core/core.dart, package:design/design.dart]
   io_conditional:
     native_only: [test_support]
   analysis_include:

@@ -17,7 +17,7 @@ final RegExp _kName = RegExp('^_?k[A-Z0-9]');
 
 /// `smriti/test-name`: a case name is written out as one string literal
 /// (adjacent literals and interpolated loop values are fine) of at most
-/// [maxTestNameLength] characters, with no step tag repeated.
+/// [maxTestNameLength] characters, citing no spec tag.
 class TestNameRule extends TestLintRule {
   @override
   String get id => 'smriti/test-name';
@@ -25,7 +25,7 @@ class TestNameRule extends TestLintRule {
   @override
   List<String> get covers => const <String>[
     'smriti/test-name',
-    'name each tag once',
+    'cites a spec tag',
   ];
 
   @override
@@ -65,16 +65,23 @@ class TestNameRule extends TestLintRule {
       return 'name is ${text.length} characters; keep it at most '
           '$maxTestNameLength, and move detail into the assertion';
     }
-    final Set<String> seen = <String>{};
-    for (final RegExpMatch m in _tagGroup.allMatches(text)) {
-      for (final String t in m.group(1)!.split(_tagSplit)) {
-        if (_tag.hasMatch(t) && !seen.add(t)) {
-          return 'repeats the tag ($t); name each tag once, at the end';
-        }
-      }
+    final RegExpMatch? cited = _firstTagGroup(text);
+    if (cited != null) {
+      return 'case name cites (${cited.group(1)}); specs are deleted once a '
+          "feature lands: name the behaviour, and record the acceptance example in the step's covers:";
     }
     return null;
   }
+}
+
+RegExpMatch? _firstTagGroup(String text) {
+  for (final RegExpMatch m in _tagGroup.allMatches(text)) {
+    final List<String> items = m.group(1)!.split(_tagSplit);
+    if (items.every(_tag.hasMatch)) {
+      return m;
+    }
+  }
+  return null;
 }
 
 String _short(String s) => s.length <= 40 ? s : '${s.substring(0, 37)}...';

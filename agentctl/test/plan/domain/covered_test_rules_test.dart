@@ -51,6 +51,20 @@ void main() {
     expect(_unlisted(planIssuesOf(f)), isEmpty);
   });
 
+  test('accepts a step that lists a boundary test of the package instead', () {
+    f.write(
+      _kStepB,
+      stepFile2(
+        id: '01-02',
+        fields: <String, String>{
+          'files': '[packages/demo/lib/demo.dart]',
+          'tests': _tests('packages/demo/test/boundary/demo_flow_test.dart'),
+        },
+      ),
+    );
+    expect(_unlisted(planIssuesOf(f)), isEmpty);
+  });
+
   test('accepts a step whose lib no earlier step test mirrors (C2)', () {
     f.write(
       _kStepB,

@@ -64,6 +64,7 @@ class StepAllowances {
     this.doDeletes = const <String>[],
     this.dontPaths = const <String>[],
     this.chainTests = const <String, List<String>>{},
+    this.innerTests = const <String, String>{},
     this.refactor = false,
   });
 
@@ -97,6 +98,10 @@ class StepAllowances {
   /// Case names that earlier steps of the same chain listed in `tests:`,
   /// by test file; such a file may be edited while those cases stay intact.
   final Map<String, List<String>> chainTests;
+
+  /// The reason each `tests:` entry with an `inner:` key gives, by its `file:`;
+  /// such a test may import its own package's `src/`.
+  final Map<String, String> innerTests;
 }
 
 /// A change against [base], as the change rules see it.

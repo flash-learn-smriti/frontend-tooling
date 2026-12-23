@@ -21,7 +21,7 @@ limit, and every file you read is re-sent on each later turn.
 
 - **Exactly the listed cases** in exactly the listed files. Each case's description string is the
   case name verbatim; a surrounding `group` is fine. No extra cases — ideas go in `notes`.
-- Each case asserts the behaviour its name and acceptance example describe, through the public
+- Each case asserts the behaviour its name and the acceptance example `covers:` maps it to describe, through the public
   API in `stubs:`. Assert outcomes (emitted states, returned values, rendered text, dispatched
   intents, repository calls), never implementation details. No vacuous assertions; no tautologies (`docs/guides/testing.md#Tautologies`).
 - `tdd: behaviour` (UI): assert what renders in each state, what a tap or shortcut dispatches,
@@ -40,12 +40,16 @@ limit, and every file you read is re-sent on each later turn.
   step, or its reason for staying as it is goes in `notes`.
 - Tests carry no comments (`smriti/comments`): no Arrange/Act/Assert, no narration, no `///`;
   the case name says it. Only `// ponytail:` and directives are allowed.
-- Widget tests mock blocs and cubits (`MockBloc`/`MockCubit` + `whenListen`).
-- **Assertion reasons**: every `expect` carries `reason:`, and every mocktail `verify`/`verifyNever` a trailing `// reason: <id>` comment after its `;`, naming an id present in the
-  brief — `'A<n>'`, `'D<n>'` or `'setup'`; never invent one. Assert only what the cited id requires.
-  Write expected counts and lengths as expressions over the fixture (`fixture.length + 3`), not
-  literals, unless the literal is the contract itself — then name it in the reason. The red gate
-  fails assertions lacking a valid reason. See `docs/guides/testing.md#Assertion reasons`.
+- **Boundary or inner.** A file under `test/boundary/` imports its own package only through its
+  public libraries (the barrel, `di/`, `l10n/`), runs the package's real blocs, cubits and
+  repositories, and fakes only what lies beyond the package (other packages, platform, network,
+  clock). Any other test file is inner: it may import the package's `src/` only when its `tests:`
+  entry gives an `inner:` reason, and there widget tests mock blocs and cubits
+  (`MockBloc`/`MockCubit` + `whenListen`).
+- **No spec ids in test code.** Specs are deleted once a feature lands, so a case name never
+  cites `(A3)` or `(D2)` and an assertion carries no `reason:` id; the step's `covers:` maps each
+  acceptance example to the cases that prove it.
+
 
 ## Property cases
 

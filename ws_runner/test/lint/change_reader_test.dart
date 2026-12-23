@@ -323,6 +323,58 @@ void main() {
     });
   });
 
+  group('innerTests', () {
+    const String innerStep =
+        '---\n'
+        'tests:\n'
+        '  - file: packages/a/test/data/a_repository_test.dart\n'
+        '    inner: the retry backoff has no effect visible through the page\n'
+        '    cases: ["retries twice"]\n'
+        '  - file: packages/a/test/boundary/a_flow_test.dart\n'
+        '    cases: ["opens the deck"]\n'
+        '---\n';
+
+    test('maps each inner entry file to its reason', () {
+      expect(stepAllowances(innerStep).innerTests, <String, String>{
+        'packages/a/test/data/a_repository_test.dart':
+            'the retry backoff has no effect visible through the page',
+      });
+    });
+
+    test('is empty when no entry is inner', () {
+      final StepAllowances a = stepAllowances(
+        '---\n'
+        'tests:\n'
+        '  - file: packages/a/test/boundary/a_flow_test.dart\n'
+        '    cases: ["opens the deck"]\n'
+        '---\n',
+      );
+      expect(a.innerTests, isEmpty);
+    });
+
+    test('ignores an empty inner reason', () {
+      final StepAllowances a = stepAllowances(
+        '---\n'
+        'tests:\n'
+        '  - file: packages/a/test/data/a_repository_test.dart\n'
+        '    inner: ""\n'
+        '    cases: ["retries twice"]\n'
+        '  - file: packages/a/test/data/b_repository_test.dart\n'
+        '    inner:\n'
+        '    cases: ["loads the page"]\n'
+        '---\n',
+      );
+      expect(a.innerTests, isEmpty);
+    });
+
+    test('keeps testFiles listing inner entries too', () {
+      expect(stepAllowances(innerStep).testFiles, <String>[
+        'packages/a/test/data/a_repository_test.dart',
+        'packages/a/test/boundary/a_flow_test.dart',
+      ]);
+    });
+  });
+
   group('readChangeSet', () {
     late Directory tmp;
     late String root;
