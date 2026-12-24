@@ -312,7 +312,7 @@ agentctl:
         'windows',
       ]);
       expect(config.builds[1].host?.name, 'win');
-      expect(config.routeWalk?.run, 'just route-walk');
+      expect(config.routeWalks.single.run, 'just route-walk');
     });
 
     test('a host without agentctl.platforms has no platforms', () {

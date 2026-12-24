@@ -418,11 +418,9 @@ void main() {
       builds: <PlatformCommand>[
         PlatformCommand(name: 'web', run: 'just build-gate web'),
       ],
-      routeWalk: PlatformCommand(
-        name: 'route-walk',
-        run: 'just route-walk',
-        host: win,
-      ),
+      routeWalks: <PlatformCommand>[
+        PlatformCommand(name: 'route-walk', run: 'just route-walk', host: win),
+      ],
     );
   }
 

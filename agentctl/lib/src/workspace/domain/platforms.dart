@@ -54,7 +54,7 @@ class PlatformsConfig {
     required this.tests,
     required this.testCommand,
     required this.builds,
-    this.routeWalk,
+    this.routeWalks = const <PlatformCommand>[],
   });
 
   final Map<String, PlatformHost> hosts;
@@ -66,7 +66,8 @@ class PlatformsConfig {
 
   final List<PlatformCommand> builds;
 
-  final PlatformCommand? routeWalk;
+  /// Each runs the route walk on its host, or locally when it has none.
+  final List<PlatformCommand> routeWalks;
 }
 
 /// Reads the `platforms:` map. A malformed entry throws a [FormatException].
@@ -101,6 +102,22 @@ PlatformsConfig parsePlatforms(YamlMap node) {
   }
 
   final Object? routeWalk = node['route_walk'];
+  final List<PlatformCommand> routeWalks = <PlatformCommand>[
+    for (final Object? w in switch (routeWalk) {
+      null => const <Object?>[],
+      final List<Object?> many => many,
+      final Object one => <Object?>[one],
+    })
+      _command(w, 'platforms.route_walk', hosts, name: 'route-walk'),
+  ];
+  final Set<String> walkHosts = <String>{};
+  for (final PlatformCommand w in routeWalks) {
+    if (!walkHosts.add(w.host?.name ?? 'local')) {
+      throw FormatException(
+        'platforms.route_walk runs twice on ${w.host?.name ?? 'local'}',
+      );
+    }
+  }
   return PlatformsConfig(
     hosts: hosts,
     tests: tests,
@@ -108,14 +125,7 @@ PlatformsConfig parsePlatforms(YamlMap node) {
         ? 'just deps && just codegen && just test'
         : '$testCommand',
     builds: builds,
-    routeWalk: routeWalk == null
-        ? null
-        : _command(
-            routeWalk,
-            'platforms.route_walk',
-            hosts,
-            name: 'route-walk',
-          ),
+    routeWalks: routeWalks,
   );
 }
 

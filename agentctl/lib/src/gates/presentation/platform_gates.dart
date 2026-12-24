@@ -104,8 +104,7 @@ Future<GateResult> routeWalkGate(
   LocalRunner local, {
   Duration? timeout,
 }) async {
-  final PlatformCommand? walk = cfg.routeWalk;
-  if (walk == null) {
+  if (cfg.routeWalks.isEmpty) {
     return GateResult(
       'route-walk',
       ok: true,
@@ -113,17 +112,26 @@ Future<GateResult> routeWalkGate(
     );
   }
   final _Board board = _Board('route-walk');
-  final PlatformHost? host = walk.host;
-  if (host == null) {
-    board.local('route-walk:local', await _local(local, walk.run, timeout));
-  } else {
-    board.remote(
-      'route-walk:${host.name}',
-      host,
-      await _remote(run, host, walk.run, timeout),
-    );
+  Future<void> walkOn(PlatformCommand walk) async {
+    final PlatformHost? host = walk.host;
+    if (host == null) {
+      board.local('route-walk:local', await _local(local, walk.run, timeout));
+    } else {
+      board.remote(
+        'route-walk:${host.name}',
+        host,
+        await _remote(run, host, walk.run, timeout),
+      );
+    }
   }
-  return board.result('route-walk green: ${host?.name ?? 'local'}');
+
+  await Future.wait(<Future<void>>[
+    for (final PlatformCommand walk in cfg.routeWalks) walkOn(walk),
+  ]);
+  final String where = cfg.routeWalks
+      .map((PlatformCommand w) => w.host?.name ?? 'local')
+      .join(', ');
+  return board.result('route-walk green: $where');
 }
 
 Future<RemoteRun> _remote(

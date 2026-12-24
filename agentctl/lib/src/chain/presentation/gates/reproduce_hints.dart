@@ -34,10 +34,7 @@ String? _reproduction(String check, PlatformsConfig cfg) {
   final String name = check.substring(at + 1);
   final (PlatformHost, String)? target = switch (kind) {
     'test' => _hostRun(cfg.hosts[name], cfg.testCommand),
-    'route-walk' => _hostRun(
-      cfg.routeWalk?.host?.name == name ? cfg.routeWalk!.host : null,
-      cfg.routeWalk?.run ?? '',
-    ),
+    'route-walk' => _walkOn(cfg, name),
     'build' => _buildOn(cfg, name),
     _ => null,
   };
@@ -51,6 +48,16 @@ String? _reproduction(String check, PlatformsConfig cfg) {
 
 (PlatformHost, String)? _hostRun(PlatformHost? host, String run) =>
     host == null || run.isEmpty ? null : (host, run);
+
+(PlatformHost, String)? _walkOn(PlatformsConfig cfg, String name) {
+  for (final PlatformCommand walk in cfg.routeWalks) {
+    final PlatformHost? host = walk.host;
+    if (host != null && host.name == name) {
+      return (host, walk.run);
+    }
+  }
+  return null;
+}
 
 (PlatformHost, String)? _buildOn(PlatformsConfig cfg, String name) {
   for (final PlatformCommand build in cfg.builds) {

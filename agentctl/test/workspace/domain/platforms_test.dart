@@ -78,8 +78,8 @@ void main() {
       expect(c.builds[0].host, isNull);
       expect(c.builds[3].host?.name, 'win');
       expect(c.builds[3].run, 'just build-gate windows');
-      expect(c.routeWalk?.run, 'just route-walk');
-      expect(c.routeWalk?.host?.name, 'win');
+      expect(c.routeWalks.single.run, 'just route-walk');
+      expect(c.routeWalks.single.host?.name, 'win');
     });
 
     test('test_command defaults to deps, codegen, then the tests, and the '
@@ -89,7 +89,7 @@ void main() {
       expect(c.testCommand, 'just deps && just codegen && just test');
       expect(c.tests, isEmpty);
       expect(c.builds, isEmpty);
-      expect(c.routeWalk, isNull);
+      expect(c.routeWalks, isEmpty);
     });
 
     test('an explicit test_command is kept verbatim', () {
@@ -115,7 +115,38 @@ route_walk: {host: win, run: just route-walk}
         'just build-gate web',
         'just build-gate windows',
       ]);
-      expect(c.routeWalk?.run, 'just route-walk');
+      expect(c.routeWalks.single.run, 'just route-walk');
+    });
+
+    test('a list of route walks keeps each host and run in order', () {
+      final PlatformsConfig c = _parse('''
+hosts:
+  mac: {ssh: mac, shell: zsh, dir: d}
+  win: {ssh: win, shell: pwsh, dir: d}
+route_walk:
+  - {host: win, run: just route-walk}
+  - {host: mac, run: just SIZES=desktop route-walk}
+''');
+
+      expect(
+        c.routeWalks.map((PlatformCommand w) => (w.host?.name, w.run)),
+        <(String?, String)>[
+          ('win', 'just route-walk'),
+          ('mac', 'just SIZES=desktop route-walk'),
+        ],
+      );
+    });
+
+    test('two route walks on one host is a FormatException', () {
+      expect(
+        () => _parse(
+          'hosts: {win: {ssh: win, shell: pwsh, dir: d}}\n'
+          'route_walk:\n'
+          '  - {host: win, run: just route-walk}\n'
+          '  - {host: win, run: just route-walk}\n',
+        ),
+        throwsFormatException,
+      );
     });
 
     test('a tests entry that names no declared host is a FormatException', () {

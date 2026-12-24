@@ -534,6 +534,42 @@ builds:
       },
     );
 
+    test('route walks on two hosts start together and each reports '
+        'route-walk:<host>', () async {
+      final _Fake remote = _Fake();
+      final PlatformsConfig cfg = platformsOf('''
+hosts:
+  mac: {ssh: mac, shell: zsh, dir: d}
+  win: {ssh: win, shell: pwsh, dir: d}
+route_walk:
+  - {host: win, run: just route-walk}
+  - {host: mac, run: just route-walk}
+''');
+
+      final Future<GateResult> gate = routeWalkGate(
+        cfg,
+        remote.runner,
+        (String c, {Duration? timeout}) => throw StateError('local: $c'),
+      );
+      await _settle();
+      expect(
+        remote.calls.map(((PlatformHost, String) c) => c.$1.name),
+        <String>['win', 'mac'],
+      );
+      remote
+        ..finish('win', 'just route-walk', _ok())
+        ..finish('mac', 'just route-walk', _red('the deck page threw'));
+
+      final GateResult r = await gate;
+
+      expect(r.ok, isFalse);
+      expect(r.data['checks'], <String, bool>{
+        'route-walk:win': true,
+        'route-walk:mac': false,
+      });
+      expect(r.details['route-walk:mac'], contains('the deck page threw'));
+    });
+
     test('a route walk without a host runs locally and reports '
         'route-walk:local', () async {
       final _Local local = _Local();

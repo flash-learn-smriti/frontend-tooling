@@ -94,7 +94,7 @@ A host whose `tooling.yaml` has `agentctl: platforms:` runs the chain gate in fo
 | 1 | `chain-lint` | the static checks: `lint`, `format`, `docs` | sandbox |
 | 2 | `chain-gate` | `chain-gate --skip-static` (the linux tests, coverage, `agentctl_coverage`) and `remote-tests` at the same time, merged into one verdict | sandbox and direct |
 | 3 | `platform-builds` | every `platforms.builds` entry: local ones one after another, remote ones concurrently with them | direct |
-| 4 | `route-walk` | `platforms.route_walk` on its host | direct |
+| 4 | `route-walk` | every `platforms.route_walk` entry on its host, concurrently | direct |
 
 The tests tier keeps the phase name `chain-gate`, so a chain committed before the tiers existed still counts as tested, and as lint-green. Without `platforms:` the chain gate is the one `chain-gate` tier with the static checks included, as before.
 
@@ -138,11 +138,13 @@ agentctl:
       - {name: web, run: just build-gate web}
       - {name: linux, run: just build-gate linux}
       - {name: windows, host: win, run: just build-gate windows}
-    route_walk: {host: win, run: just route-walk}
+    route_walk:
+      - {host: win, run: just route-walk}
+      - {host: mac, run: just route-walk}
 ```
 
 - `dir` is relative to the remote home. A `zsh` host runs `zsh -lic` (a login shell, so mise puts the tools on PATH); a `pwsh` host runs `mise exec -- pwsh` through `-EncodedCommand`, since Windows PowerShell 5.1 is what ssh lands in.
-- A build or the route walk without `host` runs locally in the worktree.
+- A build or a route walk without `host` runs locally in the worktree. `route_walk` is one entry or a list of them, at most one per host; each reports `route-walk:<host>` (`route-walk:local` without one).
 - An unknown host name, or a missing `run`, is a config error thrown at load.
 - `platform_gate_minutes` in `config.yaml` bounds `remote-tests`, `platform-builds`, `route-walk` and `chain-tests`; `chain-lint` and `chain-gate` keep `workspace_gate_minutes`.
 
