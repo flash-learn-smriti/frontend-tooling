@@ -20,8 +20,10 @@ import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/secrets.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
+import 'package:agentctl/src/gates/domain/direct_gates.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/gates/domain/tiered_gates.dart';
 import 'package:agentctl/src/github/data/repositories/board_repository.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec.dart' show selfHostingAtHead;
@@ -203,6 +205,10 @@ Future<int> _runChain(
     log: stdout.writeln,
     record: ledger.record,
   );
+  final Map<String, String> gateEnv = <String, String>{
+    ...common,
+    'AGENT_CACHE_DIR': paths.gateCacheDir,
+  };
   return withRunScope(
     getIt,
     ws: ws,
@@ -264,15 +270,20 @@ Future<int> _runChain(
           supervisor: supervisor,
           onActivity: status.touch,
         ),
-        gates: SandboxedGates(
-          ws,
-          launcher: launcher,
-          bin: paths.agentctlBin,
-          env: <String, String>{
-            ...common,
-            'AGENT_CACHE_DIR': paths.gateCacheDir,
-          },
-          budgets: budgets,
+        gates: TieredGates(
+          sandboxed: SandboxedGates(
+            ws,
+            launcher: launcher,
+            bin: paths.agentctlBin,
+            env: gateEnv,
+            budgets: budgets,
+          ),
+          direct: DirectGates(
+            ws,
+            bin: paths.agentctlBin,
+            env: gateEnv,
+            budgets: budgets,
+          ),
         ),
         launcher: launcher,
         status: status,

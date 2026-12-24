@@ -111,6 +111,24 @@ void main() {
     });
   });
 
+  group('evidence', () {
+    test('a red gate whose JSON carries details gives its evidence the failing '
+        'host tail, with no report file', () async {
+      gates
+        ..script['red'] = <bool>[false]
+        ..failure['red'] = <String, Object?>{
+          'details': <String, String>{'test:win': 'WIN-TAIL: Expected: 3'},
+        };
+
+      final GateOutcome g = await runner.runGate(<String>[
+        'red',
+      ], key: '01-01/red');
+
+      expect(g.ok, isFalse);
+      expect(g.evidence, contains('WIN-TAIL: Expected: 3'));
+    });
+  });
+
   group('the watchdog', () {
     test('a gate that times out once is launched again and records one watchdog row for its key (A14)', () async {
       gates.timeouts['red'] = 1;
@@ -161,6 +179,24 @@ void main() {
     expect(rows, hasLength(2));
     expect(rows.first.packagesRun, 3);
     expect(rows.first.packagesCached, 2);
+  });
+
+  test('the first chain-tests run gets --no-cache like the first chain-gate; the next has none (V3)', () async {
+    const List<String> tests = <String>[
+      'chain-tests',
+      'topic',
+      '01',
+      '--base=b',
+    ];
+    await runner.runGate(tests, key: 'chain');
+    await runner.runGate(tests, key: 'chain');
+    expect(gates.calls, <String>[
+      'chain-tests topic 01 --base=b --no-cache',
+      'chain-tests topic 01 --base=b',
+    ]);
+    final List<GateRow> rows = u.ledger.rows().whereType<GateRow>().toList();
+    expect(rows, hasLength(2));
+    expect(rows.first.gate, 'chain-tests topic 01 --base=b');
   });
 
   test("a pending override passes one run as 'overridden: <reason>', then the next run gates (A14)", () async {

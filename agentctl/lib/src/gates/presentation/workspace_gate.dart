@@ -8,9 +8,8 @@ import 'package:agentctl/src/gates/domain/entities/line_coverage.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/gate_cache.dart';
 import 'package:agentctl/src/gates/domain/human_only_failures.dart';
-import 'package:agentctl/src/gates/presentation/docs_check.dart';
+import 'package:agentctl/src/gates/presentation/static_checks.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
-import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -33,17 +32,10 @@ Future<GateResult> workspaceGate(
   double? coverageFloor,
   Future<Map<String, TestRun>> Function(Map<String, List<String>>)? atBase,
   int? cores,
+  bool skipStatic = false,
 }) async {
   final Map<String, bool> checks = <String, bool>{};
   final Map<String, Object?> details = <String, Object?>{};
-
-  Future<void> run(String check, Future<ProcResult> proc) async {
-    final ProcResult r = await proc;
-    checks[check] = r.ok;
-    if (!r.ok) {
-      details[check] = tail(r.output);
-    }
-  }
 
   final List<String> packages = testPackages(ws);
   if (packages.isEmpty) {
@@ -224,30 +216,10 @@ Future<GateResult> workspaceGate(
   if (failing.isNotEmpty) {
     details['test'] = _failureReport(failing);
   }
-  final Recipe lint =
-      HostProfile.current.commands.lint ?? const Recipe(<String>['true']);
-  await run(
-    'lint',
-    ws.runWithEnv(
-      lint.executable,
-      lint.arguments,
-      env: <String, String>{'LINT_BASE': ''},
-    ),
-  );
-  await run(
-    'format',
-    ws.run('dart', <String>[
-      'format',
-      '--output=none',
-      '--set-exit-if-changed',
-      '.',
-    ]),
-  );
-
-  final GateResult docs = await docsCheck(ws, git);
-  checks['docs'] = docs.ok;
-  if (!docs.ok) {
-    details['docs'] = docs.details['issues'];
+  if (!skipStatic) {
+    final StaticChecks staticChecks = await runStaticChecks(ws, git, base);
+    checks.addAll(staticChecks.checks);
+    details.addAll(staticChecks.details);
   }
 
   final DiffCoverage cov = coverageFromLcov(
@@ -297,7 +269,7 @@ Future<GateResult> workspaceGate(
     name,
     ok: failed.isEmpty,
     summary: failed.isEmpty
-        ? '$name green: test, lint, format, docs, diff coverage ${cov.percent}%$agentctlSuffix'
+        ? '$name green: test, ${skipStatic ? '' : 'lint, format, docs, '}diff coverage ${cov.percent}%$agentctlSuffix'
         : 'failed: ${failed.join(', ')}',
     data: <String, Object?>{
       'checks': checks,

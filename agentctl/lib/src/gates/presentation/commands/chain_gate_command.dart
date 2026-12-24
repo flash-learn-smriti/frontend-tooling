@@ -16,7 +16,8 @@ class ChainGateCommand extends GateCommand {
   ChainGateCommand() {
     argParser
       ..addOption('base')
-      ..addFlag('no-cache', negatable: false);
+      ..addFlag('no-cache', negatable: false)
+      ..addFlag('skip-static', negatable: false);
   }
 
   @override
@@ -52,6 +53,7 @@ class ChainGateCommand extends GateCommand {
           ? GateCache(cacheDir, arg(1, 'chain'), files: ws.files)
           : null,
       noCache: argResults!.flag('no-cache'),
+      skipStatic: argResults!.flag('skip-static'),
       coverageFloor: coverageFloorOf(ws, arg(0, 'topic')),
     );
   }

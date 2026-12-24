@@ -105,6 +105,24 @@ abstract interface class Gates {
   Future<GateOutcome> run(List<String> args, {bool device = false});
 }
 
+/// The outcome of a gate process: its last stdout line that is a JSON object
+/// (the gate's verdict), or an empty map when there is none.
+GateOutcome gateOutcomeOf(ProcResult r) {
+  Map<String, Object?> json = const <String, Object?>{};
+  for (final String line in r.stdout.split('\n').reversed) {
+    if (!line.startsWith('{')) {
+      continue;
+    }
+    try {
+      json = jsonDecode(line) as Map<String, Object?>;
+      break;
+    } on FormatException {
+      continue;
+    }
+  }
+  return GateOutcome(r.exitCode, <String, Object?>{...json}, r.output);
+}
+
 class SandboxedGates implements Gates {
   SandboxedGates(
     this.ws, {
@@ -130,18 +148,6 @@ class SandboxedGates implements Gates {
       env: env,
       timeout: budgets.gateTimeout(args.first, device: device),
     );
-    Map<String, Object?> json = const <String, Object?>{};
-    for (final String line in r.stdout.split('\n').reversed) {
-      if (!line.startsWith('{')) {
-        continue;
-      }
-      try {
-        json = jsonDecode(line) as Map<String, Object?>;
-        break;
-      } on FormatException {
-        continue;
-      }
-    }
-    return GateOutcome(r.exitCode, <String, Object?>{...json}, r.output);
+    return gateOutcomeOf(r);
   }
 }

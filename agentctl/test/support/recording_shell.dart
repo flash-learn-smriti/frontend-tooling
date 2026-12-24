@@ -70,7 +70,7 @@ class RecordingShell extends Fake implements Shell {
           bool Function(String, List<String>) matches,
           ProcResult Function(List<String>) reply,
         )
-        in _replies) {
+        in _replies.reversed) {
       if (matches(executable, args)) {
         return reply(args);
       }

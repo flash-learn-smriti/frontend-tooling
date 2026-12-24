@@ -70,6 +70,40 @@ void main() {
     ]);
   });
 
+  test('a chain-lint call gives the topic, the tag and --base=<sha> (V3)', () {
+    expect(const GateCall.chainLint('t', '03', base: 'abc').toArgs(), <String>[
+      'chain-lint',
+      't',
+      '03',
+      '--base=abc',
+    ]);
+  });
+
+  test('a chain-tests call gives the topic, the tag and --base=<sha> (V3)', () {
+    expect(const GateCall.chainTests('t', '03', base: 'abc').toArgs(), <String>[
+      'chain-tests',
+      't',
+      '03',
+      '--base=abc',
+    ]);
+  });
+
+  test('a platform-builds call gives the topic and the tag (V3)', () {
+    expect(const GateCall.platformBuilds('t', '03').toArgs(), <String>[
+      'platform-builds',
+      't',
+      '03',
+    ]);
+  });
+
+  test('a route-walk call gives the topic and the tag (V3)', () {
+    expect(const GateCall.routeWalk('t', '03').toArgs(), <String>[
+      'route-walk',
+      't',
+      '03',
+    ]);
+  });
+
   test('quick: --since, --require-new-test, --allow-removed when given; '
       'bench/tests positionals (A7)', () {
     expect(const GateCall.quick('t', since: 'h').toArgs(), <String>[
@@ -115,6 +149,10 @@ void main() {
       GateCall.polish('t', '01-02', thenVerify: true),
       GateCall.check('t', '01-02', config: '/b/config.yaml'),
       GateCall.chainGate('t', '03', base: 'abc'),
+      GateCall.chainLint('t', '03', base: 'abc'),
+      GateCall.chainTests('t', '03', base: 'abc'),
+      GateCall.platformBuilds('t', '03'),
+      GateCall.routeWalk('t', '03'),
       GateCall.bench('t'),
       GateCall.quick(
         't',

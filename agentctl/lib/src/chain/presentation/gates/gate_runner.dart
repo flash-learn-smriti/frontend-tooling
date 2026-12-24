@@ -170,14 +170,16 @@ class GateRunner with RunAccess {
   }
 
   List<String> _cacheFlag(List<String> args) {
-    if (args.first != 'chain-gate') {
+    if (!_cachedGates.contains(args.first)) {
       return const <String>[];
     }
     final bool ran = ledger.rows().any(
-      (LedgerRow r) => r is GateRow && r.gate.startsWith('chain-gate '),
+      (LedgerRow r) => r is GateRow && r.gate.startsWith('${args.first} '),
     );
     return ran ? const <String>[] : const <String>['--no-cache'];
   }
+
+  static const Set<String> _cachedGates = <String>{'chain-gate', 'chain-tests'};
 
   Future<GateOutcome> _launchGate(
     List<String> args,
@@ -211,18 +213,21 @@ class GateRunner with RunAccess {
   }
 
   String _evidence(GateOutcome g) {
+    final Object? details = _details(g);
+    return details is Map
+        ? reportEvidence(details.cast<String, Object?>())
+        : '';
+  }
+
+  Object? _details(GateOutcome g) {
     final String? report = g.report;
     if (report == null || !ws.exists(report)) {
-      return '';
+      return g.json['details'];
     }
     try {
-      final Object? details =
-          (jsonDecode(ws.read(report)) as Map<String, Object?>)['details'];
-      return details is Map
-          ? reportEvidence(details.cast<String, Object?>())
-          : '';
+      return (jsonDecode(ws.read(report)) as Map<String, Object?>)['details'];
     } on FormatException {
-      return '';
+      return null;
     }
   }
 }
