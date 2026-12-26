@@ -165,17 +165,28 @@ String benchReport(Map<String, Object?>? bench) {
           .cast<Map<String, Object?>>();
   final List<String> failed =
       ((bench['failed'] as List<Object?>?) ?? const <dynamic>[]).cast<String>();
+  final List<String> missing =
+      ((bench['missing'] as List<Object?>?) ?? const <dynamic>[])
+          .cast<String>();
+  final List<String> otherMachine =
+      ((bench['other_machine'] as List<Object?>?) ?? const <dynamic>[])
+          .cast<String>();
   String us(Object? v) => v == null ? '—' : (v as num).toStringAsFixed(1);
+  String percent(Object? v, String none) => v == null ? none : '$v %';
   return <String>[
     if (rows.isEmpty) '_No benchmark in the workspace._',
     if (rows.isNotEmpty) ...<String>[
-      '| Package | Benchmark | Baseline µs | Now µs | Δ |',
-      '| --- | --- | ---: | ---: | ---: |',
+      '| Package | Benchmark | Baseline µs | Now µs | Δ time | Δ instructions | Δ peak memory |',
+      '| --- | --- | ---: | ---: | ---: | ---: | ---: |',
       for (final Map<String, Object?> r in rows)
-        '| ${r['package']} | ${r['name']} | ${us(r['baseline_us'])} | ${us(r['us'])} | ${r['delta_percent'] == null ? 'new' : '${r['delta_percent']} %'} |',
+        '| ${r['package']} | ${r['name']}${(r['worse'] as List<Object?>? ?? const <Object?>[]).isEmpty ? '' : ' ⚠️'} | ${us(r['baseline_us'])} | ${us(r['us'])} | ${percent(r['delta_percent'], 'new')} | ${percent(r['instructions_delta_percent'], '—')} | ${percent(r['peak_rss_kb_delta_percent'], '—')} |',
       '',
-      '_Median of 7 timed batches on the machine that ran the chain. Report-only; the baseline changes only through `${HostProfile.current.commands.benchBaseline ?? 'the benchmark baseline recipe'}`._',
+      '_Medians on the machine that ran the chain. ⚠️ marks more than 25 % more time or peak memory, or 5 % more instructions, and more than the benchmark spread between baseline runs. Report-only; the baseline changes only through `${HostProfile.current.commands.benchBaseline ?? 'the benchmark baseline recipe'}`._',
     ],
+    if (otherMachine.isNotEmpty)
+      '⚠️ Baselines recorded on another machine or SDK, so compare with care: ${otherMachine.join(', ')}',
+    if (missing.isNotEmpty)
+      '⚠️ In the baseline but not run: ${missing.join('; ')}',
     if (failed.isNotEmpty)
       '⚠️ Benchmarks failed to run in: ${failed.join(', ')}',
   ].join('\n');

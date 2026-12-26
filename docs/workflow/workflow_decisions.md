@@ -327,7 +327,7 @@ Performance: count budgets gate (`QueryCounter`, `BuildCounter`, emitted states)
 
 *P · accepted · 2026-09-28*
 
-`benchmark()` lives in `test_support` instead of adding `benchmark_harness`: median of 7 batches, one `BENCH` line `agentctl bench` parses. A slowdown is called out above 25 %.
+`benchmark()` lives in `test_support` instead of adding `benchmark_harness`: median of 7 batches, one `BENCH` line `agentctl bench` parses. What is called out is in [[workflow_gates#bench]].
 
 ## W50: Docs live in an Obsidian vault at docs/
 

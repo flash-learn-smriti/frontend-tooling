@@ -16,13 +16,13 @@ import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart';
 import 'package:agentctl/src/feature/presentation/local_env_files.dart';
+import 'package:agentctl/src/gates/domain/bench_results.dart';
 import 'package:agentctl/src/gates/domain/deps.dart';
 import 'package:agentctl/src/gates/domain/diff_coverage.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/gates/domain/golden_images.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
-import 'package:agentctl/src/gates/presentation/bench_gate.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
@@ -2065,7 +2065,9 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         '{"type":"print","message":"unrelated"}',
         'not json',
       ].join('\n');
-      expect(parseBenchmarks(stdout), <String, double>{'sort': 120.5});
+      expect(parseBenchmarks(stdout), <String, BenchMetrics>{
+        'sort': <String, double>{'us': 120.5},
+      });
       final String report = benchReport(<String, Object?>{
         'rows': <Map<String, Object>>[
           <String, Object>{
@@ -2081,9 +2083,9 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       });
       expect(
         report,
-        contains('| packages/demo | sort | 100.0 | 120.5 | 21 % |'),
+        contains('| packages/demo | sort | 100.0 | 120.5 | 21 % | — | — |'),
       );
-      expect(report, contains('| new | — | 3.0 | new |'));
+      expect(report, contains('| new | — | 3.0 | new | — | — |'));
       expect(report, contains('failed to run in: packages/other'));
       expect(benchReport(null), contains('not run yet'));
     });
