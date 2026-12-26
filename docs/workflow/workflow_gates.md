@@ -162,7 +162,11 @@ A fixer that cannot satisfy `quick` by its last rung does not halt the run: the 
 
 ## bench
 
-`agentctl bench` is report-only and involves no agent. It runs every package's `benchmark/*_benchmark.dart`, one package at a time, and compares the median of 7 timed batches against the committed `benchmark/baseline.json`. The table goes into the chain PR and never fails anything. It is kept in the state dir, not committed, because a timing describes the machine and not the code. Only a human writes the baselines (`just bench-baseline`).
+`agentctl bench` is report-only and involves no agent. It runs every package's `benchmark/*_benchmark.dart`, one package and one file at a time (`--concurrency=1`), because benchmarks that share the CPU read slower than their baseline. Each benchmark prints its medians per run: time and, on Linux, instructions, cycles, CPU time, page faults and peak memory.
+
+The medians are compared against the committed `benchmark/baseline.json`. A benchmark is marked when it takes over 25 % more time or peak memory, or over 5 % more instructions, and by more than the baseline's own runs were apart. The gate also names benchmarks that are in the baseline but did not run, and packages whose baseline comes from another CPU, OS or SDK version.
+
+The table goes into the chain PR and never fails anything. It is kept in the state dir, not committed, because a timing describes the machine and not the code. Only a human writes the baselines: `just bench-baseline` runs everything three times and records the median, the spread between the runs and the machine (`--runs` changes the count). A baseline in the older format of name and time is still read.
 
 ## docs-check
 

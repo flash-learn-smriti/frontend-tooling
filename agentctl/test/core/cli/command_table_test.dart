@@ -37,7 +37,7 @@ final Map<String, _Row> _kRows = <String, _Row>{
   'quick': _row(
     options: <String>{'since', 'require-new-test', 'allow-removed'},
   ),
-  'bench': _row(flags: <String>{'write-baseline'}),
+  'bench': _row(flags: <String>{'write-baseline'}, options: <String>{'runs'}),
   't': _kNone,
   'coverage': _kNone,
   'gen': _kNone,
