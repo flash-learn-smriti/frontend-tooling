@@ -7,6 +7,8 @@ import 'package:args/args.dart';
 typedef _Json = Map<String, Object?>;
 typedef _Metrics = Map<String, num>;
 
+const String _latencyP50 = 'latency_p50_us';
+
 void main(List<String> arguments) {
   final ArgParser parser = ArgParser()
     ..addOption('input')
@@ -40,10 +42,16 @@ void main(List<String> arguments) {
     if (environment is! _Json || environment['mode'] != 'profile') {
       throw const FormatException('Expected a profile environment');
     }
-    final (_Metrics metrics, List<int> sampleCounts) = _measure(
-      data['runs'],
-      _budget(environment),
-    );
+    final double budget = _budget(environment);
+    final bool hasLatency = data.containsKey('latency_us');
+    if (hasLatency && data.containsKey('runs')) {
+      throw const FormatException(
+        'Expected either runs or latency_us, not both',
+      );
+    }
+    final (_Metrics metrics, List<int> sampleCounts) = hasLatency
+        ? _measureLatency(data['latency_us'])
+        : _measureFrames(data['runs'], budget);
     final bool update = args.flag('update');
     final _Metrics? deltas = _compare(
       baseline,
@@ -108,7 +116,29 @@ double _budget(_Json environment) {
   return Duration.microsecondsPerSecond / hz;
 }
 
-(_Metrics, List<int>) _measure(Object? runs, double budget) {
+(_Metrics, List<int>) _measureLatency(Object? samples) {
+  if (samples is! List<Object?> || samples.isEmpty) {
+    throw const FormatException('Expected nonempty latency_us');
+  }
+  final List<int> latencies = <int>[];
+  for (final Object? sample in samples) {
+    if (sample is! int || sample <= 0) {
+      throw const FormatException('Expected positive integers in latency_us');
+    }
+    latencies.add(sample);
+  }
+  latencies.sort();
+  return (
+    <String, num>{
+      _latencyP50: _nearestRank(latencies, 50),
+      'latency_p90_us': _nearestRank(latencies, 90),
+      'latency_max_us': latencies.last,
+    },
+    <int>[latencies.length],
+  );
+}
+
+(_Metrics, List<int>) _measureFrames(Object? runs, double budget) {
   if (runs is! List<Object?> || runs.isEmpty) {
     throw const FormatException('Expected nonempty runs');
   }
@@ -167,18 +197,19 @@ _Metrics _measureRun(List<Object?> run, double budget) {
   }
   ui.sort();
   raster.sort();
-  num nearestRank(List<num> stage, int percentile) =>
-      stage[(stage.length * percentile - 1) ~/ 100];
   return <String, num>{
     for (final int p in const <int>[50, 90, 99])
-      'ui_p${p}_us': nearestRank(ui, p),
+      'ui_p${p}_us': _nearestRank(ui, p),
     for (final int p in const <int>[50, 90, 99])
-      'raster_p${p}_us': nearestRank(raster, p),
+      'raster_p${p}_us': _nearestRank(raster, p),
     'over_budget_pct': 100 * over / run.length,
     'severe_frames': severe,
     'longest_streak': longest,
   };
 }
+
+num _nearestRank(List<num> sorted, int percentile) =>
+    sorted[(sorted.length * percentile - 1) ~/ 100];
 
 _Metrics? _compare(
   File baseline,
@@ -215,11 +246,16 @@ _Metrics? _compare(
     }
     return null;
   }
-  if (!_sameJson(previousEnvironment, environment)) {
-    return null;
-  }
   final Object? old = previous['metrics'];
-  if (old is! _Json) {
+  if (update &&
+      (old is! _Json ||
+          old.length != metrics.length ||
+          !metrics.keys.every(old.containsKey))) {
+    throw const FormatException('Baseline must match the expected metric keys');
+  }
+  if (old is! _Json ||
+      old.containsKey(_latencyP50) != metrics.containsKey(_latencyP50) ||
+      !_sameJson(previousEnvironment, environment)) {
     return null;
   }
   final _Metrics deltas = <String, num>{};

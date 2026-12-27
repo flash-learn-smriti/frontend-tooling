@@ -241,6 +241,166 @@ void main() {
       expect(result.exitCode, isNot(0));
       expect(baseline.existsSync(), isFalse);
     });
+
+    test(
+      'reports nearest-rank action latency metrics and compares deltas',
+      () async {
+        await _writeLatencyInput(input, <int>[
+          10,
+          20,
+          30,
+          40,
+          50,
+          60,
+          70,
+          80,
+          90,
+          100,
+        ]);
+
+        final ProcessResult update = await _run(input, baseline, update: true);
+        expect(update.exitCode, 0, reason: update.stderr.toString());
+        final Map<String, Object?> stored =
+            jsonDecode(await baseline.readAsString()) as Map<String, Object?>;
+        final Map<String, Object?> metrics =
+            stored['metrics']! as Map<String, Object?>;
+        expect(metrics['latency_p50_us'], 50);
+        expect(metrics['latency_p90_us'], 90);
+        expect(metrics['latency_max_us'], 100);
+
+        await _writeLatencyInput(input, <int>[
+          20,
+          30,
+          40,
+          50,
+          60,
+          70,
+          80,
+          90,
+          100,
+          110,
+        ]);
+        final ProcessResult compare = await _run(input, baseline);
+        expect(compare.exitCode, 0, reason: compare.stderr.toString());
+        final Map<String, Object?> report =
+            jsonDecode(compare.stdout.toString()) as Map<String, Object?>;
+        expect(report['comparable'], isTrue);
+        expect(
+          (report['deltas']! as Map<String, Object?>)['latency_p50_us'],
+          10,
+        );
+        expect(
+          (report['deltas']! as Map<String, Object?>)['latency_p90_us'],
+          10,
+        );
+        expect(
+          (report['deltas']! as Map<String, Object?>)['latency_max_us'],
+          10,
+        );
+      },
+    );
+
+    test(
+      'rejects malformed, empty, and mixed capture samples safely',
+      () async {
+        for (final Map<String, Object?> invalid in <Map<String, Object?>>[
+          <String, Object?>{'latency_us': <Object?>[]},
+          <String, Object?>{
+            'latency_us': <Object?>[1, 0, 3],
+          },
+          <String, Object?>{
+            'latency_us': <Object?>[1, -2, 3],
+          },
+          <String, Object?>{
+            'latency_us': <Object?>[1, 2.5, 3],
+          },
+          <String, Object?>{
+            'latency_us': <Object?>[1, '2', 3],
+          },
+          <String, Object?>{
+            'latency_us': <int>[1, 2, 3],
+            'runs': <Object?>[
+              <Object?>[
+                <int>[1, 1],
+              ],
+            ],
+          },
+        ]) {
+          await input.writeAsString(
+            jsonEncode(<String, Object?>{
+              'scenario': 'browse.scroll',
+              'environment': _environment(),
+              ...invalid,
+            }),
+          );
+          final ProcessResult result = await _run(
+            input,
+            baseline,
+            update: true,
+          );
+          expect(result.exitCode, isNot(0), reason: 'accepted $invalid');
+          expect(baseline.existsSync(), isFalse);
+        }
+      },
+    );
+
+    test(
+      'refuses to replace a frame baseline with action latency data',
+      () async {
+        await _writeInput(input, <List<List<int>>>[_samples()]);
+        expect((await _run(input, baseline, update: true)).exitCode, 0);
+        final String original = await baseline.readAsString();
+
+        await _writeLatencyInput(input, <int>[100, 200, 300]);
+        final ProcessResult result = await _run(input, baseline, update: true);
+        expect(result.exitCode, isNot(0));
+        expect(await baseline.readAsString(), original);
+      },
+    );
+
+    test(
+      'refuses to overwrite corrupted or ambiguous metric baselines',
+      () async {
+        await _writeInput(input, <List<List<int>>>[_samples()]);
+        final Map<String, num> frameMetrics = <String, num>{
+          'ui_p50_us': 100,
+          'ui_p90_us': 200,
+          'ui_p99_us': 300,
+          'raster_p50_us': 100,
+          'raster_p90_us': 200,
+          'raster_p99_us': 300,
+          'over_budget_pct': 0,
+          'severe_frames': 0,
+          'longest_streak': 0,
+        };
+        final List<Map<String, num>> invalidMetrics = <Map<String, num>>[
+          <String, num>{'latency_p90_us': 200, 'latency_max_us': 300},
+          <String, num>{...frameMetrics, 'unexpected_metric_us': 400},
+          <String, num>{
+            ...frameMetrics,
+            'latency_p50_us': 100,
+            'latency_p90_us': 200,
+            'latency_max_us': 300,
+          },
+        ];
+
+        for (final Map<String, num> metrics in invalidMetrics) {
+          final String original = jsonEncode(<String, Object?>{
+            'scenario': 'browse.scroll',
+            'environment': _environment(),
+            'metrics': metrics,
+          });
+          await baseline.writeAsString(original);
+          final ProcessResult result = await _run(
+            input,
+            baseline,
+            update: true,
+          );
+          expect(result.exitCode, isNot(0), reason: 'accepted $metrics');
+          expect(await baseline.readAsString(), original);
+        }
+      },
+    );
   });
 }
 
@@ -259,6 +419,16 @@ Future<ProcessResult> _run(
   if (update) '--update',
   if (pretty) '--pretty',
 ], workingDirectory: Directory.current.path);
+
+Future<void> _writeLatencyInput(File file, List<int> latencyUs) async {
+  await file.writeAsString(
+    jsonEncode(<String, Object?>{
+      'scenario': 'browse.scroll',
+      'environment': _environment(),
+      'latency_us': latencyUs,
+    }),
+  );
+}
 
 Future<void> _writeInput(
   File file,
