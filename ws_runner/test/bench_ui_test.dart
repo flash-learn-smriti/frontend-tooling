@@ -301,7 +301,7 @@ void main() {
     );
 
     test(
-      'rejects malformed, empty, and mixed capture samples safely',
+      'rejects malformed, empty, and mismatched capture samples safely',
       () async {
         for (final Map<String, Object?> invalid in <Map<String, Object?>>[
           <String, Object?>{'latency_us': <Object?>[]},
@@ -325,6 +325,18 @@ void main() {
               ],
             ],
           },
+          <String, Object?>{
+            'latency_us': <int>[1],
+            'runs': <Object?>[<Object?>[]],
+          },
+          <String, Object?>{
+            'latency_us': <int>[1],
+            'runs': <Object?>[
+              <Object?>[
+                <int>[1],
+              ],
+            ],
+          },
         ]) {
           await input.writeAsString(
             jsonEncode(<String, Object?>{
@@ -343,6 +355,157 @@ void main() {
         }
       },
     );
+
+    test('reports build and raster metrics beside action latency', () async {
+      await _writeActionInput(input, <int>[30000, 50000]);
+
+      final ProcessResult json = await _run(input, baseline);
+
+      expect(json.exitCode, 0, reason: json.stderr.toString());
+      final Map<String, Object?> report =
+          jsonDecode(json.stdout.toString()) as Map<String, Object?>;
+      final Map<String, Object?> metrics =
+          report['metrics']! as Map<String, Object?>;
+      expect(metrics['latency_p50_us'], 30000);
+      expect(metrics['ui_p50_us'], 2000);
+      expect(metrics['ui_max_us'], 9000);
+      expect(metrics['raster_max_us'], 8000);
+      expect(metrics['over_8ms_pct'], 25);
+      expect(metrics['over_budget_pct'], 0);
+      expect(report['sample_counts'], <int>[2]);
+      expect(report['frame_counts'], <int>[4, 4]);
+
+      final ProcessResult pretty = await _run(input, baseline, pretty: true);
+      expect(pretty.stdout.toString(), contains('Latency samples: 2'));
+      expect(pretty.stdout.toString(), contains('Frames per run: 4, 4'));
+    });
+
+    test(
+      'compares and upgrades a latency-only baseline with frame metrics',
+      () async {
+        await _writeLatencyInput(input, <int>[20000, 40000]);
+        expect((await _run(input, baseline, update: true)).exitCode, 0);
+        await _writeActionInput(input, <int>[30000, 50000]);
+
+        final ProcessResult compare = await _run(input, baseline);
+        final Map<String, Object?> report =
+            jsonDecode(compare.stdout.toString()) as Map<String, Object?>;
+        expect(report['comparable'], isTrue);
+        expect(report['deltas'], <String, Object?>{
+          'latency_p50_us': 10000,
+          'latency_p90_us': 10000,
+          'latency_max_us': 10000,
+        });
+
+        final ProcessResult update = await _run(input, baseline, update: true);
+        expect(update.exitCode, 0, reason: update.stderr.toString());
+        final Map<String, Object?> stored =
+            jsonDecode(await baseline.readAsString()) as Map<String, Object?>;
+        expect(stored['metrics'], contains('raster_max_us'));
+      },
+    );
+
+    test('compares a frame baseline recorded before the maximums', () async {
+      await _writeInput(input, <List<List<int>>>[_samples()]);
+      expect((await _run(input, baseline, update: true)).exitCode, 0);
+      final Map<String, Object?> stored =
+          jsonDecode(await baseline.readAsString()) as Map<String, Object?>;
+      (stored['metrics']! as Map<String, Object?>)
+        ..remove('ui_max_us')
+        ..remove('raster_max_us')
+        ..remove('over_8ms_pct');
+      await baseline.writeAsString(jsonEncode(stored));
+
+      final ProcessResult compare = await _run(input, baseline);
+
+      final Map<String, Object?> report =
+          jsonDecode(compare.stdout.toString()) as Map<String, Object?>;
+      expect(report['comparable'], isTrue);
+      expect(report['deltas'], isNot(contains('ui_max_us')));
+      expect((report['deltas']! as Map<String, Object?>)['ui_p50_us'], 0);
+      expect((await _run(input, baseline, update: true)).exitCode, 0);
+    });
+
+    test('reports CPU, memory and device state when recorded', () async {
+      await _writeActionInput(
+        input,
+        <int>[30000, 50000],
+        resources: <String, Object?>{
+          'cpu_us': <int>[70000, 90000],
+          'rss_kb': <int>[210000, 205000],
+        },
+      );
+      final File state = File('${directory.path}/state.json');
+      await state.writeAsString(
+        jsonEncode(<String, Object?>{
+          'before': <String, Object?>{
+            'battery_pct': 91,
+            'battery_temp_c': 31.2,
+            'thermal_status': 0,
+          },
+          'after': <String, Object?>{
+            'battery_pct': 90,
+            'battery_temp_c': 36.5,
+            'thermal_status': 1,
+          },
+        }),
+      );
+
+      final ProcessResult result = await _run(input, baseline, state: state);
+
+      expect(result.exitCode, 0, reason: result.stderr.toString());
+      final Map<String, Object?> report =
+          jsonDecode(result.stdout.toString()) as Map<String, Object?>;
+      final Map<String, Object?> metrics =
+          report['metrics']! as Map<String, Object?>;
+      expect(metrics['cpu_p50_us'], 70000);
+      expect(metrics['cpu_max_us'], 90000);
+      expect(metrics['rss_max_kb'], 210000);
+      expect(report['device_state'], contains('after'));
+
+      final ProcessResult pretty = await _run(
+        input,
+        baseline,
+        pretty: true,
+        state: state,
+      );
+      expect(
+        pretty.stdout.toString(),
+        allOf(
+          contains('Device before: battery 91%, 31.2 °C, thermal status 0'),
+          contains('Device after: battery 90%, 36.5 °C, thermal status 1'),
+          contains('Warning: the phone was throttling'),
+        ),
+      );
+    });
+
+    test('rejects resource samples that do not match the runs', () async {
+      for (final Object? cpu in <Object?>[
+        <int>[70000],
+        <int>[70000, 0],
+        'fast',
+      ]) {
+        await _writeActionInput(
+          input,
+          <int>[30000, 50000],
+          resources: <String, Object?>{'cpu_us': cpu},
+        );
+        final ProcessResult result = await _run(input, baseline);
+        expect(result.exitCode, 64, reason: 'accepted $cpu');
+      }
+    });
+
+    test('refuses to replace a frame baseline with action frames', () async {
+      await _writeInput(input, <List<List<int>>>[_samples()]);
+      expect((await _run(input, baseline, update: true)).exitCode, 0);
+      final String original = await baseline.readAsString();
+
+      await _writeActionInput(input, <int>[30000, 50000]);
+      final ProcessResult result = await _run(input, baseline, update: true);
+
+      expect(result.exitCode, isNot(0));
+      expect(await baseline.readAsString(), original);
+    });
 
     test(
       'refuses to replace a frame baseline with action latency data',
@@ -409,6 +572,7 @@ Future<ProcessResult> _run(
   File baseline, {
   bool update = false,
   bool pretty = false,
+  File? state,
 }) => Process.run(Platform.resolvedExecutable, <String>[
   'run',
   'bin/bench_ui.dart',
@@ -418,6 +582,7 @@ Future<ProcessResult> _run(
   baseline.path,
   if (update) '--update',
   if (pretty) '--pretty',
+  if (state != null) ...<String>['--device-state', state.path],
 ], workingDirectory: Directory.current.path);
 
 Future<void> _writeLatencyInput(File file, List<int> latencyUs) async {
@@ -426,6 +591,30 @@ Future<void> _writeLatencyInput(File file, List<int> latencyUs) async {
       'scenario': 'browse.scroll',
       'environment': _environment(),
       'latency_us': latencyUs,
+    }),
+  );
+}
+
+Future<void> _writeActionInput(
+  File file,
+  List<int> latencyUs, {
+  Map<String, Object?> resources = const <String, Object?>{},
+}) async {
+  await file.writeAsString(
+    jsonEncode(<String, Object?>{
+      'scenario': 'browse.scroll',
+      'environment': _environment(),
+      'latency_us': latencyUs,
+      ...resources,
+      'runs': <Object?>[
+        for (final int _ in latencyUs)
+          <List<int>>[
+            <int>[1000, 2000],
+            <int>[2000, 3000],
+            <int>[3000, 8000],
+            <int>[9000, 1000],
+          ],
+      ],
     }),
   );
 }
