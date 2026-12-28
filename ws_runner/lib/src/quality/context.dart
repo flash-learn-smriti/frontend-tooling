@@ -1,0 +1,201 @@
+import 'package:analyzer/dart/analysis/results.dart';
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
+
+class QualityContext {
+  QualityContext(
+    Map<String, String> sources, {
+    Set<String>? targets,
+    Map<String, Object?> evidence = const <String, Object?>{},
+  }) : sources = Map<String, String>.unmodifiable(sources),
+       targets = Set<String>.unmodifiable(targets ?? sources.keys),
+       evidence = Map<String, Object?>.unmodifiable(evidence);
+
+  final Map<String, String> sources;
+  final Set<String> targets;
+  final Map<String, Object?> evidence;
+  final List<QualityFinding> findings = <QualityFinding>[];
+  final Map<String, String> missing = <String, String>{};
+  final Map<String, CompilationUnit> _units = <String, CompilationUnit>{};
+  final Map<String, List<AstNode>> _functions = <String, List<AstNode>>{};
+  late final Map<String, String> _packagePaths = _buildPackagePaths();
+  Map<String, List<String>>? _libraries;
+
+  CompilationUnit unit(String path) => _units.putIfAbsent(path, () {
+    final String? source = sources[path];
+    if (source == null) {
+      throw ArgumentError.value(path, 'path', 'Unknown source');
+    }
+    final ParseStringResult result = parseString(
+      content: source,
+      path: path,
+      throwIfDiagnostics: false,
+    );
+    if (result.errors.isNotEmpty) {
+      throw FormatException(
+        'Invalid Dart syntax in $path: ${result.errors.first.message}',
+      );
+    }
+    return result.unit;
+  });
+
+  Iterable<AstNode> functions(String path) => _functions.putIfAbsent(path, () {
+    final List<AstNode> found = <AstNode>[];
+    unit(path).accept(_CallableVisitor(found));
+    return List<AstNode>.unmodifiable(found);
+  });
+
+  Map<String, List<String>> get libraries => _libraries ??= _buildLibraries();
+
+  String? resolve(String from, String uri) {
+    if (uri.startsWith('dart:')) {
+      return null;
+    }
+    String candidate;
+    if (uri.startsWith('package:')) {
+      final List<String> packageUri = uri
+          .substring('package:'.length)
+          .split('/');
+      if (packageUri.length < 2) {
+        return null;
+      }
+      final String package = packageUri.removeAt(0);
+      final String suffix = packageUri.join('/');
+      final String? packageRoot = _packagePaths[package];
+      candidate = packageRoot == null ? '' : '$packageRoot/lib/$suffix';
+      if (packageRoot == null &&
+          _packagePaths.isEmpty &&
+          sources.containsKey('lib/$suffix')) {
+        candidate = 'lib/$suffix';
+      }
+    } else {
+      final List<String> pieces = <String>[];
+      final List<String> all = <String>[
+        ...from.split('/')..removeLast(),
+        ...uri.split('/'),
+      ];
+      for (final String piece in all) {
+        if (piece == '.' || piece.isEmpty) {
+          continue;
+        }
+        if (piece == '..') {
+          if (pieces.isEmpty) {
+            return null;
+          }
+          pieces.removeLast();
+        } else {
+          pieces.add(piece);
+        }
+      }
+      candidate = pieces.join('/');
+    }
+    return sources.containsKey(candidate) ? candidate : null;
+  }
+
+  void report(String rule, String path, int offset, String message) {
+    if (!targets.contains(path)) {
+      return;
+    }
+    final String? source = sources[path];
+    if (source == null) {
+      return;
+    }
+    final int safeOffset = offset.clamp(0, source.length);
+    final int line = unit(path).lineInfo.getLocation(safeOffset).lineNumber;
+    findings.add(QualityFinding(rule, path, line, message));
+  }
+
+  void unavailable(String rule, String reason) =>
+      missing.putIfAbsent(rule, () => reason);
+
+  Map<String, String> _buildPackagePaths() {
+    final Map<String, String> paths = <String, String>{};
+    for (final String path in sources.keys) {
+      final int index = path.indexOf('/lib/');
+      if (index > 0) {
+        paths.putIfAbsent(
+          path.substring(0, index).split('/').last,
+          () => path.substring(0, index),
+        );
+      }
+    }
+    return Map<String, String>.unmodifiable(paths);
+  }
+
+  Map<String, List<String>> _buildLibraries() {
+    final Map<String, List<String>> owners = <String, List<String>>{};
+    for (final String path in sources.keys) {
+      final CompilationUnit parsed = unit(path);
+      for (final PartDirective directive
+          in parsed.directives.whereType<PartDirective>()) {
+        final String? part = resolve(path, directive.uri.stringValue ?? '');
+        if (part != null) {
+          owners.putIfAbsent(path, () => <String>[path]).add(part);
+        }
+      }
+    }
+    final Set<String> parts = owners.values
+        .expand((List<String> paths) => paths.skip(1))
+        .toSet();
+    final Map<String, List<String>> result = <String, List<String>>{};
+    for (final String path in sources.keys) {
+      if (!parts.contains(path)) {
+        result[path] = List<String>.unmodifiable(
+          owners[path] ?? <String>[path],
+        );
+      }
+    }
+    return Map<String, List<String>>.unmodifiable(result);
+  }
+}
+
+class QualityFinding {
+  const QualityFinding(this.rule, this.path, this.line, this.message);
+
+  final String rule;
+  final String path;
+  final int line;
+  final String message;
+}
+
+bool _emptyBody(FunctionBody body) =>
+    body is EmptyFunctionBody ||
+    (body is BlockFunctionBody && body.block.statements.isEmpty);
+
+class _CallableVisitor extends RecursiveAstVisitor<void> {
+  _CallableVisitor(this.found);
+  final List<AstNode> found;
+
+  @override
+  void visitFunctionDeclaration(FunctionDeclaration node) {
+    if (!_emptyBody(node.functionExpression.body)) {
+      found.add(node);
+    }
+    super.visitFunctionDeclaration(node);
+  }
+
+  @override
+  void visitMethodDeclaration(MethodDeclaration node) {
+    if (!_emptyBody(node.body)) {
+      found.add(node);
+    }
+    super.visitMethodDeclaration(node);
+  }
+
+  @override
+  void visitConstructorDeclaration(ConstructorDeclaration node) {
+    if (!_emptyBody(node.body)) {
+      found.add(node);
+    }
+    super.visitConstructorDeclaration(node);
+  }
+
+  @override
+  void visitFunctionExpression(FunctionExpression node) {
+    if (node.parent is! FunctionDeclaration && !_emptyBody(node.body)) {
+      found.add(node);
+    }
+    super.visitFunctionExpression(node);
+  }
+}

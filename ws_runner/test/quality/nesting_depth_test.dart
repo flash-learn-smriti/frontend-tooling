@@ -1,0 +1,179 @@
+import 'package:test/test.dart';
+import 'package:ws_runner/src/quality/context.dart';
+import 'package:ws_runner/src/quality/nesting_depth.dart';
+
+void main() {
+  test('flags control nesting deeper than three', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a, bool b, bool c, bool d) {
+  if (a) {
+    for (;;) {
+      while (b) {
+        try {
+          if (c) {}
+        } catch (_) {}
+      }
+    }
+  }
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.path, 'a.dart');
+    expect(context.findings.single.line, 6);
+    expect(context.findings.single.message, contains('5'));
+  });
+
+  test('allows exactly three nested controls and ignores flat else-if', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a, bool b, bool c) {
+  if (a) {
+    for (;;) {
+      while (b) {}
+    }
+  } else if (c) {}
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, isEmpty);
+  });
+
+  test('counts ternaries and switch/catch control nesting', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a, bool b) {
+  if (a) {
+    final int x = b ? 1 : 2;
+    switch (x) {
+      case 1:
+        try { run(); } catch (_) { if (b) recover(); }
+    }
+  }
+}
+void run() {}
+void recover() {}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.message, contains('5'));
+  });
+
+  test('counts try and catch separately and reports deepest catch if', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a) {
+  try {
+    run();
+  } catch (_) {
+    if (a) {
+      if (a) {
+        if (a) {}
+      }
+    }
+  }
+}
+void run() {}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 7);
+    expect(context.findings.single.message, contains('5'));
+  });
+
+  test(
+    'counts condition ternaries without nesting them in the then branch',
+    () {
+      final QualityContext context = QualityContext(<String, String>{
+        'a.dart': '''void f(bool a, bool b, bool c) {
+  if (a ? b : c) {
+    if (b) {
+      if (c) {
+        if (a) {}
+      }
+    }
+  }
+}
+void g(bool a, bool b, bool c) {
+  if (a) {
+    if (b) {} else if (c) {
+      if (a) {}
+    }
+  }
+}
+''',
+      });
+      checkNestingDepth(context);
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.line, 5);
+      expect(context.findings.single.message, contains('4'));
+    },
+  );
+
+  test('closure parent and declarative widget nesting do not add depth', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''Widget build(bool a) => Column(children: [
+  Container(child: Builder(builder: (_) => Text(a ? 'a' : 'b'))),
+]);
+void f(bool a) {
+  if (a) {
+    callback(() {
+      if (a) {
+        for (;;) {
+          while (a) {}
+        }
+      }
+    });
+  }
+}
+void flat(bool a, bool b, bool c, bool d, bool e) {
+  if (a) {} else if (b) {} else if (c) {} else if (d) {} else if (e) {}
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, isEmpty);
+  });
+
+  test(
+    'checks closure depth independently and ignores flat else-if chains',
+    () {
+      final QualityContext context = QualityContext(<String, String>{
+        'a.dart': '''void f(bool a, bool b, bool c, bool d, bool e) {
+  callback(() {
+    if (a) {
+      for (;;) {
+        while (b) {
+          if (c) {}
+        }
+      }
+    }
+  });
+  if (a) {} else if (b) {} else if (c) {} else if (d) {} else if (e) {}
+}
+''',
+      });
+      checkNestingDepth(context);
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.line, 6);
+    },
+  );
+
+  test('reports only target files', () {
+    final QualityContext context = QualityContext(
+      <String, String>{
+        'a.dart':
+            'void f(bool a) { if (a) { if (a) { if (a) { if (a) {} } } } }',
+        'b.dart':
+            'void g(bool a) { if (a) { if (a) { if (a) { if (a) {} } } } }',
+      },
+      targets: <String>{'b.dart'},
+    );
+    checkNestingDepth(context);
+    expect(
+      context.findings.map((QualityFinding finding) => finding.path),
+      <String>['b.dart'],
+    );
+  });
+}

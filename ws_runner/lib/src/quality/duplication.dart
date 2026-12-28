@@ -1,0 +1,261 @@
+import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
+import 'package:analyzer/source/line_info.dart';
+import 'package:ws_runner/src/quality/context.dart';
+
+const int _mask = 0xffffffffffffffff;
+const int _base = 0x100000001b3;
+
+void checkDuplication(QualityContext context) {
+  final Map<int, List<_Occurrence>> occurrences = <int, List<_Occurrence>>{};
+  final Object? changedEvidence = context.evidence['changedLines'];
+  Map<String, Set<int>>? changedByPath;
+  if (changedEvidence is Map) {
+    changedByPath = <String, Set<int>>{};
+    for (final MapEntry<dynamic, dynamic> entry in changedEvidence.entries) {
+      if (entry.value is! List ||
+          (entry.value as List<Object?>).any(
+            (Object? line) => line is! int || line < 1,
+          ) ||
+          !context.sources.containsKey(entry.key)) {
+        context.unavailable(
+          'duplication',
+          'changedLines contains invalid entries',
+        );
+        return;
+      }
+      changedByPath[entry.key as String] = (entry.value as List<Object?>)
+          .cast<int>()
+          .toSet();
+    }
+  }
+  final Map<int, List<_Occurrence>> changedOccurrences =
+      <int, List<_Occurrence>>{};
+  final Map<String, List<_Token>> tokensByPath = <String, List<_Token>>{};
+  for (final String path in context.sources.keys) {
+    final List<_Token> tokens = <_Token>[];
+    int lastEnd = -1;
+    for (final AstNode function in context.functions(path)) {
+      if (function.offset < lastEnd) {
+        continue;
+      }
+      lastEnd = function.end;
+      final List<_Token> functionTokens = _tokens(
+        function,
+        context.unit(path).lineInfo,
+      );
+      tokens.addAll(functionTokens);
+      _index(functionTokens, path, occurrences, 80);
+      if (changedByPath != null) {
+        _index(functionTokens, path, changedOccurrences, 20);
+      }
+    }
+    tokensByPath[path] = tokens;
+  }
+  _reportRuns(
+    context,
+    occurrences,
+    'Duplicate code: at least 80 normalized consecutive tokens',
+  );
+
+  final Object? changed = changedEvidence;
+  if (changed == null) {
+    return;
+  }
+  if (changed is! Map) {
+    context.unavailable(
+      'duplication',
+      'changedLines must map paths to line lists',
+    );
+    return;
+  }
+  final Map<String, Set<int>> duplicatedOffsets = <String, Set<int>>{};
+  for (final List<_Occurrence> matches in changedOccurrences.values) {
+    final List<_Occurrence> exact = matches
+        .where(
+          (_Occurrence occurrence) => _sameWindow(occurrence, matches.first),
+        )
+        .toList();
+    if (exact.length < 2 || !_hasDistinct(exact)) {
+      continue;
+    }
+    matches
+      ..clear()
+      ..addAll(exact);
+    for (final _Occurrence occurrence in matches) {
+      final Set<int> lines = changedByPath![occurrence.path] ?? <int>{};
+      for (final _Token token in occurrence.window) {
+        if (lines.contains(token.line)) {
+          duplicatedOffsets
+              .putIfAbsent(occurrence.path, () => <int>{})
+              .add(token.offset);
+        }
+      }
+    }
+  }
+  for (final MapEntry<String, List<_Token>> entry in tokensByPath.entries) {
+    final Set<int> changedLines = changedByPath![entry.key] ?? <int>{};
+    if (changedLines.isEmpty) {
+      continue;
+    }
+    final Set<int> duplicated = duplicatedOffsets[entry.key] ?? <int>{};
+    final Map<int, List<_Token>> tokensByLine = <int, List<_Token>>{};
+    for (final _Token token in entry.value) {
+      if (changedLines.contains(token.line)) {
+        tokensByLine.putIfAbsent(token.line, () => <_Token>[]).add(token);
+      }
+    }
+    final Set<int> duplicatedLines = <int>{};
+    for (final MapEntry<int, List<_Token>> line in tokensByLine.entries) {
+      if (duplicated.contains(line.value.first.offset) &&
+          duplicated.contains(line.value.last.offset)) {
+        duplicatedLines.add(line.key);
+      }
+    }
+    if (tokensByLine.isNotEmpty &&
+        duplicatedLines.length / tokensByLine.length > 0.03) {
+      context.report(
+        'duplication',
+        entry.key,
+        entry.value
+            .firstWhere((_Token token) => duplicatedLines.contains(token.line))
+            .offset,
+        'Duplicate changed code: ${duplicatedLines.length}/${tokensByLine.length} changed lines (>3%)',
+      );
+    }
+  }
+}
+
+bool _sameWindow(_Occurrence a, _Occurrence b) {
+  if (a.length != b.length) {
+    return false;
+  }
+  for (int i = 0; i < a.length; i++) {
+    if (a.tokens[a.index + i].value != b.tokens[b.index + i].value) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _hasDistinct(List<_Occurrence> matches) {
+  if (matches.length < 2) {
+    return false;
+  }
+  final _Occurrence first = matches.first;
+  return matches
+      .skip(1)
+      .any(
+        (_Occurrence other) =>
+            first.path != other.path ||
+            first.start >= other.end ||
+            other.start >= first.end,
+      );
+}
+
+void _reportRuns(
+  QualityContext context,
+  Map<int, List<_Occurrence>> index,
+  String message,
+) {
+  final Map<String, List<_Occurrence>> ranges = <String, List<_Occurrence>>{};
+  for (final List<_Occurrence> matches in index.values) {
+    if (!_hasDistinct(matches)) {
+      continue;
+    }
+    for (final _Occurrence occurrence in matches) {
+      ranges
+          .putIfAbsent(occurrence.path, () => <_Occurrence>[])
+          .add(occurrence);
+    }
+  }
+  for (final MapEntry<String, List<_Occurrence>> entry in ranges.entries) {
+    final List<_Occurrence> sorted = entry.value
+      ..sort((_Occurrence a, _Occurrence b) => a.start.compareTo(b.start));
+    int? runStart;
+    int runEnd = -1;
+    for (final _Occurrence occurrence in sorted) {
+      if (runStart == null || occurrence.start > runEnd) {
+        if (runStart != null && context.targets.contains(entry.key)) {
+          context.report('duplication', entry.key, runStart, message);
+        }
+        runStart = occurrence.start;
+        runEnd = occurrence.end;
+      } else if (occurrence.end > runEnd) {
+        runEnd = occurrence.end;
+      }
+    }
+    if (runStart != null && context.targets.contains(entry.key)) {
+      context.report('duplication', entry.key, runStart, message);
+    }
+  }
+}
+
+List<_Token> _tokens(AstNode node, LineInfo lineInfo) {
+  final List<_Token> result = <_Token>[];
+  Token? token = node is AnnotatedNode
+      ? node.firstTokenAfterCommentAndMetadata
+      : node.beginToken;
+  while (token != null && !token.isEof && token.offset < node.end) {
+    if (token is! CommentToken && token.lexeme.isNotEmpty) {
+      final String normalized = token.type.name.startsWith('IDENTIFIER')
+          ? 'id'
+          : token.lexeme;
+      result.add(
+        _Token(
+          normalized,
+          token.offset,
+          lineInfo.getLocation(token.offset).lineNumber,
+        ),
+      );
+    }
+    token = token.next;
+  }
+  return result;
+}
+
+void _index(
+  List<_Token> tokens,
+  String path,
+  Map<int, List<_Occurrence>> index,
+  int length,
+) {
+  if (tokens.length < length) {
+    return;
+  }
+  int hash = 0;
+  int power = 1;
+  for (int i = 1; i < length; i++) {
+    power = (power * _base) & _mask;
+  }
+  for (int i = 0; i < length; i++) {
+    hash = (hash * _base + tokens[i].value.hashCode) & _mask;
+  }
+  for (int start = 0; start + length <= tokens.length; start++) {
+    if (start > 0) {
+      hash = (hash - tokens[start - 1].value.hashCode * power) & _mask;
+      hash = (hash * _base + tokens[start + length - 1].value.hashCode) & _mask;
+    }
+    index
+        .putIfAbsent(hash, () => <_Occurrence>[])
+        .add(_Occurrence(path, tokens, start, length));
+  }
+}
+
+class _Token {
+  const _Token(this.value, this.offset, this.line);
+  final String value;
+  final int offset;
+  final int line;
+}
+
+class _Occurrence {
+  const _Occurrence(this.path, this.tokens, this.index, this.length);
+  final String path;
+  final List<_Token> tokens;
+  final int index;
+  final int length;
+  Iterable<_Token> get window => tokens.skip(index).take(length);
+  int get start => tokens[index].offset;
+  int get end => tokens[index + length - 1].offset + 1;
+}

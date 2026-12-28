@@ -13,6 +13,7 @@ export 'src/commands/codegen_command.dart';
 export 'src/commands/env_defines_command.dart';
 export 'src/commands/l10n_command.dart';
 export 'src/commands/lint_command.dart';
+export 'src/commands/quality_command.dart';
 export 'src/commands/test_command.dart';
 export 'src/coverage/merge_lcov.dart';
 export 'src/host/host_config.dart';
