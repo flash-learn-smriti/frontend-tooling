@@ -8,11 +8,30 @@ typedef _Json = Map<String, Object?>;
 typedef _Metrics = Map<String, num>;
 
 const String _latencyP50 = 'latency_p50_us';
+const int _smoothFrameUs = 8000;
+
+const Set<String> _latencyKeys = <String>{
+  _latencyP50,
+  'latency_p90_us',
+  'latency_max_us',
+};
+const Set<String> _frameKeys = <String>{
+  'ui_p50_us',
+  'ui_p90_us',
+  'ui_p99_us',
+  'raster_p50_us',
+  'raster_p90_us',
+  'raster_p99_us',
+  'over_budget_pct',
+  'severe_frames',
+  'longest_streak',
+};
 
 void main(List<String> arguments) {
   final ArgParser parser = ArgParser()
     ..addOption('input')
     ..addOption('baseline')
+    ..addOption('device-state')
     ..addFlag('update', negatable: false)
     ..addFlag('pretty', negatable: false);
   try {
@@ -43,15 +62,12 @@ void main(List<String> arguments) {
       throw const FormatException('Expected a profile environment');
     }
     final double budget = _budget(environment);
-    final bool hasLatency = data.containsKey('latency_us');
-    if (hasLatency && data.containsKey('runs')) {
-      throw const FormatException(
-        'Expected either runs or latency_us, not both',
-      );
-    }
-    final (_Metrics metrics, List<int> sampleCounts) = hasLatency
-        ? _measureLatency(data['latency_us'])
-        : _measureFrames(data['runs'], budget);
+    final (:_Metrics metrics, :List<int>? latencies, :List<int>? frames) =
+        _measure(data, budget);
+    final String? statePath = args.option('device-state');
+    final _Json? deviceState = statePath == null
+        ? null
+        : _deviceState(File(statePath));
     final bool update = args.flag('update');
     final _Metrics? deltas = _compare(
       baseline,
@@ -64,6 +80,7 @@ void main(List<String> arguments) {
       'scenario': scenario,
       'environment': environment,
       'metrics': metrics,
+      'device_state': ?deviceState,
     };
     if (update) {
       if (baseline.existsSync() &&
@@ -76,12 +93,24 @@ void main(List<String> arguments) {
       _writeBaseline(baseline, snapshot);
     }
     if (args.flag('pretty')) {
-      _printTable(scenario, sampleCounts, metrics, deltas, updated: update);
+      _printTable(
+        scenario,
+        <String>[
+          if (latencies != null) 'Latency samples: ${latencies.single}',
+          if (frames != null)
+            '${latencies == null ? 'Samples' : 'Frames'} per run: ${frames.join(', ')}',
+          if (deviceState != null) ..._describeDevice(deviceState),
+        ],
+        metrics,
+        deltas,
+        updated: update,
+      );
     } else {
       stdout.writeln(
         jsonEncode(<String, Object?>{
           ...snapshot,
-          'sample_counts': sampleCounts,
+          'sample_counts': latencies ?? frames,
+          if (latencies != null) 'frame_counts': ?frames,
           'comparable': deltas != null,
           'deltas': ?deltas,
         }),
@@ -114,6 +143,87 @@ double _budget(_Json environment) {
     throw const FormatException('Expected positive environment.refresh_hz');
   }
   return Duration.microsecondsPerSecond / hz;
+}
+
+({_Metrics metrics, List<int>? latencies, List<int>? frames}) _measure(
+  _Json data,
+  double budget,
+) {
+  final _Metrics metrics = <String, num>{};
+  List<int>? latencies;
+  List<int>? frames;
+  if (data.containsKey('latency_us')) {
+    final (_Metrics measured, List<int> counts) = _measureLatency(
+      data['latency_us'],
+    );
+    metrics.addAll(measured);
+    latencies = counts;
+  }
+  if (latencies == null || data.containsKey('runs')) {
+    final (_Metrics measured, List<int> counts) = _measureFrames(
+      data['runs'],
+      budget,
+    );
+    if (latencies != null && latencies.single != counts.length) {
+      throw const FormatException('Expected one run per latency_us sample');
+    }
+    metrics.addAll(measured);
+    frames = counts;
+  }
+  final int runs = latencies?.single ?? frames!.length;
+  if (_resourceSamples(data, 'cpu_us', runs) case final List<int> cpu) {
+    metrics['cpu_p50_us'] = _nearestRank(cpu, 50);
+    metrics['cpu_max_us'] = cpu.last;
+  }
+  if (_resourceSamples(data, 'rss_kb', runs) case final List<int> rss) {
+    metrics['rss_max_kb'] = rss.last;
+  }
+  return (metrics: metrics, latencies: latencies, frames: frames);
+}
+
+List<int>? _resourceSamples(_Json data, String key, int runs) {
+  if (!data.containsKey(key)) {
+    return null;
+  }
+  final Object? samples = data[key];
+  if (samples is! List<Object?> ||
+      samples.length != runs ||
+      samples.any((Object? sample) => sample is! int || sample <= 0)) {
+    throw FormatException('Expected one positive integer per run in $key');
+  }
+  return samples.cast<int>().toList()..sort();
+}
+
+_Json _deviceState(File file) {
+  final Object? state = jsonDecode(file.readAsStringSync());
+  if (state is! _Json ||
+      state['before'] is! _Json ||
+      state['after'] is! _Json) {
+    throw const FormatException('Expected before and after in device state');
+  }
+  return state;
+}
+
+List<String> _describeDevice(_Json state) {
+  final List<_Json> readings = <_Json>[
+    state['before']! as _Json,
+    state['after']! as _Json,
+  ];
+  String describe(_Json reading) =>
+      'battery ${reading['battery_pct'] ?? '?'}%, '
+      '${reading['battery_temp_c'] ?? '?'} °C, '
+      'thermal status ${reading['thermal_status'] ?? '?'}';
+  return <String>[
+    'Device before: ${describe(readings.first)}',
+    'Device after: ${describe(readings.last)}',
+    if (readings.any(
+      (_Json reading) => switch (reading['thermal_status']) {
+        final num status => status > 0,
+        _ => false,
+      },
+    ))
+      'Warning: the phone was throttling; let it cool and run again',
+  ];
 }
 
 (_Metrics, List<int>) _measureLatency(Object? samples) {
@@ -172,6 +282,7 @@ _Metrics _measureRun(List<Object?> run, double budget) {
   final List<num> ui = <num>[];
   final List<num> raster = <num>[];
   int over = 0;
+  int overSmooth = 0;
   int severe = 0;
   int streak = 0;
   int longest = 0;
@@ -181,6 +292,9 @@ _Metrics _measureRun(List<Object?> run, double budget) {
       ui.add(uiUs);
       raster.add(rasterUs);
       final num slower = max(uiUs, rasterUs);
+      if (slower > _smoothFrameUs) {
+        overSmooth++;
+      }
       if (slower > budget) {
         over++;
         streak++;
@@ -200,8 +314,11 @@ _Metrics _measureRun(List<Object?> run, double budget) {
   return <String, num>{
     for (final int p in const <int>[50, 90, 99])
       'ui_p${p}_us': _nearestRank(ui, p),
+    'ui_max_us': ui.last,
     for (final int p in const <int>[50, 90, 99])
       'raster_p${p}_us': _nearestRank(raster, p),
+    'raster_max_us': raster.last,
+    'over_8ms_pct': 100 * overSmooth / run.length,
     'over_budget_pct': 100 * over / run.length,
     'severe_frames': severe,
     'longest_streak': longest,
@@ -247,10 +364,7 @@ _Metrics? _compare(
     return null;
   }
   final Object? old = previous['metrics'];
-  if (update &&
-      (old is! _Json ||
-          old.length != metrics.length ||
-          !metrics.keys.every(old.containsKey))) {
+  if (update && (old is! _Json || !_canReplace(old, metrics))) {
     throw const FormatException('Baseline must match the expected metric keys');
   }
   if (old is! _Json ||
@@ -261,6 +375,9 @@ _Metrics? _compare(
   final _Metrics deltas = <String, num>{};
   for (final String key in metrics.keys) {
     final Object? value = old[key];
+    if (value == null && !_requiredKeys(metrics).contains(key)) {
+      continue;
+    }
     if (value is! num || !value.isFinite || value < 0) {
       return null;
     }
@@ -268,6 +385,13 @@ _Metrics? _compare(
   }
   return deltas;
 }
+
+Set<String> _requiredKeys(_Metrics metrics) =>
+    metrics.containsKey(_latencyP50) ? _latencyKeys : _frameKeys;
+
+bool _canReplace(_Json old, _Metrics metrics) =>
+    _requiredKeys(metrics).every(old.containsKey) &&
+    old.keys.every(metrics.containsKey);
 
 bool _sameJson(Object? a, Object? b) {
   if (a is _Json && b is _Json) {
@@ -301,7 +425,7 @@ void _writeBaseline(File baseline, _Json snapshot) {
 
 void _printTable(
   String scenario,
-  List<int> sampleCounts,
+  List<String> details,
   _Metrics metrics,
   _Metrics? deltas, {
   required bool updated,
@@ -309,7 +433,7 @@ void _printTable(
   final String status = deltas == null ? 'not comparable' : 'comparable';
   stdout
     ..writeln('$scenario: $status${updated ? ' (baseline updated)' : ''}')
-    ..writeln('Samples per run: ${sampleCounts.join(', ')}');
+    ..writeAll(details.map((String line) => '$line\n'));
   void row(String name, String value, String delta) {
     stdout.writeln(
       '${name.padRight(18)} ${value.padLeft(12)} ${delta.padLeft(12)}',
