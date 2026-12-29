@@ -4,8 +4,8 @@ import 'package:agentctl/src/agents/domain/roles.dart' as defs;
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
@@ -114,6 +114,15 @@ void main() {
       expect(failure, Failure.parse(_kP, reason), reason: yaml);
       expect(failure?.message, '$_kP: $reason', reason: yaml);
     }
+  });
+
+  test('an empty roles map fails as a non-empty map, while an absent roles '
+      'key stays empty (A11)', () {
+    expect(
+      _failure(parseRoles(_node('roles: {}', 'roles'), 5)),
+      const Failure.parse(_kP, 'roles must be a non-empty map'),
+    );
+    expect(_value(parseRoles(null, 5)), isEmpty);
   });
 
   test('a rung outside 1..rungCount and a start beyond its max fail word for '

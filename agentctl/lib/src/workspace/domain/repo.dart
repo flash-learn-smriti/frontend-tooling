@@ -258,15 +258,32 @@ class Repo {
   }
 
   Future<void> _stage(List<Change> changes) async {
-    if (changes.isEmpty) {
-      return;
+    final Set<String> deleted = <String>{
+      for (final Change c in changes)
+        if (c.status == 'D') c.path,
+    };
+    final Set<String> present = <String>{
+      for (final Change c in changes)
+        if (c.status != 'D') c.path,
+    };
+    if (deleted.isNotEmpty) {
+      await gitRepository.out(<String>[
+        'rm',
+        '--cached',
+        '--ignore-unmatch',
+        '--quiet',
+        '--',
+        ...deleted,
+      ]).orThrow();
     }
-    await gitRepository.out(<String>[
-      'add',
-      '--all',
-      '--',
-      ...<String>{for (final Change c in changes) c.path},
-    ]).orThrow();
+    if (present.isNotEmpty) {
+      await gitRepository.out(<String>[
+        'add',
+        '--all',
+        '--',
+        ...present,
+      ]).orThrow();
+    }
   }
 
   String _commitMessage(

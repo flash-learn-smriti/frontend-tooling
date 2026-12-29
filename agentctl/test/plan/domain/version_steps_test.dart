@@ -71,4 +71,24 @@ void main() {
     expect(isNextBuild('0.5.9+0', '0.5.10+1x'), isFalse);
     expect(isNextBuild('0.5.9+0', '0.5.10+1+2'), isFalse);
   });
+
+  test('isVersion rejects a part too big for 64 bits instead of throwing '
+      '(bug 6)', () {
+    expect(isVersion('99999999999999999999.0.0', build: false), isFalse);
+    expect(isVersion('0.99999999999999999999.0', build: false), isFalse);
+    expect(isVersion('0.5.10+99999999999999999999', build: true), isFalse);
+  });
+
+  test('isNextCore and isNextBuild answer false for a part too big for 64 '
+      'bits instead of throwing (bug 6)', () {
+    expect(isNextCore('0.1.0', '99999999999999999999.0.0'), isFalse);
+    expect(isNextCore('99999999999999999999.0.0', '0.1.0'), isFalse);
+    expect(isNextBuild('0.5.9+0', '0.5.10+99999999999999999999'), isFalse);
+    expect(isNextBuild('0.5.9+99999999999999999999', '0.5.10+1'), isFalse);
+  });
+
+  test('isVersion still accepts the largest 64-bit part (bug 6 guard)', () {
+    expect(isVersion('9223372036854775807.0.0', build: false), isTrue);
+    expect(isVersion('0.5.10+9223372036854775807', build: true), isTrue);
+  });
 }

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/agents_ponytail_exists_rule.dart';
 import 'package:ws_runner/src/lint/agents_symbols_rule.dart';
 import 'package:ws_runner/src/lint/analysis_include_rule.dart';
@@ -86,6 +87,7 @@ import 'package:ws_runner/src/lint/vacuous_asserts_rule.dart';
 import 'package:ws_runner/src/lint/verify_once_rule.dart';
 import 'package:ws_runner/src/lint/wall_clock_wait_rule.dart';
 import 'package:ws_runner/src/lint/widget_test_real_bloc_rule.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 /// The rule a broken `// lint-allow:` comment breaks.
 const String lintAllowId = 'smriti/lint-allow';
@@ -96,18 +98,26 @@ const String lintAllowGuide = 'docs/guides/code_style.md#Custom lint rules';
 List<LintRule> defaultLintRules({
   DirectiveCache? directiveCache,
   HostConfig config = HostConfig.empty,
-}) => <LintRule>[..._hostRules(directiveCache, config), ..._plainRules()]
-  ..sort(
-    (LintRule a, LintRule b) =>
-        '${a.runtimeType}'.compareTo('${b.runtimeType}'),
-  );
+  HostFiles files = const IoHostFiles(),
+}) =>
+    <LintRule>[
+      ..._hostRules(directiveCache, config, files),
+      for (final LintRule Function() create in _plainRules) create(),
+    ]..sort(
+      (LintRule a, LintRule b) =>
+          '${a.runtimeType}'.compareTo('${b.runtimeType}'),
+    );
 
-List<LintRule> _hostRules(DirectiveCache? directiveCache, HostConfig config) {
+List<LintRule> _hostRules(
+  DirectiveCache? directiveCache,
+  HostConfig config,
+  HostFiles files,
+) {
   final LintConfig lint = config.lint;
   final UiConfigSettings? ui = lint.uiConfig;
-  final File? uiFile = ui == null ? null : File(config.resolve(ui.file));
+  final File? uiFile = ui == null ? null : files.file(config.resolve(ui.file));
   return <LintRule>[
-    AgentsSymbolsRule(),
+    AgentsSymbolsRule(files: files),
     AnalysisIncludeRule(exempt: lint.analysisIncludeExempt),
     DuplicateTestDoubleRule(testSupport: lint.testSupport),
     FeatureAnatomyRule(config: lint.featureAnatomy),
@@ -123,80 +133,80 @@ List<LintRule> _hostRules(DirectiveCache? directiveCache, HostConfig config) {
           : null,
       className: ui?.className ?? 'the UI config',
     ),
+    StaleCodegenRule(files: files),
     UiConfigLocalRule(config: ui),
     UiConfigSharedRule(config: ui),
     UnusedDependencyRule(toolOnly: lint.toolOnlyDependencies),
   ];
 }
 
-List<LintRule> _plainRules() => <LintRule>[
-  AgentsPonytailExistsRule(),
-  AnalyticsNameRule(),
-  ArbBnScriptRule(),
-  ArbDescriptionsRule(),
-  ArbParityRule(),
-  ArbUnusedRule(),
-  BlocBarrelImportRule(),
-  BlocHandlersRule(),
-  BlocLayoutRule(),
-  BoundaryTestImportsRule(),
-  BoundaryTestRealRule(),
-  CalledZeroRule(),
-  CaretConstraintRule(),
-  CatchIsRethrowRule(),
-  ClockRule(),
-  CommentsRule(),
-  ConstAliasRule(),
-  DomainPureRule(),
-  DuplicateTestRule(),
-  EmitAfterAwaitRule(),
-  EndOfTestTeardownRule(),
-  EnumSuffixRule(),
-  EnumSwitchWildcardRule(),
-  ExpressionCastRule(),
-  FallbackCoverageRule(),
-  FallbackValuesRule(),
-  FileClassMatchRule(),
-  FileLengthRule(),
-  FinderDenylistRule(),
-  FreezedModelsRule(),
-  FunctionLengthRule(),
-  GatePatternExceptionRule(),
-  GoldenConfigRule(),
-  HardCodedColorRule(),
-  HardCodedLayoutRule(),
-  HardCodedTypeRule(),
-  IdentityExpectedRule(),
-  IgnoreAllowlistRule(),
-  IntentActionPairRule(),
-  LeftToNullRule(),
-  LiteralUiStringRule(),
-  NoNoSuchMethodRule(),
-  OnePublicTypeRule(),
-  PageStructureRule(),
-  PageViewSuffixRule(),
-  PonytailKnownGapsRule(),
-  PrivateDocLinkRule(),
-  PumpAndSettleRule(),
-  RandomBoundRule(),
-  RepositoryEitherRule(),
-  RepositoryInterfaceSuffixRule(),
-  ShadowedStubRule(),
-  StaleCodegenRule(),
-  StrayGitkeepRule(),
-  StreamHandleErrorRule(),
-  TestConstantsRule(),
-  TestMirrorRule(),
-  TestNameRule(),
-  TestSrcImportsRule(),
-  UnorderedMatchersRule(),
-  UnreportedFailureRule(),
-  UsecaseDepthRule(),
-  UsecaseShapeRule(),
-  VacuousAssertsRule(),
-  VerifyOnceRule(),
-  WallClockWaitRule(),
-  WidgetTestRealBlocRule(),
+final List<LintRule Function()> _plainRules = <LintRule Function()>[
+  AgentsPonytailExistsRule.new,
+  AnalyticsNameRule.new,
+  ArbBnScriptRule.new,
+  ArbDescriptionsRule.new,
+  ArbParityRule.new,
+  ArbUnusedRule.new,
+  BlocBarrelImportRule.new,
+  BlocHandlersRule.new,
+  BlocLayoutRule.new,
+  BoundaryTestImportsRule.new,
+  BoundaryTestRealRule.new,
+  CalledZeroRule.new,
+  CaretConstraintRule.new,
+  CatchIsRethrowRule.new,
+  ClockRule.new,
+  CommentsRule.new,
+  ConstAliasRule.new,
+  DomainPureRule.new,
+  DuplicateTestRule.new,
+  EmitAfterAwaitRule.new,
+  EndOfTestTeardownRule.new,
+  EnumSuffixRule.new,
+  EnumSwitchWildcardRule.new,
+  ExpressionCastRule.new,
+  FallbackCoverageRule.new,
+  FallbackValuesRule.new,
+  FileClassMatchRule.new,
+  FileLengthRule.new,
+  FinderDenylistRule.new,
+  FreezedModelsRule.new,
+  FunctionLengthRule.new,
+  GatePatternExceptionRule.new,
+  GoldenConfigRule.new,
+  HardCodedColorRule.new,
+  HardCodedLayoutRule.new,
+  HardCodedTypeRule.new,
+  IdentityExpectedRule.new,
+  IgnoreAllowlistRule.new,
+  IntentActionPairRule.new,
+  LeftToNullRule.new,
+  LiteralUiStringRule.new,
+  NoNoSuchMethodRule.new,
+  OnePublicTypeRule.new,
+  PageStructureRule.new,
+  PageViewSuffixRule.new,
+  PonytailKnownGapsRule.new,
+  PrivateDocLinkRule.new,
+  PumpAndSettleRule.new,
+  RandomBoundRule.new,
+  RepositoryEitherRule.new,
+  RepositoryInterfaceSuffixRule.new,
+  ShadowedStubRule.new,
+  StrayGitkeepRule.new,
+  StreamHandleErrorRule.new,
+  TestConstantsRule.new,
+  TestMirrorRule.new,
+  TestNameRule.new,
+  TestSrcImportsRule.new,
+  UnorderedMatchersRule.new,
+  UnreportedFailureRule.new,
+  UsecaseDepthRule.new,
+  UsecaseShapeRule.new,
+  VacuousAssertsRule.new,
+  VerifyOnceRule.new,
+  WallClockWaitRule.new,
+  WidgetTestRealBlocRule.new,
 ];
 
 final RegExp _allowLine = RegExp(r'^\s*//\s*lint-allow\b(.*)$');

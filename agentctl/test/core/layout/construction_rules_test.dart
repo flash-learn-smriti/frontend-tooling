@@ -190,4 +190,101 @@ void main() {
       isEmpty,
     );
   });
+
+  test('a constructor name inside a string literal is not a construction', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/g.dart':
+            "final s = 'Repo(a)';\n"
+            'final t = "say Git(x) now";\n'
+            "final u = r'''\nIoShell()\n''';\n",
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a real construction beside a string literal is still reported', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/h.dart': "final s = 'Git(x)'; final r = Repo(a);\n",
+      }),
+      <String>['lib/src/legacy/h.dart:1: constructs Repo'],
+    );
+  });
+
+  test('ponytail: a line-start call in the file that declares the type counts '
+      'as its constructor', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/i.dart':
+            'class Repo {\n'
+            '  Repo(this.a);\n'
+            '}\n'
+            'void f() {\n'
+            '  Repo(a).go();\n'
+            '}\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a constructor with a nested default argument in the declaring file '
+      'is not a construction', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/j.dart':
+            'class Repo {\n'
+            '  Repo(this.a, {Duration d = const Duration(seconds: 1)}) : super();\n'
+            '  Repo.open(a) {\n'
+            '    print(a);\n'
+            '  }\n'
+            '}\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a typed-parameter constructor declaration ending in ; is not a '
+      'construction', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/k.dart': 'class Repo {\n  Repo(int a);\n}\n',
+        'lib/src/legacy/l.dart':
+            'class Repo {\n  const Repo({required int a});\n}\n',
+        'lib/src/legacy/m.dart':
+            'class Repo {\n  Repo(List<String>? a, [int b = 0]);\n}\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('an empty-parameter constructor declaration in the declaring file is '
+      'not a construction', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/n.dart':
+            'class Repo {\n  Repo();\n  const Repo.x();\n}\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a construction inside a string interpolation is reported', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/p.dart': "final s = '\${Repo(a)}';\n",
+      }),
+      <String>['lib/src/legacy/p.dart:1: constructs Repo'],
+    );
+  });
+
+  test('a multi-line call in a non-declaring file is reported at its first '
+      'line', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/q.dart': 'final r = Repo(\n  a,\n);\n',
+      }),
+      <String>['lib/src/legacy/q.dart:1: constructs Repo'],
+    );
+  });
 }

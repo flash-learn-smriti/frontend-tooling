@@ -98,6 +98,20 @@ class _StepRules {
       }
     }
     postconditionIssues(step, packageDirs).forEach(add);
+    for (final String name in _repeatedPackages()) {
+      add('packages lists "$name" twice');
+    }
+  }
+
+  Iterable<String> _repeatedPackages() {
+    final Object? listed = step.fields['packages'];
+    if (listed is! List) {
+      return const <String>[];
+    }
+    final List<String> names = <String>[for (final Object? p in listed) '$p'];
+    return names
+        .where((String n) => names.indexOf(n) != names.lastIndexOf(n))
+        .toSet();
   }
 
   void _decisions() {

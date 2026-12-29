@@ -1,19 +1,21 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/quick_gate.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class QuickCommand extends GateCommand {
-  QuickCommand() {
+  QuickCommand({required super.workspaceOf, required this.gitOf}) {
     argParser
       ..addOption('since')
       ..addOption('require-new-test')
       ..addOption('allow-removed');
   }
+
+  final Provide<GitRepositoryInterface> gitOf;
 
   @override
   String get name => 'quick';
@@ -29,7 +31,7 @@ class QuickCommand extends GateCommand {
     final String? allow = argResults!.option('allow-removed');
     return quick(
       ws,
-      GetIt.instance<GitRepositoryInterface>(),
+      gitOf(),
       argResults!.option('since') ??
           (throw GateError('$name: missing --since=<value>\n$usage')),
       requireNewTest: argResults!.option('require-new-test'),

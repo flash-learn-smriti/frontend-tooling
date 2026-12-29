@@ -4,6 +4,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 void main() {
   late Directory tmp;
   late String repo;
@@ -65,6 +81,19 @@ void main() {
       resolveHostRoot(cwd: plain, environment: const <String, String>{}),
       plain,
     );
+  });
+
+  test('walks the directories through the injected HostFiles', () {
+    final _RecordingFiles files = _RecordingFiles();
+    expect(
+      resolveHostRoot(
+        cwd: nested,
+        environment: const <String, String>{},
+        files: files,
+      ),
+      repo,
+    );
+    expect(files.paths, contains(nested));
   });
 
   test('the root never depends on where ws_runner lives', () {

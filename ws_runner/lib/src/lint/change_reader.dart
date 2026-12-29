@@ -2,9 +2,11 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/unified_diff.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:yaml/yaml.dart';
 
 bool _inWorkspace(String path) => HostLayout.inMemberRoot(path);
@@ -49,9 +51,13 @@ final RegExp _stepName = RegExp(r'^(\d\d)-(\d\d)-.*\.md$');
 
 /// The `tests:` cases, by file, of every step in the same chain directory as
 /// [stepPath] with a lower step number.
-Map<String, List<String>> earlierChainTests(String root, String stepPath) {
+Map<String, List<String>> earlierChainTests(
+  String root,
+  String stepPath, {
+  HostFiles hostFiles = const IoHostFiles(),
+}) {
   final RegExpMatch? own = _stepName.firstMatch(p.basename(stepPath));
-  final Directory dir = Directory(p.join(root, p.dirname(stepPath)));
+  final Directory dir = hostFiles.directory(p.join(root, p.dirname(stepPath)));
   if (own == null || !dir.existsSync()) {
     return const <String, List<String>>{};
   }
@@ -169,17 +175,18 @@ Future<ChangeSet> readChangeSet(
   String base, {
   required ProcessRunner runner,
   String? stepPath,
+  HostFiles hostFiles = const IoHostFiles(),
 }) async {
   final List<FileChange> files = await _committedChanges(root, base, runner);
-  files.addAll(await _untrackedChanges(root, runner));
+  files.addAll(await _untrackedChanges(root, runner, hostFiles));
   return ChangeSet(
     base: base,
     files: files,
     step: stepPath == null
         ? null
         : stepAllowances(
-            File(p.join(root, stepPath)).readAsStringSync(),
-            chainTests: earlierChainTests(root, stepPath),
+            hostFiles.file(p.join(root, stepPath)).readAsStringSync(),
+            chainTests: earlierChainTests(root, stepPath, hostFiles: hostFiles),
           ),
   );
 }
@@ -246,6 +253,7 @@ Future<String?> _baseSource(
 Future<List<FileChange>> _untrackedChanges(
   String root,
   ProcessRunner runner,
+  HostFiles hostFiles,
 ) async {
   final ProcessOutput others = await runner.run('git', <String>[
     'ls-files',
@@ -254,7 +262,7 @@ Future<List<FileChange>> _untrackedChanges(
   ], workingDirectory: root);
   final List<FileChange> files = <FileChange>[];
   for (final String path in others.output.split('\n')) {
-    final FileChange? change = _untrackedChange(root, path);
+    final FileChange? change = _untrackedChange(root, path, hostFiles);
     if (change != null) {
       files.add(change);
     }
@@ -262,8 +270,8 @@ Future<List<FileChange>> _untrackedChanges(
   return files;
 }
 
-FileChange? _untrackedChange(String root, String path) {
-  final File file = File(p.join(root, path));
+FileChange? _untrackedChange(String root, String path, HostFiles hostFiles) {
+  final File file = hostFiles.file(p.join(root, path));
   if (path.isEmpty || !_inWorkspace(path) || !file.existsSync()) {
     return null;
   }

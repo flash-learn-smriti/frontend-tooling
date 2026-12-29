@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/agents/domain/agent_settings.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';

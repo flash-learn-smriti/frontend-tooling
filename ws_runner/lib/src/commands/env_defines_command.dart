@@ -4,7 +4,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 /// `ws env-defines`: the inputs of [runEnvDefines].
 class EnvDefinesOptions {
@@ -40,6 +42,7 @@ Future<int> runEnvDefines(
   required ProcessRunner runner,
   required StringSink out,
   required StringSink err,
+  HostFiles files = const IoHostFiles(),
 }) async {
   final String? outDir = options.host.secretsOutDir;
   if (outDir == null) {
@@ -63,7 +66,7 @@ Future<int> runEnvDefines(
     ...p.posix.split(outDir),
     '${options.env}.json',
   ]);
-  final File file = File(path)
+  final File file = files.file(path)
     ..parent.createSync(recursive: true)
     ..writeAsStringSync('');
   if (!await _restrictToOwner(path, err)) {

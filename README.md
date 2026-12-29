@@ -26,6 +26,7 @@ Run the quality command from tooling against a host checkout with `ws_runner/ws.
 Paths are relative to the host root (or absolute), and must stay inside it. With no scope, it checks
 handwritten Dart sources under `lib/`. Tests are not targets. Build outputs, hidden directories,
 and generated sources are excluded. A directory scope recursively selects its handwritten `lib/` Dart sources.
+A scope that selects none exits 2, except an excluded directory such as `test`.
 Cross-file rules may inspect the whole workspace, but findings remain limited to selected targets.
 Package imports use the `name` from each package's `pubspec.yaml` when available, so a package
 can live in a differently named directory.

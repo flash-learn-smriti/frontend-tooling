@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:mocktail/mocktail.dart';
 

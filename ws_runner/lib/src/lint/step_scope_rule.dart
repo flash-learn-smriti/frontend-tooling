@@ -82,7 +82,10 @@ class StepScopeRule extends ChangeRule {
 
   static bool _isTest(String path) =>
       path.endsWith('_test.dart') &&
-      (path.contains('/test/') || path.contains('/integration_test/'));
+      (path.startsWith('test/') ||
+          path.startsWith('integration_test/') ||
+          path.contains('/test/') ||
+          path.contains('/integration_test/'));
 
   static int _firstLine(FileChange file) {
     if (file.added.isNotEmpty) {

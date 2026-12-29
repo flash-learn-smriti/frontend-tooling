@@ -44,6 +44,22 @@ class GitRunner implements ProcessRunner {
   }
 }
 
+class RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 String modify(String path) =>
     'diff --git a/$path b/$path\n'
     '--- a/$path\n'
@@ -538,6 +554,31 @@ void main() {
       expect(c.base, 'origin/dev');
       expect(c.step, isNull);
       expect(c.files, isEmpty);
+    });
+
+    test('reads the step, its chain and untracked files through the given host files', () async {
+      final RecordingHostFiles hostFiles = RecordingHostFiles();
+      File(p.join(root, 'plan', '01-01-a.md'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('---\n---\n');
+      File(p.join(root, 'packages', 'a', 'lib', 'new.dart'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('x\n');
+      await readChangeSet(
+        root,
+        'abc123',
+        runner: GitRunner(untracked: 'packages/a/lib/new.dart\n'),
+        stepPath: 'plan/01-01-a.md',
+        hostFiles: hostFiles,
+      );
+      expect(
+        hostFiles.paths,
+        containsAll(<String>[
+          p.join(root, 'plan'),
+          p.join(root, 'plan', '01-01-a.md'),
+          p.join(root, 'packages', 'a', 'lib', 'new.dart'),
+        ]),
+      );
     });
 
     test(

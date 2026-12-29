@@ -94,10 +94,24 @@ class _Verified extends _Event {
         _wildcards.contains(x.methodName.name);
   });
 
+  late final int _positional = args.arguments
+      .where((Argument a) => a is! NamedArgument)
+      .length;
+  late final Set<String> _names = <String>{
+    for (final Argument a in args.arguments)
+      if (a is NamedArgument) a.name.lexeme,
+  };
+
   bool overlaps(_Verified o) =>
-      o.receiver == receiver &&
-      o.method == method &&
-      (o._argsSource == _argsSource || _wild || o._wild);
+      _sameTarget(o) && (o._argsSource == _argsSource || _wild || o._wild);
+
+  bool _sameTarget(_Verified o) =>
+      o.receiver == receiver && o.method == method && _sameShape(o);
+
+  bool _sameShape(_Verified o) =>
+      o._positional == _positional &&
+      o._names.length == _names.length &&
+      o._names.containsAll(_names);
 }
 
 class _Bodies extends RecursiveAstVisitor<void> {

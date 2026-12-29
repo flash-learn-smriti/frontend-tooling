@@ -79,7 +79,7 @@ abstract class Step with _$Step {
   }
 
   bool get isHuman => runner == 'human';
-  List<String> get packages => _strings('packages');
+  List<String> get packages => _strings('packages').toSet().toList();
   List<String> get decisions => _strings('decisions');
   List<String> get read => _strings('read');
   List<String> get verify => _strings('verify');

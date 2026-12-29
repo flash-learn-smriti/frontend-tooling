@@ -237,6 +237,84 @@ void main() {
     },
   );
 
+  test('a zero-argument verify does not overlap a call with arguments', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verify(() => m.close());\n'
+        '    verify(() => m.close(1));\n'
+        '    verify(() => m.save(any()));\n'
+        '    verify(() => m.save());\n'
+        '  });\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('calls with different named argument names do not overlap', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        "    verify(() => m.save(a: any(named: 'a')));\n"
+        "    verify(() => m.save(b: any(named: 'b')));\n"
+        '  });\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a named wildcard does not overlap a positional argument', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        "    verify(() => m.save(a: any(named: 'a')));\n"
+        '    verify(() => m.save(1));\n'
+        '  });\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a wildcard still overlaps the same names in another order', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        "    verify(() => m.save(a: any(named: 'a'), b: any(named: 'b')));\n"
+        "    verify(() => m.save(b: any(named: 'b'), a: any(named: 'a')));\n"
+        '  });\n'
+        '}\n',
+      ),
+      <int>[4],
+    );
+  });
+
+  test('any() overlaps any() and a positional one overlaps any()', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verify(() => m.save(any()));\n'
+        '    verify(() => m.save(any()));\n'
+        '    verify(() => m.save(1));\n'
+        '  });\n'
+        '}\n',
+      ),
+      <int>[4, 5],
+    );
+  });
+
   test('two zero-argument verifies of one method overlap', () {
     expect(
       violationLines(

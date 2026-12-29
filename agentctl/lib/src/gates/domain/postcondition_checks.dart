@@ -1,6 +1,6 @@
 import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/gates/domain/case_removals.dart';
 import 'package:agentctl/src/gates/domain/declarations.dart';
-import 'package:agentctl/src/gates/domain/refactor_cases.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/postcondition_rules.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
@@ -307,11 +307,6 @@ List<String> outsideTestFiles({
   ];
 }
 
-Set<String> _casesIn(String? source) => source == null
-    ? <String>{}
-    : caseNames(<String, String>{'': source}).keys.toSet();
-
-/// ponytail: moves: names whole files, so moving only some cases of a file that stays is reported.
 List<String> movedCaseProblems({
   required Map<String, String> before,
   required Map<String, String> after,
@@ -320,31 +315,19 @@ List<String> movedCaseProblems({
 }) {
   final List<String> out = <String>[];
   for (final String from in before.keys) {
-    final Set<String> lost = _casesIn(before[from])
-        .difference(_casesIn(after[from]))
+    final Set<String> lost = casesIn(before[from])
+        .difference(casesIn(after[from]))
         .difference(removed);
     for (final String to in after.keys) {
       if (to == from || moves[from] == to) {
         continue;
       }
-      final Set<String> gained = _casesIn(after[to])
-          .difference(_casesIn(before[to]));
+      final Set<String> gained = casesIn(after[to])
+          .difference(casesIn(before[to]));
       for (final String name in lost.where(gained.contains)) {
         out.add('$to (case "$name" moved from $from without moves:)');
       }
     }
   }
   return out;
-}
-
-bool onlyRemovesCases(String? before, String? after, Set<String> removed) {
-  if (before == null || after == null) {
-    return false;
-  }
-  final Set<String> was = _casesIn(before);
-  final Set<String> now = _casesIn(after);
-  final Set<String> lost = was.difference(now);
-  return now.difference(was).isEmpty &&
-      lost.isNotEmpty &&
-      lost.every(removed.contains);
 }

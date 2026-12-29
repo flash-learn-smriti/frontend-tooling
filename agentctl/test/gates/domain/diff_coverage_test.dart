@@ -126,6 +126,15 @@ void main() {
     );
   });
 
+  test('parseLcov skips a DA line that has no count', () {
+    expect(
+      parseLcov('SF:lib/a.dart\nDA:1,1\nDA:2\nDA:3,0\nend_of_record\n'),
+      <String, Map<int, int>>{
+        'lib/a.dart': <int, int>{1: 1, 3: 0},
+      },
+    );
+  });
+
   test('hasCode tells bodies from declarations', () {
     expect(hasCode('abstract interface class A { void f(); }'), isFalse);
     expect(hasCode("// int f() => 1;\nconst s = 'x => y';"), isFalse);

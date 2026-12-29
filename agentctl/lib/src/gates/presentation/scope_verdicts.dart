@@ -1,5 +1,6 @@
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
+import 'package:agentctl/src/gates/domain/case_removals.dart';
 import 'package:agentctl/src/gates/domain/declarations.dart';
 import 'package:agentctl/src/gates/domain/double_swap_check.dart';
 import 'package:agentctl/src/gates/domain/postcondition_checks.dart';

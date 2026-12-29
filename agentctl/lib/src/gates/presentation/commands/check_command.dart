@@ -1,18 +1,27 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/check_gate.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class CheckCommand extends GateCommand {
-  CheckCommand() {
+  CheckCommand({
+    required super.workspaceOf,
+    required this.gitOf,
+    required this.configFiles,
+    required this.host,
+  }) {
     argParser.addOption('config');
   }
+
+  final Provide<GitRepositoryInterface> gitOf;
+  final ConfigFiles configFiles;
+  final HostEnvironment host;
 
   @override
   String get name => 'check';
@@ -27,14 +36,13 @@ class CheckCommand extends GateCommand {
       workspace,
       arg(0, 'topic'),
       arg(1, 'step'),
-      git: GetIt.instance<GitRepositoryInterface>(),
+      git: gitOf(),
     );
     return check(
       ctx,
-      configFiles: GetIt.instance<ConfigFiles>(),
+      configFiles: configFiles,
       configPath: argResults!.option('config'),
-      selfHosting:
-          GetIt.instance<HostEnvironment>()['AGENT_SELF_HOSTING'] == '1',
+      selfHosting: host['AGENT_SELF_HOSTING'] == '1',
     );
   }
 

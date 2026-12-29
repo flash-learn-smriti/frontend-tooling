@@ -92,7 +92,10 @@ Future<List<String>?> _testEdits(StepContext ctx) async {
 
 Future<List<String>> _uncommittedTestEdits(StepContext ctx) async => <String>[
   for (final Change c in await ctx.gitRepository.uncommitted().orThrow())
-    if (c.isTest && c.status != 'D') c.toString(),
+    if (c.isTest &&
+        c.status != 'D' &&
+        ctx.packageDirs.any((String d) => c.path.startsWith('$d/')))
+      c.toString(),
 ];
 
 Future<List<String>?> _testEditsSinceRed(StepContext ctx) async {

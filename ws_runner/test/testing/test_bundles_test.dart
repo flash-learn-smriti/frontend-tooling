@@ -4,6 +4,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 void main() {
   late Directory tmp;
   late String pkg;
@@ -331,5 +347,26 @@ void main() {
 
   test('deleteBundles tolerates a package without a test directory', () {
     expect(() => deleteBundles(pkg), returnsNormally);
+  });
+
+  test('reads and writes the package files through the given HostFiles', () {
+    write('test/a_test.dart');
+    final _RecordingHostFiles files = _RecordingHostFiles();
+    final BundlePlan result = planBundles(
+      pkg,
+      parts: 1,
+      flutter: true,
+      files: files,
+    );
+    writeBundles(result, files: files);
+    deleteBundles(pkg, files: files);
+    expect(
+      files.paths,
+      containsAll(<String>[
+        p.join(pkg, 'test'),
+        p.join(pkg, 'test', 'a_test.dart'),
+        p.join(pkg, 'test', '.ws_bundle_0.dart'),
+      ]),
+    );
   });
 }

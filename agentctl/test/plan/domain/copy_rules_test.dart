@@ -228,7 +228,15 @@ void main() {
       expect(proseLine(_kReflowed), _kLine);
       expect(proseLine('- $_kOther'), _kOther);
       expect(proseLine('# $_kLine'), isNull);
+      expect(proseLine('## $_kLine'), isNull);
+      expect(proseLine('#'), isNull);
       expect(proseLine('short'), isNull);
+    });
+
+    test('proseLine keeps a line that starts with a hashtag, since a heading '
+        'needs a space after its #s (A11)', () {
+      expect(proseLine('#$_kLine'), '#$_kLine');
+      expect(proseLine('#hashtag $_kOther'), '#hashtag $_kOther');
     });
   });
 }

@@ -100,12 +100,16 @@ void main() {
       );
     });
 
-    test('an empty test_command is kept as an empty command, not replaced by '
-        'the default', () {
+    test('an empty test_command is a FormatException that names the key', () {
       expect(
-        _parse("hosts: {}\ntests: []\nbuilds: []\ntest_command: ''\n")
-            .testCommand,
-        '',
+        () => _parse("hosts: {}\ntests: []\nbuilds: []\ntest_command: ''\n"),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.test_command is required',
+          ),
+        ),
       );
     });
 

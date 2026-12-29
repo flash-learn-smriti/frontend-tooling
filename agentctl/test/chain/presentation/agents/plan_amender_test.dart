@@ -6,7 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/agents/plan_amender.dart';
 import 'package:agentctl/src/plan/domain/entities/amendment.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
 import 'package:agentctl/src/workspace/domain/retry.dart';

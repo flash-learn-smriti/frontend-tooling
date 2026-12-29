@@ -276,6 +276,17 @@ void main() {
     },
   );
 
+  test('a none step ignores test edits outside its packages', () async {
+    seed(<String, String>{'tdd': 'none'});
+    when(() => git.uncommitted()).thenAnswer(
+      (_) async =>
+          right(<Change>[const Change('M', 'packages/other/test/b_test.dart')]),
+    );
+    final GateResult r = await runGreen();
+    expect(r.data['test_edits'], isEmpty);
+    expect(r.summary, isNot(contains('test files changed after red')));
+  });
+
   test('stubs in nested lib files are listed by package path, and non-dart '
       'files are not scanned', () async {
     seed(<String, String>{});

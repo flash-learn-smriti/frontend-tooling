@@ -2,7 +2,8 @@ final RegExp _plain = RegExp(r'^\d+\.\d+\.\d+$');
 final RegExp _built = RegExp(r'^\d+\.\d+\.\d+\+\d+$');
 
 bool isVersion(String v, {required bool build}) =>
-    (build ? _built : _plain).hasMatch(v);
+    (build ? _built : _plain).hasMatch(v) &&
+    v.split(RegExp('[.+]')).every((String p) => int.tryParse(p) != null);
 
 bool _wellFormed(String v) =>
     isVersion(v, build: false) || isVersion(v, build: true);

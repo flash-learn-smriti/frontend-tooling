@@ -1,15 +1,18 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
+import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart';
+import 'package:agentctl/src/github/data/datasources/gh_command.dart';
 import 'package:agentctl/src/github/data/repositories/github_repository.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
 import 'support/function_clock.dart';
@@ -611,12 +614,25 @@ void main() {
 
     bool sub(List<dynamic> a, String x) => a.contains(x);
 
-    test('runGh retries a 502 and answers the second try', () async {
+    test('ghCommand retries a 502 and answers the second try', () async {
       shell.onEach((String e, List<String> a) => sub(a, 'view'), <ProcResult>[
         down,
         const ProcResult(0, 'main\n', ''),
       ]);
-      expect(await gh.defaultBranch(), 'main');
+      final Either<Failure, String> r = await ghCommand(
+        shell,
+        '/w',
+        <String>['repo', 'view', '--json', 'defaultBranchRef'],
+        files: const IoFileStore(),
+        retry: InfraRetry(
+          clock: FunctionClock(() => clock, (Duration d) async {
+            slept.add(d);
+            clock = clock.add(d);
+          }),
+          record: (LedgerRow row) => records.add(row.toJson()),
+        ),
+      );
+      expect(r, right<Failure, String>('main'));
       expect(shell.calls, hasLength(2));
       expect(slept, <Duration>[const Duration(seconds: 5)]);
       expect(records.single, containsPair('what', startsWith('gh repo view')));

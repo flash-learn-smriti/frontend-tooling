@@ -10,7 +10,7 @@ import 'package:agentctl/src/chain/presentation/chain_run.dart' show ChainRun;
 import 'package:agentctl/src/chain/presentation/run/run_config.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/cli/agentctl_runner.dart';
-import 'package:agentctl/src/core/di/injection.dart';
+import 'package:agentctl/src/core/di/root_services.dart';
 import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
@@ -18,8 +18,8 @@ import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
 import 'package:agentctl/src/github/data/repositories/board_repository.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/repositories/board_for.dart';
-import 'package:agentctl/src/workspace/data/host_profile_loader.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/host_profile_loader.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/xvfb_display.dart';
@@ -38,8 +38,9 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/ws_runner.dart' show HostConfig;
 
 Future<int> run(List<String> argv) async {
-  configureDependencies(GetIt.instance);
-  final HostEnvironment host = GetIt.instance<HostEnvironment>();
+  final (:HostEnvironment host, :FileStore files, :Clock clock) = rootServices(
+    GetIt.instance,
+  );
   final AgentctlRunner runner = AgentctlRunner(_registeredCommands());
   if (argv.isEmpty) {
     stdout.writeln(runner.usage);
@@ -59,8 +60,6 @@ Future<int> run(List<String> argv) async {
   bool scopePushed = false;
   try {
     const IoShell shell = IoShell();
-    final FileStore files = GetIt.instance<FileStore>();
-    final Clock clock = GetIt.instance<Clock>();
     Workspace ws = Workspace(
       await _workspaceRoot(host, shell, files, clock),
       shell,

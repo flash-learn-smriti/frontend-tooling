@@ -4,6 +4,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+class RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 void main() {
   late Directory root;
 
@@ -13,6 +29,23 @@ void main() {
   void write(String rel, [String content = 'x']) => File(p.join(root.path, rel))
     ..createSync(recursive: true)
     ..writeAsStringSync(content);
+
+  test('readDartSources opens its directory and files through the given host files', () {
+    write('packages/a/lib/x.dart');
+    final RecordingHostFiles hostFiles = RecordingHostFiles();
+    expect(
+      readDartSources(
+        root.path,
+        p.join(root.path, 'packages', 'a'),
+        files: hostFiles,
+      ),
+      <String, String>{'packages/a/lib/x.dart': 'x'},
+    );
+    expect(
+      hostFiles.paths,
+      containsAll(<String>[p.join(root.path, 'packages', 'a')]),
+    );
+  });
 
   test('isGeneratedDart names the ws test bundle entrypoints', () {
     expect(isGeneratedDart('packages/a/test/.ws_bundle_0.dart'), isTrue);

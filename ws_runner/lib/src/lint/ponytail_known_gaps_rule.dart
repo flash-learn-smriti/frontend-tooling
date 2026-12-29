@@ -210,7 +210,7 @@ class _KnownParser {
       final _Gap gap = _Gap(index + 1, line.replaceFirst(_bullet, ''));
       _out.gaps.add(gap);
       _open = gap;
-    } else if (open != null && line.startsWith(RegExp(r'\s'))) {
+    } else if (open != null) {
       open.text = '${open.text} ${line.trim()}';
     } else {
       _open = null;

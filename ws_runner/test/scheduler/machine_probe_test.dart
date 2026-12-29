@@ -1,5 +1,23 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
+
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
 
 class _Runner implements ProcessRunner {
   _Runner(this.answers, {this.throws = false});
@@ -169,6 +187,21 @@ void main() {
       isNull,
     );
   });
+
+  test(
+    'probeMachine on Linux reads meminfo through the given HostFiles',
+    () async {
+      final _RecordingFiles files = _RecordingFiles();
+      await probeMachine(
+        runner: _Runner(const <String, ProcessOutput>{}),
+        workingDirectory: '.',
+        fallbackCores: 12,
+        operatingSystem: 'linux',
+        files: files,
+      );
+      expect(files.paths, <String>['/proc/meminfo']);
+    },
+  );
 
   test('parseMemTotal reads only kB figures under the exact key', () {
     expect(parseMemTotal('MemTotal:    5kB\n'), 5 * 1024);

@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/data/datasources/gh_command.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:fpdart/fpdart.dart';

@@ -2,7 +2,24 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 import 'package:ws_runner/src/codegen/codegen_stamp.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
+
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
 
 const String _kEmptySha =
     'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
@@ -59,6 +76,24 @@ void main() {
           '4c095c62014a340655bee7182cd09df4b9d41877f9debe699a8bdc47848c514d',
         ),
       );
+    });
+
+    test('reads every input through the injected HostFiles', () {
+      write('packages/a/lib/x.dart', 'A\n');
+      write('pubspec.lock', 'L\n');
+      final _RecordingHostFiles recorder = _RecordingHostFiles();
+
+      final String viaRecorder = codegenStamp(
+        root.path,
+        <WorkspaceMember>[_member()],
+        'env',
+        hostFiles: recorder,
+      );
+
+      expect(viaRecorder, equals(stamp()));
+      expect(recorder.paths, contains('${root.path}/pubspec.lock'));
+      expect(recorder.paths, contains('${root.path}/packages/a/lib'));
+      expect(recorder.paths, contains('${root.path}/packages/a/lib/x.dart'));
     });
 
     test('does not depend on the order of the members', () {

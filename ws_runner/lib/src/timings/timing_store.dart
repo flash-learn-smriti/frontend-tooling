@@ -2,17 +2,20 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 /// Package name to wall-clock time, kept as a JSON object of seconds.
 class TimingStore {
-  TimingStore(this.path);
+  TimingStore(this.path, {this.files = const IoHostFiles()});
 
   final String path;
+  final HostFiles files;
 
   /// Empty when the file is missing or unreadable.
   Map<String, Duration> read() {
     try {
-      final Object? json = jsonDecode(File(path).readAsStringSync());
+      final Object? json = jsonDecode(files.file(path).readAsStringSync());
       if (json is! Map) {
         return <String, Duration>{};
       }
@@ -39,8 +42,8 @@ class TimingStore {
       for (final String k in keys)
         k: double.parse((all[k]!.inMilliseconds / 1000).toStringAsFixed(1)),
     };
-    final File file = File(path);
-    Directory(p.dirname(path)).createSync(recursive: true);
+    final File file = files.file(path);
+    files.directory(p.dirname(path)).createSync(recursive: true);
     file.writeAsStringSync(
       '${const JsonEncoder.withIndent('  ').convert(out)}\n',
     );

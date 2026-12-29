@@ -6,7 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/gates/domain/entities/forbid_rule.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';

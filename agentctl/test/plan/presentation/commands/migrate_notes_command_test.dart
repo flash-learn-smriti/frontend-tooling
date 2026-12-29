@@ -1,6 +1,6 @@
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/presentation/commands/migrate_notes_command.dart';
-import 'package:get_it/get_it.dart';
+import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:test/test.dart';
 
 import '../../../support/command_harness.dart';
@@ -15,9 +15,14 @@ void main() {
   setUp(() {
     harness = CommandHarness();
     github = FakeGitHub();
-    GetIt.instance.registerSingleton<GitHubRepositoryInterface>(github);
   });
-  tearDown(GetIt.instance.reset);
+
+  MigrateNotesCommand command() => MigrateNotesCommand(
+    workspaceOf: harness.workspaceOf,
+    gitHubOf: provided<GitHubRepositoryInterface>(github),
+    gitOf: notProvided(),
+    configFiles: IoConfigFiles(harness.files),
+  );
 
   void writeSpec(String requirements) {
     harness.files
@@ -32,7 +37,7 @@ void main() {
 
   test("migrate-notes without a topic exits 2 with 'migrate-notes: missing "
       "<topic>'", () async {
-    expect(await harness.dispatch(MigrateNotesCommand(), <String>[]), 2);
+    expect(await harness.dispatch(command(), <String>[]), 2);
     expect(harness.firstErrorLine, 'migrate-notes: missing <topic>');
   });
 
@@ -40,7 +45,7 @@ void main() {
       'GitHub has no merged PR (A8)', () async {
     writeSpec('# Requirements\n\n- **A1** — Given x\n');
 
-    expect(await harness.dispatch(MigrateNotesCommand(), <String>['topic']), 2);
+    expect(await harness.dispatch(command(), <String>['topic']), 2);
     expect(
       harness.firstErrorLine,
       'feat-topic is not merged into dev; pass --force to migrate anyway',
@@ -56,13 +61,7 @@ void main() {
           '---\n# A1 · Old\n',
     );
 
-    expect(
-      await harness.dispatch(MigrateNotesCommand(), <String>[
-        'topic',
-        '--force',
-      ]),
-      2,
-    );
+    expect(await harness.dispatch(command(), <String>['topic', '--force']), 2);
     expect(
       harness.firstErrorLine,
       'docs/specs/topic/notes/a1_old.md: already declares A1',
@@ -74,7 +73,7 @@ void main() {
       'not-a-spec error (A9)', () async {
     harness.files.write('$_kDir/requirements.md', '# Req');
 
-    expect(await harness.dispatch(MigrateNotesCommand(), <String>['topic']), 2);
+    expect(await harness.dispatch(command(), <String>['topic']), 2);
     expect(
       harness.firstErrorLine,
       'docs/specs/topic is not a spec: no plan.md',

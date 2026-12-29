@@ -12,6 +12,22 @@ class Call {
   final String dir;
 }
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 class FakeRunner implements ProcessRunner {
   FakeRunner({this.fail = const <String>{}, this.onRun});
   final Set<String> fail;
@@ -110,6 +126,48 @@ void main() {
     env('prod');
   });
   tearDown(() => tmp.deleteSync(recursive: true));
+
+  test('loads tooling.yaml and the workspace through the injected HostFiles when no host is given', () async {
+    final _RecordingHostFiles recorder = _RecordingHostFiles();
+    await runCodegen(
+      CodegenOptions(root: root, env: 'dev', files: recorder),
+      runner: FakeRunner(),
+      out: StringBuffer(),
+    );
+    expect(
+      recorder.paths,
+      containsAll(<String>[
+        p.join(root, 'tooling.yaml'),
+        p.join(root, 'pubspec.yaml'),
+      ]),
+    );
+  });
+
+  test('reads and writes the stamp through the injected HostFiles', () async {
+    final _RecordingHostFiles recorder = _RecordingHostFiles();
+    final FakeRunner r = FakeRunner();
+    final int code = await runCodegen(
+      CodegenOptions(
+        root: root,
+        env: 'dev',
+        host: kFixtureHost,
+        files: recorder,
+      ),
+      runner: r,
+      out: StringBuffer(),
+    );
+    expect(code, 0);
+    expect(recorder.paths, contains(p.join(root, 'pubspec.lock')));
+    expect(
+      recorder.paths,
+      contains(p.join(root, '.dart_tool', 'ws_runner', 'codegen.dev.sha256')),
+    );
+    expect(
+      File(p.join(root, '.dart_tool', 'ws_runner', 'codegen.dev.sha256'))
+          .existsSync(),
+      isTrue,
+    );
+  });
 
   test('skips build_runner and prints codegen up to date (dev) when the '
       'stamp matches (A11)', () async {

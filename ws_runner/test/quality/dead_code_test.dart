@@ -1,7 +1,25 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/src/commands/quality_command.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/quality/context.dart';
+import 'package:ws_runner/src/quality/dead_code.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
+
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) => const IoHostFiles().directory(path);
+}
 
 void main() {
   late Directory root;
@@ -245,6 +263,64 @@ void main() {
       expect(out, isEmpty);
     },
   );
+
+  test(
+    'reads conditional branch files through the injected HostFiles',
+    () async {
+      File('${root.path}/lib/main.dart')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          "import 'stub.dart' if (dart.library.io) 'native.dart';\nvoid main() {}\n",
+        );
+      File('${root.path}/lib/stub.dart').writeAsStringSync('void run() {}');
+      File('${root.path}/lib/native.dart').writeAsStringSync('void run() {}');
+      final _RecordingHostFiles files = _RecordingHostFiles();
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/main.dart': '',
+      });
+
+      await checkDeadCode(
+        context,
+        root: root.path,
+        inputs: <String, bool>{'lib/main.dart': true},
+        files: files,
+      );
+
+      expect(files.paths, contains(endsWith('lib/native.dart')));
+    },
+  );
+
+  test('finds the Dart SDK through the injected HostFiles', () async {
+    File('${root.path}/lib/main.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('void main() {}\n');
+    final _RecordingHostFiles files = _RecordingHostFiles();
+    final QualityContext context = QualityContext(<String, String>{
+      'lib/main.dart': '',
+    });
+
+    await checkDeadCode(
+      context,
+      root: root.path,
+      inputs: <String, bool>{'lib/main.dart': true},
+      files: files,
+    );
+
+    expect(
+      files.paths,
+      contains(
+        endsWith(
+          p.join(
+            'lib',
+            '_internal',
+            'sdk_library_metadata',
+            'lib',
+            'libraries.dart',
+          ),
+        ),
+      ),
+    );
+  });
 
   test('retains getters referenced only by object patterns', () async {
     final (int status, String out, String err) = await scan(<String, String>{

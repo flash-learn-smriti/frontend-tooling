@@ -119,6 +119,9 @@ int _stringEnd(String src, int start) {
     final bool escaped = !raw && src[i] == r'\';
     i += escaped ? 2 : 1;
   }
+  if (i > src.length) {
+    i = src.length;
+  }
   if (src.startsWith(quote, i)) {
     i += quote.length;
   }

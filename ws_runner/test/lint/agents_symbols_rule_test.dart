@@ -1,5 +1,24 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
+
+final class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
 
 const String _kAgents = 'packages/a/AGENTS.md';
 
@@ -379,6 +398,26 @@ void main() {
 
     test('README.md is a lint source', () {
       expect(isLintSource('packages/a/README.md'), isTrue);
+    });
+  });
+
+  group('paths on disk', () {
+    test('probes the filesystem through the injected HostFiles', () async {
+      final Directory root = Directory.systemTemp.createTempSync('agents_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final _RecordingFiles files = _RecordingFiles();
+      final Map<String, String> targets = _ws(
+        '# A\n\nSee `lib/missing.dart`.\n',
+      );
+      final LintEngine engine = LintEngine(<LintRule>[
+        AgentsSymbolsRule(files: files),
+      ]);
+      await engine.resolve(root.path, targets);
+      expect(engine.run(targets).map((LintViolation v) => v.line), <int>[3]);
+      expect(
+        files.paths,
+        contains(p.join(root.path, 'packages/a/lib/missing.dart')),
+      );
     });
   });
 }

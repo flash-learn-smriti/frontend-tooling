@@ -2,10 +2,10 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/docs_check.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';

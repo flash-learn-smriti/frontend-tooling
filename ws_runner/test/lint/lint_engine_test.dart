@@ -1,8 +1,27 @@
+import 'dart:io';
+
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
+
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
 
 class _BadRule extends LintRule {
   _BadRule({this.needsUnit = false});
@@ -782,5 +801,42 @@ void main() {
       await LintEngine(<LintRule>[r]).resolve('/', <String, String>{path: 'x'});
       expect(r.resolved, 0);
     });
+  });
+
+  test('defaultLintRules reads the UI config through the given HostFiles', () {
+    final Directory host = Directory.systemTemp.createTempSync('lint_files');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final HostConfig config = HostConfig.parse(
+      kFixtureHostYaml,
+      root: host.path,
+    );
+    final _RecordingFiles files = _RecordingFiles();
+
+    final LintRule rule = defaultLintRules(
+      config: config,
+      files: files,
+    ).whereType<SpacingTokenRule>().single;
+
+    expect(
+      files.paths,
+      contains(p.join(host.path, kFixtureHost.lint.uiConfig!.file)),
+    );
+    expect(rule, isA<SpacingTokenRule>());
+  });
+
+  test('defaultLintRules gives the given HostFiles to every file-reading '
+      'rule', () {
+    final Directory host = Directory.systemTemp.createTempSync('lint_files');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final HostConfig config = HostConfig.parse(
+      kFixtureHostYaml,
+      root: host.path,
+    );
+    final _RecordingFiles files = _RecordingFiles();
+
+    final List<LintRule> rules = defaultLintRules(config: config, files: files);
+
+    expect(rules.whereType<AgentsSymbolsRule>().single.files, same(files));
+    expect(rules.whereType<StaleCodegenRule>().single.files, same(files));
   });
 }

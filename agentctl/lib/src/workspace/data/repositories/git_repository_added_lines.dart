@@ -1,27 +1,63 @@
 part of 'git_repository.dart';
 
+final RegExp _hunkHeader = RegExp(r'^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@');
+
 List<String> _addedDiffLines(String text, bool Function(String path) inScope) {
   final List<String> lines = <String>[];
   bool skip = false;
+  final _HunkBudget budget = _HunkBudget();
   for (final String line in text.split('\n')) {
+    if (budget.inHunk) {
+      final String? added = budget.take(line);
+      if (added != null && !skip) {
+        lines.add(added);
+      }
+      continue;
+    }
     if (line.startsWith('+++ ')) {
       skip = _skipsDiffFile(line.substring(4), inScope);
       continue;
     }
-    if (!skip && _isAddedContent(line)) {
-      lines.add(line.substring(1));
+    final RegExpMatch? hunk = _hunkHeader.firstMatch(line);
+    if (hunk != null) {
+      budget.start(hunk);
     }
   }
   return lines;
 }
 
+class _HunkBudget {
+  int _oldLeft = 0;
+  int _newLeft = 0;
+
+  bool get inHunk => _oldLeft > 0 || _newLeft > 0;
+
+  void start(RegExpMatch header) {
+    _oldLeft = _hunkLength(header[1]);
+    _newLeft = _hunkLength(header[2]);
+  }
+
+  String? take(String line) {
+    if (line.startsWith('+')) {
+      _newLeft--;
+      return line.substring(1);
+    }
+    if (line.startsWith('-')) {
+      _oldLeft--;
+    } else if (line.startsWith(' ')) {
+      _oldLeft--;
+      _newLeft--;
+    }
+    return null;
+  }
+}
+
+int _hunkLength(String? count) => count == null ? 1 : int.parse(count);
+
 bool _skipsDiffFile(String header, bool Function(String path) inScope) {
   final String path = header.replaceFirst(RegExp('^b/'), '');
   return isGenerated(path) || !inScope(path);
 }
-
-bool _isAddedContent(String line) =>
-    line.startsWith('+') && !line.startsWith('+++');
 
 List<String> _untrackedLines(
   Workspace ws,

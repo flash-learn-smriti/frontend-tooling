@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/change_reader.dart';
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
@@ -14,6 +15,7 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/job.dart';
 import 'package:ws_runner/src/scheduler/scheduler.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
@@ -33,8 +35,9 @@ Future<int> runLint(
   bool changesOnly = false,
   Map<String, String>? environment,
   bool fatalWarnings = false,
+  HostFiles hostFiles = const IoHostFiles(),
 }) async {
-  final HostConfig config = _hostOf(root, host);
+  final HostConfig config = _hostOf(root, host, hostFiles);
   final List<ChangeRule> changed = changeRules == null
       ? defaultChangeRules(config: config)
       : changeRules();
@@ -56,6 +59,7 @@ Future<int> runLint(
               resolvedBase,
               runner: runner,
               stepPath: step,
+              hostFiles: hostFiles,
             );
             final List<LintViolation> v = <LintViolation>[
               for (final ChangeRule r in changed) ...r.check(change),
@@ -74,21 +78,23 @@ Future<int> runLint(
         'analyze',
       '--fatal-infos',
       '--fatal-warnings',
-      for (final WorkspaceMember m in loadWorkspace(root)) m.dir,
+      for (final WorkspaceMember m in loadWorkspace(root, files: hostFiles))
+        m.dir,
     ],
   );
   final LintEngine engine = LintEngine(
     _enabled(
       rules?.call() ??
           defaultLintRules(
-            directiveCache: openDirectiveCache(root),
+            directiveCache: openDirectiveCache(root, files: hostFiles),
             config: config,
+            files: hostFiles,
           ),
       config,
     ),
   );
   final Future<Map<String, List<LintViolation>>> violations = () async {
-    final Map<String, String> sources = readLintSources(root);
+    final Map<String, String> sources = readLintSources(root, files: hostFiles);
     await engine.resolve(root, sources);
     final Map<String, List<LintViolation>> byRule =
         <String, List<LintViolation>>{};
@@ -128,7 +134,10 @@ Future<int> runLint(
     Job(
       id: claudeSymlinkRuleId,
       run: () async {
-        final List<LintViolation> v = claudeSymlinkViolations(root);
+        final List<LintViolation> v = claudeSymlinkViolations(
+          root,
+          files: hostFiles,
+        );
         return JobResult(ok: v.isEmpty, output: v.join('\n'));
       },
     ),
@@ -137,13 +146,13 @@ Future<int> runLint(
   return _report(list, out, printWhenPassed: engine.ids.toSet());
 }
 
-Map<String, String> _workspaceSources(String root) =>
-    File(p.join(root, 'pubspec.yaml')).existsSync()
-    ? readLintSources(root)
+Map<String, String> _workspaceSources(String root, HostFiles hostFiles) =>
+    hostFiles.file(p.join(root, 'pubspec.yaml')).existsSync()
+    ? readLintSources(root, files: hostFiles)
     : const <String, String>{};
 
-HostConfig _hostOf(String root, HostConfig? given) {
-  return (given ?? HostConfig.load(root))..applyLayout();
+HostConfig _hostOf(String root, HostConfig? given, HostFiles hostFiles) {
+  return (given ?? HostConfig.load(root, files: hostFiles))..applyLayout();
 }
 
 List<LintRule> _enabled(List<LintRule> rules, HostConfig config) => <LintRule>[
@@ -231,9 +240,15 @@ Future<int> runLintFiles(
   HostConfig? host,
   List<LintRule> Function()? rules,
   bool fatalWarnings = false,
+  HostFiles hostFiles = const IoHostFiles(),
 }) async {
-  final HostConfig config = _hostOf(root, host);
-  final Map<String, String>? targets = _lintFileTargets(root, files, err);
+  final HostConfig config = _hostOf(root, host, hostFiles);
+  final Map<String, String>? targets = _lintFileTargets(
+    root,
+    files,
+    err,
+    hostFiles,
+  );
   if (targets == null) {
     return 64;
   }
@@ -243,18 +258,19 @@ Future<int> runLintFiles(
   final List<LintRule> ruleList = _enabled(
     rules?.call() ??
         defaultLintRules(
-          directiveCache: openDirectiveCache(root),
+          directiveCache: openDirectiveCache(root, files: hostFiles),
           config: config,
+          files: hostFiles,
         ),
     config,
   );
   final LintEngine engine = LintEngine(ruleList);
   Map<String, String>? workspace;
-  if (_needsWorkspace(root, ruleList, targets)) {
-    workspace = await readLintSourcesParallel(root);
+  if (_needsWorkspace(root, ruleList, targets, hostFiles)) {
+    workspace = await readLintSourcesParallel(root, files: hostFiles);
   }
   Map<String, String> workspaceSources() =>
-      workspace ??= _workspaceSources(root);
+      workspace ??= _workspaceSources(root, hostFiles);
   await engine.resolve(root, targets, workspace: workspaceSources);
   final List<LintViolation> v = engine.run(
     targets,
@@ -276,19 +292,20 @@ Map<String, String>? _lintFileTargets(
   String root,
   List<String> files,
   StringSink err,
+  HostFiles hostFiles,
 ) {
   final Map<String, String> targets = <String, String>{};
   for (final String f in files) {
     if (FileSystemEntity.isDirectorySync(f)) {
-      targets.addAll(readDartSources(root, f));
+      targets.addAll(readDartSources(root, f, files: hostFiles));
       continue;
     }
-    final File file = File(f);
+    final File file = hostFiles.file(f);
     if (!file.existsSync()) {
       err.writeln('no such file: $f');
       return null;
     }
-    final String? rel = rootRelative(root, f);
+    final String? rel = rootRelative(root, f, files: hostFiles);
     if (rel == null || !isLintSource(rel)) {
       continue;
     }
@@ -301,8 +318,9 @@ bool _needsWorkspace(
   String root,
   List<LintRule> rules,
   Map<String, String> targets,
+  HostFiles hostFiles,
 ) =>
-    File(p.join(root, 'pubspec.yaml')).existsSync() &&
+    hostFiles.file(p.join(root, 'pubspec.yaml')).existsSync() &&
     rules.any(
       (LintRule r) =>
           r.crossFile &&

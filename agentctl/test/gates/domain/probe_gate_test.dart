@@ -1,7 +1,7 @@
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/probe_gate.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';

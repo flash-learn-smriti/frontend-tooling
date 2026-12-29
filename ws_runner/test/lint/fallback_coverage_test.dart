@@ -61,6 +61,22 @@ int _lineOf(String content, String needle) =>
 Future<FallbackCoverage> _check(List<String> files) =>
     checkFallbackCoverage(packageRoot: _root.path, testFiles: files);
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 void main() {
   setUp(() async {
     _root = Directory.systemTemp.createTempSync('fallback_coverage_');
@@ -152,6 +168,64 @@ void main() {
     expect(
       result.violations.map((FallbackViolation v) => v.registration),
       <String>['registerFallbackValue(<Failure value>)'],
+    );
+  });
+
+  test(
+    'reads the registration config through the injected HostFiles',
+    () async {
+      final String config = _write(
+        'test/flutter_test_config.dart',
+        _config(
+          "import 'package:fixture/bus.dart';",
+          '  registerFallbackValue(FooEvent());',
+        ),
+      );
+      final String file = _write(
+        'test/bus_test.dart',
+        _testFile('''
+  verifyNever(() => bus.add(any()));'''),
+      );
+      final _RecordingHostFiles host = _RecordingHostFiles();
+
+      final FallbackCoverage result = await checkFallbackCoverage(
+        packageRoot: _root.path,
+        testFiles: <String>[file],
+        files: host,
+      );
+
+      expect(host.paths, contains(config));
+      expect(result.violations, isEmpty);
+    },
+  );
+
+  test('finds the Dart SDK through the injected HostFiles', () async {
+    final String file = _write(
+      'test/bus_test.dart',
+      _testFile('''
+  verifyNever(() => bus.add(any()));'''),
+    );
+    final _RecordingHostFiles host = _RecordingHostFiles();
+
+    await checkFallbackCoverage(
+      packageRoot: _root.path,
+      testFiles: <String>[file],
+      files: host,
+    );
+
+    expect(
+      host.paths,
+      contains(
+        endsWith(
+          p.join(
+            'lib',
+            '_internal',
+            'sdk_library_metadata',
+            'lib',
+            'libraries.dart',
+          ),
+        ),
+      ),
     );
   });
 

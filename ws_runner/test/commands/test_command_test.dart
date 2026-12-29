@@ -7,6 +7,22 @@ import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 class Call {
   Call(this.executable, this.arguments, this.dir);
   final String executable;
@@ -676,6 +692,65 @@ void main() {
       'SF:packages/a/lib/a.dart\nDA:1,1\nend_of_record\n'
       'SF:packages/b/lib/b.dart\nDA:2,0\nend_of_record\n'
       'SF:packages/c/lib/c.dart\nend_of_record\n',
+    );
+  });
+
+  test('reads and writes the package and merged coverage files through TestOptions.files', () async {
+    pkg('a', flutter: true);
+    workspace(<String>['a']);
+    File(p.join(root, 'packages', 'a', 'test', 'x_test.dart'))
+        .writeAsStringSync('void main() {}\n');
+    final _RecordingHostFiles files = _RecordingHostFiles();
+    await runTests(
+      TestOptions(
+        root: root,
+        cores: 8,
+        jobs: 1,
+        coverage: true,
+        host: kFixtureHost,
+        files: files,
+      ),
+      runner: _LcovRunner(<String, String>{
+        'a': 'SF:lib/a.dart\nend_of_record\n',
+      }),
+      out: StringBuffer(),
+    );
+    expect(
+      files.paths,
+      containsAll(<String>[
+        p.join(root, 'packages', 'a', 'coverage', 'lcov.info'),
+        p.join(root, 'packages', 'a', 'test', '.ws_bundle_0.dart'),
+        p.join(root, 'coverage', 'lcov.info'),
+      ]),
+    );
+  });
+
+  test('reads the workspace, the host config and the timings through TestOptions.files', () async {
+    pkg('a');
+    workspace(<String>['a']);
+    final _RecordingHostFiles files = _RecordingHostFiles();
+    final String extra = p.join(root, 'out', 'timings.json');
+    await runTests(
+      TestOptions(
+        root: root,
+        cores: 8,
+        jobs: 1,
+        shardIndex: 0,
+        totalShards: 1,
+        recordTimingsTo: extra,
+        files: files,
+      ),
+      runner: FakeRunner(<String, ProcessOutput>{}),
+      out: StringBuffer(),
+    );
+    expect(
+      files.paths,
+      containsAll(<String>[
+        p.join(root, 'pubspec.yaml'),
+        p.join(root, 'tooling.yaml'),
+        p.join(root, '.dart_tool', 'ws_runner', 'timings.json'),
+        extra,
+      ]),
     );
   });
 }

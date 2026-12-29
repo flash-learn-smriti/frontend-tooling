@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/coverage/merge_lcov.dart';
 import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/budget.dart';
 import 'package:ws_runner/src/scheduler/job.dart';
@@ -11,6 +12,7 @@ import 'package:ws_runner/src/scheduler/scheduler.dart';
 import 'package:ws_runner/src/testing/test_bundles.dart';
 import 'package:ws_runner/src/timings/shards.dart';
 import 'package:ws_runner/src/timings/timing_store.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
@@ -28,6 +30,7 @@ class TestOptions {
     this.bundle = true,
     this.recordTimingsTo,
     this.host,
+    this.files = const IoHostFiles(),
   });
 
   final String root;
@@ -50,6 +53,9 @@ class TestOptions {
 
   /// The host config; read from [root] when `null`.
   final HostConfig? host;
+
+  /// The file system the run reads and writes through.
+  final HostFiles files;
 }
 
 Future<int> runTests(
@@ -59,7 +65,7 @@ Future<int> runTests(
 }) async {
   final List<WorkspaceMember> members = _shardMembers(
     options,
-    testMembers(loadWorkspace(options.root)),
+    testMembers(loadWorkspace(options.root, files: options.files)),
   );
   if (members.isEmpty) {
     out.writeln('no packages with a test/ directory found');
@@ -68,6 +74,7 @@ Future<int> runTests(
 
   final TimingStore localStore = TimingStore(
     p.join(options.root, '.dart_tool', 'ws_runner', 'timings.json'),
+    files: options.files,
   );
   final Map<String, Duration> timings = localStore.read();
   final int jobs = options.jobs ?? defaultJobs(options.cores);
@@ -112,12 +119,12 @@ Future<int> runTests(
   }
 
   if (options.coverage) {
-    _writeMergedCoverage(options.root, members);
+    _writeMergedCoverage(options.root, members, options.files);
   }
 
   localStore.merge(finished);
   if (options.recordTimingsTo != null) {
-    TimingStore(options.recordTimingsTo!).merge(finished);
+    TimingStore(options.recordTimingsTo!, files: options.files).merge(finished);
   }
 
   if (failed.isEmpty) {
@@ -185,10 +192,14 @@ List<WorkspaceMember> _shardMembers(
     return members;
   }
   final String? committedPath =
-      (options.host ?? HostConfig.load(options.root)).timings;
+      (options.host ?? HostConfig.load(options.root, files: options.files))
+          .timings;
   final Map<String, Duration> committed = committedPath == null
       ? const <String, Duration>{}
-      : TimingStore(p.join(options.root, committedPath)).read();
+      : TimingStore(
+          p.join(options.root, committedPath),
+          files: options.files,
+        ).read();
   final Set<String> mine = shards(
     <String>[for (final WorkspaceMember m in members) m.name],
     committed,
@@ -208,11 +219,11 @@ Future<JobResult> _runPackage(
   Map<String, BundlePlan> plans,
 ) async {
   if (options.coverage) {
-    _lcovFile(options.root, m.dir).deleteIfExists();
+    _lcovFile(options.root, m.dir, options.files).deleteIfExists();
   }
   final String dir = p.join(options.root, m.dir);
   final BundlePlan? plan = options.bundle
-      ? _prepareBundles(dir, m, concurrency, plans)
+      ? _prepareBundles(dir, m, concurrency, plans, options.files)
       : null;
   final ProcessOutput r;
   try {
@@ -223,7 +234,7 @@ Future<JobResult> _runPackage(
     );
   } finally {
     if (plan != null) {
-      deleteBundles(dir);
+      deleteBundles(dir, files: options.files);
     }
   }
   return JobResult(ok: r.exitCode == 0, output: r.output);
@@ -234,18 +245,20 @@ BundlePlan? _prepareBundles(
   WorkspaceMember m,
   int concurrency,
   Map<String, BundlePlan> plans,
+  HostFiles files,
 ) {
-  deleteBundles(dir);
+  deleteBundles(dir, files: files);
   final BundlePlan plan = planBundles(
     dir,
     parts: concurrency,
     flutter: m.isFlutter,
+    files: files,
   );
   if (plan.isEmpty) {
     return null;
   }
   plans[m.name] = plan;
-  writeBundles(plan);
+  writeBundles(plan, files: files);
   return plan;
 }
 
@@ -400,7 +413,8 @@ void _writeBundleFailure(StringSink out, String name, BundlePlan? plan) {
 
 const String _lcovRel = 'coverage/lcov.info';
 
-File _lcovFile(String root, String dir) => File(p.join(root, dir, _lcovRel));
+File _lcovFile(String root, String dir, HostFiles files) =>
+    files.file(p.join(root, dir, _lcovRel));
 
 extension on File {
   void deleteIfExists() {
@@ -410,15 +424,19 @@ extension on File {
   }
 }
 
-void _writeMergedCoverage(String root, List<WorkspaceMember> members) {
+void _writeMergedCoverage(
+  String root,
+  List<WorkspaceMember> members,
+  HostFiles files,
+) {
   final Map<String, String> byDir = <String, String>{};
   for (final WorkspaceMember m in members) {
-    final File file = _lcovFile(root, m.dir);
+    final File file = _lcovFile(root, m.dir, files);
     if (file.existsSync()) {
       byDir[m.dir] = file.readAsStringSync();
     }
   }
-  File(p.join(root, _lcovRel))
+  files.file(p.join(root, _lcovRel))
     ..createSync(recursive: true)
     ..writeAsStringSync(mergeLcov(root, byDir));
 }

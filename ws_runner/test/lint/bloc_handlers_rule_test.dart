@@ -81,6 +81,34 @@ void main() {
     );
   });
 
+  test('accepts a this-prefixed handler by its method name', () {
+    expect(run('    on<DeckFormTagAddEvent>(this._onTagAdd);\n'), isEmpty);
+  });
+
+  test('names a misnamed this-prefixed handler by its method name', () {
+    expect(
+      run('    on<DeckFormCancelSubmitEvent>(this._onCancel);\n'),
+      <String>[
+        '3 on<DeckFormCancelSubmitEvent> registers `_onCancel`; name it `_onCancelSubmit`',
+      ],
+    );
+  });
+
+  test('names a handler before a named transformer by its method name', () {
+    expect(
+      run(
+        '    on<DeckFormCancelSubmitEvent>(this._onCancel, transformer: droppable());\n'
+        '    on<InsertEvent>(_onX, transformer: droppable());\n'
+        '    on<InsertEvent>(transformer: droppable(), _onX);\n',
+      ),
+      <String>[
+        '3 on<DeckFormCancelSubmitEvent> registers `_onCancel`; name it `_onCancelSubmit`',
+        '4 on<InsertEvent> registers `_onX`; name it `_onInsert`',
+        '5 on<InsertEvent> registers `_onX`; name it `_onInsert`',
+      ],
+    );
+  });
+
   test('names an event without the bloc prefix by its bare name', () {
     expect(run('    on<InsertEvent>(_onX);\n'), <String>[
       '3 on<InsertEvent> registers `_onX`; name it `_onInsert`',

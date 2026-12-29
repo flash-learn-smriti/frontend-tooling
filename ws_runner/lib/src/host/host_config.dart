@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:yaml/yaml.dart';
 
 /// The file name of the host config, at the host root.
@@ -210,16 +212,23 @@ class HostConfig {
 
   /// Reads `tooling.yaml` under [root]; a missing file is [empty] with
   /// [root] set, a malformed one throws [FormatException].
-  factory HostConfig.load(String root) {
-    final File file = File(p.join(root, hostConfigFile));
+  factory HostConfig.load(
+    String root, {
+    HostFiles files = const IoHostFiles(),
+  }) {
+    final File file = files.file(p.join(root, hostConfigFile));
     if (!file.existsSync()) {
-      return HostConfig(root: root, sdk: _detectSdk(root));
+      return HostConfig(root: root, sdk: _detectSdk(root, files));
     }
-    return HostConfig.parse(file.readAsStringSync(), root: root);
+    return HostConfig.parse(file.readAsStringSync(), root: root, files: files);
   }
 
   /// Parses [source], the text of a `tooling.yaml`.
-  factory HostConfig.parse(String source, {String root = ''}) {
+  factory HostConfig.parse(
+    String source, {
+    String root = '',
+    HostFiles files = const IoHostFiles(),
+  }) {
     final Object? doc;
     try {
       doc = loadYaml(source);
@@ -227,7 +236,7 @@ class HostConfig {
       throw FormatException('$hostConfigFile: ${e.message}');
     }
     if (doc == null) {
-      return HostConfig(root: root, sdk: _detectSdk(root));
+      return HostConfig(root: root, sdk: _detectSdk(root, files));
     }
     final YamlMap map = _map(doc, hostConfigFile);
     final String? sdk = _string(map, 'sdk');
@@ -237,7 +246,7 @@ class HostConfig {
     final YamlMap? agents = _optMap(map, 'agents_sync');
     return HostConfig(
       root: root,
-      sdk: _sdk(sdk, root),
+      sdk: _sdk(sdk, root, files),
       memberRoots: _strings(map, 'member_roots'),
       packageRoots: _strings(map, 'package_roots'),
       appRoots: _strings(map, 'app_roots'),
@@ -298,10 +307,10 @@ class HostConfig {
   String resolve(String path) => p.join(root, path);
 }
 
-HostSdk _sdk(String? sdk, String root) => switch (sdk) {
+HostSdk _sdk(String? sdk, String root, HostFiles files) => switch (sdk) {
   'flutter' => HostSdk.flutter,
   'dart' => HostSdk.dart,
-  null => _detectSdk(root),
+  null => _detectSdk(root, files),
   _ => throw const FormatException('$hostConfigFile: sdk is flutter or dart'),
 };
 
@@ -326,11 +335,11 @@ AgentsSyncConfig? _agentsSync(YamlMap? m) => m == null
         designDir: _string(m, 'design_dir'),
       );
 
-HostSdk _detectSdk(String root) {
+HostSdk _detectSdk(String root, HostFiles files) {
   if (root.isEmpty) {
     return HostSdk.dart;
   }
-  final File pubspec = File(p.join(root, 'pubspec.yaml'));
+  final File pubspec = files.file(p.join(root, 'pubspec.yaml'));
   if (!pubspec.existsSync()) {
     return HostSdk.dart;
   }
@@ -344,7 +353,9 @@ HostSdk _detectSdk(String root) {
       pubspec.path,
       doc['workspace'],
     );
-    return pubspecs.any(_declaresFlutter) ? HostSdk.flutter : HostSdk.dart;
+    return pubspecs.any((String path) => _declaresFlutter(path, files))
+        ? HostSdk.flutter
+        : HostSdk.dart;
   } on YamlException {
     return HostSdk.dart;
   }
@@ -362,8 +373,8 @@ List<String> _pubspecPaths(
 
 final RegExp _flutterSdk = RegExp(r'sdk:\s*flutter\b');
 
-bool _declaresFlutter(String path) {
-  final File file = File(path);
+bool _declaresFlutter(String path, HostFiles files) {
+  final File file = files.file(path);
   return file.existsSync() && _flutterSdk.hasMatch(file.readAsStringSync());
 }
 

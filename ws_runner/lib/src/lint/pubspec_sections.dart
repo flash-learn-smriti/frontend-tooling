@@ -10,7 +10,7 @@ List<PubspecKey>? pubspecSectionKeys(
   String section,
 ) {
   final Object? deps = doc[section];
-  final int start = lines.indexOf('$section:');
+  final int start = lines.indexWhere(_headerOf(section).hasMatch);
   if (deps is! YamlMap || start < 0) {
     return null;
   }
@@ -30,5 +30,8 @@ List<PubspecKey>? pubspecSectionKeys(
   return keys;
 }
 
+RegExp _headerOf(String section) =>
+    RegExp('^${RegExp.escape(section)}:\\s*(#.*)?\$');
+
 bool _leavesSection(String line) =>
-    line.isNotEmpty && !line.startsWith(' ') && !line.startsWith('#');
+    line.trim().isNotEmpty && !line.startsWith(' ') && !line.startsWith('#');

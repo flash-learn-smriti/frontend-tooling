@@ -48,4 +48,27 @@ tests:
       expect(_step('id: 01-01\ntests: nope').tests, isEmpty);
     });
   });
+
+  group('a package listed twice', () {
+    test('is one package, so its flat version and deps still apply', () {
+      final Step step = _step('''
+id: 01-01
+packages: [feature_deck, feature_deck]
+version: 0.58.0
+deps:
+  add: ["collection:^1.19.0"]
+''');
+      expect(step.packages, <String>['feature_deck']);
+      expect(step.versions, <String, String>{'feature_deck': '0.58.0'});
+      expect(step.deps.keys, <String>['feature_deck']);
+      expect(step.deps['feature_deck']!.add, <String>['collection:^1.19.0']);
+    });
+
+    test('keeps the order of its first listing', () {
+      expect(_step('id: 01-01\npackages: [b, a, b, a]').packages, <String>[
+        'b',
+        'a',
+      ]);
+    });
+  });
 }

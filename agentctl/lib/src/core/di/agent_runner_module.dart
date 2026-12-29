@@ -1,7 +1,7 @@
 import 'package:agentctl/src/agents/data/claude_cli.dart';
 import 'package:agentctl/src/agents/domain/agent_runner.dart';
-import 'package:agentctl/src/workspace/data/io_process_control.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 

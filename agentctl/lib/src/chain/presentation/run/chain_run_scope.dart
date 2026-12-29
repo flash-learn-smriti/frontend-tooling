@@ -25,9 +25,10 @@ void pushChainRunScope(
   required StatusFile status,
   required Clock clock,
 }) {
+  final RunStateStore store = RunStateStore(initial);
   getIt
     ..registerSingleton<RunContext>(ctx)
-    ..registerSingleton<RunStateStore>(RunStateStore(initial))
+    ..registerSingleton<RunStateStore>(store)
     ..registerSingleton<GitRepositoryInterface>(git)
     ..registerSingleton<GitHubRepositoryInterface>(github)
     ..registerSingleton<Repo>(repo)
@@ -39,7 +40,7 @@ void pushChainRunScope(
     ..registerLazySingleton<StepPipeline>(
       () => StepPipeline(
         ctx: ctx,
-        store: getIt<RunStateStore>(),
+        store: store,
         phases: getIt.getAll<Phase>().toList(),
       ),
     );

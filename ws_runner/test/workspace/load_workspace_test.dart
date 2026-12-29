@@ -4,6 +4,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 void main() {
   late Directory root;
 
@@ -92,6 +108,23 @@ dev_dependencies:
     expect(byName['alpha']!.workspaceDeps, <String>{'runner'});
     expect(byName['runner']!.workspaceDeps, isEmpty);
   });
+
+  test(
+    'reads the manifests and member dirs through the injected HostFiles',
+    () {
+      final _RecordingFiles files = _RecordingFiles();
+      loadWorkspace(root.path, files: files);
+      expect(
+        files.paths,
+        containsAll(<String>[
+          p.join(root.path, 'pubspec.yaml'),
+          p.join(root.path, 'packages/zeta/pubspec.yaml'),
+          p.join(root.path, 'packages/zeta/test'),
+          p.join(root.path, 'packages/zeta/l10n.yaml'),
+        ]),
+      );
+    },
+  );
 
   test('testMembers keeps every member with a test/ dir, tool/ ones '
       'included, sorted by name (D11)', () {

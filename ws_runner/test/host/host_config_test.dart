@@ -6,6 +6,22 @@ import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
 
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 void main() {
   tearDown(HostLayout.reset);
 
@@ -310,6 +326,13 @@ void main() {
       expect(c.timings, 't.json');
       expect(c.root, dir.path);
       expect(c.resolve('t.json'), p.join(dir.path, 't.json'));
+    });
+
+    test('reads tooling.yaml through the injected HostFiles', () {
+      final _RecordingFiles files = _RecordingFiles();
+      File('${dir.path}/tooling.yaml').writeAsStringSync('timings: t.json\n');
+      expect(HostConfig.load(dir.path, files: files).timings, 't.json');
+      expect(files.paths, contains(p.join(dir.path, 'tooling.yaml')));
     });
 
     test('without the file everything is absent', () {

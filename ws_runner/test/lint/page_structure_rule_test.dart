@@ -113,6 +113,39 @@ void main() {
     );
   });
 
+  test('a scope or provider type reached through a qualifier counts', () {
+    expect(
+      run(
+        'class APage extends StatelessWidget { Widget build(c) => Deps.FeatureScope.of(c); }\n',
+      ),
+      isEmpty,
+    );
+    expect(
+      run(
+        'class APage extends StatelessWidget { Widget build(c) => app.FeatureScope(child: x); }\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test(
+    'a property of a scope-like name does not count, its type is unknown',
+    () {
+      expect(
+        run(
+          'class APage extends StatelessWidget { Widget build(c) => Deps.featureScope.wrap(x); }\n',
+        ),
+        <int>[1],
+      );
+      expect(
+        run(
+          'class APage extends StatelessWidget { Widget build(c) => x.buildScope(); }\n',
+        ),
+        <int>[1],
+      );
+    },
+  );
+
   test('a private page-named class is not the page', () {
     expect(
       run(

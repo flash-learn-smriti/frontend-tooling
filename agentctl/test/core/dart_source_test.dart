@@ -220,6 +220,52 @@ test(
     expect(maskedCode('/* a /* b */ c */ z'), '${' ' * 17} z');
   });
 
+  test('maskedCode does not throw when the input ends with a backslash in a '
+      'single-quoted string', () {
+    expect(
+      maskedCode(
+        "x = 'a"
+        r'\',
+      ),
+      'x = ${' ' * 3}',
+    );
+  });
+
+  test('maskedCode does not throw when the input ends with a backslash in a '
+      'double-quoted string', () {
+    expect(
+      maskedCode(
+        'x = "a'
+        r'\',
+      ),
+      'x = ${' ' * 3}',
+    );
+  });
+
+  test('maskedCode does not throw when the input ends with a backslash in a '
+      'triple-quoted string', () {
+    expect(
+      maskedCode(
+        "x = '''a"
+        r'\',
+      ),
+      'x = ${' ' * 5}',
+    );
+  });
+
+  test(
+    'stubCount still counts code before a string that ends in a backslash',
+    () {
+      expect(
+        stubCount(
+          "int a() => throw UnimplementedError('tdd-stub');\nx = 'a"
+          r'\',
+        ),
+        1,
+      );
+    },
+  );
+
   test('assertionCount counts every matcher and verify form', () {
     expect(
       assertionCount('''

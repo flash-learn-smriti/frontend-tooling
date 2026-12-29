@@ -3,35 +3,42 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
 /// SHA-256 over every codegen input and output (see the codegen stamp note).
-String codegenStamp(String root, List<WorkspaceMember> members, String env) {
+String codegenStamp(
+  String root,
+  List<WorkspaceMember> members,
+  String env, {
+  HostFiles hostFiles = const IoHostFiles(),
+}) {
   final Set<String> files = <String>{};
   for (final WorkspaceMember m in members) {
     if (m.hasBuildRunner) {
-      files.addAll(_memberInputs(root, m));
+      files.addAll(_memberInputs(root, m, hostFiles));
     }
   }
   final String lock = p.join(root, 'pubspec.lock');
-  if (File(lock).existsSync()) {
+  if (hostFiles.file(lock).existsSync()) {
     files.add(lock);
   }
   final List<String> lines = <String>[
     for (final String f in files)
-      '${p.posix.joinAll(p.split(p.relative(f, from: root)))}\x00${sha256.convert(File(f).readAsBytesSync())}',
+      '${p.posix.joinAll(p.split(p.relative(f, from: root)))}\x00${sha256.convert(hostFiles.file(f).readAsBytesSync())}',
   ]..sort();
   return sha256.convert(lines.join('\n').codeUnits).toString();
 }
 
-Set<String> _memberInputs(String root, WorkspaceMember m) {
+Set<String> _memberInputs(String root, WorkspaceMember m, HostFiles hostFiles) {
   final Set<String> files = <String>{};
-  final Directory dir = Directory(p.join(root, m.dir, 'lib'));
+  final Directory dir = hostFiles.directory(p.join(root, m.dir, 'lib'));
   if (dir.existsSync()) {
     files.addAll(_filesUnder(dir));
   }
   for (final String n in <String>['build.yaml', 'pubspec.yaml']) {
-    final File f = File(p.join(root, m.dir, n));
+    final File f = hostFiles.file(p.join(root, m.dir, n));
     if (f.existsSync()) {
       files.add(f.path);
     }

@@ -167,6 +167,32 @@ void main() {
     );
   });
 
+  test('flags an alias the formatter wrapped onto the line after =', () {
+    expect(
+      violationLines(
+        ConstAliasRule(),
+        'const double _kGap = 8;\n'
+        'const double kGap =\n'
+        '    _kGap;\n',
+        path: _kLibPath,
+      ),
+      <int>[2],
+    );
+  });
+
+  test('allows a wrapped initializer that is an expression, not an alias', () {
+    expect(
+      violationLines(
+        ConstAliasRule(),
+        'const double _kGap = 8;\n'
+        'const double kGap =\n'
+        '    _kGap + 0;\n',
+        path: _kLibPath,
+      ),
+      isEmpty,
+    );
+  });
+
   test('allows a public const when the only private is not const', () {
     expect(
       violationLines(

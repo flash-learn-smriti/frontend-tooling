@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:agentctl/src/core/di/injection.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';

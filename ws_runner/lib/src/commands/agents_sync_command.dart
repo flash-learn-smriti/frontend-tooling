@@ -6,6 +6,8 @@ import 'package:ws_runner/src/agents/generated_blocks.dart';
 import 'package:ws_runner/src/agents/map_block.dart';
 import 'package:ws_runner/src/agents/widget_index.dart';
 import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
@@ -16,25 +18,32 @@ Future<int> runAgentsSync(
   bool check = false,
   List<String> files = const <String>[],
   HostConfig? host,
+  HostFiles hostFiles = const IoHostFiles(),
 }) async {
-  final AgentsSyncConfig? config = (host ?? HostConfig.load(root)).agentsSync;
+  final AgentsSyncConfig? config =
+      (host ?? HostConfig.load(root, files: hostFiles)).agentsSync;
   if (config == null) {
     out.writeln('agents-sync needs `agents_sync:` in $hostConfigFile');
     return 1;
   }
-  final List<WorkspaceMember> members = loadWorkspace(root);
+  final List<WorkspaceMember> members = loadWorkspace(root, files: hostFiles);
   final List<WorkspaceMember> scoped = members
       .where(
         (WorkspaceMember m) =>
             m.dir.startsWith(config.packagesDir) &&
-            File(p.join(root, m.dir, 'AGENTS.md')).existsSync() &&
+            hostFiles.file(p.join(root, m.dir, 'AGENTS.md')).existsSync() &&
             _inScope(m.dir, files),
       )
       .toList();
-  final Map<String, String> sources = _readSources(root, members, config);
+  final Map<String, String> sources = _readSources(
+    root,
+    members,
+    config,
+    hostFiles,
+  );
   final List<_Result> results = <_Result>[
     for (final WorkspaceMember m in scoped)
-      _packageResult(root, m, sources, config),
+      _packageResult(root, m, sources, config, hostFiles),
   ];
 
   final List<_Result> failed = results
@@ -52,7 +61,7 @@ Future<int> runAgentsSync(
       .toList();
   for (final _Result r in changed) {
     if (!check) {
-      File(p.join(root, r.path)).writeAsStringSync(r.text!);
+      hostFiles.file(p.join(root, r.path)).writeAsStringSync(r.text!);
     }
     out.writeln(r.path);
   }
@@ -86,15 +95,17 @@ Map<String, String> _readSources(
   String root,
   List<WorkspaceMember> members,
   AgentsSyncConfig config,
+  HostFiles hostFiles,
 ) {
   final Map<String, String> out = <String, String>{};
   for (final WorkspaceMember m in members) {
-    out['${m.dir}/pubspec.yaml'] = File(p.join(root, m.dir, 'pubspec.yaml'))
+    out['${m.dir}/pubspec.yaml'] = hostFiles
+        .file(p.join(root, m.dir, 'pubspec.yaml'))
         .readAsStringSync();
     if (!m.dir.startsWith(config.packagesDir)) {
       continue;
     }
-    final Directory lib = Directory(p.join(root, m.dir, 'lib'));
+    final Directory lib = hostFiles.directory(p.join(root, m.dir, 'lib'));
     if (!lib.existsSync()) {
       continue;
     }
@@ -113,9 +124,10 @@ _Result _packageResult(
   WorkspaceMember m,
   Map<String, String> sources,
   AgentsSyncConfig config,
+  HostFiles hostFiles,
 ) {
   final String path = '${m.dir}/AGENTS.md';
-  final String original = File(p.join(root, path)).readAsStringSync();
+  final String original = hostFiles.file(p.join(root, path)).readAsStringSync();
   final List<String> previousMap =
       generatedBlockLines(original, 'map') ?? <String>[];
   try {

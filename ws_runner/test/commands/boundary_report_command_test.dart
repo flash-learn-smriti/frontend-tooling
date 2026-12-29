@@ -4,6 +4,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 const String kCountsBoundaryInnerOther =
     'counts boundary, inner and other tests per package';
 const String kBoundaryWinsOverSrc =
@@ -183,6 +199,25 @@ void main() {
         'core                          0        1        1       0.0%\n'
         'shell                         2        0        0     100.0%\n'
         'total                         2        1        1      50.0%\n',
+      );
+    });
+
+    test('reads the member test dirs through the injected HostFiles', () async {
+      file('packages/core/test/a_test.dart', 'void main() {}\n');
+      final _RecordingHostFiles recorder = _RecordingHostFiles();
+      final StringBuffer out = StringBuffer();
+
+      final int code = await runBoundaryReport(
+        root: root,
+        out: out,
+        files: recorder,
+      );
+
+      expect(code, 0);
+      expect(recorder.paths, contains(p.join(root, 'packages')));
+      expect(
+        recorder.paths,
+        contains(p.join(root, 'packages', 'core', 'test')),
       );
     });
   });

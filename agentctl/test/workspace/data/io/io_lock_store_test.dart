@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/workspace/data/io_lock_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_lock_store.dart';
 import 'package:agentctl/src/workspace/domain/entities/lock_record.dart';
 import 'package:agentctl/src/workspace/domain/lock_store.dart';
 import 'package:fpdart/fpdart.dart';

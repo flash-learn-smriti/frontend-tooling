@@ -28,6 +28,18 @@ deps:
       expect(issues('packages: [feature_deck]'), isEmpty);
     });
 
+    test('a package listed twice is still one package, so a list of deps is accepted', () {
+      expect(
+        issues('''
+packages: [feature_deck, feature_deck]
+version: 0.58.0
+deps:
+  add: ["collection:^1.19.0"]
+'''),
+        isEmpty,
+      );
+    });
+
     test('rejects path, git and hosted sources and the override: prefix, naming each entry (A10)', () {
       final List<String> found = issues('''
 packages: [feature_deck]

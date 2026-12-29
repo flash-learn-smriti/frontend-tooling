@@ -1,5 +1,8 @@
-import 'package:agentctl/src/core/dart_source.dart' show isGenerated;
+import 'package:agentctl/src/core/dart_source.dart'
+    show isGenerated, maskedCode;
 import 'package:agentctl/src/core/layout/uncommented_lines.dart';
+
+final RegExp _interpolation = RegExp(r'\$\{[^}]*\}');
 
 const Set<String> constructedOnlyInData = <String>{
   'Repo',
@@ -27,7 +30,12 @@ List<String> constructionIssues(Map<String, String> sources) {
     if (_exempt(path)) {
       continue;
     }
-    final List<String> lines = uncommentedLines(src);
+    final List<String> code = maskedCode(src).split('\n');
+    final List<String> raw = uncommentedLines(src);
+    final List<String> lines = <String>[
+      for (int i = 0; i < code.length; i++)
+        '${code[i]}${_interpolations(raw[i])}',
+    ];
     for (final String type in constructedOnlyInData) {
       issues.addAll(_constructionsOf(path, src, lines, type));
     }
@@ -51,6 +59,11 @@ List<String> _constructionsOf(
   ];
 }
 
+String _interpolations(String line) =>
+    _interpolation.allMatches(line).map((Match m) => m[0]!).join();
+
+// ponytail: a line-start `Type(a)` call in the file that declares Type counts
+// as its constructor.
 bool _isDeclaration(String trimmed, String type, bool declared) =>
     declared &&
     (trimmed.startsWith('$type(') || trimmed.startsWith('const $type('));

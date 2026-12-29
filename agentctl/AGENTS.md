@@ -74,6 +74,12 @@ only place the container is configured; `bin/agentctl.dart` calls it once with t
 instance. Register by annotating a class (`@injectable`, `@lazySingleton`, `@module`) — never by
 editing the root. Tests pass `GetIt.asNewInstance()`.
 
+A command never looks a service up: it takes it as a named constructor parameter. Commands are built
+before the run scope exists, so a service that needs a run comes as a `Provide<T>`
+(`lib/src/core/provide.dart`), registered in `core/di/run_providers.dart` and called inside `gate()`.
+`rootServices` (`core/di/root_services.dart`) hands the entry point its own. The dart:io adapters sit
+in `workspace/data/io/`. Command tests build the command directly with `test/support/command_harness.dart`.
+
 ## Rules
 
 1. **freezed** for entities, DTOs and `Failure`; **fpdart** `Either` out of `data/` and `domain/`.

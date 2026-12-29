@@ -116,6 +116,35 @@ void main() {
     });
   });
 
+  group('CaretConstraintRule section headers', () {
+    test('a section header with a trailing comment is scanned', () {
+      expect(
+        _lines('name: foo\ndependencies:  # note\n  intl: 0.20.2\n'),
+        <int>[3],
+      );
+    });
+
+    test('a CRLF pubspec is scanned', () {
+      expect(_lines('name: foo\r\ndependencies:\r\n  intl: 0.20.2\r\n'), <int>[
+        3,
+      ]);
+    });
+
+    test('a blank CRLF line inside the section does not end it', () {
+      expect(
+        _lines(
+          'name: foo\r\ndependencies:\r\n  a: 1.0.0\r\n\r\n'
+          '  b: 1.0.0\r\n',
+        ),
+        <int>[3, 5],
+      );
+    });
+
+    test('a commented-out header is not a section', () {
+      expect(_run('name: foo\n# dependencies:\n  intl: 0.20.2\n'), isEmpty);
+    });
+  });
+
   group('CaretConstraintRule does not flag', () {
     test('a caret constraint', () {
       expect(_run(_deps('intl: ^0.20.2')), isEmpty);

@@ -78,6 +78,20 @@ void main() {
       );
     });
 
+    test('a bullet continued on unindented lines still names the file', () {
+      expect(
+        _violations(
+          _pkg(
+            '## Known gaps\n\n'
+            '- Offset paging can shift a page\n'
+            '(`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
     test('backticks, punctuation and extra spaces are ignored', () {
       expect(
         _violations(
@@ -242,6 +256,20 @@ void main() {
           'packages/b/lib/b.dart': '// ponytail: Other package gap\n',
         }),
         isEmpty,
+      );
+    });
+
+    test('a paragraph after a blank line does not extend the bullet', () {
+      expect(
+        _lines(
+          _pkg(
+            '## Known gaps\n\n'
+            '- Offset paging can shift a page\n\n'
+            'See (`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        <int>[1, 3],
       );
     });
 

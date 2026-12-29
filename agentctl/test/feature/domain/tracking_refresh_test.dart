@@ -6,7 +6,7 @@ import 'package:agentctl/src/feature/domain/tracking.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';

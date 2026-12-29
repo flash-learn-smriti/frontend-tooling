@@ -6,6 +6,22 @@ import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 const String _kTemplate = '''# Package
 
 Prose before.
@@ -310,5 +326,49 @@ void main() {
     expect(read('packages/a/AGENTS.md'), untouched);
     expect(out, isNot(contains('packages/a')));
     expect(read('packages/b/AGENTS.md'), contains('- `lib/b.dart`: `B`'));
+  });
+
+  test(
+    'reads and writes the package files through the injected hostFiles',
+    () async {
+      final _RecordingHostFiles recorder = _RecordingHostFiles();
+      final StringBuffer out = StringBuffer();
+
+      final int code = await runAgentsSync(
+        root,
+        out: out,
+        hostFiles: recorder,
+        host: kFixtureHost,
+      );
+
+      expect(code, 0);
+      expect(
+        recorder.paths,
+        containsAll(<String>[
+          p.join(root, 'packages/a/pubspec.yaml'),
+          p.join(root, 'packages/a/AGENTS.md'),
+          p.join(root, 'packages/a/lib'),
+        ]),
+      );
+    },
+  );
+
+  test('loads tooling.yaml and the workspace through the injected hostFiles when no host is given', () async {
+    final _RecordingHostFiles recorder = _RecordingHostFiles();
+
+    final int code = await runAgentsSync(
+      root,
+      out: StringBuffer(),
+      hostFiles: recorder,
+    );
+
+    expect(code, 1);
+    expect(
+      recorder.paths,
+      containsAll(<String>[
+        p.join(root, 'tooling.yaml'),
+        p.join(root, 'pubspec.yaml'),
+      ]),
+    );
   });
 }

@@ -605,6 +605,70 @@ void main() {
       );
     });
 
+    test(
+      'a last enum constant without a semicolon stops at the closing brace',
+      () {
+        final Map<DeclKey, String> h = headerIndex(<String, String>{
+          'lib/a.dart': 'enum E {\n  a,\n  b(1)\n}\nclass Next {}\n',
+        });
+        expect(h[('E', 'b')], 'b(1)');
+        expect(h[(null, 'Next')], 'class Next');
+      },
+    );
+
+    test('a multi-line annotation with arguments stays in the header', () {
+      expect(
+        headerNamed('@Foo(\n  a: 1,\n)\nclass C {}\n', 'C'),
+        '@Foo(a: 1) class C',
+      );
+    });
+
+    test('a multi-line annotation on a member stays in its header', () {
+      expect(
+        headerNamed(
+          'class A {\n  @Foo(\n    a: 1,\n  )\n  void f() {}\n}\n',
+          'f',
+        ),
+        '@Foo(a: 1) void f()',
+      );
+    });
+
+    test('a nested multi-line annotation stays in the header', () {
+      expect(
+        headerNamed('@A(\n  @B(\n    1,\n  ),\n)\nclass C {}\n', 'C'),
+        '@A(@B(1)) class C',
+      );
+    });
+
+    test('several annotations, some multi-line, stay in the header', () {
+      expect(
+        headerNamed('@A()\n@B(\n  x: 1,\n)\n@C\nclass K {}\n', 'K'),
+        '@A() @B(x: 1) @C class K',
+      );
+    });
+
+    test('an enum with members keeps constants and annotated members', () {
+      final Map<DeclKey, String> h = headerIndex(<String, String>{
+        'lib/a.dart':
+            'enum E {\n  a,\n  b;\n  final int x;\n  @Foo(\n    1,\n  )\n'
+            '  void m() {}\n}\n',
+      });
+      expect(h[('E', 'b')], 'b');
+      expect(h[('E', 'x')], 'final int x');
+      expect(h[('E', 'm')], '@Foo(1) void m()');
+    });
+
+    test('an annotation on a parameter stays in the method header', () {
+      expect(
+        headerNamed(
+          'class A {\n  void f(\n    @Foo(\n      1,\n    )\n    int x,\n'
+              '  ) {}\n  int g() => 1;\n}\n',
+          'f',
+        ),
+        'void f(@Foo(1) int x)',
+      );
+    });
+
     test('a top-level variable header stops at its initializer', () {
       expect(headerNamed('int topLevel = 3;\n', 'topLevel'), 'int topLevel');
     });

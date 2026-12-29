@@ -1,6 +1,8 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 /// The environment variable that overrides the host root.
 const String hostRootEnvironment = 'WS_ROOT';
@@ -12,6 +14,7 @@ String resolveHostRoot({
   String? override,
   Map<String, String>? environment,
   String? cwd,
+  HostFiles files = const IoHostFiles(),
 }) {
   final String start = cwd ?? Directory.current.path;
   final String? explicit =
@@ -19,7 +22,7 @@ String resolveHostRoot({
   if (explicit != null && explicit.isNotEmpty) {
     return p.normalize(p.absolute(start, explicit));
   }
-  for (Directory dir = Directory(start).absolute; ; dir = dir.parent) {
+  for (Directory dir = files.directory(start).absolute; ; dir = dir.parent) {
     if (FileSystemEntity.typeSync(p.join(dir.path, '.git')) !=
         FileSystemEntityType.notFound) {
       return dir.path;

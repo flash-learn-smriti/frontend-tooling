@@ -1,12 +1,12 @@
-import 'dart:io';
-
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/doc_blocks.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/word_scan.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:yaml/yaml.dart';
 
 RegExp get _docPath => HostLayout.packagePattern(r'(?:AGENTS|README)\.md$');
@@ -30,6 +30,9 @@ final RegExp _braceGroup = RegExp(r'\{([^{}]*)\}');
 /// visible `.dart`, `.arb` or `pubspec.yaml`; declarations are not resolved,
 /// and strings, block comments and `apps/*` all count as visible.
 class AgentsSymbolsRule extends LintRule {
+  AgentsSymbolsRule({this.files = const IoHostFiles()});
+
+  final HostFiles files;
   Map<String, String> _sources = const <String, String>{};
   Map<String, Set<String>>? _depsIndex;
   final Map<String, Set<String>> _present = <String, Set<String>>{};
@@ -100,7 +103,8 @@ class AgentsSymbolsRule extends LintRule {
         : _presence(dir, needed);
     return <LintViolation>[
       for (final _Item item in items)
-        if (_violationOf(path, dir, item, present) case final LintViolation v)
+        if (_violationOf(path, dir, item, present, files)
+            case final LintViolation v)
           v,
     ];
   }
@@ -140,11 +144,12 @@ class AgentsSymbolsRule extends LintRule {
     String dir,
     _Item item,
     Set<String> present,
+    HostFiles files,
   ) => switch (item) {
     _Todo(:final LintViolation violation) => violation,
     _Ref(:final int line, :final String token) =>
       token.startsWith('lib/')
-          ? _checkPath(path, dir, line, token)
+          ? _checkPath(path, dir, line, token, files)
           : _checkIdentifier(path, dir, line, token, present),
   };
 
@@ -189,13 +194,19 @@ class AgentsSymbolsRule extends LintRule {
     }
   }
 
-  LintViolation? _checkPath(String path, String dir, int line, String token) {
+  LintViolation? _checkPath(
+    String path,
+    String dir,
+    int line,
+    String token,
+    HostFiles files,
+  ) {
     if (_pathSkip.hasMatch(token)) {
       return null;
     }
     final Set<String> visible = _visible(dir);
     for (final String alt in _expand(token)) {
-      if (!visible.any((String d) => _exists(d, alt))) {
+      if (!visible.any((String d) => _exists(d, alt, files))) {
         return violation(
           path,
           line,
@@ -243,7 +254,7 @@ class AgentsSymbolsRule extends LintRule {
     ];
   }
 
-  bool _exists(String dir, String rel) {
+  bool _exists(String dir, String rel, HostFiles files) {
     final String base = '$dir/$rel';
     final String trimmed = base.endsWith('/')
         ? base.substring(0, base.length - 1)
@@ -258,7 +269,7 @@ class AgentsSymbolsRule extends LintRule {
       return false;
     }
     final String abs = p.join(root, trimmed);
-    return File(abs).existsSync() || Directory(abs).existsSync();
+    return files.file(abs).existsSync() || files.directory(abs).existsSync();
   }
 
   Set<String> _visible(String dir) => _visibleDirs.putIfAbsent(dir, () {

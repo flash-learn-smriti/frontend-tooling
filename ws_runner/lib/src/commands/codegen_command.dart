@@ -4,7 +4,9 @@ import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/codegen/codegen_stamp.dart';
 import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
@@ -14,6 +16,7 @@ class CodegenOptions {
     required this.env,
     this.force = false,
     this.host,
+    this.files = const IoHostFiles(),
   });
 
   final String root;
@@ -22,6 +25,7 @@ class CodegenOptions {
   final HostConfig? host;
   final String env;
   final bool force;
+  final HostFiles files;
 }
 
 Future<int> runCodegen(
@@ -29,9 +33,13 @@ Future<int> runCodegen(
   required ProcessRunner runner,
   required StringSink out,
 }) async {
-  final HostConfig host = options.host ?? HostConfig.load(options.root);
-  final List<WorkspaceMember> members = loadWorkspace(options.root);
-  final File stampFile = File(
+  final HostConfig host =
+      options.host ?? HostConfig.load(options.root, files: options.files);
+  final List<WorkspaceMember> members = loadWorkspace(
+    options.root,
+    files: options.files,
+  );
+  final File stampFile = options.files.file(
     p.join(
       options.root,
       '.dart_tool',
@@ -39,7 +47,12 @@ Future<int> runCodegen(
       'codegen.${options.env}.sha256',
     ),
   );
-  final String before = codegenStamp(options.root, members, options.env);
+  final String before = codegenStamp(
+    options.root,
+    members,
+    options.env,
+    hostFiles: options.files,
+  );
   if (!options.force &&
       stampFile.existsSync() &&
       stampFile.readAsStringSync().trim() == before) {
@@ -67,13 +80,16 @@ Future<int> runCodegen(
     runner: runner,
     root: options.root,
     builders: builders,
+    files: options.files,
   );
   if (f != null && f.exitCode != 0) {
     _writeStepFailure(out, 'dart format', f);
     return 1;
   }
   stampFile.parent.createSync(recursive: true);
-  stampFile.writeAsStringSync(codegenStamp(options.root, members, options.env));
+  stampFile.writeAsStringSync(
+    codegenStamp(options.root, members, options.env, hostFiles: options.files),
+  );
   out.writeln('CODEGEN DONE');
   return 0;
 }
@@ -120,10 +136,11 @@ Future<ProcessOutput?> _formatInjectable({
   required ProcessRunner runner,
   required String root,
   required List<WorkspaceMember> builders,
+  required HostFiles files,
 }) async {
   final List<String> injectable = <String>[
     for (final WorkspaceMember m in builders)
-      ..._injectableOutputs(p.join(root, m.dir)),
+      ..._injectableOutputs(p.join(root, m.dir), files: files),
   ];
   if (injectable.isEmpty) {
     return null;
@@ -134,8 +151,8 @@ Future<ProcessOutput?> _formatInjectable({
   ], workingDirectory: root);
 }
 
-List<String> _injectableOutputs(String packageDir) {
-  final Directory lib = Directory(p.join(packageDir, 'lib'));
+List<String> _injectableOutputs(String packageDir, {required HostFiles files}) {
+  final Directory lib = files.directory(p.join(packageDir, 'lib'));
   if (!lib.existsSync()) {
     return const <String>[];
   }

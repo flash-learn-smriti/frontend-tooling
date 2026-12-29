@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/ast/ast.dart';
@@ -8,8 +6,10 @@ import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/analyzer_cache.dart';
 import 'package:ws_runner/src/quality/context.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 const String _rule = 'dead-code';
 
@@ -29,6 +29,7 @@ Future<void> checkDeadCode(
   QualityContext context, {
   required String root,
   required Map<String, bool> inputs,
+  HostFiles files = const IoHostFiles(),
 }) async {
   if (context.targets.isEmpty) {
     return;
@@ -39,7 +40,7 @@ Future<void> checkDeadCode(
   };
   final AnalysisContextCollection collection = AnalysisContextCollection(
     includedPaths: absolutePaths.values.toList(),
-    sdkPath: dartSdkPath(),
+    sdkPath: dartSdkPath(files: files),
   );
   final _Graph graph = _Graph();
   try {
@@ -53,7 +54,7 @@ Future<void> checkDeadCode(
       _rejectErrors(result, path);
       graph
         ..addUnit(result.unit, path, caller: inputs[path]!)
-        ..addBranches(result, path);
+        ..addBranches(result, path, files: files);
     }
     graph.report(context);
   } finally {
@@ -127,7 +128,11 @@ class _Graph {
     }
   }
 
-  void addBranches(ResolvedUnitResult result, String path) {
+  void addBranches(
+    ResolvedUnitResult result,
+    String path, {
+    required HostFiles files,
+  }) {
     _libraries[result.path] = result.libraryElement;
     for (final NamespaceDirective directive
         in result.unit.directives.whereType<NamespaceDirective>()) {
@@ -145,7 +150,7 @@ class _Graph {
           continue;
         }
         final String? target = result.session.uriConverter.uriToPath(uri);
-        if (target == null || !File(target).existsSync()) {
+        if (target == null || !files.file(target).existsSync()) {
           throw FormatException(
             '$_rule: $path has a conditional branch that cannot be resolved: ${literal.stringValue}',
           );

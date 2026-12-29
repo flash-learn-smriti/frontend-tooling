@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/workspace/data/io_process_control.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:agentctl/src/workspace/domain/process_group.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';

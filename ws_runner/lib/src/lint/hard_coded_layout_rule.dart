@@ -41,7 +41,7 @@ class HardCodedLayoutRule extends UiLintRule {
     compilation.accept(
       CallVisitor((AstNode node, String? callee, ArgumentList args) {
         if (!inTopLevelConst(node)) {
-          scan.visitCall(callee, args);
+          scan.visitCall(callee ?? _prefixedTypeName(node), args);
         }
       }),
     );
@@ -83,7 +83,7 @@ class _LayoutScan {
         _path,
         _unit,
         value,
-        'literal ${bareExpression(value).toSource()} in $where; use a '
+        'literal ${value.toSource()} in $where; use a '
         '`UiConfig` constant or a purpose-named top-level const '
         '(placement: design_system#Non-negotiables)',
       ),
@@ -103,6 +103,16 @@ class _LayoutScan {
     }
   }
 }
+
+String? _prefixedTypeName(AstNode node) => switch (node) {
+  MethodInvocation(
+    target: SimpleIdentifier(),
+    methodName: SimpleIdentifier(:final String name),
+  )
+      when name.isNotEmpty && name[0].toUpperCase() == name[0] =>
+    name,
+  _ => null,
+};
 
 bool _isPaddingOrRadius(String callee) =>
     callee.startsWith('EdgeInsets.') ||

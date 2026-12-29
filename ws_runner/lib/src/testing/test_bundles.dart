@@ -4,6 +4,8 @@ import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 final RegExp _bundleName = RegExp(r'^\.ws_bundle_\d+\.dart$');
 final RegExp _annotationName = RegExp(r'^@(\w+)');
@@ -65,12 +67,14 @@ BundlePlan planBundles(
   String packageDir, {
   required int parts,
   required bool flutter,
+  HostFiles files = const IoHostFiles(),
 }) {
   final List<String> standalone = <String>[];
   final Map<String, List<_Member>> byConfigDir = _groupMembers(
     packageDir,
     flutter: flutter,
     standalone: standalone,
+    files: files,
   );
   final List<TestBundle> bundles = <TestBundle>[];
   for (final String dir in byConfigDir.keys.toList()..sort()) {
@@ -89,11 +93,12 @@ Map<String, List<_Member>> _groupMembers(
   String packageDir, {
   required bool flutter,
   required List<String> standalone,
+  required HostFiles files,
 }) {
-  final Directory testDir = Directory(p.join(packageDir, 'test'));
+  final Directory testDir = files.directory(p.join(packageDir, 'test'));
   final Map<String, List<_Member>> byConfigDir = <String, List<_Member>>{};
   for (final String rel in _testFiles(packageDir, testDir)) {
-    final File file = File(p.join(packageDir, rel));
+    final File file = files.file(p.join(packageDir, rel));
     final String content = file.readAsStringSync();
     final _Verdict? verdict = _classify(content);
     if (verdict == null) {
@@ -101,7 +106,13 @@ Map<String, List<_Member>> _groupMembers(
       continue;
     }
     final _Member m = _Member(rel, file.lengthSync(), verdict.groupArgs);
-    final String dir = _bundleDir(packageDir, rel, content, flutter: flutter);
+    final String dir = _bundleDir(
+      packageDir,
+      rel,
+      content,
+      flutter: flutter,
+      files: files,
+    );
     (byConfigDir[dir] ??= <_Member>[]).add(m);
   }
   return byConfigDir;
@@ -112,6 +123,7 @@ String _bundleDir(
   String rel,
   String content, {
   required bool flutter,
+  required HostFiles files,
 }) {
   if (!flutter) {
     return 'test';
@@ -119,7 +131,7 @@ String _bundleDir(
   if (_golden.hasMatch(content)) {
     return p.posix.dirname(rel);
   }
-  return _configDir(packageDir, rel);
+  return _configDir(packageDir, rel, files);
 }
 
 List<TestBundle> _bundlesFor(
@@ -187,15 +199,15 @@ TestBundle _bundleOf(
   );
 }
 
-void writeBundles(BundlePlan plan) {
-  deleteBundles(plan.packageDir);
+void writeBundles(BundlePlan plan, {HostFiles files = const IoHostFiles()}) {
+  deleteBundles(plan.packageDir, files: files);
   for (final TestBundle b in plan.bundles) {
-    File(p.join(plan.packageDir, b.path)).writeAsStringSync(b.source);
+    files.file(p.join(plan.packageDir, b.path)).writeAsStringSync(b.source);
   }
 }
 
-void deleteBundles(String packageDir) {
-  final Directory testDir = Directory(p.join(packageDir, 'test'));
+void deleteBundles(String packageDir, {HostFiles files = const IoHostFiles()}) {
+  final Directory testDir = files.directory(p.join(packageDir, 'test'));
   if (!testDir.existsSync()) {
     return;
   }
@@ -230,10 +242,11 @@ List<String> _testFiles(String packageDir, Directory testDir) {
   return out..sort();
 }
 
-String _configDir(String packageDir, String rel) {
+String _configDir(String packageDir, String rel, HostFiles files) {
   String dir = p.posix.dirname(rel);
   while (true) {
-    if (File(p.join(packageDir, dir, 'flutter_test_config.dart'))
+    if (files
+        .file(p.join(packageDir, dir, 'flutter_test_config.dart'))
         .existsSync()) {
       return dir;
     }

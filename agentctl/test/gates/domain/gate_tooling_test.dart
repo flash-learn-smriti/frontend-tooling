@@ -4,7 +4,7 @@ import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';

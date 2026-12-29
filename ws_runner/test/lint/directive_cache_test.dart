@@ -41,6 +41,22 @@ void _writeEntry(String file, String path, String hash, String directives) {
     );
 }
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 void main() {
   setUpAll(kFixtureHost.applyLayout);
   late Directory dir;
@@ -172,6 +188,15 @@ void main() {
       File(file).deleteSync();
       again.save();
       expect(File(file).existsSync(), isFalse);
+    });
+
+    test('reads and writes its file through the injected HostFiles', () {
+      final _RecordingHostFiles host = _RecordingHostFiles();
+      DirectiveCache.open(file, files: host)!
+        ..directivesFor('lib/a.dart', _kRich)
+        ..save();
+      expect(host.paths, contains(file));
+      expect(File(file).existsSync(), isTrue);
     });
 
     test('save does not reuse the pid-only temp name', () {

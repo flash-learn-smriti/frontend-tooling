@@ -78,6 +78,11 @@ Either<Failure, Map<String, RoleRungs>> parseRoles(
       Failure.parse(_configPath, 'roles is not a map'),
     );
   }
+  if (node.isEmpty) {
+    return const Left<Failure, Map<String, RoleRungs>>(
+      Failure.parse(_configPath, 'roles must be a non-empty map'),
+    );
+  }
   final Map<String, RoleRungs> out = <String, RoleRungs>{};
   for (final MapEntry<Object?, Object?>(key: Object? key, value: Object? value)
       in node.entries) {

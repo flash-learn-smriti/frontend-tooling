@@ -6,6 +6,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+class RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 class GateRunner implements ProcessRunner {
   GateRunner({this.fail = const <String>{}, this.gated = false});
   final Set<String> fail;
@@ -196,6 +212,19 @@ void main() {
       'packages/b',
     ]);
     expect(analyze.single.$2, root);
+  });
+
+  test('reads the workspace through the injected HostFiles', () async {
+    final RecordingHostFiles files = RecordingHostFiles();
+    await runLint(
+      root,
+      runner: GateRunner(),
+      out: StringBuffer(),
+      checks: checks,
+      environment: _kNoBase,
+      hostFiles: files,
+    );
+    expect(files.paths, contains(p.join(root, 'pubspec.yaml')));
   });
 
   test("prints a failing check's output, names it in the verdict, returns 1 after the rest (A13)", () async {
@@ -469,6 +498,26 @@ void main() {
         64,
       );
       expect(err.toString(), contains('no such file'));
+    });
+
+    test('reads its files through the injected HostFiles', () async {
+      final String target = p.join(lib, 'ok.dart');
+      File(target).writeAsStringSync('final a = 1;\n');
+      final RecordingHostFiles files = RecordingHostFiles();
+      expect(
+        await runLintFiles(
+          root,
+          <String>[target],
+          out: StringBuffer(),
+          err: StringBuffer(),
+          hostFiles: files,
+        ),
+        0,
+      );
+      expect(
+        files.paths,
+        containsAll(<String>[target, p.join(root, 'pubspec.yaml')]),
+      );
     });
   });
   group('runLintFiles outcomes', () {

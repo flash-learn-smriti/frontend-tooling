@@ -1,12 +1,18 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 import 'package:yaml/yaml.dart';
 
 /// Reads the members listed under `workspace:` in [root]'s `pubspec.yaml`.
-List<WorkspaceMember> loadWorkspace(String root) {
-  final YamlMap rootPubspec = _readYaml(p.join(root, 'pubspec.yaml'));
+List<WorkspaceMember> loadWorkspace(
+  String root, {
+  HostFiles files = const IoHostFiles(),
+}) {
+  final YamlMap rootPubspec = _readYaml(
+    p.join(root, 'pubspec.yaml'),
+    files: files,
+  );
   final List<String> dirs = <String>[
     for (final dynamic d
         in (rootPubspec['workspace'] as YamlList? ?? YamlList()))
@@ -14,7 +20,7 @@ List<WorkspaceMember> loadWorkspace(String root) {
   ];
   final Map<String, YamlMap> pubspecs = <String, YamlMap>{
     for (final String dir in dirs)
-      dir: _readYaml(p.join(root, dir, 'pubspec.yaml')),
+      dir: _readYaml(p.join(root, dir, 'pubspec.yaml'), files: files),
   };
   final Set<String> names = <String>{
     for (final YamlMap e in pubspecs.values) e['name'] as String,
@@ -31,9 +37,9 @@ List<WorkspaceMember> loadWorkspace(String root) {
           name: self,
           dir: dir,
           isFlutter: _isFlutter(spec['dependencies']),
-          hasTests: Directory(p.join(root, dir, 'test')).existsSync(),
+          hasTests: files.directory(p.join(root, dir, 'test')).existsSync(),
           hasBuildRunner: devDeps.contains('build_runner'),
-          hasL10n: File(p.join(root, dir, 'l10n.yaml')).existsSync(),
+          hasL10n: files.file(p.join(root, dir, 'l10n.yaml')).existsSync(),
           workspaceDeps: <String>{
             ...deps,
             ...devDeps,
@@ -49,8 +55,8 @@ List<WorkspaceMember> testMembers(List<WorkspaceMember> members) =>
       (WorkspaceMember a, WorkspaceMember b) => a.name.compareTo(b.name),
     );
 
-YamlMap _readYaml(String path) =>
-    loadYaml(File(path).readAsStringSync()) as YamlMap;
+YamlMap _readYaml(String path, {required HostFiles files}) =>
+    loadYaml(files.file(path).readAsStringSync()) as YamlMap;
 
 Set<String> _keys(Object? section) =>
     section is YamlMap ? section.keys.cast<String>().toSet() : const <String>{};

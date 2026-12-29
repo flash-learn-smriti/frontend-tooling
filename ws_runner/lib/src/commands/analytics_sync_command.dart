@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/commands/analytics_sync_plan.dart';
 import 'package:ws_runner/src/host/host_config.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/job.dart';
 import 'package:ws_runner/src/scheduler/scheduler.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 /// ponytail: one call at a time; each `posthog-cli` run rewrites its bundled
 /// `~/.posthog/api-cli/<version>/posthog-api-cli.mjs`, so concurrent runs can
@@ -30,8 +32,9 @@ Future<int> runAnalyticsSync(
   required StringSink out,
   bool dryRun = false,
   HostConfig? host,
+  HostFiles files = const IoHostFiles(),
 }) async {
-  final HostConfig config = host ?? HostConfig.load(root);
+  final HostConfig config = host ?? HostConfig.load(root, files: files);
   final AnalyticsConfig? analytics = config.analytics;
   if (analytics == null) {
     out.writeln(
@@ -40,9 +43,9 @@ Future<int> runAnalyticsSync(
     );
     return 1;
   }
-  final File lockFile = File(p.join(root, analytics.frozen));
+  final File lockFile = files.file(p.join(root, analytics.frozen));
   final AnalyticsSyncPlan plan = AnalyticsSyncPlan.from(
-    catalogue: _readJson(File(p.join(root, analytics.catalogue))),
+    catalogue: _readJson(files.file(p.join(root, analytics.catalogue))),
     frozen: lockFile.existsSync()
         ? _readJson(lockFile)
         : const <String, Object?>{},

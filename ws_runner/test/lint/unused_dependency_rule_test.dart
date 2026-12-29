@@ -585,6 +585,42 @@ dependencies:
     });
   });
 
+  group('section headers', () {
+    test('a header with a trailing comment is scanned', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\ndependencies:  # note\n  bar: ^1.0.0\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3'],
+      );
+    });
+
+    test('a CRLF pubspec is scanned', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\r\ndependencies:\r\n  bar: ^1.0.0\r\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3'],
+      );
+    });
+
+    test('a blank CRLF line does not end the section', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\r\ndependencies:\r\n  bar: ^1.0.0\r\n\r\n'
+              '  baz: ^1.0.0\r\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3', 'packages/foo/pubspec.yaml:5'],
+      );
+    });
+  });
+
   group('section scanning', () {
     test('an empty dependencies section passes', () {
       expect(

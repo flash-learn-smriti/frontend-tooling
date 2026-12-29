@@ -363,63 +363,6 @@ void main() {
     });
   });
 
-  group('onlyRemovesCases', () {
-    test('is true when the only change drops a listed case', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x', 'y']),
-          _cases(<String>['y']),
-          const <String>{'x'},
-        ),
-        isTrue,
-      );
-    });
-
-    test('is false when a case is also added', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x']),
-          _cases(<String>['y']),
-          const <String>{'x'},
-        ),
-        isFalse,
-      );
-    });
-
-    test('is false when the dropped case is not listed', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x']),
-          _cases(const <String>[]),
-          const <String>{},
-        ),
-        isFalse,
-      );
-    });
-
-    test('is false when no case is lost', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x']),
-          _cases(<String>['x']),
-          const <String>{'x'},
-        ),
-        isFalse,
-      );
-    });
-
-    test('is false when either side is missing', () {
-      expect(
-        onlyRemovesCases(null, _cases(<String>['x']), const <String>{'x'}),
-        isFalse,
-      );
-      expect(
-        onlyRemovesCases(_cases(<String>['x']), null, const <String>{'x'}),
-        isFalse,
-      );
-    });
-  });
-
   group('scope of the checks', () {
     test(
       'a deleted symbol declared outside the step packages is not reported',

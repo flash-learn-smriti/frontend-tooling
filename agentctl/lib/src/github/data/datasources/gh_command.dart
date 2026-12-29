@@ -1,5 +1,4 @@
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
@@ -47,19 +46,3 @@ Future<Either<Failure, String>> ghCommand(
       ? once()
       : retry.runEither('gh ${args.take(3).join(' ')}', once);
 }
-
-Future<String> runGh(
-  Shell shell,
-  String cwd,
-  List<String> args, {
-  required FileStore files,
-  String? input,
-  InfraRetry? retry,
-}) => ghCommand(
-  shell,
-  cwd,
-  args,
-  input: input,
-  retry: retry,
-  files: files,
-).orThrow();

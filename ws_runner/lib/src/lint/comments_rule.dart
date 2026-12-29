@@ -4,8 +4,8 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
-import 'package:ws_runner/src/lint/plain_relative_uri.dart';
 import 'package:ws_runner/src/lint/source_comments.dart';
+import 'package:ws_runner/src/lint/structure.dart';
 
 final RegExp _dart = RegExp(r'^(apps|packages|tool)/[^/]+/.+\.dart$');
 final RegExp _libraryRoot = RegExp(
@@ -200,28 +200,16 @@ class CommentsRule extends LintRule {
       'delete it and let names carry the meaning, or make a deliberate '
       'limitation `${c.isDoc ? '///' : '//'} ponytail: …`';
 
-  String? _resolve(String from, String uri) {
-    if (uri.startsWith('dart:')) {
-      return null;
+  String? _resolve(String from, String uri) =>
+      resolveUri(from, uri, packageDirs: _ownPackageDirs(from));
+
+  Map<String, String> _ownPackageDirs(String from) {
+    final String? lib = _packageLib.firstMatch(from)?.group(1);
+    if (lib == null) {
+      return const <String, String>{};
     }
-    if (uri.startsWith('package:')) {
-      final String rest = uri.substring('package:'.length);
-      final int slash = rest.indexOf('/');
-      if (slash < 0) {
-        return null;
-      }
-      final String name = rest.substring(0, slash);
-      final String? lib = _packageLib.firstMatch(from)?.group(1);
-      if (lib == null || p.posix.basename(p.posix.dirname(lib)) != name) {
-        return null;
-      }
-      return p.posix.join(lib, rest.substring(slash + 1));
-    }
-    if (isPlainRelativeUri(uri)) {
-      final int slash = from.lastIndexOf('/');
-      return slash < 0 ? uri : '${from.substring(0, slash)}/$uri';
-    }
-    return p.posix.normalize(p.posix.join(p.posix.dirname(from), uri));
+    final String dir = p.posix.dirname(lib);
+    return <String, String>{p.posix.basename(dir): dir};
   }
 
   bool _exported(String library, String name) {

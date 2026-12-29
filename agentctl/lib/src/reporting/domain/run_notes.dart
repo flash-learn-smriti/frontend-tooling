@@ -101,7 +101,7 @@ String _failureWhere(
   if (key.isNotEmpty) {
     return _unitOf(key, gate);
   }
-  return units.isEmpty || units.single == chain ? 'chain' : units.last;
+  return units.isEmpty || units.last == chain ? 'chain' : units.last;
 }
 
 String runsDir(String planDir) => '$planDir/runs';

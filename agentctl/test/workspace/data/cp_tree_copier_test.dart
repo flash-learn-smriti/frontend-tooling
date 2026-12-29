@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/workspace/data/cp_tree_copier.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;

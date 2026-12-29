@@ -60,6 +60,22 @@ const Map<String, String> _nodeEnvironment = <String, String>{
       '--dns-result-order=ipv4first --no-network-family-autoselection',
 };
 
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 class _Runner implements ProcessRunner {
   _Runner({this.checkExit = 0, this.failEvent, this.unseen = const <String>{}});
 
@@ -305,4 +321,44 @@ void main() {
       'ANALYTICS SYNC DONE  (2/4 calls, 2 not seen yet, 2 events frozen)\n',
     );
   });
+
+  test(
+    'reads the catalogue and the frozen lock through the injected HostFiles',
+    () async {
+      final _RecordingFiles files = _RecordingFiles();
+
+      await runAnalyticsSync(
+        tmp.path,
+        host: kFixtureHost,
+        runner: _Runner(),
+        out: StringBuffer(),
+        files: files,
+      );
+
+      expect(
+        files.paths,
+        containsAll(<String>[
+          p.join(tmp.path, kFixtureHost.analytics!.catalogue),
+          p.join(tmp.path, kFixtureHost.analytics!.frozen),
+        ]),
+      );
+    },
+  );
+
+  test(
+    'loads tooling.yaml through the injected HostFiles when no host is given',
+    () async {
+      final _RecordingFiles files = _RecordingFiles();
+
+      final int code = await runAnalyticsSync(
+        tmp.path,
+        runner: _Runner(),
+        out: StringBuffer(),
+        files: files,
+      );
+
+      expect(code, 1);
+      expect(files.paths, contains(p.join(tmp.path, 'tooling.yaml')));
+    },
+  );
 }

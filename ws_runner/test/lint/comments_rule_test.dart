@@ -279,6 +279,125 @@ void main() {
     );
   });
 
+  group('export uri resolution', () {
+    const String unexported =
+        '`///` on a declaration no public library exports';
+
+    test('a dart: uri never resolves to a file', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'dart:async';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        <String>['$src:1 $unexported'],
+      );
+    });
+
+    test('a package: uri of the own package resolves into its lib', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'package:foo/src/a.dart';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('a package: uri keeps its dot segments unnormalised', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'package:foo/src/sub/../a.dart';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        <String>['$src:1 $unexported'],
+      );
+    });
+
+    test('a package: uri with a doubled slash does not resolve', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'package:foo//src/a.dart';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        <String>['$src:1 $unexported'],
+      );
+    });
+
+    test('a package: uri of another package does not resolve', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'package:bar/src/a.dart';\n",
+          'packages/bar/lib/src/a.dart': '/// A.\nclass A {}\n',
+        }),
+        <String>['packages/bar/lib/src/a.dart:1 $unexported'],
+      );
+    });
+
+    test('a package: uri without a slash does not resolve', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'package:foo';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        <String>['$src:1 $unexported'],
+      );
+    });
+
+    test('a package: uri of a tool/ package resolves into its lib', () {
+      expect(
+        run(<String, String>{
+          'tool/foo/lib/foo.dart': "export 'package:foo/src/a.dart';\n",
+          'tool/foo/lib/src/a.dart': '/// A.\nclass A {}\n',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('a relative uri without dot segments resolves beside its file', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'src/sub/x.dart';\n",
+          'packages/foo/lib/src/sub/x.dart': "export 'y.dart';\n",
+          'packages/foo/lib/src/sub/y.dart': '/// Y.\nclass Y {}\n',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('a relative uri with .. resolves through the parent directory', () {
+      expect(
+        run(<String, String>{
+          barrel: "export 'src/sub/x.dart';\n",
+          'packages/foo/lib/src/sub/x.dart': "export '../a.dart';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('an export that climbs to a root-level file is not followed', () {
+      expect(
+        run(<String, String>{
+          barrel: "export '../../../z.dart';\n",
+          'z.dart': "export 'packages/foo/lib/src/a.dart';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        <String>['$src:1 $unexported'],
+      );
+    });
+
+    test('a file at the repo root resolves a package: uri to nothing', () {
+      expect(
+        run(<String, String>{
+          barrel: "export '../../../lib/a.dart';\n",
+          'lib/a.dart': "export 'package:foo/src/a.dart';\n",
+          src: '/// A.\nclass A {}\n',
+        }),
+        <String>['$src:1 $unexported'],
+      );
+    });
+  });
+
   test('follows the uri of a conditional export configuration', () {
     expect(
       run(<String, String>{

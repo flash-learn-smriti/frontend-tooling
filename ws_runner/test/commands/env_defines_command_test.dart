@@ -7,6 +7,22 @@ import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 class EnvRunner implements ProcessRunner {
   EnvRunner({
     this.exitCode = 0,
@@ -320,6 +336,20 @@ void main() {
       );
     },
   );
+
+  test('writes the output file through the injected HostFiles', () async {
+    final _RecordingHostFiles recorder = _RecordingHostFiles();
+    final int code = await runEnvDefines(
+      EnvDefinesOptions(root: root, host: kFixtureHost, env: 'dev'),
+      runner: EnvRunner(),
+      out: StringBuffer(),
+      err: StringBuffer(),
+      files: recorder,
+    );
+    expect(code, 0);
+    expect(recorder.paths, contains(target('dev')));
+    expect(File(target('dev')).existsSync(), isTrue);
+  }, skip: Platform.isWindows ? 'POSIX file modes only' : false);
 
   test('the secretspec reason names the ENV exactly', () async {
     final EnvRunner r = EnvRunner();

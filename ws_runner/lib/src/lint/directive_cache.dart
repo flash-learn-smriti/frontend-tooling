@@ -3,9 +3,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/structure.dart';
-
-int _tempCounter = 0;
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 String _contentKey(String source) {
   int a = 0x1cbf29ce484222;
@@ -19,7 +19,10 @@ String _contentKey(String source) {
   return '${source.length}:${a.toRadixString(16)}:${b.toRadixString(16)}';
 }
 
-DirectiveCache? openDirectiveCache(String root) {
+DirectiveCache? openDirectiveCache(
+  String root, {
+  HostFiles files = const IoHostFiles(),
+}) {
   final String hash = Platform.environment['WS_BUILD_HASH'] ?? '';
   if (hash.isEmpty) {
     return null;
@@ -33,26 +36,31 @@ DirectiveCache? openDirectiveCache(String root) {
       hash,
       'pure_entry_directives.json',
     ),
+    files: files,
   );
 }
 
 typedef _Entry = (String, List<(String, int)>);
 
 class DirectiveCache {
-  DirectiveCache._(this._file, this._entries);
+  DirectiveCache._(this._file, this._entries, this.files);
 
   final String _file;
   final Map<String, _Entry> _entries;
+  final HostFiles files;
   bool _dirty = false;
 
-  static DirectiveCache? open(String file) {
-    _pruneSiblings(file);
-    return DirectiveCache._(file, _readEntries(file));
+  static DirectiveCache? open(
+    String file, {
+    HostFiles files = const IoHostFiles(),
+  }) {
+    _pruneSiblings(file, files);
+    return DirectiveCache._(file, _readEntries(file, files), files);
   }
 
-  static Map<String, _Entry> _readEntries(String file) {
+  static Map<String, _Entry> _readEntries(String file, HostFiles files) {
     try {
-      final Object? json = jsonDecode(File(file).readAsStringSync());
+      final Object? json = jsonDecode(files.file(file).readAsStringSync());
       return json is Map<String, dynamic>
           ? _parseEntries(json)
           : <String, _Entry>{};
@@ -109,9 +117,9 @@ class DirectiveCache {
     return (uri, line);
   }
 
-  static void _pruneSiblings(String file) {
+  static void _pruneSiblings(String file, HostFiles files) {
     try {
-      final Directory own = File(file).parent;
+      final Directory own = files.file(file).parent;
       final Directory parent = own.parent;
       if (!parent.existsSync()) {
         return;
@@ -163,7 +171,7 @@ class DirectiveCache {
       return;
     }
     try {
-      File(_file).parent.createSync(recursive: true);
+      files.file(_file).parent.createSync(recursive: true);
       _writeAtomically();
       _dirty = false;
     } on Object {
@@ -172,16 +180,15 @@ class DirectiveCache {
   }
 
   void _writeAtomically() {
-    final File temp = File('$_file.$pid.${_tempCounter++}.tmp');
+    final Directory temp = files
+        .directory(p.dirname(_file))
+        .createTempSync('.${p.basename(_file)}.');
     try {
-      temp
+      files.file(p.join(temp.path, p.basename(_file)))
         ..writeAsStringSync(jsonEncode(_encode()))
         ..renameSync(_file);
-    } on Object {
-      if (temp.existsSync()) {
-        temp.deleteSync();
-      }
-      rethrow;
+    } finally {
+      temp.deleteSync(recursive: true);
     }
   }
 

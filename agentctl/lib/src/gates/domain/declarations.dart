@@ -68,7 +68,7 @@ final RegExp _identChar = RegExp(r'[\w$]');
 
 final RegExp _operatorSpace = RegExp(r'^operator\s*(?=[^\w\s(])');
 
-const Set<String> _headerStops = <String>{'{', ';', '='};
+const Set<String> _headerStops = <String>{'{', '}', ';', '='};
 
 List<Declaration> declarationsIn(String source) {
   final _Scanner scanner = _Scanner(maskedCode(source))..scan();
@@ -86,6 +86,7 @@ final class _Scanner {
   int pendingDepth = 0;
   int depth = 0;
   int annotation = -1;
+  int annotationDepth = 0;
   bool declaratorList = false;
 
   void scan() {
@@ -105,7 +106,10 @@ final class _Scanner {
   void _scanLine(int start, int end) {
     int i = _skipBlankRun(code, start, end);
     if (i < end && code[i] == '@') {
-      annotation = annotation < 0 ? i : annotation;
+      if (annotation < 0) {
+        annotation = i;
+        annotationDepth = depth;
+      }
       i = _afterAnnotations(code, i, end);
     }
     if (i < end) {
@@ -120,6 +124,9 @@ final class _Scanner {
   bool _inEnumBody() => bodies.isNotEmpty && bodies.last.constants;
 
   void _declareAt(int i, int end) {
+    if (annotation >= 0 && depth > annotationDepth) {
+      return;
+    }
     final int from = annotation < 0 ? i : annotation;
     annotation = -1;
     final bool continuing = declaratorList;

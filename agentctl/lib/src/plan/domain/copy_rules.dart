@@ -5,6 +5,7 @@ const int _minLength = 40;
 const int _quoted = 60;
 
 final RegExp _marker = RegExp(r'^(?:[-*]|\d+\.)(?:\s+|$)');
+final RegExp _heading = RegExp(r'^#+(?:\s|$)');
 final RegExp _wikilink = RegExp(r'\[\[.*?\]\]');
 final RegExp _wordChar = RegExp(r'[\p{L}\p{N}]', unicode: true);
 
@@ -70,7 +71,7 @@ List<String> proseLines(String text) {
 
 String? proseLine(String raw) {
   final String trimmed = raw.trim();
-  if (trimmed.startsWith('#')) {
+  if (_heading.hasMatch(trimmed)) {
     return null;
   }
   final String line = trimmed

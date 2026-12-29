@@ -6,12 +6,23 @@ import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
 @Injectable(as: AgentctlCommand)
 class StatusCommand extends AgentctlCommand {
+  StatusCommand({
+    required this.host,
+    required this.files,
+    required this.clock,
+    required this.control,
+  });
+
+  final HostEnvironment host;
+  final FileStore files;
+  final Clock clock;
+  final ProcessControl control;
+
   @override
   String get name => 'status';
 
@@ -23,22 +34,18 @@ class StatusCommand extends AgentctlCommand {
   Future<int> run() async {
     final String file = StatePaths.forTopic(
       arg(0, 'topic'),
-      host: GetIt.instance<HostEnvironment>(),
-      files: GetIt.instance<FileStore>(),
+      host: host,
+      files: files,
     ).status;
     final Map<String, Object?> record =
-        StatusFile.read(
-          file,
-          files: GetIt.instance<FileStore>(),
-          clock: GetIt.instance<Clock>(),
-        ) ??
+        StatusFile.read(file, files: files, clock: clock) ??
         (throw GateError(
           'no run has written a status yet: ${p.normalize(file)}',
         ));
     final StatusReport report = renderStatus(
       record,
-      now: GetIt.instance<Clock>().now().toUtc(),
-      alive: GetIt.instance<ProcessControl>().isAlive,
+      now: clock.now().toUtc(),
+      alive: control.isAlive,
     );
     out.writeln(report.text);
     return report.dead ? 1 : 0;

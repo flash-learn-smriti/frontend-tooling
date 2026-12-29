@@ -3,15 +3,15 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/workspace/data/io_process_control.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:agentctl/src/workspace/domain/process_group.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
 
-import '../../support/posix_only.dart';
+import '../../../support/posix_only.dart';
 
 bool _exists(int pid) =>
     Process.runSync('kill', <String>['-0', '$pid']).exitCode == 0;

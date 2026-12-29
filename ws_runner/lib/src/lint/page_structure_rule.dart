@@ -126,7 +126,23 @@ class _Providers extends RecursiveAstVisitor<void> {
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final Expression? t = node.target;
-    _name(t is SimpleIdentifier ? t.name : node.methodName.name);
+    final String method = node.methodName.name;
+    _name(_qualifier(t) ?? method);
+    if (t != null && _isTypeName(method)) {
+      _name(method);
+    }
     super.visitMethodInvocation(node);
   }
 }
+
+String? _qualifier(Expression? target) => switch (target) {
+  SimpleIdentifier() => target.name,
+  PrefixedIdentifier() when _isTypeName(target.identifier.name) =>
+    target.identifier.name,
+  PropertyAccess() when _isTypeName(target.propertyName.name) =>
+    target.propertyName.name,
+  _ => null,
+};
+
+bool _isTypeName(String name) =>
+    name.isNotEmpty && name.codeUnitAt(0) >= 0x41 && name.codeUnitAt(0) <= 0x5A;

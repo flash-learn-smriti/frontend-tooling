@@ -127,6 +127,27 @@ void main() {
       );
     });
 
+    test('a package listed twice is reported once, a distinct pair is not', () {
+      expect(
+        _issues(
+          _kValid.replaceFirst(
+            'packages: [smriti]',
+            'packages: [smriti, smriti]',
+          ),
+        ),
+        <String>[_m('packages lists "smriti" twice')],
+      );
+      expect(
+        _issues(
+          _kValid.replaceFirst(
+            'packages: [smriti]',
+            'packages: [smriti, design]',
+          ),
+        ).where((String i) => i.contains('twice')),
+        isEmpty,
+      );
+    });
+
     test('decisions are checked only before format 4', () {
       final String source = _kValid.replaceFirst(
         'tdd: strict\n',

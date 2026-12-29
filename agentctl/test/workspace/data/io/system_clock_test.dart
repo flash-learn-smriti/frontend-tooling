@@ -1,5 +1,5 @@
 import 'package:agentctl/src/core/di/injection.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';

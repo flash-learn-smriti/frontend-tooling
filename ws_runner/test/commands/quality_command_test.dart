@@ -1,10 +1,39 @@
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:ws_runner/src/commands/quality_command.dart';
+import 'package:ws_runner/ws_runner.dart';
 
 const String _crowded =
     'void crowded(int a, int b, int c, int d, int e, int f) {}\n';
+
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
+class _DirectoryLog implements HostFiles {
+  final List<String> directories = <String>[];
+
+  @override
+  File file(String path) => const IoHostFiles().file(path);
+
+  @override
+  Directory directory(String path) {
+    directories.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
 
 void main() {
   late Directory root;
@@ -38,6 +67,33 @@ void main() {
     rules: rules,
     evidence: evidence,
     requireEvidence: requireEvidence,
+  );
+
+  test(
+    'reads scopes, sources and evidence through the injected HostFiles',
+    () async {
+      write('lib/a.dart', 'void okay() {}\n');
+      write('ev/evidence.json', '{}');
+      final _RecordingHostFiles hostFiles = _RecordingHostFiles();
+
+      final int status = await runQuality(
+        root.path,
+        out: out,
+        err: err,
+        rules: <String>['branch-coverage'],
+        evidence: 'ev/evidence.json',
+        hostFiles: hostFiles,
+      );
+
+      expect(status, 0, reason: '$err$out');
+      expect(
+        hostFiles.paths,
+        containsAll(<Matcher>[
+          endsWith('lib/a.dart'),
+          endsWith('ev/evidence.json'),
+        ]),
+      );
+    },
   );
 
   test('an absolute evidence path is read from where it points', () async {
@@ -164,5 +220,82 @@ void main() {
       'parameter-count: lib/a.dart:1: crowded has 6 formal parameters '
       '(limit: 5)\n',
     );
+  });
+
+  test('a directory scope is walked once to select its targets', () async {
+    write('pkg/lib/a.dart', _crowded);
+    final _DirectoryLog files = _DirectoryLog();
+
+    expect(
+      await runQuality(
+        root.path,
+        out: out,
+        err: err,
+        files: <String>['pkg/lib'],
+        rules: <String>['parameter-count'],
+        hostFiles: files,
+      ),
+      0,
+    );
+    expect(
+      files.directories.where((String d) => d == '${root.path}/pkg/lib'),
+      hasLength(1),
+    );
+  });
+
+  test(
+    'a directory scope without lib selects nothing and is an input error',
+    () async {
+      write('pkg/bin/a.dart', _crowded);
+
+      expect(await run(files: <String>['pkg']), 2);
+      expect(out.toString(), isEmpty);
+      expect(
+        err.toString(),
+        'scope selects no handwritten Dart sources: pkg\n',
+      );
+    },
+  );
+
+  test(
+    'a root scope with no lib selects nothing and is an input error',
+    () async {
+      write('bin/a.dart', _crowded);
+
+      expect(await run(files: <String>['.']), 2);
+      expect(out.toString(), isEmpty);
+      expect(err.toString(), 'scope selects no handwritten Dart sources: .\n');
+    },
+  );
+
+  test(
+    'one empty directory scope fails even beside a scope that has targets',
+    () async {
+      write('lib/a.dart', _crowded);
+      write('pkg/bin/b.dart', _crowded);
+
+      expect(await run(files: <String>['lib/a.dart', 'pkg']), 2);
+      expect(out.toString(), isEmpty);
+      expect(
+        err.toString(),
+        'scope selects no handwritten Dart sources: pkg\n',
+      );
+    },
+  );
+
+  test('a directory scope whose lib has no findings exits 0', () async {
+    write('pkg/lib/a.dart', 'void okay() {}\n');
+
+    expect(await run(files: <String>['pkg']), 0);
+    expect(out.toString(), isEmpty);
+    expect(err.toString(), isEmpty);
+  });
+
+  test('no scope on a root without lib still exits 0', () async {
+    write('bin/a.dart', _crowded);
+
+    expect(await run(), 0);
+    expect(out.toString(), isEmpty);
+    expect(err.toString(), isEmpty);
   });
 }

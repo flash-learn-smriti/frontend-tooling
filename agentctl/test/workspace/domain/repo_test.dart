@@ -213,8 +213,10 @@ void main() {
 
       expect(sha, 'abc123');
       expect(outs.first, <String>[
-        'add',
-        '--all',
+        'rm',
+        '--cached',
+        '--ignore-unmatch',
+        '--quiet',
         '--',
         'packages/demo/lib/gone.dart',
       ]);
@@ -662,6 +664,176 @@ void main() {
 
       expect(await head(), before);
       expect(await staged(), '');
+    });
+
+    test(
+      'a staged rename is committed, and the old path leaves the tree',
+      () async {
+        await f.git(<String>[
+          'mv',
+          'packages/demo/lib/demo.dart',
+          'packages/demo/lib/renamed.dart',
+        ]);
+        final String before = await head();
+
+        final String sha = await realRepo().commit(
+          subject: 's',
+          trailers: _greenStep,
+          scope: CommitScope(allowed: (_) => true),
+        );
+
+        expect(sha, isNot(before));
+        expect(sha, await head());
+        expect(
+          await f.git(<String>['ls-tree', '-r', '--name-only', 'HEAD']),
+          isNot(contains('packages/demo/lib/demo.dart')),
+        );
+        expect(
+          await f.git(<String>['ls-tree', '-r', '--name-only', 'HEAD']),
+          contains('packages/demo/lib/renamed.dart'),
+        );
+        expect(await f.git(<String>['status', '--porcelain']), '');
+      },
+    );
+
+    test(
+      'an unstaged deletion is staged and committed with the rest',
+      () async {
+        f
+          ..delete('packages/demo/lib/demo.dart')
+          ..write('packages/demo/lib/other.dart', 'int other() => 2;\n');
+        final String before = await head();
+
+        final String sha = await realRepo().commit(
+          subject: 's',
+          trailers: _greenStep,
+          scope: CommitScope(allowed: (_) => true),
+        );
+
+        expect(sha, isNot(before));
+        expect(
+          await f.git(<String>['ls-tree', '-r', '--name-only', 'HEAD']),
+          isNot(contains('packages/demo/lib/demo.dart')),
+        );
+        expect(await f.git(<String>['status', '--porcelain']), '');
+      },
+    );
+
+    Future<void> commitAll() async {
+      await realRepo().commit(
+        subject: 's',
+        trailers: _greenStep,
+        scope: CommitScope(allowed: (_) => true),
+      );
+    }
+
+    test('a staged deletion whose file is re-created is committed as the '
+        're-created content', () async {
+      await f.git(<String>['rm', '--quiet', 'packages/demo/lib/demo.dart']);
+      f.write('packages/demo/lib/demo.dart', 'int again() => 3;\n');
+
+      await commitAll();
+
+      expect(
+        await f.git(<String>['show', 'HEAD:packages/demo/lib/demo.dart']),
+        contains('again'),
+      );
+      expect(await f.git(<String>['status', '--porcelain']), '');
+    });
+
+    test(
+      'paths with spaces and glob characters are staged literally',
+      () async {
+        f
+          ..write('packages/demo/lib/a b.dart', 'int a() => 1;\n')
+          ..write('packages/demo/lib/[x]*.dart', 'int x() => 1;\n')
+          ..write('packages/demo/lib/other.dart', 'int o() => 1;\n');
+        await f.git(<String>['add', '--all']);
+        await f.git(<String>['commit', '--quiet', '-m', 'seed']);
+        f
+          ..delete('packages/demo/lib/a b.dart')
+          ..delete('packages/demo/lib/[x]*.dart')
+          ..write('packages/demo/lib/c d.dart', 'int c() => 1;\n');
+
+        await commitAll();
+
+        final String tree = await f.git(<String>[
+          'ls-tree',
+          '-r',
+          '--name-only',
+          'HEAD',
+        ]);
+        expect(tree, contains('packages/demo/lib/other.dart'));
+        expect(tree, contains('packages/demo/lib/c d.dart'));
+        expect(tree, isNot(contains('a b.dart')));
+        expect(tree, isNot(contains('[x]*.dart')));
+        expect(await f.git(<String>['status', '--porcelain']), '');
+      },
+    );
+
+    test('a directory replaced by a file is committed', () async {
+      f.write('packages/demo/lib/dir/inner.dart', 'int i() => 1;\n');
+      await f.git(<String>['add', '--all']);
+      await f.git(<String>['commit', '--quiet', '-m', 'seed']);
+      Directory(p.join(f.dir.path, 'packages/demo/lib/dir'))
+          .deleteSync(recursive: true);
+      f.write('packages/demo/lib/dir', 'int d() => 1;\n');
+
+      await commitAll();
+
+      expect(
+        await f.git(<String>['ls-tree', '-r', '--name-only', 'HEAD']),
+        allOf(
+          contains('packages/demo/lib/dir'),
+          isNot(contains('packages/demo/lib/dir/inner.dart')),
+        ),
+      );
+      expect(await f.git(<String>['status', '--porcelain']), '');
+    });
+
+    test(
+      'a partially staged file is committed with its working copy',
+      () async {
+        f.write('packages/demo/lib/demo.dart', 'int one() => 1;\n');
+        await f.git(<String>['add', 'packages/demo/lib/demo.dart']);
+        f.write('packages/demo/lib/demo.dart', 'int two() => 2;\n');
+
+        await commitAll();
+
+        expect(
+          await f.git(<String>['show', 'HEAD:packages/demo/lib/demo.dart']),
+          contains('two'),
+        );
+        expect(await f.git(<String>['status', '--porcelain']), '');
+      },
+    );
+
+    test('a staged rename is checked against the scope by its old path too', () async {
+      await f.git(<String>[
+        'mv',
+        'packages/demo/lib/demo.dart',
+        'packages/demo/lib/renamed.dart',
+      ]);
+      final String before = await head();
+
+      await expectLater(
+        realRepo().commit(
+          subject: 's',
+          trailers: _greenStep,
+          scope: CommitScope(
+            allowed: (String p) => p == 'packages/demo/lib/renamed.dart',
+          ),
+        ),
+        throwsA(
+          isA<Halt>().having(
+            (Halt h) => h.reason,
+            'reason',
+            'changes outside the allowed scope: D packages/demo/lib/demo.dart',
+          ),
+        ),
+      );
+
+      expect(await head(), before);
     });
   });
 }

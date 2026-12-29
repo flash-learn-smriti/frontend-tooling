@@ -90,7 +90,7 @@ PlatformsConfig parsePlatforms(YamlMap node) {
     tests: tests,
     testCommand: testCommand == null
         ? 'just deps && just codegen && just test'
-        : '$testCommand',
+        : _text(node, 'test_command', 'platforms'),
     builds: builds,
     routeWalks: routeWalks,
   );

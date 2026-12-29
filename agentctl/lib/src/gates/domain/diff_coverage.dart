@@ -71,7 +71,7 @@ Map<String, Map<int, int>> parseLcov(String lcov) {
 void _recordDaLine(Map<int, int> current, String body) {
   final List<String> parts = body.split(',');
   final int? n = int.tryParse(parts[0]);
-  if (n != null) {
+  if (n != null && parts.length > 1) {
     current[n] = int.tryParse(parts[1]) ?? 0;
   }
 }

@@ -5,10 +5,10 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/pr_body.dart';
 import 'package:agentctl/src/reporting/domain/run_notes.dart';
 import 'package:agentctl/src/reporting/domain/run_stats.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -363,6 +363,22 @@ void main() {
           'chain-gate@chain',
           'goal@goal/G1',
         ],
+      );
+    });
+
+    test('places a failed keyless gate naming several units at its last '
+        'unit', () {
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
+          _gate('check t 05-02 05-03'),
+          _gate('check t 05-02 chain'),
+        ],
+        topic: 't',
+        chain: '05',
+      );
+      expect(
+        <String>[for (final RunFailure x in f) '${x.gate}@${x.where}'],
+        <String>['check@05-03', 'check@chain'],
       );
     });
 

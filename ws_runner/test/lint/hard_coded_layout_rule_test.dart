@@ -88,6 +88,35 @@ void main() {
     );
   });
 
+  test('reads an import-prefixed constructor as its bare name', () {
+    expect(_messages('final a = ui.SizedBox(width: 16);\n'), <String>[
+      '1 literal 16 in `SizedBox(width:)`$_tail',
+    ]);
+  });
+
+  test('reads an import-prefixed static call with its owner', () {
+    expect(_messages('final a = ui.EdgeInsets.all(8);\n'), <String>[
+      '1 literal 8 in `EdgeInsets.all(`$_tail',
+    ]);
+  });
+
+  test('keeps the minus sign of a negative literal in its message', () {
+    expect(_messages('final a = SizedBox(width: -4);\n'), <String>[
+      '1 literal -4 in `SizedBox(width:)`$_tail',
+    ]);
+  });
+
+  test('does not read a method on a lowercase receiver as a constructor', () {
+    expect(
+      violationLines(
+        HardCodedLayoutRule(),
+        'final a = box.resize(width: 16);\n',
+        path: _uiPath,
+      ),
+      isEmpty,
+    );
+  });
+
   test('exempts a top-level const initializer but not a top-level final', () {
     expect(
       violationLines(

@@ -257,8 +257,18 @@ void main() {
             path: 'packages/foo/tool/a_test.dart',
             added: <ChangedLine>[_line(3)],
           ),
+          FileChange(path: 'tool/a_test.dart', added: <ChangedLine>[_line(5)]),
         ], step: const StepAllowances()),
         isEmpty,
+      );
+    });
+
+    test('an unlisted test under a root-level test/ is flagged', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: 'test/a_test.dart', added: <ChangedLine>[_line(4)]),
+        ], step: const StepAllowances()),
+        <String>['test/a_test.dart:4 ${_editMessage('test/a_test.dart')}'],
       );
     });
 

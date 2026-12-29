@@ -100,7 +100,7 @@ class BlocHandlersRule extends StructureRule {
     final String e = event is NamedType ? event.name.lexeme : '$event';
     final List<String> allowed = handlerNames(bloc, e);
     final Expression? handler = positionalOf(on.argumentList).firstOrNull;
-    final String? got = handler is SimpleIdentifier ? handler.name : null;
+    final String? got = _handlerName(handler);
     if (got != null && allowed.contains(got)) {
       return null;
     }
@@ -110,6 +110,16 @@ class BlocHandlersRule extends StructureRule {
     }
     return 'on<$e> registers `$got`; name it `$want`';
   }
+}
+
+String? _handlerName(Expression? handler) {
+  if (handler is SimpleIdentifier) {
+    return handler.name;
+  }
+  if (handler is PropertyAccess && handler.target is ThisExpression) {
+    return handler.propertyName.name;
+  }
+  return null;
 }
 
 class _Ons extends RecursiveAstVisitor<void> {

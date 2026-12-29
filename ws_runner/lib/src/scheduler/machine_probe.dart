@@ -1,7 +1,7 @@
-import 'dart:io';
-
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/windows_memory.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 /// What the machine offers a run: usable cores and, when known, total and
 /// currently available memory.
@@ -27,6 +27,7 @@ Future<MachineResources> probeMachine({
   required String operatingSystem,
   Future<String> Function(String path)? readFile,
   WindowsMemory? Function()? windowsMemory,
+  HostFiles files = const IoHostFiles(),
 }) async {
   if (operatingSystem == 'macos') {
     final int? memory = await _sysctl(runner, workingDirectory, 'hw.memsize');
@@ -39,7 +40,9 @@ Future<MachineResources> probeMachine({
   }
   if (operatingSystem == 'linux') {
     try {
-      final String text = await (readFile ?? _readFile)('/proc/meminfo');
+      final String text = await (readFile ?? _fileReader(files))(
+        '/proc/meminfo',
+      );
       return MachineResources(
         cores: fallbackCores,
         memoryBytes: parseMemTotal(text),
@@ -119,10 +122,13 @@ Future<int?> availableMemory({
   required String operatingSystem,
   Future<String> Function(String path)? readFile,
   WindowsMemory? Function()? windowsMemory,
+  HostFiles files = const IoHostFiles(),
 }) async {
   if (operatingSystem == 'linux') {
     try {
-      return parseMemAvailable(await (readFile ?? _readFile)('/proc/meminfo'));
+      return parseMemAvailable(
+        await (readFile ?? _fileReader(files))('/proc/meminfo'),
+      );
     } on Object {
       return null;
     }
@@ -148,4 +154,5 @@ int? _meminfo(String meminfo, String key) {
   return kb == null ? null : kb * 1024;
 }
 
-Future<String> _readFile(String path) => File(path).readAsString();
+Future<String> Function(String path) _fileReader(HostFiles files) =>
+    (String path) => files.file(path).readAsString();
