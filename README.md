@@ -142,8 +142,9 @@ executes at runtime or that every finding can be deleted in isolation.
 
 ```zsh
 just deps      # dart pub get
-just lint      # analyze --fatal-infos, ws quality --fatal-warnings, plus a format check
-just quality   # ws quality --fatal-warnings on this repo (lint runs it too)
+just lint      # lint-code and quality together
+just lint-code # Lint workflow: analyze --fatal-infos and check formatting
+just quality   # Quality workflow: ws quality --fatal-warnings on this repo
 just test      # ws_runner then agentctl; PKG=agentctl just test for one (agentctl's suite is slow)
 just format
 just codegen   # build_runner in agentctl
