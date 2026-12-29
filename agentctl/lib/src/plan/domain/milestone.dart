@@ -26,6 +26,21 @@ class MilestoneFeature {
   final List<String> dependsOn;
 }
 
+DateTime? _startDate(String raw) {
+  final RegExpMatch? match = RegExp(r'^(\d{4})-(\d{2})-(\d{2})$')
+      .firstMatch(raw.split(' ').first);
+  if (match == null) {
+    return null;
+  }
+  final int year = int.parse(match[1]!);
+  final int month = int.parse(match[2]!);
+  final int day = int.parse(match[3]!);
+  final DateTime date = DateTime.utc(year, month, day);
+  return date.year == year && date.month == month && date.day == day
+      ? date
+      : null;
+}
+
 class MilestoneNote {
   const MilestoneNote({
     required this.path,
@@ -75,7 +90,7 @@ class MilestoneNote {
     DateTime? start;
     final String rawStart = text(root, 'start', 'the note');
     if (rawStart.isNotEmpty) {
-      start = DateTime.tryParse('${rawStart.split(' ').first}T00:00:00Z');
+      start = _startDate(rawStart);
       if (start == null) {
         problems.add('start "$rawStart" is not a YYYY-MM-DD date');
       }

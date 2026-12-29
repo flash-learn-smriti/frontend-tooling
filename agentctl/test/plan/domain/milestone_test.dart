@@ -76,6 +76,16 @@ void main() {
       expect(b.dependsOn, <String>['a', '#12']);
     });
 
+    test('rejects a date that DateTime would normalize', () {
+      expect(
+        () => _parse(
+          _feature('a'),
+          head: 'tags: [milestone]\nslug: app_settings\ntitle: App settings\nstart: 2026-02-30',
+        ),
+        _gateError('start "2026-02-30" is not a YYYY-MM-DD date'),
+      );
+    });
+
     test('rejects a dependency cycle (A22)', () {
       expect(
         () => _parse(
