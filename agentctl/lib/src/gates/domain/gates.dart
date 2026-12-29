@@ -6,6 +6,8 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:crypto/crypto.dart';
 
+// quality-ignore: cohesion — GateOutcome getters split between exit code and JSON verdict, and both are views of one gate process result.
+
 class GateOutcome {
   GateOutcome(this.exitCode, this.json, this.raw);
 

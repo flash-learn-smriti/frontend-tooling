@@ -39,6 +39,8 @@ import 'package:path/path.dart' as p;
 part 'preflight_branch.dart';
 part 'preflight_halt.dart';
 
+// quality-ignore: dependency-fan-out — preflight runs its start checks in order and each check uses one of its collaborators, so the constructor lists the sequence inputs
+// quality-ignore: weighted-methods — preflight is one ordered sequence of start checks, and its complexity is the number of those checks
 @LazySingleton(scope: 'run')
 class Preflight with RunAccess {
   Preflight({

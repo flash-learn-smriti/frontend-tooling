@@ -16,20 +16,15 @@ final RegExp _nameWords = RegExp(
 class SpacingTokenRule extends UiLintRule {
   SpacingTokenRule({String? uiConfigSource, String className = 'the UI config'})
     : _configSource = uiConfigSource,
-      _tokenClass = className;
+      _tokenClass = className,
+      super(
+        id: 'smriti/spacing-token',
+        covers: const <String>['smriti/spacing-token', 'duplicates UiConfig'],
+      );
 
   final String? _configSource;
   final String _tokenClass;
   Map<double, String>? _scale;
-
-  @override
-  String get id => 'smriti/spacing-token';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/spacing-token',
-    'duplicates UiConfig',
-  ];
 
   @override
   bool mayReport(String path, String source) =>

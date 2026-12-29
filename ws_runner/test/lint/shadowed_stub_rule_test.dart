@@ -11,10 +11,10 @@ const String kMessage =
 
 void main() {
   List<int> lines(String body) =>
-      violationLines(ShadowedStubRule(), 'void main() {\n$body}\n');
+      violationLines(const ShadowedStubRule(), 'void main() {\n$body}\n');
 
   test('has the rule id, guide and covers', () {
-    final ShadowedStubRule rule = ShadowedStubRule();
+    const ShadowedStubRule rule = ShadowedStubRule();
 
     expect(rule.id, kRule);
     expect(rule.guide, 'docs/guides/testing.md#Lint rules');
@@ -22,7 +22,7 @@ void main() {
   });
 
   test('applies to test sources only', () {
-    final ShadowedStubRule rule = ShadowedStubRule();
+    const ShadowedStubRule rule = ShadowedStubRule();
 
     expect(rule.appliesTo('packages/foo/test/a_test.dart'), isTrue);
     expect(rule.appliesTo('packages/foo/lib/a.dart'), isFalse);
@@ -162,7 +162,7 @@ void main() {
   test('reports the exact message', () {
     expect(
       violationMessages(
-        ShadowedStubRule(),
+        const ShadowedStubRule(),
         'void main() {\n'
         '  setUp(() {\n'
         '    when(() => repo.find(any())).thenReturn(route);\n'
@@ -272,8 +272,8 @@ void main() {
   });
 
   test('does not use a setUp from another file', () {
-    final List<LintViolation> found = LintEngine(<LintRule>[ShadowedStubRule()])
-        .run(<String, String>{
+    final List<LintViolation> found =
+        LintEngine(<LintRule>[const ShadowedStubRule()]).run(<String, String>{
           'packages/foo/test/setup_test.dart':
               'void main() {\n'
               '  setUp(() {\n'

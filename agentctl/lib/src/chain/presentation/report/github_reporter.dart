@@ -23,6 +23,7 @@ import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the reporter projects run state onto the pull request body and label set, so it needs every source those read
 @LazySingleton(scope: 'run')
 class GitHubReporter with RunAccess {
   GitHubReporter({
@@ -57,33 +58,35 @@ class GitHubReporter with RunAccess {
 
   Future<String> renderBody(String status, {String narrative = ''}) async =>
       renderChainPr(
-        templates: repo.templates,
-        topic: topic,
-        chain: chain,
-        status: status,
-        commits: commits,
-        ledger: ledger,
-        disputes: records.disputes(),
-        reviews: <String, ReviewState>{
-          for (final String stage in reviewStateStages)
-            stage: ?records.reviewState(stage),
-        },
-        chainIssue: chainIssue?.number,
-        featureIssue: featureIssue,
-        featureBranch: featBranch,
-        narrative: narrative,
-        stack: stackLine,
-        lessons: lessonsAdded,
-        goldens: await goldenLinks(),
-        bench: readJson(
-          paths.bench(tag),
-          (Map<String, Object?> j) => j,
-          log: log,
-          files: ws.files,
-          clock: clock,
+        repo.templates,
+        ChainPrFacts(
+          topic: topic,
+          chain: chain,
+          status: status,
+          commits: commits,
+          ledger: ledger,
+          disputes: records.disputes(),
+          reviews: <String, ReviewState>{
+            for (final String stage in reviewStateStages)
+              stage: ?records.reviewState(stage),
+          },
+          chainIssue: chainIssue?.number,
+          featureIssue: featureIssue,
+          featureBranch: featBranch,
+          narrative: narrative,
+          stack: stackLine,
+          lessons: lessonsAdded,
+          goldens: await goldenLinks(),
+          bench: readJson(
+            paths.bench(tag),
+            (Map<String, Object?> j) => j,
+            log: log,
+            files: ws.files,
+            clock: clock,
+          ),
+          started: started,
+          now: clock.now(),
         ),
-        started: started,
-        now: clock.now(),
       );
 
   Future<void> syncGitHub(String status, {String narrative = ''}) async {

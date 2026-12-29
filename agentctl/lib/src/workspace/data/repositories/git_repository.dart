@@ -106,14 +106,7 @@ class GitRepository implements GitRepositoryInterface {
       'list',
       '--porcelain',
     ]);
-    for (final String line in r.stdout.split('\n')) {
-      if (line.startsWith('worktree ')) {
-        return Right<Failure, String?>(
-          line.substring('worktree '.length).trim(),
-        );
-      }
-    }
-    return const Right<Failure, String?>(null);
+    return Right<Failure, String?>(_firstWorktree(r.stdout));
   }
 
   @override
@@ -161,29 +154,11 @@ class GitRepository implements GitRepositoryInterface {
         Failure.gate('git status failed: ${r.stderr}'),
       );
     }
-    final List<String> entries = r.stdout.split('\x00');
-    final List<String> paths = <String>[];
-    for (int i = 0; i < entries.length; i++) {
-      final String e = entries[i];
-      if (e.length < 4) {
-        continue;
-      }
-      paths.add(e.substring(3));
-      if (e[0] == 'R' || e[0] == 'C') {
-        i++;
-      }
-    }
     return Right<Failure, List<String>>(
-      paths.where((String path) => !isGateIgnored(path)).toList(),
+      _dirtyPaths(r.stdout)
+          .where((String path) => !isGateIgnored(path))
+          .toList(),
     );
-  }
-
-  List<Change> _parseStatus(String text) {
-    final List<String> parts = text.split('\x00');
-    return <Change>[
-      for (int i = 0; i + 1 < parts.length; i += 2)
-        if (parts[i].isNotEmpty) Change(parts[i].substring(0, 1), parts[i + 1]),
-    ];
   }
 
   @override
@@ -360,4 +335,37 @@ class GitRepository implements GitRepositoryInterface {
   @override
   Future<Either<Failure, Unit>> push(String branch, {bool force = false}) =>
       _push(branch, force: force);
+}
+
+String? _firstWorktree(String porcelain) {
+  for (final String line in porcelain.split('\n')) {
+    if (line.startsWith('worktree ')) {
+      return line.substring('worktree '.length).trim();
+    }
+  }
+  return null;
+}
+
+List<String> _dirtyPaths(String porcelain) {
+  final List<String> entries = porcelain.split('\x00');
+  final List<String> paths = <String>[];
+  for (int i = 0; i < entries.length; i++) {
+    final String e = entries[i];
+    if (e.length < 4) {
+      continue;
+    }
+    paths.add(e.substring(3));
+    if (e[0] == 'R' || e[0] == 'C') {
+      i++;
+    }
+  }
+  return paths;
+}
+
+List<Change> _parseStatus(String text) {
+  final List<String> parts = text.split('\x00');
+  return <Change>[
+    for (int i = 0; i + 1 < parts.length; i += 2)
+      if (parts[i].isNotEmpty) Change(parts[i].substring(0, 1), parts[i + 1]),
+  ];
 }

@@ -20,8 +20,7 @@ class QualityContext {
   final String? Function(String directory)? packageName;
   final bool Function(String path) isSource;
   final Map<String, Object?> evidence;
-  final List<QualityFinding> findings = <QualityFinding>[];
-  final Map<String, String> missing = <String, String>{};
+  final QualityLog _log = QualityLog();
   final Map<String, CompilationUnit> _units = <String, CompilationUnit>{};
   final Map<String, List<AstNode>> _functions = <String, List<AstNode>>{};
   late final Map<String, String> _packagePaths = _buildPackagePaths();
@@ -50,6 +49,10 @@ class QualityContext {
     unit(path).accept(_CallableVisitor(found));
     return List<AstNode>.unmodifiable(found);
   });
+
+  List<QualityFinding> get findings => _log.findings;
+
+  Map<String, String> get missing => _log.missing;
 
   Map<String, List<String>> get libraries => _libraries ??= _buildLibraries();
 
@@ -136,11 +139,11 @@ class QualityContext {
     }
     final int safeOffset = offset.clamp(0, source.length);
     final int line = unit(path).lineInfo.getLocation(safeOffset).lineNumber;
-    findings.add(QualityFinding(rule, path, line, message));
+    _log.findings.add(QualityFinding(rule, path, line, message));
   }
 
   void unavailable(String rule, String reason) =>
-      missing.putIfAbsent(rule, () => reason);
+      _log.unavailable(rule, reason);
 
   Map<String, String> _buildPackagePaths() {
     final Map<String, String> paths = <String, String>{};
@@ -188,6 +191,15 @@ class QualityContext {
     }
     return Map<String, List<String>>.unmodifiable(result);
   }
+}
+
+/// What a run found: rule findings, and the rules whose evidence is missing.
+class QualityLog {
+  final List<QualityFinding> findings = <QualityFinding>[];
+  final Map<String, String> missing = <String, String>{};
+
+  void unavailable(String rule, String reason) =>
+      missing.putIfAbsent(rule, () => reason);
 }
 
 class LibraryImport {

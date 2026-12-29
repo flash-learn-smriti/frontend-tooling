@@ -9,6 +9,8 @@ import 'package:ws_runner/src/lint/word_scan.dart';
 import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:yaml/yaml.dart';
 
+// quality-ignore: cohesion — appliesTo and reportsOn only match paths, without reading the source pool that prepare and check share
+
 RegExp get _docPath => HostLayout.packagePattern(r'(?:AGENTS|README)\.md$');
 final RegExp _memberPubspec = RegExp(r'^[^/]+/[^/]+/pubspec\.yaml$');
 final RegExp _backticked = RegExp('`([^`]+)`');
@@ -30,7 +32,17 @@ final RegExp _braceGroup = RegExp(r'\{([^{}]*)\}');
 /// visible `.dart`, `.arb` or `pubspec.yaml`; declarations are not resolved,
 /// and strings, block comments and `apps/*` all count as visible.
 class AgentsSymbolsRule extends LintRule {
-  AgentsSymbolsRule({this.files = const IoHostFiles()});
+  AgentsSymbolsRule({this.files = const IoHostFiles()})
+    : super(
+        id: 'smriti/agents-symbols',
+        guide: 'docs/guides/code_style.md#Custom lint rules',
+        covers: const <String>[
+          'smriti/agents-symbols',
+          'Package AGENTS.md went stale',
+          'Package docs went stale',
+        ],
+        crossFile: true,
+      );
 
   final HostFiles files;
   Map<String, String> _sources = const <String, String>{};
@@ -39,22 +51,6 @@ class AgentsSymbolsRule extends LintRule {
   final Map<String, Set<String>> _absent = <String, Set<String>>{};
   final Map<String, Set<String>> _visibleDirs = <String, Set<String>>{};
   String? _root;
-
-  @override
-  String get id => 'smriti/agents-symbols';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Custom lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/agents-symbols',
-    'Package AGENTS.md went stale',
-    'Package docs went stale',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>
@@ -153,22 +149,6 @@ class AgentsSymbolsRule extends LintRule {
           : _checkIdentifier(path, dir, line, token, present),
   };
 
-  List<String>? _segmentsOf(String token) {
-    if (token.startsWith('lib/')) {
-      return null;
-    }
-    final bool call = token.endsWith('()');
-    final String name = call ? token.substring(0, token.length - 2) : token;
-    if (!_identifier.hasMatch(name) || _fileExtension.hasMatch(name)) {
-      return null;
-    }
-    final List<String> segments = name.split('.');
-    if (!call && !segments.any(_isCamel)) {
-      return null;
-    }
-    return segments;
-  }
-
   Set<String> _presence(String dir, Set<String> needed) {
     final Set<String> present = _present.putIfAbsent(dir, () => <String>{});
     final Set<String> absent = _absent.putIfAbsent(dir, () => <String>{});
@@ -240,20 +220,6 @@ class AgentsSymbolsRule extends LintRule {
     return null;
   }
 
-  bool _isCamel(String segment) =>
-      _lower.hasMatch(segment) && _upper.hasMatch(segment);
-
-  List<String> _expand(String token) {
-    final RegExpMatch? m = _braceGroup.firstMatch(token);
-    if (m == null) {
-      return <String>[token];
-    }
-    return <String>[
-      for (final String alt in m.group(1)!.split(','))
-        token.replaceRange(m.start, m.end, alt),
-    ];
-  }
-
   bool _exists(String dir, String rel, HostFiles files) {
     final String base = '$dir/$rel';
     final String trimmed = base.endsWith('/')
@@ -288,50 +254,6 @@ class AgentsSymbolsRule extends LintRule {
     );
     return out;
   });
-
-  bool _isPoolSource(String path) =>
-      path.endsWith('.dart') ||
-      path.endsWith('.arb') ||
-      p.posix.basename(path) == 'pubspec.yaml';
-
-  Map<String, Set<String>> _indexPackages(Map<String, String> sources) {
-    final Map<String, String> dirByName = <String, String>{};
-    final Map<String, Set<String>> declared = <String, Set<String>>{};
-    for (final MapEntry<String, String> e in sources.entries) {
-      if (!_memberPubspec.hasMatch(e.key)) {
-        continue;
-      }
-      final String dir = p.posix.dirname(e.key);
-      final YamlMap? doc = _load(e.value);
-      final Object? name = doc?['name'];
-      if (name is String) {
-        dirByName[name] = dir;
-      }
-      declared[dir] = <String>{
-        ..._keysOf(doc?['dependencies']),
-        ..._keysOf(doc?['dev_dependencies']),
-      };
-    }
-    return <String, Set<String>>{
-      for (final MapEntry<String, Set<String>> e in declared.entries)
-        e.key: <String>{
-          for (final String n in e.value)
-            if (dirByName.containsKey(n)) dirByName[n]!,
-        },
-    };
-  }
-
-  Iterable<String> _keysOf(Object? map) =>
-      map is YamlMap ? map.keys.map((Object? k) => '$k') : const <String>[];
-
-  YamlMap? _load(String source) {
-    try {
-      final Object? doc = loadYaml(source);
-      return doc is YamlMap ? doc : null;
-    } on YamlException {
-      return null;
-    }
-  }
 }
 
 sealed class _Item {}
@@ -348,3 +270,77 @@ final class _Todo extends _Item {
 
   final LintViolation violation;
 }
+
+Map<String, Set<String>> _indexPackages(Map<String, String> sources) {
+  final Map<String, String> dirByName = <String, String>{};
+  final Map<String, Set<String>> declared = <String, Set<String>>{};
+  for (final MapEntry<String, String> e in sources.entries) {
+    if (!_memberPubspec.hasMatch(e.key)) {
+      continue;
+    }
+    final String dir = p.posix.dirname(e.key);
+    final YamlMap? doc = _load(e.value);
+    final Object? name = doc?['name'];
+    if (name is String) {
+      dirByName[name] = dir;
+    }
+    declared[dir] = <String>{
+      ..._keysOf(doc?['dependencies']),
+      ..._keysOf(doc?['dev_dependencies']),
+    };
+  }
+  return <String, Set<String>>{
+    for (final MapEntry<String, Set<String>> e in declared.entries)
+      e.key: <String>{
+        for (final String n in e.value)
+          if (dirByName.containsKey(n)) dirByName[n]!,
+      },
+  };
+}
+
+Iterable<String> _keysOf(Object? map) =>
+    map is YamlMap ? map.keys.map((Object? k) => '$k') : const <String>[];
+
+YamlMap? _load(String source) {
+  try {
+    final Object? doc = loadYaml(source);
+    return doc is YamlMap ? doc : null;
+  } on YamlException {
+    return null;
+  }
+}
+
+List<String>? _segmentsOf(String token) {
+  if (token.startsWith('lib/')) {
+    return null;
+  }
+  final bool call = token.endsWith('()');
+  final String name = call ? token.substring(0, token.length - 2) : token;
+  if (!_identifier.hasMatch(name) || _fileExtension.hasMatch(name)) {
+    return null;
+  }
+  final List<String> segments = name.split('.');
+  if (!call && !segments.any(_isCamel)) {
+    return null;
+  }
+  return segments;
+}
+
+bool _isCamel(String segment) =>
+    _lower.hasMatch(segment) && _upper.hasMatch(segment);
+
+List<String> _expand(String token) {
+  final RegExpMatch? m = _braceGroup.firstMatch(token);
+  if (m == null) {
+    return <String>[token];
+  }
+  return <String>[
+    for (final String alt in m.group(1)!.split(','))
+      token.replaceRange(m.start, m.end, alt),
+  ];
+}
+
+bool _isPoolSource(String path) =>
+    path.endsWith('.dart') ||
+    path.endsWith('.arb') ||
+    p.posix.basename(path) == 'pubspec.yaml';

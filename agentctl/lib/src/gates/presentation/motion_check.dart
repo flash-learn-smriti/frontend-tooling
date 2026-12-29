@@ -29,28 +29,38 @@ const List<String> _generated = <String>[
 ];
 
 List<String> motionCheck(Workspace ws) {
-  final Map<String, List<String>> libs = <String, List<String>>{};
-  final Map<String, String> parts = <String, String>{};
-  for (final String f in _libFiles(ws)) {
-    final String text = ws.read(f);
-    final String? owner = _partOf.firstMatch(text)?.group(1);
-    if (owner == null) {
-      libs.putIfAbsent(f, () => <String>[]).add(text);
-    } else {
-      parts[f] = owner;
-    }
-  }
-  for (final MapEntry<String, String> e in parts.entries) {
-    final String lib = p.posix.normalize(
-      p.posix.join(p.posix.dirname(e.key), e.value),
-    );
-    final String key = libs.containsKey(lib) ? lib : e.key;
-    libs.putIfAbsent(key, () => <String>[]).add(ws.read(e.key));
-  }
+  final Map<String, String> sources = _readLibSources(ws);
   return <String>[
-    for (final MapEntry<String, List<String>> e in libs.entries)
+    for (final MapEntry<String, List<String>> e in _groupByLib(sources).entries)
       if (_flagged(e.value)) e.key,
   ]..sort();
+}
+
+Map<String, String> _readLibSources(Workspace ws) => <String, String>{
+  for (final String f in _libFiles(ws)) f: ws.read(f),
+};
+
+Map<String, List<String>> _groupByLib(Map<String, String> sources) {
+  final Map<String, List<String>> libs = <String, List<String>>{};
+  final Map<String, ({String owner, String text})> parts =
+      <String, ({String owner, String text})>{};
+  for (final MapEntry<String, String> e in sources.entries) {
+    final String? owner = _partOf.firstMatch(e.value)?.group(1);
+    if (owner == null) {
+      libs.putIfAbsent(e.key, () => <String>[]).add(e.value);
+    } else {
+      parts[e.key] = (owner: owner, text: e.value);
+    }
+  }
+  for (final MapEntry<String, ({String owner, String text})> e
+      in parts.entries) {
+    final String lib = p.posix.normalize(
+      p.posix.join(p.posix.dirname(e.key), e.value.owner),
+    );
+    final String key = libs.containsKey(lib) ? lib : e.key;
+    libs.putIfAbsent(key, () => <String>[]).add(e.value.text);
+  }
+  return libs;
 }
 
 bool _flagged(List<String> sources) {

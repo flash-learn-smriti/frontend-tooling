@@ -130,6 +130,14 @@ bool isBlocExtension(ExtensionDeclaration e) {
 
 /// A rule over parsed Dart that reports at a node's line.
 abstract class StructureRule extends LintRule {
+  const StructureRule({
+    required super.id,
+    required super.guide,
+    super.covers = const <String>[],
+    super.needsUnit = false,
+    super.crossFile = false,
+  });
+
   /// [message] at [node]'s line.
   LintViolation at(
     String path,

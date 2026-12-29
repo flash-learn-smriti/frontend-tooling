@@ -24,20 +24,13 @@ bool _mixesGenerated(ClassDeclaration c) =>
 /// `data/models/`, a bloc's `events.dart` and `states.dart` is `@freezed`, a
 /// sealed union or `abstract class X with _$X`.
 class FreezedModelsRule extends StructureRule {
-  @override
-  String get id => 'smriti/freezed-models';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Models';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/freezed-models',
-    r'with _$',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  const FreezedModelsRule()
+    : super(
+        id: 'smriti/freezed-models',
+        guide: 'docs/guides/code_style.md#Models',
+        covers: const <String>['smriti/freezed-models', r'with _$'],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) =>

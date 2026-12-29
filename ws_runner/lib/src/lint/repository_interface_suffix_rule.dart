@@ -12,20 +12,17 @@ final RegExp _repositories = RegExp(
 /// class under `domain/repositories/` ends in `RepositoryInterface`; a
 /// `@freezed` or `sealed` value class is not a contract.
 class RepositoryInterfaceSuffixRule extends StructureRule {
-  @override
-  String get id => 'smriti/repository-interface-suffix';
-
-  @override
-  String get guide => namingLintGuide;
-  @override
-  List<String> get covers => const <String>[
-    'smriti/repository-interface-suffix',
-    'is a repository contract',
-    'RepositoryInterface',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  RepositoryInterfaceSuffixRule()
+    : super(
+        id: 'smriti/repository-interface-suffix',
+        guide: namingLintGuide,
+        covers: const <String>[
+          'smriti/repository-interface-suffix',
+          'is a repository contract',
+          'RepositoryInterface',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _repositories.hasMatch(path);

@@ -11,27 +11,19 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 const int _defaultIterations = 5;
 
 class _Timed extends LintRule {
-  _Timed(this.inner);
+  _Timed(this.inner)
+    : super(
+        id: inner.id,
+        guide: inner.guide,
+        covers: inner.covers,
+        needsUnit: inner.needsUnit,
+        crossFile: inner.crossFile,
+      );
 
   final LintRule inner;
   final Stopwatch prepareClock = Stopwatch();
   final Stopwatch checkClock = Stopwatch();
   final Stopwatch appliesClock = Stopwatch();
-
-  @override
-  String get id => inner.id;
-
-  @override
-  String get guide => inner.guide;
-
-  @override
-  List<String> get covers => inner.covers;
-
-  @override
-  bool get needsUnit => inner.needsUnit;
-
-  @override
-  bool get crossFile => inner.crossFile;
 
   @override
   bool reportsOn(String path) => inner.reportsOn(path);

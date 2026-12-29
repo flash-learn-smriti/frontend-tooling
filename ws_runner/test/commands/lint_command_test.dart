@@ -50,15 +50,13 @@ class GateRunner implements ProcessRunner {
 }
 
 class RecordingChangeRule extends ChangeRule {
-  RecordingChangeRule({this.flag = false});
+  RecordingChangeRule({this.flag = false})
+    : super(
+        id: 'smriti/fake-change',
+        guide: 'docs/guides/testing.md#Lint rules',
+      );
   final bool flag;
   final List<ChangeSet> seen = <ChangeSet>[];
-
-  @override
-  String get id => 'smriti/fake-change';
-
-  @override
-  String get guide => 'docs/guides/testing.md#Lint rules';
 
   @override
   List<LintViolation> check(ChangeSet change) {
@@ -71,14 +69,10 @@ class RecordingChangeRule extends ChangeRule {
 }
 
 class EmitRule extends LintRule {
-  EmitRule(this.id, this.lines);
+  EmitRule(String id, this.lines)
+    : super(id: id, guide: 'docs/guides/testing.md#Lint rules');
 
-  @override
-  final String id;
   final Map<String, List<int>> lines;
-
-  @override
-  String get guide => 'docs/guides/testing.md#Lint rules';
 
   @override
   bool appliesTo(String path) => lines.containsKey(path);
@@ -94,11 +88,8 @@ class EmitRule extends LintRule {
 }
 
 class WarnRule extends LintRule {
-  @override
-  String get id => 'smriti/warn';
-
-  @override
-  String get guide => 'docs/guides/testing.md#Lint rules';
+  const WarnRule()
+    : super(id: 'smriti/warn', guide: 'docs/guides/testing.md#Lint rules');
 
   @override
   bool appliesTo(String path) => path.endsWith('x.dart');
@@ -540,7 +531,7 @@ void main() {
           <String>[p.join(lib, 'x.dart')],
           out: out,
           err: StringBuffer(),
-          rules: () => <LintRule>[WarnRule()],
+          rules: () => <LintRule>[const WarnRule()],
         ),
         0,
       );
@@ -553,7 +544,7 @@ void main() {
           <String>[p.join(lib, 'x.dart')],
           out: fatal,
           err: StringBuffer(),
-          rules: () => <LintRule>[WarnRule()],
+          rules: () => <LintRule>[const WarnRule()],
           fatalWarnings: true,
         ),
         1,

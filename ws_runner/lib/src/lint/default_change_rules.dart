@@ -11,11 +11,11 @@ import 'package:ws_runner/src/lint/version_bump_rule.dart';
 /// The change rules `ws lint` runs, sorted by id.
 List<ChangeRule> defaultChangeRules({HostConfig config = HostConfig.empty}) =>
     <ChangeRule>[
-      DeletedTestsRule(),
-      DoDeletionsRule(),
-      InnerTestDeclaredRule(),
-      PonytailRemovedRule(),
+      const DeletedTestsRule(),
+      const DoDeletionsRule(),
+      const InnerTestDeclaredRule(),
+      const PonytailRemovedRule(),
       PromptStubRule(promptDir: config.lint.promptDir),
-      StepScopeRule(),
-      VersionBumpRule(),
+      const StepScopeRule(),
+      const VersionBumpRule(),
     ];

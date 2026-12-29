@@ -24,17 +24,10 @@ class _RecordingFiles implements HostFiles {
 }
 
 class _BadRule extends LintRule {
-  _BadRule({this.needsUnit = false});
+  _BadRule({super.needsUnit})
+    : super(id: 'smriti/bad', guide: 'docs/guides/code_style.md#Naming');
 
-  @override
-  final bool needsUnit;
   final List<CompilationUnit?> units = <CompilationUnit?>[];
-
-  @override
-  String get id => 'smriti/bad';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Naming';
 
   @override
   bool appliesTo(String path) => path.startsWith('packages/');
@@ -56,21 +49,15 @@ class _BadRule extends LintRule {
 
 class _Spy extends LintRule {
   _Spy(
-    this.id, {
-    this.crossFile = false,
-    this.needsUnit = false,
+    String id, {
+    super.crossFile,
+    super.needsUnit,
     this.applies = _packages,
     this.emit = const <String>[],
-  });
+  }) : super(id: id, guide: 'docs/guides/code_style.md#Naming');
 
   static bool _packages(String path) => path.startsWith('packages/');
 
-  @override
-  final String id;
-  @override
-  final bool crossFile;
-  @override
-  final bool needsUnit;
   final bool Function(String) applies;
   final List<String> emit;
   final List<Map<String, String>> prepared = <Map<String, String>>[];
@@ -160,7 +147,7 @@ void main() {
   });
 
   test('ids lists every rule, then smriti/lint-allow', () {
-    expect(LintEngine(<LintRule>[_BadRule(), ClockRule()]).ids, <String>[
+    expect(LintEngine(<LintRule>[_BadRule(), const ClockRule()]).ids, <String>[
       'smriti/bad',
       'smriti/clock',
       'smriti/lint-allow',
@@ -229,6 +216,7 @@ void main() {
         'smriti/private-doc-link',
         'smriti/pump-and-settle',
         'smriti/pure-entry',
+        'smriti/quality-ignore',
         'smriti/random-bound',
         'smriti/raw-exception',
         'smriti/repository-either',

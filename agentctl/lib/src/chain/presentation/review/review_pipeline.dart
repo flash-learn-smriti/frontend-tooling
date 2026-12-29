@@ -36,6 +36,7 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: dependency-fan-out — the review orchestrator sequences diffs, skeptic, poster, fixer and records, and each collaborator is one stage of that sequence
 @LazySingleton(scope: 'run')
 class ReviewPipeline with RunAccess {
   ReviewPipeline({
@@ -166,13 +167,8 @@ class ReviewPipeline with RunAccess {
     void Function(ReviewState) save,
   ) async {
     final List<Step> steps = chain.steps;
-    for (final Step s in steps) {
-      if (s.tdd == 'characterize' || book.state.reviewed.contains(s.id)) {
-        continue;
-      }
-      final Iterable<TrailerCommit> own = commits.where(
-        (TrailerCommit c) => c.chain == tag && c.step == s.id,
-      );
+    for (final Step s in _stepsToReview(steps, book)) {
+      final Iterable<TrailerCommit> own = _ownCommits(s.id);
       if (own.isNotEmpty) {
         book.addFindings('S', await _reviewStep(s, steps, own), s.id);
       }
@@ -180,6 +176,15 @@ class ReviewPipeline with RunAccess {
       save(book.state);
     }
   }
+
+  Iterable<Step> _stepsToReview(List<Step> steps, ReviewBook book) =>
+      steps.where(
+        (Step s) =>
+            s.tdd != 'characterize' && !book.state.reviewed.contains(s.id),
+      );
+
+  Iterable<TrailerCommit> _ownCommits(String stepId) =>
+      commits.where((TrailerCommit c) => c.chain == tag && c.step == stepId);
 
   Future<void> _reviewQualityBatches(
     String stage,

@@ -27,28 +27,22 @@ const FallbackFindings _none = (
 /// has a `registerFallbackValue` in the package's test/flutter_test_config.dart
 /// (an error), and every registration is matched by some test (a warning).
 class FallbackCoverageRule extends TestLintRule {
-  FallbackCoverageRule({this.analyze});
+  FallbackCoverageRule({this.analyze})
+    : super(
+        id: 'smriti/fallback-coverage',
+        covers: const <String>[
+          'smriti/fallback-coverage',
+          'registerFallbackValue',
+        ],
+        needsUnit: false,
+        crossFile: true,
+      );
 
   /// Findings from the sources alone, when the analyzer is not needed.
   final FallbackFindings Function(Map<String, String>)? analyze;
 
   FallbackFindings _resolved = _none;
   FallbackFindings _findings = _none;
-
-  @override
-  String get id => 'smriti/fallback-coverage';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/fallback-coverage',
-    'registerFallbackValue',
-  ];
-
-  @override
-  bool get needsUnit => false;
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool mayReport(String path, String source) =>

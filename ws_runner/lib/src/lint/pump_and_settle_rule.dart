@@ -7,14 +7,11 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 /// `smriti/pump-and-settle`: no `pumpAndSettle()` in `integration_test/`; in
 /// a widget test each one needs a `lint-allow`.
 class PumpAndSettleRule extends TestLintRule {
-  @override
-  String get id => 'smriti/pump-and-settle';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/pump-and-settle',
-    'pumpAndSettle',
-  ];
+  const PumpAndSettleRule()
+    : super(
+        id: 'smriti/pump-and-settle',
+        covers: const <String>['smriti/pump-and-settle', 'pumpAndSettle'],
+      );
 
   @override
   List<LintViolation> check(

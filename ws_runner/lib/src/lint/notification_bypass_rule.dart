@@ -13,22 +13,18 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// ponytail: unresolved parsing cannot type `.create(`'s receiver, so a file
 /// that names the repository interface owns every `.create(` it calls.
 class NotificationBypassRule extends AstLintRule {
-  // ignore: prefer_initializing_formals
-  NotificationBypassRule({NotificationBypassConfig? config}) : _config = config;
+  NotificationBypassRule({this._config})
+    : super(
+        id: 'smriti/notification-bypass',
+        guide: 'docs/guides/error_handling.md#Lint rules',
+        covers: const <String>[
+          'smriti/notification-bypass',
+          'NotificationOverlayBloc',
+          'AppNotificationRepositoryInterface',
+        ],
+      );
 
   final NotificationBypassConfig? _config;
-  @override
-  String get id => 'smriti/notification-bypass';
-
-  @override
-  String get guide => 'docs/guides/error_handling.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/notification-bypass',
-    'NotificationOverlayBloc',
-    'AppNotificationRepositoryInterface',
-  ];
 
   @override
   bool appliesTo(String path) =>

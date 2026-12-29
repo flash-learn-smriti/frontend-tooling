@@ -46,6 +46,8 @@ import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 
+// quality-ignore: parameter-count — runChainCommand and its inner _runChain take host, retry, gate override and state paths as independent named options of one command
+
 Future<int> runChainCommand(
   Workspace checkout,
   String topic,

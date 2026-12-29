@@ -13,7 +13,7 @@ void main() {
     test('a Color call without a positional argument is not flagged', () {
       expect(
         violationLines(
-          HardCodedColorRule(),
+          const HardCodedColorRule(),
           'final a = Color();\nfinal b = Color(alpha: 0xFF);\n',
           path: _kUi,
         ),
@@ -24,7 +24,7 @@ void main() {
     test('only the first positional argument decides a Color literal', () {
       expect(
         violationLines(
-          HardCodedColorRule(),
+          const HardCodedColorRule(),
           'final a = Color(alpha, 0xFF);\n'
           'final b = Color(1.5);\n',
           path: _kUi,
@@ -38,7 +38,7 @@ void main() {
       () {
         expect(
           violationLines(
-            HardCodedColorRule(),
+            const HardCodedColorRule(),
             'final a = Colorful(0xFF);\n'
             'final b = Color.lerp(a, b, 0.5);\n',
             path: _kUi,
@@ -51,7 +51,7 @@ void main() {
     test('reports the exact message for a literal, fromARGB and Colors', () {
       expect(
         violationMessages(
-          HardCodedColorRule(),
+          const HardCodedColorRule(),
           'final a = Color(0xFF000000);\n'
           'final b = Color.fromARGB(255, 1, 2, 3);\n'
           'final c = Colors.white;\n',
@@ -68,7 +68,7 @@ void main() {
     test('Color and Colors findings come back ordered by line', () {
       expect(
         violationLines(
-          HardCodedColorRule(),
+          const HardCodedColorRule(),
           'final a = Colors.white;\nfinal b = Color(0xFF);\n',
           path: _kUi,
         ),

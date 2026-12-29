@@ -10,20 +10,15 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// constructor under an app's or a package's `lib/` has a body of at most
 /// [maxLines] lines; extract private helpers past that.
 class FunctionLengthRule extends StructureRule {
-  FunctionLengthRule({this.maxLines = 60});
+  FunctionLengthRule({this.maxLines = 60})
+    : super(
+        id: 'smriti/function-length',
+        guide: layoutLintGuide,
+        covers: const <String>['smriti/function-length'],
+        needsUnit: true,
+      );
 
   final int maxLines;
-
-  @override
-  String get id => 'smriti/function-length';
-
-  @override
-  String get guide => layoutLintGuide;
-  @override
-  List<String> get covers => const <String>['smriti/function-length'];
-
-  @override
-  bool get needsUnit => true;
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

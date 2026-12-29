@@ -24,6 +24,7 @@ import 'package:ws_runner/src/lint/clock_rule.dart';
 import 'package:ws_runner/src/lint/comments_rule.dart';
 import 'package:ws_runner/src/lint/const_alias_rule.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
+import 'package:ws_runner/src/lint/directive_reason.dart';
 import 'package:ws_runner/src/lint/domain_pure_rule.dart';
 import 'package:ws_runner/src/lint/duplicate_test_double_rule.dart';
 import 'package:ws_runner/src/lint/duplicate_test_rule.dart';
@@ -63,6 +64,7 @@ import 'package:ws_runner/src/lint/ponytail_known_gaps_rule.dart';
 import 'package:ws_runner/src/lint/private_doc_link_rule.dart';
 import 'package:ws_runner/src/lint/pump_and_settle_rule.dart';
 import 'package:ws_runner/src/lint/pure_entry_rule.dart';
+import 'package:ws_runner/src/lint/quality_ignore_rule.dart';
 import 'package:ws_runner/src/lint/random_bound_rule.dart';
 import 'package:ws_runner/src/lint/raw_exception_rule.dart';
 import 'package:ws_runner/src/lint/repository_either_rule.dart';
@@ -189,6 +191,7 @@ final List<LintRule Function()> _plainRules = <LintRule Function()>[
   PonytailKnownGapsRule.new,
   PrivateDocLinkRule.new,
   PumpAndSettleRule.new,
+  QualityIgnoreRule.new,
   RandomBoundRule.new,
   RepositoryEitherRule.new,
   RepositoryInterfaceSuffixRule.new,
@@ -210,13 +213,7 @@ final List<LintRule Function()> _plainRules = <LintRule Function()>[
 ];
 
 final RegExp _allowLine = RegExp(r'^\s*//\s*lint-allow\b(.*)$');
-final RegExp _separator = RegExp(r'^(—|–|--|-)\s*');
 final RegExp _whitespace = RegExp(r'\s');
-final RegExp _workflowCitation = RegExp(
-  r"\b(?:plans?|plan's|step's|chains?|briefs?|specs?)\b"
-  r'|\b(?:the|this) step\b(?!\s+failure)',
-  caseSensitive: false,
-);
 
 /// Runs [rules] and applies `// lint-allow: smriti/<rule> — <reason>`: on the
 /// line above a violation it silences that rule for that line. An unknown id,
@@ -411,7 +408,7 @@ class LintEngine {
     if (allow.reason.isEmpty) {
       return 'needs a reason: `// lint-allow: $rule — <reason>`';
     }
-    if (_workflowCitation.hasMatch(allow.reason)) {
+    if (workflowCitation.hasMatch(allow.reason)) {
       return "a lint-allow reason names the code's real limitation, not the plan or step that produced it";
     }
     return null;
@@ -432,7 +429,7 @@ _Allow _parseAllow(String body) {
   }
   return _Allow(
     body.substring(0, space),
-    body.substring(space).trim().replaceFirst(_separator, '').trim(),
+    body.substring(space).trim().replaceFirst(directiveSeparator, '').trim(),
   );
 }
 

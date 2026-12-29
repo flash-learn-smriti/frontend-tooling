@@ -18,10 +18,8 @@ Future<List<String>> _duplicateDoubles(StepContext ctx) async {
 void _classify(
   String name,
   Iterable<TestOutcome> hits,
-  List<Map<String, String>> wrongReason,
-  List<Map<String, String>> unclassified, {
+  _RedCases r, {
   required String? body,
-  required Set<String> subjects,
 }) {
   final String error =
       <String>[
@@ -33,7 +31,7 @@ void _classify(
   final FailureKind kind = failureKind(error);
   if (kind == FailureKind.harness) {
     final ({String hint, String line}) cause = harnessError(error)!;
-    wrongReason.add(<String, String>{
+    r.wrongReason.add(<String, String>{
       'case': name,
       'kind': FailureKind.harness.name,
       'error': cause.line.trim(),
@@ -41,10 +39,10 @@ void _classify(
     });
     return;
   }
-  final String? form = body == null ? null : tautologyForm(body, subjects);
+  final String? form = body == null ? null : tautologyForm(body, r.subjects);
   if (form == 'self-comparison' ||
       (form == 'no-subject' && kind == FailureKind.assertion)) {
-    wrongReason.add(<String, String>{
+    r.wrongReason.add(<String, String>{
       'case': name,
       'kind': 'tautology',
       'error': line,
@@ -54,7 +52,7 @@ void _classify(
     return;
   }
   if (kind == FailureKind.unknown) {
-    unclassified.add(<String, String>{'case': name, 'error': line});
+    r.unclassified.add(<String, String>{'case': name, 'error': line});
   }
 }
 

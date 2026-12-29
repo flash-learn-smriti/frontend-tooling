@@ -11,6 +11,10 @@ import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: computational-isolation — milestone sync interleaves each GitHub write with the read that follows it so issue numbers and board fields line up with the note order
+// quality-ignore: dependency-fan-out — _MilestonePublish runs the milestone, issue, board and blocker syncs in sequence over one shared issue number map
+// quality-ignore: parameter-count — publishMilestone is the command entry point and its GitHub port, board, config, repo and say hook are separate injected inputs
+
 String featureIssueBody(ScheduledFeature scheduled) =>
     '${scheduled.feature.brief.trim()}\n\n'
     '<!-- agentctl:estimate steps=${scheduled.feature.maxSteps} '
@@ -60,10 +64,10 @@ Future<GateResult> publishMilestone(
 
   final List<Change> pending = await _checkRunnable(ws, repo, notePath);
   final String content = ws.read(notePath);
-  final MilestoneNote note = MilestoneNote.parse(notePath, content);
-  final List<ScheduledFeature> scheduled = schedule(
-    note,
-    stepsPerDay: config.stepsPerDay,
+  final (MilestoneNote note, List<ScheduledFeature> scheduled) = _scheduleNote(
+    notePath,
+    content,
+    config.stepsPerDay,
   );
   await board?.ensureReady().orThrow();
 
@@ -77,10 +81,9 @@ Future<GateResult> publishMilestone(
     report: report,
     title: note.title,
   );
-  final DateTime dueOn = scheduled.last.target;
   final Milestone milestone = await run.syncMilestone(
-    '${_goal(content)}\n\n$notePath',
-    dueOn,
+    _milestoneDescription(content, notePath),
+    scheduled.last.target,
   );
   final List<Issue> inMilestone = await gh
       .milestoneIssues(note.title)
@@ -94,17 +97,35 @@ Future<GateResult> publishMilestone(
   for (final int n in extras) {
     report('#$n is in the milestone but not in the note');
   }
+  return _publishResult(note.title, lines, run.data, extras);
+}
 
-  return GateResult(
-    'publish-milestone',
-    ok: true,
-    summary: lines.join('\n'),
-    data: <String, Object?>{
-      'milestone': note.title,
-      'issues': run.data,
-      if (extras.isNotEmpty) 'not_in_note': extras,
-    },
-  );
+String _milestoneDescription(String content, String notePath) =>
+    '${_goal(content)}\n\n$notePath';
+
+GateResult _publishResult(
+  String title,
+  List<String> lines,
+  Map<String, Object?> issues,
+  List<int> extras,
+) => GateResult(
+  'publish-milestone',
+  ok: true,
+  summary: lines.join('\n'),
+  data: <String, Object?>{
+    'milestone': title,
+    'issues': issues,
+    if (extras.isNotEmpty) 'not_in_note': extras,
+  },
+);
+
+(MilestoneNote, List<ScheduledFeature>) _scheduleNote(
+  String notePath,
+  String content,
+  int stepsPerDay,
+) {
+  final MilestoneNote note = MilestoneNote.parse(notePath, content);
+  return (note, schedule(note, stepsPerDay: stepsPerDay));
 }
 
 Future<List<Change>> _checkRunnable(

@@ -620,10 +620,8 @@ void main() {
         const ProcResult(0, 'main\n', ''),
       ]);
       final Either<Failure, String> r = await ghCommand(
-        shell,
-        '/w',
+        Workspace('/w', shell, files: const IoFileStore()),
         <String>['repo', 'view', '--json', 'defaultBranchRef'],
-        files: const IoFileStore(),
         retry: InfraRetry(
           clock: FunctionClock(() => clock, (Duration d) async {
             slept.add(d);

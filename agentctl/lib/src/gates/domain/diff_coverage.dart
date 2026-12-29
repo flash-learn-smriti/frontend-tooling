@@ -123,11 +123,23 @@ Future<Map<String, Set<int>>> changedLines(
       'apps',
     ]).orThrow(),
   )..removeWhere((String path, _) => !_coverable(path) || !ws.exists(path));
-  for (final Change c in await git.changesSince(base).orThrow()) {
-    if (c.status == 'A' && _coverable(c.path) && ws.exists(c.path)) {
-      final int lines = ws.read(c.path).split('\n').length;
-      changed[c.path] = <int>{for (int i = 1; i <= lines; i++) i};
-    }
+  final List<Change> changes = await git.changesSince(base).orThrow();
+  return _withWholeFiles(changed, _addedFileLines(ws, changes));
+}
+
+Map<String, int> _addedFileLines(Workspace ws, List<Change> changes) =>
+    <String, int>{
+      for (final Change c in changes)
+        if (c.status == 'A' && _coverable(c.path) && ws.exists(c.path))
+          c.path: ws.read(c.path).split('\n').length,
+    };
+
+Map<String, Set<int>> _withWholeFiles(
+  Map<String, Set<int>> changed,
+  Map<String, int> lineCounts,
+) {
+  for (final MapEntry<String, int> e in lineCounts.entries) {
+    changed[e.key] = <int>{for (int i = 1; i <= e.value; i++) i};
   }
   return changed;
 }

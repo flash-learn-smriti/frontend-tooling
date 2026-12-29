@@ -6,6 +6,8 @@ import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: cohesion — IoProcessControl implements the whole ProcessControl port, so signalling, liveness and the user probes sit in one class.
+
 @LazySingleton(as: ProcessControl)
 class IoProcessControl implements ProcessControl {
   const IoProcessControl(this.clock);

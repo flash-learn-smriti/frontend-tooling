@@ -20,8 +20,13 @@ bool isAppLibSource(String path) => HostLayout.appLib.hasMatch(path);
 
 /// A rule over parsed Dart that reports at a node's line.
 abstract class AstLintRule extends LintRule {
-  @override
-  bool get needsUnit => true;
+  const AstLintRule({
+    required super.id,
+    required super.guide,
+    super.covers = const <String>[],
+    super.needsUnit = true,
+    super.crossFile = false,
+  });
 
   /// [message] at [node]'s line.
   LintViolation at(
@@ -38,8 +43,13 @@ abstract class AstLintRule extends LintRule {
 
 /// A rule over [isUiSource] files.
 abstract class UiLintRule extends AstLintRule {
-  @override
-  String get guide => uiLintGuide;
+  const UiLintRule({
+    required super.id,
+    super.guide = uiLintGuide,
+    super.covers = const <String>[],
+    super.needsUnit = true,
+    super.crossFile = false,
+  });
 
   @override
   bool appliesTo(String path) => isUiSource(path);

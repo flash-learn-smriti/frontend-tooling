@@ -21,26 +21,17 @@ const Set<String> _parts = <String>{
 /// `cubit.dart`, `events.dart`, `states.dart` and `inputs.dart` of a bloc or
 /// cubit directory are imported only through its `barrel.dart`.
 class BlocBarrelImportRule extends StructureRule {
+  BlocBarrelImportRule()
+    : super(
+        id: 'smriti/bloc-barrel-import',
+        guide: 'docs/guides/state_management.md#Bloc directory layout',
+        covers: const <String>['smriti/bloc-barrel-import', 'barrel.dart'],
+        needsUnit: true,
+        crossFile: true,
+      );
+
   Set<String> _blocDirs = const <String>{};
   Map<String, String> _packages = const <String, String>{};
-
-  @override
-  String get id => 'smriti/bloc-barrel-import';
-
-  @override
-  String get guide => 'docs/guides/state_management.md#Bloc directory layout';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/bloc-barrel-import',
-    'barrel.dart',
-  ];
-
-  @override
-  bool get needsUnit => true;
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _memberDart.hasMatch(path);
@@ -91,8 +82,8 @@ class BlocBarrelImportRule extends StructureRule {
         _parts.contains(p.posix.basename(target));
     return isForeign && isPart ? target : null;
   }
-
-  String _barrelMessage(String uri, String target) =>
-      'import `${p.posix.dirname(uri)}/barrel.dart` instead of '
-      '`${p.posix.basename(target)}`';
 }
+
+String _barrelMessage(String uri, String target) =>
+    'import `${p.posix.dirname(uri)}/barrel.dart` instead of '
+    '`${p.posix.basename(target)}`';

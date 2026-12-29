@@ -10,6 +10,7 @@ import 'package:agentctl/src/github/domain/repositories/git_hub_repository_inter
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the poster needs the templates, the GitHub client and run support to show the review and read back its comments
 @LazySingleton(scope: 'run')
 class ReviewPoster with RunAccess {
   ReviewPoster({

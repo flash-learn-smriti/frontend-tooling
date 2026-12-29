@@ -17,7 +17,7 @@ String _dontMessage(String path) =>
     "the step's Don't list forbids changing `$path`";
 
 List<LintViolation> _run(List<FileChange> files, {StepAllowances? step}) =>
-    StepScopeRule().check(
+    const StepScopeRule().check(
       ChangeSet(base: 'origin/dev', files: files, step: step),
     );
 
@@ -29,14 +29,14 @@ List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
 void main() {
   group('StepScopeRule identity', () {
     test('has the rule id and guide', () {
-      final StepScopeRule rule = StepScopeRule();
+      const StepScopeRule rule = StepScopeRule();
       expect(rule.id, 'smriti/step-scope');
       expect(rule.guide, 'docs/guides/planning.md#Step files');
     });
 
     test("covers the Files and Don't lists phrase", () {
       expect(
-        StepScopeRule().covers,
+        const StepScopeRule().covers,
         equals(<String>['smriti/step-scope', "Files and Don't lists"]),
       );
     });

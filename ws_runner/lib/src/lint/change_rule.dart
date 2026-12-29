@@ -3,15 +3,22 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 
 /// A deterministic check over a change compared with its base.
 abstract class ChangeRule implements LessonCovering {
+  const ChangeRule({
+    required this.id,
+    required this.guide,
+    this.covers = const <String>[],
+  });
+
   /// `smriti/<name>`.
   @override
-  String get id;
+  final String id;
 
+  /// Lesson keywords the rule makes redundant: no docs/lessons entry may contain one.
   @override
-  List<String> get covers => const <String>[];
+  final List<String> covers;
 
   /// The guide section the rule enforces: `docs/guides/<file>.md#<Heading>`.
-  String get guide;
+  final String guide;
 
   List<LintViolation> check(ChangeSet change);
 

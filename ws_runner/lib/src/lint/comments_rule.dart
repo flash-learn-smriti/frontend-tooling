@@ -6,6 +6,9 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/source_comments.dart';
 import 'package:ws_runner/src/lint/structure.dart';
+import 'package:ws_runner/src/quality/quality_rules.dart';
+
+// quality-ignore: cohesion — appliesTo tests the Dart path pattern with no rule state, and the export index belongs to prepare and check
 
 final RegExp _dart = RegExp(r'^(apps|packages|tool)/[^/]+/.+\.dart$');
 final RegExp _libraryRoot = RegExp(
@@ -13,7 +16,9 @@ final RegExp _libraryRoot = RegExp(
 );
 final RegExp _packageLib = RegExp('^((packages|tool)/[^/]+/lib)/');
 final RegExp _directive = RegExp(
-  r'^(ignore(_for_file)?\s*:|lint-allow\b|dart format (off|on)\b|coverage:ignore-|'
+  r'^(ignore(_for_file)?\s*:|lint-allow\b|'
+  '$qualityIgnorePattern|'
+  r'dart format (off|on)\b|coverage:ignore-|'
   'motion-check:)',
 );
 const String _ponytail = 'ponytail:';
@@ -52,34 +57,28 @@ class _Filter {
 /// `smriti/comments`: hand-written Dart has no prose comments. Allowed are a
 /// `ponytail:` block (with its contiguous same-style continuation lines),
 /// analyzer and tool directives (`ignore`, `ignore_for_file`, `lint-allow`,
-/// `dart format off/on`, `coverage:ignore-*`, `motion-check:`), and `///` on a declaration a
+/// `quality-ignore`, `dart format off/on`, `coverage:ignore-*`, `motion-check:`), and `///` on a declaration a
 /// package exports through a public library: `lib/*.dart`, `lib/di/` or
 /// `lib/l10n/`, following `export … show/hide`.
 class CommentsRule extends LintRule {
+  CommentsRule()
+    : super(
+        id: 'smriti/comments',
+        guide: 'docs/guides/code_style.md#Comments',
+        covers: const <String>[
+          'smriti/comments',
+          'prose comment',
+          'trailing comment',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
   Map<String, List<List<_Filter>>>? _exportIndex;
 
   Map<String, List<List<_Filter>>> get _exports =>
       _exportIndex ??= _indexExports(_sources);
-
-  @override
-  String get id => 'smriti/comments';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Comments';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/comments',
-    'prose comment',
-    'trailing comment',
-  ];
-
-  @override
-  bool get needsUnit => true;
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _dart.hasMatch(path);
@@ -118,9 +117,6 @@ class CommentsRule extends LintRule {
           if (_libraryRoot.hasMatch(path)) (path, <_Filter>[]),
       ];
 
-  bool _isSaturated(List<List<_Filter>> chains) =>
-      chains.length >= _maxChains || chains.any((List<_Filter> c) => c.isEmpty);
-
   List<(String, List<_Filter>)> _followExports(
     String path,
     List<_Filter> chain,
@@ -147,7 +143,7 @@ class CommentsRule extends LintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (!source.contains('//') && !source.contains('/*')) {
+    if (!mayReport(path, source)) {
       return const <LintViolation>[];
     }
     final List<SourceComment> comments = sourceComments(unit!, source);
@@ -195,10 +191,6 @@ class CommentsRule extends LintRule {
         ? '`///` on a declaration no public library exports; ${_fix(c)}'
         : 'prose comment; ${_fix(c)}';
   }
-
-  String _fix(SourceComment c) =>
-      'delete it and let names carry the meaning, or make a deliberate '
-      'limitation `${c.isDoc ? '///' : '//'} ponytail: …`';
 
   String? _resolve(String from, String uri) =>
       resolveUri(from, uri, packageDirs: _ownPackageDirs(from));
@@ -369,3 +361,10 @@ class _ApiDocs extends GeneralizingAstVisitor<void> {
     for (final VariableDeclaration v in list.variables) v.name.lexeme,
   ];
 }
+
+String _fix(SourceComment c) =>
+    'delete it and let names carry the meaning, or make a deliberate '
+    'limitation `${c.isDoc ? '///' : '//'} ponytail: …`';
+
+bool _isSaturated(List<List<_Filter>> chains) =>
+    chains.length >= _maxChains || chains.any((List<_Filter> c) => c.isEmpty);

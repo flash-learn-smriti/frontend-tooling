@@ -16,7 +16,7 @@ void main() {
   test('flags Right, Left, Some and Option.of around a collection or record', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() {\n'
         '  expect(r, Right(<int>[1]));\n'
         '  expect(r, const Left<String, Map<String, int>>(<String, int>{}));\n'
@@ -31,7 +31,7 @@ void main() {
   test('flags a record literal holding a collection literal', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() { expect(r, (a: <int>[1], b: 2)); }\n',
       ),
       <int>[1],
@@ -41,7 +41,7 @@ void main() {
   test('allows wrapped scalars and plain collections', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() {\n'
         '  expect(r, const Right<String, int>(1));\n'
         '  expect(r, <int>[1]);\n'
@@ -55,7 +55,7 @@ void main() {
   test('names the wrapper or the record message for each shape', () {
     expect(
       violationMessages(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() {\n'
         '  expect(r, Some((<int>[1], 2)));\n'
         '  expect(r, (m: {1: 2}, n: 1));\n'
@@ -68,7 +68,7 @@ void main() {
   test('flags a set or map literal in a record field', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() { expect(r, (m: <String, int>{}, s: {1})); }\n',
       ),
       <int>[1],
@@ -78,7 +78,7 @@ void main() {
   test('does not look inside a nested record field', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() { expect(r, (a: (<int>[1], 2), b: 1)); }\n',
       ),
       isEmpty,
@@ -88,7 +88,7 @@ void main() {
   test('allows an unlisted wrapper, a call argument and a named argument', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() {\n'
         '  expect(r, Future(<int>[1]));\n'
         '  expect(r, Right(f(<int>[1])));\n'
@@ -103,7 +103,7 @@ void main() {
   test('unwraps a bare equals to check the record inside it', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() {\n'
         '  expect(r, equals(<int>[1]));\n'
         '  expect(r, equals((a: <int>[1])));\n'
@@ -117,7 +117,7 @@ void main() {
   test('skips a file that never mentions expect', () {
     expect(
       violationLines(
-        IdentityExpectedRule(),
+        const IdentityExpectedRule(),
         'void f() { check(r, Right(<int>[1])); }\n',
       ),
       isEmpty,

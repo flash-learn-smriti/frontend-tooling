@@ -33,6 +33,9 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: cohesion — GreenPhase must expose the Phase overrides, and its implementer prompt builder reads the workspace root
+// quality-ignore: dependency-fan-out — GreenPhase sequences the ladder, arbiter, gate runner and dispute collaborators
+
 @LazySingleton(as: Phase, scope: 'run')
 class GreenPhase with RunAccess implements Phase {
   GreenPhase({
@@ -152,20 +155,6 @@ class GreenPhase with RunAccess implements Phase {
         .lastOrNull;
   }
 
-  String? _priorRuling(Map<String, Object?>? entry) {
-    if (entry == null) {
-      return null;
-    }
-    final Object? verdict =
-        (entry['ruling'] as Map<String, Object?>?)?['verdict'];
-    final bool corrected =
-        verdict == 'test_wrong' ||
-        verdict == 'spec_wrong' && entry['amendment'] != null;
-    return corrected
-        ? '${rulingText(entry)}\n\n$correctedNote'
-        : rulingText(entry);
-  }
-
   Future<void> _correctAmendedTests(Step s, Map<String, Object?>? entry) async {
     final TrailerCommit? last = lastFor(s.id);
     if (last?.phase != 'amend' || !has('red', step: s.id) || isDone(s)) {
@@ -242,8 +231,6 @@ class GreenPhase with RunAccess implements Phase {
       )
       .length;
 
-  int? _resumeRung(LadderResult r) => r.rung < 1 ? null : r.rung;
-
   Future<Map<String, Object?>> _arbitrateTest(Step s, LadderResult r) async {
     final Map<String, Object?> disputes = records.disputes();
     final int count = records.countedDisputes(s.id) + 1;
@@ -265,16 +252,9 @@ class GreenPhase with RunAccess implements Phase {
       ledger: ledger,
       records: records,
       disputes: disputes,
-      step: s.id,
-      dispute: dispute,
-      verdict: verdict,
+      ruling: DisputeVerdict(step: s.id, dispute: dispute, verdict: verdict),
     );
   }
-
-  Map<String, Object?> _disputeOf(LadderResult r) =>
-      (r.dispute!.structured?['dispute'] as Map<Object?, Object?>?)
-          ?.cast<String, Object?>() ??
-      <String, Object?>{'claim': r.dispute!.text};
 
   Future<(Step, String)> _applyRuling(
     Step s,
@@ -322,11 +302,6 @@ class GreenPhase with RunAccess implements Phase {
     }
     return now.failedOnDiff;
   }
-
-  String _testSideRuling(List<String> errors) =>
-      'The green run failed only on test setup, not on the behaviour. Fix '
-      'these errors in the pinned tests:\n\n'
-      '${errors.map((String e) => '- $e').join('\n')}';
 
   Future<void> redFix(Step s, String ruling) async {
     final StepBrief ctx = stepContext(
@@ -380,3 +355,29 @@ class GreenPhase with RunAccess implements Phase {
     );
   }
 }
+
+String? _priorRuling(Map<String, Object?>? entry) {
+  if (entry == null) {
+    return null;
+  }
+  final Object? verdict =
+      (entry['ruling'] as Map<String, Object?>?)?['verdict'];
+  final bool corrected =
+      verdict == 'test_wrong' ||
+      verdict == 'spec_wrong' && entry['amendment'] != null;
+  return corrected
+      ? '${rulingText(entry)}\n\n$correctedNote'
+      : rulingText(entry);
+}
+
+int? _resumeRung(LadderResult r) => r.rung < 1 ? null : r.rung;
+
+Map<String, Object?> _disputeOf(LadderResult r) =>
+    (r.dispute!.structured?['dispute'] as Map<Object?, Object?>?)
+        ?.cast<String, Object?>() ??
+    <String, Object?>{'claim': r.dispute!.text};
+
+String _testSideRuling(List<String> errors) =>
+    'The green run failed only on test setup, not on the behaviour. Fix '
+    'these errors in the pinned tests:\n\n'
+    '${errors.map((String e) => '- $e').join('\n')}';

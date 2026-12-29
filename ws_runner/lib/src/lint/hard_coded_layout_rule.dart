@@ -20,15 +20,15 @@ const Set<String> _motionUnits = <String>{
 /// `const`, whose initializer is exempt. Calendar spans (`days:`, `hours:`,
 /// `minutes:`) are date maths, not motion.
 class HardCodedLayoutRule extends UiLintRule {
-  @override
-  String get id => 'smriti/hard-coded-layout';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/hard-coded-layout',
-    'EdgeInsets.all(',
-    'BorderRadius.circular',
-  ];
+  const HardCodedLayoutRule()
+    : super(
+        id: 'smriti/hard-coded-layout',
+        covers: const <String>[
+          'smriti/hard-coded-layout',
+          'EdgeInsets.all(',
+          'BorderRadius.circular',
+        ],
+      );
 
   @override
   List<LintViolation> check(
@@ -37,7 +37,10 @@ class HardCodedLayoutRule extends UiLintRule {
     CompilationUnit? unit,
   ]) {
     final CompilationUnit compilation = unit!;
-    final _LayoutScan scan = _LayoutScan(this, path, compilation);
+    final _LayoutScan scan = _LayoutScan(
+      (Expression value, String message) =>
+          at(path, compilation, value, message),
+    );
     compilation.accept(
       CallVisitor((AstNode node, String? callee, ArgumentList args) {
         if (!inTopLevelConst(node)) {
@@ -50,11 +53,9 @@ class HardCodedLayoutRule extends UiLintRule {
 }
 
 class _LayoutScan {
-  _LayoutScan(this._rule, this._path, this._unit);
+  _LayoutScan(this._report);
 
-  final UiLintRule _rule;
-  final String _path;
-  final CompilationUnit _unit;
+  final LintViolation Function(Expression value, String message) _report;
   final List<LintViolation> out = <LintViolation>[];
 
   void visitCall(String? callee, ArgumentList args) {
@@ -79,9 +80,7 @@ class _LayoutScan {
       return;
     }
     out.add(
-      _rule.at(
-        _path,
-        _unit,
+      _report(
         value,
         'literal ${value.toSource()} in $where; use a '
         '`UiConfig` constant or a purpose-named top-level const '

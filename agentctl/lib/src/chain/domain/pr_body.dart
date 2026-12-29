@@ -10,48 +10,73 @@ import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
-String renderChainPr({
-  required Templates templates,
-  required String topic,
-  required Chain chain,
-  required String status,
-  required List<TrailerCommit> commits,
-  required Ledger ledger,
-  required Map<String, Object?> disputes,
-  required Map<String, ReviewState> reviews,
-  required int? chainIssue,
-  required int? featureIssue,
-  required String featureBranch,
-  required String narrative,
-  required DateTime started,
-  required DateTime now,
-  String stack = '',
-  String lessons = '',
-  List<String> goldens = const <String>[],
-  Map<String, Object?>? bench,
-}) {
-  final List<LedgerRow> records = ledger.rows();
+class ChainPrFacts {
+  const ChainPrFacts({
+    required this.topic,
+    required this.chain,
+    required this.status,
+    required this.commits,
+    required this.ledger,
+    required this.disputes,
+    required this.reviews,
+    required this.chainIssue,
+    required this.featureIssue,
+    required this.featureBranch,
+    required this.narrative,
+    required this.started,
+    required this.now,
+    this.stack = '',
+    this.lessons = '',
+    this.goldens = const <String>[],
+    this.bench,
+  });
+
+  final String topic;
+  final Chain chain;
+  final String status;
+  final List<TrailerCommit> commits;
+  final Ledger ledger;
+  final Map<String, Object?> disputes;
+  final Map<String, ReviewState> reviews;
+  final int? chainIssue;
+  final int? featureIssue;
+  final String featureBranch;
+  final String narrative;
+  final DateTime started;
+  final DateTime now;
+  final String stack;
+  final String lessons;
+  final List<String> goldens;
+  final Map<String, Object?>? bench;
+}
+
+String renderChainPr(Templates templates, ChainPrFacts facts) {
+  final List<LedgerRow> records = facts.ledger.rows();
   return templates.render('chain-pr', <String, String>{
-    'chain': chain.tag,
-    'topic': topic,
-    'closes': chainIssue == null
+    'chain': facts.chain.tag,
+    'topic': facts.topic,
+    'closes': facts.chainIssue == null
         ? 'tracked in its sub-issue'
-        : 'Closes #$chainIssue',
-    'stack': stack.isEmpty ? 'Targets `$featureBranch`' : stack,
-    'issue': featureIssue == null ? 'the feature issue' : '#$featureIssue',
-    'status': status,
-    'narrative': narrative,
-    'checklist': _checklistText(chain, commits),
+        : 'Closes #${facts.chainIssue}',
+    'stack': facts.stack.isEmpty
+        ? 'Targets `${facts.featureBranch}`'
+        : facts.stack,
+    'issue': facts.featureIssue == null
+        ? 'the feature issue'
+        : '#${facts.featureIssue}',
+    'status': facts.status,
+    'narrative': facts.narrative,
+    'checklist': _checklistText(facts.chain, facts.commits),
     'gates': _gatesText(records),
-    'review': _reviewText(reviews),
-    'deferred': _deferredText(reviews),
-    'rulings': _rulingsText(disputes),
+    'review': _reviewText(facts.reviews),
+    'deferred': _deferredText(facts.reviews),
+    'rulings': _rulingsText(facts.disputes),
     'overrides': _overridesText(records),
-    'goldens': _goldensText(goldens),
-    'bench': benchReport(bench),
-    'cost': costReport(templates, ledger, started, now),
-    'lessons': _lessonsText(lessons, commits),
-    'feature_branch': featureBranch,
+    'goldens': _goldensText(facts.goldens),
+    'bench': benchReport(facts.bench),
+    'cost': costReport(templates, facts.ledger, facts.started, facts.now),
+    'lessons': _lessonsText(facts.lessons, facts.commits),
+    'feature_branch': facts.featureBranch,
   });
 }
 

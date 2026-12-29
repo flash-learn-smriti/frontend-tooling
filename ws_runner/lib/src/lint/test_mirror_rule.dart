@@ -26,23 +26,16 @@ final RegExp _exempt = RegExp(
 /// `lint-allow` can name the reason a cross-cutting test has no single file
 /// to mirror.
 class TestMirrorRule extends LintRule {
+  TestMirrorRule()
+    : super(
+        id: 'smriti/test-mirror',
+        guide: testLintGuide,
+        covers: const <String>['smriti/test-mirror', 'mirrors no lib file'],
+        crossFile: true,
+      );
+
   Set<String> _libs = const <String>{};
   Set<String> _blocDirs = const <String>{};
-
-  @override
-  String get id => 'smriti/test-mirror';
-
-  @override
-  String get guide => testLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/test-mirror',
-    'mirrors no lib file',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _test.hasMatch(path) || _lib.hasMatch(path);

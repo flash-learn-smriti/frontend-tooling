@@ -14,6 +14,20 @@ String codegenStamp(
   String env, {
   HostFiles hostFiles = const IoHostFiles(),
 }) {
+  final Map<String, List<int>> contents = <String, List<int>>{
+    for (final String f in _inputPaths(root, members, hostFiles))
+      p.posix.joinAll(p.split(p.relative(f, from: root))): hostFiles
+          .file(f)
+          .readAsBytesSync(),
+  };
+  return _digest(contents);
+}
+
+Set<String> _inputPaths(
+  String root,
+  List<WorkspaceMember> members,
+  HostFiles hostFiles,
+) {
   final Set<String> files = <String>{};
   for (final WorkspaceMember m in members) {
     if (m.hasBuildRunner) {
@@ -24,9 +38,13 @@ String codegenStamp(
   if (hostFiles.file(lock).existsSync()) {
     files.add(lock);
   }
+  return files;
+}
+
+String _digest(Map<String, List<int>> contents) {
   final List<String> lines = <String>[
-    for (final String f in files)
-      '${p.posix.joinAll(p.split(p.relative(f, from: root)))}\x00${sha256.convert(hostFiles.file(f).readAsBytesSync())}',
+    for (final MapEntry<String, List<int>> e in contents.entries)
+      '${e.key}\x00${sha256.convert(e.value)}',
   ]..sort();
   return sha256.convert(lines.join('\n').codeUnits).toString();
 }

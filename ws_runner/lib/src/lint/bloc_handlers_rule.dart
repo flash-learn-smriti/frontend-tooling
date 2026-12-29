@@ -35,20 +35,16 @@ List<String> handlerNames(String bloc, String event) {
 /// a method named `_on<E>`, without the `Event` suffix and the bloc's
 /// prefix as `DeckFormBloc` does (`on<DeckFormInsertEvent>(_onInsert)`).
 class BlocHandlersRule extends StructureRule {
-  @override
-  String get id => 'smriti/bloc-handlers';
-
-  @override
-  String get guide => stateLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/bloc-handlers',
-    'registers an inline handler',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  BlocHandlersRule()
+    : super(
+        id: 'smriti/bloc-handlers',
+        guide: stateLintGuide,
+        covers: const <String>[
+          'smriti/bloc-handlers',
+          'registers an inline handler',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

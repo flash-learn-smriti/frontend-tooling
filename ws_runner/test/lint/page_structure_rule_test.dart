@@ -6,7 +6,7 @@ import 'support/run_rule.dart';
 void main() {
   const String path = 'packages/a/lib/src/presentation/pages/a_page.dart';
   List<int> run(String src) =>
-      violationLines(PageStructureRule(), src, path: path);
+      violationLines(const PageStructureRule(), src, path: path);
 
   test('passes one public page that builds a provider, in its state too', () {
     expect(
@@ -56,7 +56,7 @@ void main() {
   test('flags a second page and names it, with the exact message', () {
     expect(
       violationMessages(
-        PageStructureRule(),
+        const PageStructureRule(),
         'class APage extends StatelessWidget { Widget build(c) => BlocProvider(); }\n'
         'class BPage extends StatelessWidget {}\n',
         path: path,
@@ -74,7 +74,7 @@ void main() {
         '`BlocProvider` and hands a view the rest';
     expect(
       violationMessages(
-        PageStructureRule(),
+        const PageStructureRule(),
         'class AView {}\n'
         'class APage extends StatelessWidget { Widget build(c) => Text(x); }\n'
         'class BPage extends StatelessWidget {}\n',

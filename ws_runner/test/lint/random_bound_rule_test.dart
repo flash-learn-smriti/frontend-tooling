@@ -7,7 +7,7 @@ void main() {
   test('flags a draw in a for, while and do-while condition', () {
     expect(
       violationLines(
-        RandomBoundRule(),
+        const RandomBoundRule(),
         'void f(Random r) {\n'
         '  for (int i = 0; i < r.nextInt(5); i++) {}\n'
         '  while (r.nextBool()) {}\n'
@@ -21,7 +21,7 @@ void main() {
   test('flags unseeded Random() and Random.secure()', () {
     expect(
       violationLines(
-        RandomBoundRule(),
+        const RandomBoundRule(),
         'final kA = Random();\nfinal kB = Random.secure();\n',
       ),
       <int>[1, 2],
@@ -31,7 +31,7 @@ void main() {
   test('allows a seeded Random and a bound drawn before the loop', () {
     expect(
       violationLines(
-        RandomBoundRule(),
+        const RandomBoundRule(),
         'void f() {\n'
         '  final Random r = Random(42);\n'
         '  final int n = r.nextInt(5);\n'

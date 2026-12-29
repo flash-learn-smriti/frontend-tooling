@@ -263,7 +263,9 @@ void main() {
       expect(lines, <String>[
         '  restored packages/demo/lib/model.g.dart: out of scope, drift from a tool',
       ]);
-      expect(rows.map((LedgerRow r) => r.kind).toList(), <String>['reverted']);
+      expect(rows.map((LedgerRow r) => r.toJson()['kind']).toList(), <Object?>[
+        'reverted',
+      ]);
     });
 
     test('an untracked generated file is not drift, so it halts as out of '

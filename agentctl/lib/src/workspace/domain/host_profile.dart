@@ -1,6 +1,8 @@
 import 'package:agentctl/src/workspace/domain/platforms.dart';
 import 'package:ws_runner/ws_runner.dart' show HostLayout, HostSdk;
 
+// quality-ignore: cohesion — HostProfile is one loaded configuration record, and its derived path helpers read the fields it was built from.
+
 class Recipe {
   const Recipe(this.words);
 

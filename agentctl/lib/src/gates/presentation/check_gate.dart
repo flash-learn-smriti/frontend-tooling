@@ -213,10 +213,7 @@ void _scanTestSpec(
     missing.add('${t.file} (file missing)');
     return;
   }
-  final Set<String> declared = <String>{
-    for (final String d in testDeclarations(ctx.ws.read(t.file)))
-      d.substring(d.indexOf(': ') + 2),
-  };
+  final Set<String> declared = _declaredCaseNames(ctx.ws.read(t.file));
   for (final String c in t.cases) {
     if (declared.contains(c)) {
       continue;
@@ -232,6 +229,11 @@ void _scanTestSpec(
     }
   }
 }
+
+Set<String> _declaredCaseNames(String text) => <String>{
+  for (final String d in testDeclarations(text))
+    d.substring(d.indexOf(': ') + 2),
+};
 
 Future<List<String>> _unscannedMissing(
   StepContext ctx,

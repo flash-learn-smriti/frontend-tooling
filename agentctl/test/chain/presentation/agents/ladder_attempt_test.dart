@@ -2,6 +2,7 @@ import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/presentation/agents/attempt_target.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
@@ -71,12 +72,14 @@ void main() {
   Future<LadderResult?> run({Halt? Function(GateOutcome g)? haltIf}) =>
       sut().attempt(
         _spec(),
-        key: _kKey,
-        rung: const Rung(2, 'sonnet', 'high'),
-        attempt: 1,
-        gate: const <String>['gate'],
-        step: '01-01',
-        failures: failures,
+        AttemptTarget(
+          key: _kKey,
+          rung: const Rung(2, 'sonnet', 'high'),
+          attempt: 1,
+          gate: const <String>['gate'],
+          step: '01-01',
+          failures: failures,
+        ),
         haltIf: haltIf,
       );
 
@@ -225,12 +228,14 @@ void main() {
   );
   Future<LadderResult?> runArbitrated() => sut().attempt(
     _spec(),
-    key: _kKey,
-    rung: const Rung(2, 'sonnet', 'high'),
-    attempt: 1,
-    gate: const <String>['gate'],
-    step: '01-01',
-    failures: failures,
+    AttemptTarget(
+      key: _kKey,
+      rung: const Rung(2, 'sonnet', 'high'),
+      attempt: 1,
+      gate: const <String>['gate'],
+      step: '01-01',
+      failures: failures,
+    ),
     arbitrated: true,
   );
 

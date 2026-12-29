@@ -6,6 +6,8 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: parameter-count — progress takes the git port and two optional filters, which are independent options of one command entry point.
+
 String get templatePath => HostProfile.current.specTemplate;
 
 String isoDate(DateTime d) =>
@@ -236,18 +238,24 @@ Future<GateResult> progress(
     plan.requirements,
     applyProgress(doc, renderProgress(rows), overall, date, pr: pr),
   );
-  return GateResult(
-    'progress',
-    ok: true,
-    summary: '${plan.requirements}: $overall',
-    data: <String, Object?>{
-      'status': overall,
-      'chains': <String, String>{
-        for (final ChainProgress r in rows) r.tag: r.status,
-      },
-    },
-  );
+  return _progressResult(plan, overall, rows);
 }
+
+GateResult _progressResult(
+  Plan plan,
+  String overall,
+  List<ChainProgress> rows,
+) => GateResult(
+  'progress',
+  ok: true,
+  summary: '${plan.requirements}: $overall',
+  data: <String, Object?>{
+    'status': overall,
+    'chains': <String, String>{
+      for (final ChainProgress r in rows) r.tag: r.status,
+    },
+  },
+);
 
 class _ProgressContext {
   _ProgressContext(

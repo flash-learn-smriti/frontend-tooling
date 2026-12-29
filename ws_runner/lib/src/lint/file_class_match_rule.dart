@@ -29,20 +29,16 @@ const Set<String> _fixedNames = <String>{
 /// under `interactions/` is named after its intent's stem
 /// (`go_back.dart` declares `GoBackIntent` and `GoBackAction`).
 class FileClassMatchRule extends StructureRule {
-  @override
-  String get id => 'smriti/file-class-match';
-
-  @override
-  String get guide => namingLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/file-class-match',
-    'name the file after its public type',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  FileClassMatchRule()
+    : super(
+        id: 'smriti/file-class-match',
+        guide: namingLintGuide,
+        covers: const <String>[
+          'smriti/file-class-match',
+          'name the file after its public type',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) =>

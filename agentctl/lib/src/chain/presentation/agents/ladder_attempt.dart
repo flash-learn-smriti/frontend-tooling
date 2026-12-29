@@ -5,6 +5,7 @@ import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
+import 'package:agentctl/src/chain/presentation/agents/attempt_target.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder_climb.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
@@ -13,6 +14,8 @@ import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:injectable/injectable.dart';
+
+// quality-ignore: dependency-fan-out — LadderAttempt runs one attempt against the gate, so it needs the ledger, agent launcher, gate runner and budget guard
 
 @LazySingleton(scope: 'run')
 class LadderAttempt with RunAccess {
@@ -35,16 +38,17 @@ class LadderAttempt with RunAccess {
   final BudgetGuard budgetGuard;
 
   Future<LadderResult?> attempt(
-    AgentSpec spec, {
-    required String key,
-    required Rung rung,
-    required int attempt,
-    required List<String> gate,
-    required String step,
-    required List<GateOutcome> failures,
+    AgentSpec spec,
+    AttemptTarget target, {
     bool arbitrated = false,
     Halt? Function(GateOutcome g)? haltIf,
   }) async {
+    final String key = target.key;
+    final Rung rung = target.rung;
+    final int attempt = target.attempt;
+    final List<String> gate = target.gate;
+    final String step = target.step;
+    final List<GateOutcome> failures = target.failures;
     final AgentOutcome o = await agents.runAgent(
       spec,
       key: key,

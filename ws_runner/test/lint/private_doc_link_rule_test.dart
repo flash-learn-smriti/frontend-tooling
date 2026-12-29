@@ -12,7 +12,7 @@ void main() {
   test('flags a doc line linking a private const in brackets', () {
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         '/// Spaced by [_kGap].\n'
         'const double kGap = 8;\n',
         path: _kLibPath,
@@ -24,7 +24,7 @@ void main() {
   test('flags a bracket link to a private member of a private name', () {
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         '/// Padding from [_kPad.left].\n'
         'const double kPad = 8;\n',
         path: _kLibPath,
@@ -36,7 +36,7 @@ void main() {
   test('flags a bracket link to a private member of a type', () {
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         'class Ui {\n'
         '  /// Same as [Ui._kGap].\n'
         '  static const double gap = 8;\n'
@@ -51,7 +51,7 @@ void main() {
   test('names the rule and the fix in the violation message', () {
     expect(
       violationMessages(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         '/// Spaced by [_kGap].\n'
         'const double kGap = 8;\n',
         path: _kLibPath,
@@ -63,7 +63,7 @@ void main() {
   test('flags each doc line that links a private name', () {
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         '/// Spaced by [_kGap].\n'
         'const double kGap = 8;\n'
         '/// Padded by [_kPad].\n'
@@ -79,7 +79,7 @@ void main() {
   test('ignores public bracket references and types', () {
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         '/// Spaced by [kGap] and [List<int>].\n'
         'const double kGap = 8;\n'
         '/// Plain text, no brackets, mentions _kGap.\n'
@@ -93,7 +93,7 @@ void main() {
   test('ignores a private name in a non-doc comment', () {
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         '// Spaced by [_kGap].\n'
         'const double kGap = 8;\n'
         'const double _kGap = 8;\n',
@@ -106,7 +106,7 @@ void main() {
   test('ignores a doc-like sequence inside a string literal', () {
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         "const String kDoc = 'a /// [_kGap] b';\n"
         'const double _kGap = 8;\n',
         path: _kLibPath,
@@ -119,22 +119,26 @@ void main() {
     const String source = '/// Spaced by [_kGap].\nconst double kGap = 8;\n';
     expect(
       violationLines(
-        PrivateDocLinkRule(),
+        const PrivateDocLinkRule(),
         source,
         path: 'apps/smriti/lib/a.dart',
       ),
       <int>[1],
     );
     expect(
-      violationLines(PrivateDocLinkRule(), source, path: 'tool/x/lib/a.dart'),
+      violationLines(
+        const PrivateDocLinkRule(),
+        source,
+        path: 'tool/x/lib/a.dart',
+      ),
       <int>[1],
     );
-    expect(violationLines(PrivateDocLinkRule(), source), isEmpty);
+    expect(violationLines(const PrivateDocLinkRule(), source), isEmpty);
   });
 
   test('a lint-allow directive on the line suppresses the violation', () {
     expect(
-      LintEngine(<LintRule>[PrivateDocLinkRule()]).run(<String, String>{
+      LintEngine(<LintRule>[const PrivateDocLinkRule()]).run(<String, String>{
         _kLibPath:
             '// lint-allow: smriti/private-doc-link — the bracket names the '
             'private field on purpose\n'

@@ -10,6 +10,9 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: parameter-count — rollback is the command entry point and its repo factory, state paths and yes flag are separate injected inputs
+// quality-ignore: dependency-fan-out — _Rollback runs the unmerged reset and the merged revert paths, which share the repo, GitHub port and state paths but use each one differently
+
 Future<GateResult> rollback(
   Workspace ws,
   String topic,

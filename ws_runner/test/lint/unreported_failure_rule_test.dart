@@ -13,20 +13,20 @@ const String kMessage =
 void main() {
   group('UnreportedFailureRule identity', () {
     test('has the rule id, guide and covers', () {
-      final UnreportedFailureRule rule = UnreportedFailureRule();
+      const UnreportedFailureRule rule = UnreportedFailureRule();
       expect(rule.id, 'smriti/unreported-failure');
       expect(rule.guide, 'docs/guides/error_handling.md#Lint rules');
       expect(rule.covers, contains('drops the exception without reporting it'));
     });
 
     test('applies to data sources under an app or package lib', () {
-      final UnreportedFailureRule rule = UnreportedFailureRule();
+      const UnreportedFailureRule rule = UnreportedFailureRule();
       expect(rule.appliesTo(kDataPath), isTrue);
       expect(rule.appliesTo('apps/smriti/lib/src/data/a_repo.dart'), isTrue);
     });
 
     test('does not apply outside data/, to tests or to non-lib code', () {
-      final UnreportedFailureRule rule = UnreportedFailureRule();
+      const UnreportedFailureRule rule = UnreportedFailureRule();
       expect(rule.appliesTo(kDomainPath), isFalse);
       expect(
         rule.appliesTo('packages/feature_a/test/data/a_repo_test.dart'),
@@ -40,7 +40,7 @@ void main() {
     test('an expression closure with (_) that builds a Left', () {
       expect(
         violationMessages(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -56,7 +56,7 @@ void main() {
     test('an expression closure with (__) that builds a Left', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -72,7 +72,7 @@ void main() {
     test('an untyped Left(...) call in an expression closure', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -88,7 +88,7 @@ void main() {
     test('a block closure with (_) that returns a Left', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -106,7 +106,7 @@ void main() {
     test('each unreported closure is reported on its own line', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -127,7 +127,7 @@ void main() {
     test('on X catch with no exception variable that returns a Left', () {
       expect(
         violationMessages(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() async {\n'
           '  try {\n'
           '    return right(await load());\n'
@@ -144,7 +144,7 @@ void main() {
     test('a catch with an _ exception variable that returns a Left', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() async {\n'
           '  try {\n'
           '    return right(await load());\n'
@@ -163,7 +163,7 @@ void main() {
     test('a Left of a feature failure enum, not a Failure', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() async {\n'
           '  try {\n'
           '    return right(await load());\n'
@@ -180,7 +180,7 @@ void main() {
     test('an expression closure with (e) and a captureException call', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -199,7 +199,7 @@ void main() {
     test('a (_) closure whose body calls captureStorageFailure', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -218,7 +218,7 @@ void main() {
     test('a (_) closure whose body calls captureException', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -237,7 +237,7 @@ void main() {
     test('a (_) closure that builds no Left', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -253,7 +253,7 @@ void main() {
     test('a closure with two parameters, one of them a wildcard', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -269,7 +269,7 @@ void main() {
     test('a named-parameter closure that builds a Left without capture', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() {\n'
           '  return guard(\n'
           '    () => load(),\n'
@@ -285,7 +285,7 @@ void main() {
     test('an empty catch with no exception variable', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'void f() {\n'
           '  try {\n'
           '    load();\n'
@@ -300,7 +300,7 @@ void main() {
     test('an on X catch (_) with an empty body', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'void f() {\n'
           '  try {\n'
           '    load();\n'
@@ -315,7 +315,7 @@ void main() {
     test('a catch that logs and returns no Left', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<int> f() async {\n'
           '  try {\n'
           '    return await load();\n'
@@ -333,7 +333,7 @@ void main() {
     test('a catch with a named exception variable that returns a Left', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() async {\n'
           '  try {\n'
           '    return right(await load());\n'
@@ -350,7 +350,7 @@ void main() {
     test('a catch with _ that calls captureStorageFailure before a Left', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           'Future<Either<Failure, int>> f() async {\n'
           '  try {\n'
           '    return right(await load());\n'
@@ -377,7 +377,11 @@ void main() {
 
     test('the same code outside data/ is not flagged', () {
       expect(
-        violationLines(UnreportedFailureRule(), source, path: kDomainPath),
+        violationLines(
+          const UnreportedFailureRule(),
+          source,
+          path: kDomainPath,
+        ),
         isEmpty,
       );
     });
@@ -385,7 +389,7 @@ void main() {
     test('the same code in a test file is not flagged', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           source,
           path: 'packages/search/test/data/a_provider_test.dart',
         ),
@@ -396,7 +400,7 @@ void main() {
     test('the same code under an app data/ is flagged', () {
       expect(
         violationLines(
-          UnreportedFailureRule(),
+          const UnreportedFailureRule(),
           source,
           path: 'apps/smriti/lib/src/data/a_provider.dart',
         ),

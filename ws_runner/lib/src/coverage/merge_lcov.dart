@@ -3,18 +3,11 @@ import 'package:path/path.dart' as p;
 /// Concatenates per-package lcov files into one whose `SF:` paths are
 /// relative to [root]. [lcovByPackageDir] is keyed by repo-relative package
 /// dir; packages are emitted in key order.
-String mergeLcov(String root, Map<String, String> lcovByPackageDir) {
-  final StringBuffer out = StringBuffer();
-  for (final String dir in lcovByPackageDir.keys.toList()..sort()) {
-    for (final String line in lcovByPackageDir[dir]!.split('\n')) {
-      if (line.isEmpty) {
-        continue;
-      }
-      out.writeln(_mergedLine(root, dir, line));
-    }
-  }
-  return out.toString();
-}
+String mergeLcov(String root, Map<String, String> lcovByPackageDir) => <String>[
+  for (final String dir in lcovByPackageDir.keys.toList()..sort())
+    for (final String line in lcovByPackageDir[dir]!.split('\n'))
+      if (line.isNotEmpty) _mergedLine(root, dir, line),
+].map((String line) => '$line\n').join();
 
 String _mergedLine(String root, String dir, String line) =>
     line.startsWith('SF:')

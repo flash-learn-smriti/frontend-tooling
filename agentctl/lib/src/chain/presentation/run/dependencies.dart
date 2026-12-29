@@ -13,6 +13,7 @@ import 'package:agentctl/src/workspace/domain/sdk_manifest.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the dependency resolver needs the host environment, git and clock that the pub get and SDK check read
 @LazySingleton(scope: 'run')
 class Dependencies with RunAccess {
   Dependencies({

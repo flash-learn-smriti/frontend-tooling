@@ -234,30 +234,6 @@ class StreamParser {
             a == null || e.value.calls > a.value.calls ? e : a,
       )
       ?.key;
-
-  static String? _format(
-    List<({String name, Map<String, Object?> input})> uses,
-    String root,
-  ) {
-    final List<String> parts = <String>[];
-    for (final ({Map<String, Object?> input, String name}) t in uses) {
-      final Object arg =
-          t.input['file_path'] ??
-          t.input['command'] ??
-          t.input['pattern'] ??
-          t.input['path'] ??
-          '';
-      String text = '${t.name} $arg'.replaceAll('\n', ' ').trim();
-      if (root.isNotEmpty) {
-        text = text.replaceAll('$root/', '');
-      }
-      if (text.length > 110) {
-        text = '${text.substring(0, 107)}…';
-      }
-      parts.add(text);
-    }
-    return parts.isEmpty ? null : parts.join(' | ');
-  }
 }
 
 class _CostTally {
@@ -296,4 +272,28 @@ class _CostTally {
     }
     return streamedOut[model] ?? 0;
   }
+}
+
+String? _format(
+  List<({String name, Map<String, Object?> input})> uses,
+  String root,
+) {
+  final List<String> parts = <String>[];
+  for (final ({Map<String, Object?> input, String name}) t in uses) {
+    final Object arg =
+        t.input['file_path'] ??
+        t.input['command'] ??
+        t.input['pattern'] ??
+        t.input['path'] ??
+        '';
+    String text = '${t.name} $arg'.replaceAll('\n', ' ').trim();
+    if (root.isNotEmpty) {
+      text = text.replaceAll('$root/', '');
+    }
+    if (text.length > 110) {
+      text = '${text.substring(0, 107)}…';
+    }
+    parts.add(text);
+  }
+  return parts.isEmpty ? null : parts.join(' | ');
 }

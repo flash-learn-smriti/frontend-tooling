@@ -10,7 +10,7 @@ const String kMessage =
 void main() {
   group('CatchIsRethrowRule identity', () {
     test('has the rule id, guide and covers', () {
-      final CatchIsRethrowRule rule = CatchIsRethrowRule();
+      const CatchIsRethrowRule rule = CatchIsRethrowRule();
       expect(rule.id, 'smriti/catch-is-rethrow');
       expect(rule.guide, 'docs/guides/error_handling.md#Lint rules');
       expect(rule.covers, contains('is check and rethrow'));
@@ -24,7 +24,7 @@ void main() {
     });
 
     test('applies to lib sources only', () {
-      final CatchIsRethrowRule rule = CatchIsRethrowRule();
+      const CatchIsRethrowRule rule = CatchIsRethrowRule();
       expect(rule.appliesTo(kLibPath), isTrue);
       expect(rule.appliesTo('packages/feature_a/test/a_test.dart'), isFalse);
     });
@@ -34,7 +34,7 @@ void main() {
     test('on Object catch with an is check and rethrow, with the message', () {
       expect(
         violationMessages(
-          CatchIsRethrowRule(),
+          const CatchIsRethrowRule(),
           'void f() {\n'
           '  try {\n'
           '    g();\n'
@@ -52,7 +52,7 @@ void main() {
     test('a bare catch with an is check and rethrow', () {
       expect(
         violationLines(
-          CatchIsRethrowRule(),
+          const CatchIsRethrowRule(),
           'void f() {\n'
           '  try {\n'
           '    g();\n'
@@ -70,7 +70,7 @@ void main() {
     test('an is! check with rethrow', () {
       expect(
         violationLines(
-          CatchIsRethrowRule(),
+          const CatchIsRethrowRule(),
           'void f() {\n'
           '  try {\n'
           '    g();\n'
@@ -89,7 +89,7 @@ void main() {
     test('a specific on T catch that rethrows', () {
       expect(
         violationLines(
-          CatchIsRethrowRule(),
+          const CatchIsRethrowRule(),
           'void f() {\n'
           '  try {\n'
           '    g();\n'
@@ -107,7 +107,7 @@ void main() {
     test('an on Object catch with an is check and no rethrow', () {
       expect(
         violationLines(
-          CatchIsRethrowRule(),
+          const CatchIsRethrowRule(),
           'Either<Failure, int> f() {\n'
           '  try {\n'
           '    return right(g());\n'
@@ -125,7 +125,7 @@ void main() {
     test('an on Object catch that rethrows without an is check', () {
       expect(
         violationLines(
-          CatchIsRethrowRule(),
+          const CatchIsRethrowRule(),
           'void f() {\n'
           '  try {\n'
           '    g();\n'
@@ -143,7 +143,7 @@ void main() {
     test('an is check on another variable', () {
       expect(
         violationLines(
-          CatchIsRethrowRule(),
+          const CatchIsRethrowRule(),
           'void f(Object other) {\n'
           '  try {\n'
           '    g();\n'

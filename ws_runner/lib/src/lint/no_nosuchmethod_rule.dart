@@ -8,20 +8,13 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// `smriti/no-nosuchmethod`: no `noSuchMethod` override in an app's or a
 /// package's `lib/`; implement the interface, or fake it in a test.
 class NoNoSuchMethodRule extends StructureRule {
-  @override
-  String get id => 'smriti/no-nosuchmethod';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/no-nosuchmethod',
-    'noSuchMethod',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  NoNoSuchMethodRule()
+    : super(
+        id: 'smriti/no-nosuchmethod',
+        guide: architectureLintGuide,
+        covers: const <String>['smriti/no-nosuchmethod', 'noSuchMethod'],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

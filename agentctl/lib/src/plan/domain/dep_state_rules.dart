@@ -23,9 +23,8 @@ void _applyStep(
   List<String> issues,
 ) {
   for (final String pkg in step.packages) {
-    final Map<String, String?> names = state.putIfAbsent(
-      pkg,
-      () => _initialNames(baselines[pkg]),
+    final Map<String, String?> names = state[pkg] ??= _initialNames(
+      baselines[pkg],
     );
     final PackageDeps? deps = step.deps[pkg];
     for (final String raw in deps?.remove ?? const <String>[]) {

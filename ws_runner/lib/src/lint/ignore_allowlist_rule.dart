@@ -39,24 +39,19 @@ const Set<String> ignoreAllowlist = <String>{
 /// hand-written Dart names only diagnostics on [ignoreAllowlist], so the
 /// analyzer is fixed rather than silenced.
 class IgnoreAllowlistRule extends LintRule {
-  IgnoreAllowlistRule({this.allowed = ignoreAllowlist});
+  IgnoreAllowlistRule({this.allowed = ignoreAllowlist})
+    : super(
+        id: 'smriti/ignore-allowlist',
+        guide: 'docs/guides/code_style.md#Comments',
+        covers: const <String>[
+          'smriti/ignore-allowlist',
+          'ignore_for_file',
+          'ignore allowlist',
+        ],
+        needsUnit: true,
+      );
 
   final Set<String> allowed;
-
-  @override
-  String get id => 'smriti/ignore-allowlist';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Comments';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/ignore-allowlist',
-    'ignore_for_file',
-    'ignore allowlist',
-  ];
-
-  @override
-  bool get needsUnit => true;
 
   @override
   bool appliesTo(String path) => _dart.hasMatch(path);

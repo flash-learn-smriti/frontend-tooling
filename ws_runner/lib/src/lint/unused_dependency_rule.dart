@@ -5,6 +5,8 @@ import 'package:ws_runner/src/lint/pubspec_sections.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 import 'package:yaml/yaml.dart';
 
+// quality-ignore: cohesion — appliesTo is constantly true and reads no rule state, so it cannot join the group that owns the source index
+
 const Set<String> _sdkExempt = <String>{
   'flutter',
   'flutter_test',
@@ -49,27 +51,21 @@ final RegExp _allowComment = RegExp(
 /// `# lint-allow: smriti/unused-dependency — <reason>` line above its key.
 class UnusedDependencyRule extends LintRule {
   UnusedDependencyRule({Set<String> toolOnly = const <String>{}})
-    : _toolOnly = <String>{..._baseToolOnly, ...toolOnly};
+    : _toolOnly = <String>{..._baseToolOnly, ...toolOnly},
+      super(
+        id: 'smriti/unused-dependency',
+        guide: architectureLintGuide,
+        covers: const <String>[
+          'smriti/unused-dependency',
+          'is never imported',
+          'unused dependency',
+        ],
+        crossFile: true,
+      );
 
   final Set<String> _toolOnly;
   Map<String, String> _sources = const <String, String>{};
   Map<String, Set<String>>? _index;
-
-  @override
-  String get id => 'smriti/unused-dependency';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/unused-dependency',
-    'is never imported',
-    'unused dependency',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => true;
@@ -90,10 +86,9 @@ class UnusedDependencyRule extends LintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (p.posix.basename(path) != 'pubspec.yaml' || path == 'pubspec.yaml') {
+    if (!reportsOn(path)) {
       return const <LintViolation>[];
     }
-    final String dir = p.posix.dirname(path);
     final Object? doc;
     try {
       doc = loadYaml(source);
@@ -105,19 +100,19 @@ class UnusedDependencyRule extends LintRule {
     }
     final List<String> lines = source.split('\n');
     return <LintViolation>[
-      ..._section(path, dir, doc, lines, 'dependencies', _runtimeDirs),
-      ..._section(path, dir, doc, lines, 'dev_dependencies', _devDirs),
+      ..._section(path, doc, lines, 'dependencies', _runtimeDirs),
+      ..._section(path, doc, lines, 'dev_dependencies', _devDirs),
     ];
   }
 
   List<LintViolation> _section(
     String path,
-    String dir,
     YamlMap doc,
     List<String> lines,
     String section,
     List<String> dirs,
   ) {
+    final String dir = p.posix.dirname(path);
     final List<PubspecKey>? keys = pubspecSectionKeys(doc, lines, section);
     if (keys == null) {
       return const <LintViolation>[];

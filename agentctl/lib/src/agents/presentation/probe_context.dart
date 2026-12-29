@@ -23,6 +23,8 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: parameter-count — probeContext is the single entry point of the probe command, and it takes the collaborators and role options from that command by name.
+
 const List<String> probeVariants = <String>[
   'append',
   'replace',
@@ -145,74 +147,145 @@ Future<String> probeContext(
       agentRole,
       budgets: config.budgets().orThrow(),
     );
-    final String brief = sections(<(String, String)>[
-      ('', 'You are the **${agentRole.name}** for step $stepId of **$topic**.'),
-      (
-        'Ground rules',
-        groundRules(worktree: ws.root, writes: agentRole.writes),
-      ),
-      ('', context.text),
-    ]);
-    final String base = ws.read(basePromptFile);
-    final String prompt = ws.read(agentRole.promptFile);
-    final List<(String, String)> session = <(String, String)>[
-      for (final String v in probeVariants) (v, uuid()),
-    ];
-    final Map<String, String> common = <String, String>{
-      'AGENT_TOPIC': topic,
-      'AGENT_CHAIN': '00',
-      'AGENT_WT': ws.root,
-      'AGENT_STATE_DIR': paths.dir,
-      'AGENT_SDK': sdk,
-      'AGENT_BIN': paths.agentctlBin,
-      'AGENT_BIN_DIR': paths.binDir,
-      'AGENT_TOOLING': paths.toolingDir,
-      ...hostEnv(ws.root),
-    };
+    final String brief = _probeBrief(
+      worktree: ws.root,
+      topic: topic,
+      stepId: stepId,
+      agentRole: agentRole,
+      contextText: context.text,
+    );
+    final _ProbeRequest request = _ProbeRequest(
+      role: agentRole,
+      model: model,
+      stepId: stepId,
+      brief: brief,
+      systemBase: ws.read(basePromptFile),
+      rolePrompt: ws.read(agentRole.promptFile),
+      inlined: context.inlined,
+    );
+    final List<(String, String)> session = _newSession();
     final AgentRunner runner = runnerFor(
       worktree: ws.root,
-      baseEnv: agentBaseEnv(sdk, common, host: host),
+      baseEnv: agentBaseEnv(sdk, _probeEnv(ws, topic, sdk, paths), host: host),
       transcriptPath: paths.log,
     );
-    final List<ProbeResult> results = <ProbeResult>[];
-    for (final (String variant, String id) in session) {
-      paths.writeBrief(id, brief, context.inlined);
-      final bool replace = variant != 'append';
-      await runner
-          .run(
-            AgentSpec(
-              role: agentRole.name,
-              model: model,
-              effort: 'low',
-              maxTurns: 1,
-              sessionId: id,
-              prompt: '$brief\n\n---\n$probePrompt',
-              systemPrompt: replace ? '$base\n\n$prompt' : prompt,
-              replaceSystemPrompt: replace,
-              settingSources: variant == 'replace-nosettings' ? '' : 'project',
-              settingsFile: paths.settings(agentRole.name),
-              tools: agentRole.tools,
-              env: <String, String>{
-                'AGENT_ROLE': agentRole.name,
-                'AGENT_PHASE': 'probe',
-                'AGENT_STEP': stepId,
-                'AGENT_KEY': '$stepId/probe',
-                'AGENT_PACKAGES': '',
-                'AGENT_CONTEXT_FILE': paths.brief(id),
-                'AGENT_INLINED_FILE': paths.inlined(id),
-              },
-            ),
-          )
-          .orThrow();
-      results.add(
-        probeResult(
-          variant,
-          const LineSplitter().convert(files.read(paths.log(id)).orThrow()),
-        ),
-      );
-    }
-    return probeTable(results);
+    final List<(String, List<String>)> transcripts = await _runVariants(
+      runner: runner,
+      request: request,
+      paths: paths,
+      files: files,
+      session: session,
+    );
+    return probeTable(<ProbeResult>[
+      for (final (String variant, List<String> lines) in transcripts)
+        probeResult(variant, lines),
+    ]);
   } finally {
     files.delete(state, recursive: true);
   }
+}
+
+List<(String, String)> _newSession() => <(String, String)>[
+  for (final String v in probeVariants) (v, uuid()),
+];
+
+Future<List<(String, List<String>)>> _runVariants({
+  required AgentRunner runner,
+  required _ProbeRequest request,
+  required StatePaths paths,
+  required FileStore files,
+  required List<(String, String)> session,
+}) async {
+  final List<(String, List<String>)> transcripts = <(String, List<String>)>[];
+  for (final (String variant, String id) in session) {
+    paths.writeBrief(id, request.brief, request.inlined);
+    await runner.run(_probeSpec(request, paths, variant, id)).orThrow();
+    transcripts.add((
+      variant,
+      const LineSplitter().convert(files.read(paths.log(id)).orThrow()),
+    ));
+  }
+  return transcripts;
+}
+
+String _probeBrief({
+  required String worktree,
+  required String topic,
+  required String stepId,
+  required Role agentRole,
+  required String contextText,
+}) => sections(<(String, String)>[
+  ('', 'You are the **${agentRole.name}** for step $stepId of **$topic**.'),
+  ('Ground rules', groundRules(worktree: worktree, writes: agentRole.writes)),
+  ('', contextText),
+]);
+
+Map<String, String> _probeEnv(
+  Workspace ws,
+  String topic,
+  String sdk,
+  StatePaths paths,
+) => <String, String>{
+  'AGENT_TOPIC': topic,
+  'AGENT_CHAIN': '00',
+  'AGENT_WT': ws.root,
+  'AGENT_STATE_DIR': paths.dir,
+  'AGENT_SDK': sdk,
+  'AGENT_BIN': paths.agentctlBin,
+  'AGENT_BIN_DIR': paths.binDir,
+  'AGENT_TOOLING': paths.toolingDir,
+  ...hostEnv(ws.root),
+};
+
+class _ProbeRequest {
+  const _ProbeRequest({
+    required this.role,
+    required this.model,
+    required this.stepId,
+    required this.brief,
+    required this.systemBase,
+    required this.rolePrompt,
+    required this.inlined,
+  });
+
+  final Role role;
+  final String model;
+  final String stepId;
+  final String brief;
+  final String systemBase;
+  final String rolePrompt;
+  final List<String> inlined;
+}
+
+AgentSpec _probeSpec(
+  _ProbeRequest request,
+  StatePaths paths,
+  String variant,
+  String id,
+) {
+  final bool replace = variant != 'append';
+  return AgentSpec(
+    role: request.role.name,
+    model: request.model,
+    effort: 'low',
+    maxTurns: 1,
+    sessionId: id,
+    prompt: '${request.brief}\n\n---\n$probePrompt',
+    systemPrompt: replace
+        ? '${request.systemBase}\n\n${request.rolePrompt}'
+        : request.rolePrompt,
+    replaceSystemPrompt: replace,
+    settingSources: variant == 'replace-nosettings' ? '' : 'project',
+    settingsFile: paths.settings(request.role.name),
+    tools: request.role.tools,
+    env: <String, String>{
+      'AGENT_ROLE': request.role.name,
+      'AGENT_PHASE': 'probe',
+      'AGENT_STEP': request.stepId,
+      'AGENT_KEY': '${request.stepId}/probe',
+      'AGENT_PACKAGES': '',
+      'AGENT_CONTEXT_FILE': paths.brief(id),
+      'AGENT_INLINED_FILE': paths.inlined(id),
+    },
+  );
 }

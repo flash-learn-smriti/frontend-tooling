@@ -93,21 +93,32 @@ Future<String> inputHash(
     ...dependencyClosure(ws, packageDir),
     ..._sharedInputs,
   ]).orThrow();
-  final List<String> files = <String>{
-    for (final String f in listed)
-      if (!isGateIgnored(f) &&
-          !f.contains('.dart_tool/') &&
-          ws.files.exists(ws.abs(f)))
-        f,
-  }.toList()..sort();
-  final StringBuffer lines = StringBuffer();
+  final List<String> files = _inputPaths(
+    listed,
+    (String f) => ws.files.exists(ws.abs(f)),
+  );
   for (final String f in files) {
-    final String hash = memo[f] ??= sha256
+    memo[f] ??= sha256
         .convert(ws.files.readBytes(ws.abs(f)).orThrow())
         .toString();
-    lines.write('$f\x00$hash\n');
   }
-  return sha256OfText(lines.toString());
+  return sha256OfText(_manifest(files, memo));
+}
+
+List<String> _inputPaths(
+  List<String> listed,
+  bool Function(String path) exists,
+) => <String>{
+  for (final String f in listed)
+    if (!isGateIgnored(f) && !f.contains('.dart_tool/') && exists(f)) f,
+}.toList()..sort();
+
+String _manifest(List<String> files, Map<String, String> hashes) {
+  final StringBuffer lines = StringBuffer();
+  for (final String f in files) {
+    lines.write('$f\x00${hashes[f]}\n');
+  }
+  return lines.toString();
 }
 
 class CacheEntry {

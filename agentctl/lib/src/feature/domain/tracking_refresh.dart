@@ -1,5 +1,9 @@
 part of 'tracking.dart';
 
+// quality-ignore: computational-isolation — ghSync reads and writes each linked issue in turn because the issue number becomes the blocker of the next one
+// quality-ignore: parameter-count — ghSync is the gate entry point and its repo factory, clock, board, config and reader are independent injected options
+// quality-ignore: dependency-fan-out — _ChainIssues only forwards the workspace, parsed topic data, GitHub port, repo factory and reader to one issue creation call
+
 Future<void> refreshFeaturePrChains(
   Workspace ws,
   Plan plan,
@@ -98,9 +102,7 @@ Future<GateResult> ghSync(
     final PullRequest? pr = await gh
         .findPr(head: chainBranch(topic, c.tag))
         .orThrow();
-    for (final String line in await syncChain(
-      gh,
-      board,
+    final ChainSync sync = ChainSync(
       tag: c.tag,
       feature: feature,
       issue: issue,
@@ -109,7 +111,8 @@ Future<GateResult> ghSync(
       slot: slots?[i],
       priority: priority,
       done: await _doneFor(repo, topic, c, pr),
-    )) {
+    );
+    for (final String line in await syncChain(gh, board, sync)) {
       report(line);
     }
     blocker = issue.number;

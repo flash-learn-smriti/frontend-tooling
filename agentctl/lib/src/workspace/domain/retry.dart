@@ -7,6 +7,8 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:fpdart/fpdart.dart';
 
+// quality-ignore: parameter-count — retryInfra keeps its injected sleep, clock, transient test and hooks by name, because callers and fakes across the repo pass them that way.
+
 const List<String> transientPatterns = <String>[
   'Could not resolve host',
   'Connection reset',

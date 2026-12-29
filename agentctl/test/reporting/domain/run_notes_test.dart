@@ -95,12 +95,13 @@ String _noteOf(
 }) => chainRunNote(
   topic: 't',
   chain: '05',
-  finished: DateTime.utc(2026, 10, 4, 12),
+  finished: _kT0.add(const Duration(hours: 5)),
   ledger: ledger,
-  costTable: '| cost table |',
-  failures: failuresIn(ledger.rows(), topic: 't', chain: '05'),
-  review: review,
-  now: _kT0.add(const Duration(hours: 5)),
+  report: ChainRunReport(
+    costTable: '| cost table |',
+    failures: failuresIn(ledger.rows(), topic: 't', chain: '05'),
+    review: review,
+  ),
 );
 
 Map<String, Object?> _mutation(
@@ -263,11 +264,12 @@ void main() {
       final String note = chainRunNote(
         topic: 't',
         chain: '05',
-        finished: DateTime.utc(2026, 10, 4, 12),
+        finished: _kT0.add(const Duration(hours: 5)),
         ledger: ledger,
-        costTable: '| cost table |',
-        failures: const <RunFailure>[],
-        now: _kT0.add(const Duration(hours: 5)),
+        report: const ChainRunReport(
+          costTable: '| cost table |',
+          failures: <RunFailure>[],
+        ),
       );
       expect(_frontmatter(note)['mutation_survivors'], 3);
       final int disputes = note.indexOf('## Disputes');
@@ -504,9 +506,11 @@ void main() {
       chain: '05',
       finished: DateTime.utc(2026, 10, 4, 12),
       ledger: ledger,
-      costTable: '| cost table |',
-      failures: const <RunFailure>[],
-      gateFailuresPath: path,
+      report: ChainRunReport(
+        costTable: '| cost table |',
+        failures: const <RunFailure>[],
+        gateFailuresPath: path,
+      ),
     );
     expect(
       noteWith(gateFailuresPath('docs/specs/t')),
@@ -555,8 +559,7 @@ void main() {
       chain: '05',
       finished: DateTime.utc(2026, 9, 30, 12),
       ledger: ledger,
-      costTable: '| cost table |',
-      failures: failures,
+      report: ChainRunReport(costTable: '| cost table |', failures: failures),
     );
     expect(_frontmatter(note), <String, Object>{
       'tags': <String>['chain-run'],
@@ -1331,11 +1334,12 @@ void main() {
       return chainRunNote(
         topic: 't',
         chain: '05',
-        finished: DateTime.utc(2026, 10, 4, 12),
+        finished: _kT0.add(const Duration(hours: 5)),
         ledger: _ledgerOf(dir, records),
-        costTable: '| cost table |',
-        failures: const <RunFailure>[],
-        now: _kT0.add(const Duration(hours: 5)),
+        report: const ChainRunReport(
+          costTable: '| cost table |',
+          failures: <RunFailure>[],
+        ),
       );
     }
 
@@ -1379,11 +1383,12 @@ void main() {
       return chainRunNote(
         topic: 't',
         chain: '05',
-        finished: DateTime.utc(2026, 10, 4, 12),
+        finished: _kT0.add(const Duration(hours: 5)),
         ledger: _ledgerOf(dir, records),
-        costTable: '| cost table |',
-        failures: const <RunFailure>[],
-        now: _kT0.add(const Duration(hours: 5)),
+        report: const ChainRunReport(
+          costTable: '| cost table |',
+          failures: <RunFailure>[],
+        ),
       );
     }
 

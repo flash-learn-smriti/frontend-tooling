@@ -9,6 +9,7 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
+import 'package:agentctl/src/chain/presentation/agents/attempt_target.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder_attempt.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder_climb.dart';
@@ -18,6 +19,9 @@ import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
+
+// quality-ignore: dependency-fan-out — Ladder is the climb orchestrator and wires attempts, arbiter, budget guard, agent launcher and gate runner together
+// quality-ignore: parameter-count — climb is called from seven phase, gate and review files with these named options, so the option list stays flat for each caller
 
 @LazySingleton(scope: 'run')
 class Ladder with RunAccess implements LadderHost {
@@ -56,26 +60,11 @@ class Ladder with RunAccess implements LadderHost {
 
   @override
   Future<LadderResult?> attempt(
-    AgentSpec spec, {
-    required String key,
-    required Rung rung,
-    required int attempt,
-    required List<String> gate,
-    required String step,
-    required List<GateOutcome> failures,
+    AgentSpec spec,
+    AttemptTarget target, {
     bool arbitrated = false,
     Halt? Function(GateOutcome g)? haltIf,
-  }) => attempts.attempt(
-    spec,
-    key: key,
-    rung: rung,
-    attempt: attempt,
-    gate: gate,
-    step: step,
-    failures: failures,
-    arbitrated: arbitrated,
-    haltIf: haltIf,
-  );
+  }) => attempts.attempt(spec, target, arbitrated: arbitrated, haltIf: haltIf);
 
   Future<LadderResult> climb({
     required String key,

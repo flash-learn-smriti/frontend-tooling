@@ -41,9 +41,11 @@ void main() {
       ledger: u.ledger,
       records: records,
       disputes: disputes,
-      step: '01-01',
-      dispute: dispute,
-      verdict: ruling('test_wrong'),
+      ruling: DisputeVerdict(
+        step: '01-01',
+        dispute: dispute,
+        verdict: ruling('test_wrong'),
+      ),
     );
 
     expect(saved, <String, Object?>{
@@ -67,17 +69,21 @@ void main() {
       ledger: u.ledger,
       records: records,
       disputes: disputes,
-      step: '01-01',
-      dispute: dispute,
-      verdict: ruling('test_wrong'),
+      ruling: DisputeVerdict(
+        step: '01-01',
+        dispute: dispute,
+        verdict: ruling('test_wrong'),
+      ),
     );
     recordRuling(
       ledger: u.ledger,
       records: records,
       disputes: disputes,
-      step: '01-01',
-      dispute: const <String, Object?>{'gate': 'green', 'claim': 'T'},
-      verdict: ruling('spec_wrong'),
+      ruling: DisputeVerdict(
+        step: '01-01',
+        dispute: const <String, Object?>{'gate': 'green', 'claim': 'T'},
+        verdict: ruling('spec_wrong'),
+      ),
     );
 
     final List<Object?> list = disputes['01-01']! as List<Object?>;
@@ -98,9 +104,11 @@ void main() {
       ledger: u.ledger,
       records: mock,
       disputes: <String, Object?>{},
-      step: '01-01',
-      dispute: dispute,
-      verdict: ruling('implementer_wrong'),
+      ruling: DisputeVerdict(
+        step: '01-01',
+        dispute: dispute,
+        verdict: ruling('implementer_wrong'),
+      ),
     );
 
     expect(rowsAtSave, 1);

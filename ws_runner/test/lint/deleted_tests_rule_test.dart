@@ -11,7 +11,7 @@ String _message(String name) =>
     'removes.tests';
 
 List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
-  for (final LintViolation v in DeletedTestsRule().check(
+  for (final LintViolation v in const DeletedTestsRule().check(
     ChangeSet(base: 'origin/dev', files: files, step: step),
   ))
     '${v.path}:${v.line} ${v.message}',
@@ -27,7 +27,7 @@ FileChange _removed(
 void main() {
   group('DeletedTestsRule identity', () {
     test('has the rule id and guide', () {
-      final DeletedTestsRule rule = DeletedTestsRule();
+      const DeletedTestsRule rule = DeletedTestsRule();
       expect(rule.id, 'smriti/deleted-tests');
       expect(rule.guide, 'docs/guides/testing.md#Lint rules');
     });
@@ -375,7 +375,7 @@ void main() {
 
   group('DeletedTestsRule violation shape', () {
     test('carries the rule id, guide and path', () {
-      final List<LintViolation> v = DeletedTestsRule().check(
+      final List<LintViolation> v = const DeletedTestsRule().check(
         ChangeSet(
           base: 'b',
           files: <FileChange>[

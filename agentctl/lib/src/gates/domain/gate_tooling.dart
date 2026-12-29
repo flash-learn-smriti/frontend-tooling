@@ -55,15 +55,11 @@ Future<void> snapshotTooling(
   ws.files.delete(dir, recursive: true).orThrow();
   ws.files.createDir(dir).orThrow();
   final List<String> written = <String>[];
-  final HostProfile host = HostProfile.current;
-  for (final String rel in <String>[
-    host.agentctlPath('sandbox/run.sh'),
-    for (final String h in trustedHooks) host.agentctlPath('hooks/$h'),
-  ]) {
+  for (final String rel in _toolingRels(HostProfile.current)) {
     final String text = trusted
         ? root.read(rel)
         : await _committedToolingText(ws, rel);
-    final String path = p.join(dir, p.basename(rel));
+    final String path = _snapshotPath(dir, rel);
     writeAtomic(path, text, files: ws.files);
     written.add(path);
   }
@@ -71,11 +67,18 @@ Future<void> snapshotTooling(
   if (trusted) {
     writeAtomic(
       p.join(paths.binDir, 'config.yaml'),
-      root.read(host.agentctlPath('config.yaml')),
+      root.read(HostProfile.current.agentctlPath('config.yaml')),
       files: ws.files,
     );
   }
 }
+
+List<String> _toolingRels(HostProfile host) => <String>[
+  host.agentctlPath('sandbox/run.sh'),
+  for (final String h in trustedHooks) host.agentctlPath('hooks/$h'),
+];
+
+String _snapshotPath(String dir, String rel) => p.join(dir, p.basename(rel));
 
 Future<String> _committedToolingText(Workspace ws, String rel) async {
   if (p.isAbsolute(rel)) {
@@ -130,21 +133,28 @@ Future<void> compileAgentctl(
   writeAtomic(stamp, hash, files: ws.files);
 }
 
-String _sourcesHash(Workspace ws) {
-  final List<String> sources = <String>[
-    for (final FileEntry e
-        in ws.files
-            .list(
-              ws.abs(HostProfile.current.agentctlPath('lib')),
-              recursive: true,
-            )
-            .orThrow())
-      if (e.type == EntryType.file && e.path.endsWith('.dart')) e.path,
+String _sourcesHash(Workspace ws) =>
+    _fnv1a(_sourcePaths(ws).map((String f) => ws.files.readBytes(f).orThrow()));
+
+List<String> _sourcePaths(Workspace ws) {
+  final List<FileEntry> entries = ws.files
+      .list(ws.abs(HostProfile.current.agentctlPath('lib')), recursive: true)
+      .orThrow();
+  return <String>[
+    ..._dartFiles(entries),
     ws.abs(HostProfile.current.agentctlPath('bin/agentctl.dart')),
   ]..sort();
+}
+
+List<String> _dartFiles(List<FileEntry> entries) => <String>[
+  for (final FileEntry e in entries)
+    if (e.type == EntryType.file && e.path.endsWith('.dart')) e.path,
+];
+
+String _fnv1a(Iterable<List<int>> contents) {
   int h = 0x811c9dc5;
-  for (final String f in sources) {
-    for (final int b in ws.files.readBytes(f).orThrow()) {
+  for (final List<int> bytes in contents) {
+    for (final int b in bytes) {
       h = ((h ^ b) * 0x01000193) & 0xffffffff;
     }
   }

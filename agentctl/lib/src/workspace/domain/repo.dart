@@ -21,6 +21,10 @@ export 'entities/git_entities.dart' show MergeOutcome;
 
 part 'repo_halt.dart';
 part 'repo_scope.dart';
+part 'repo_commit.dart';
+part 'repo_secret_scan.dart';
+
+// quality-ignore: dependency-fan-out — Repo is the facade the commands call, and its collaborators are the workspace, git port, templates, secrets loader and ledger hooks.
 
 bool neverStaged(String path) =>
     path.startsWith('.agent/') ||
@@ -144,240 +148,33 @@ class Repo {
       if (!neverStaged(c.path)) c,
   ];
 
-  static final RegExp _pluginRegistrant = RegExp(
-    r'(^|/)(GeneratedPluginRegistrant\.\w+|generated_plugin(s|_registrant)\.\w+)$',
-  );
-
-  static bool _revertable(String path) =>
-      isGenerated(path) ||
-      _pluginRegistrant.hasMatch(path) ||
-      path.startsWith('${HostProfile.current.vaultDir}/bases/') ||
-      path.startsWith('${HostProfile.current.vaultDir}/.obsidian/') ||
-      RegExp('(^|/)coverage/').hasMatch(path);
-
-  Future<Set<String>> _drift(List<Change> changes, CommitScope scope) async {
-    final List<String> candidates = <String>[
-      for (final Change c in changes)
-        if (!scope.allowed(c.path) && _revertable(c.path)) c.path,
-    ];
-    if (candidates.isEmpty) {
-      return const <String>{};
-    }
-    final Set<String> untracked = <String>{
-      for (final Change c in await gitRepository.untracked().orThrow()) c.path,
-    };
-    return <String>{
-      for (final String path in candidates)
-        if (!untracked.contains(path)) path,
-    };
-  }
-
-  Future<void> _revertDrift(Set<String> drift) async {
-    await gitRepository.out(<String>['checkout', '--', ...drift]).orThrow();
-    for (final String path in drift) {
-      log?.call('  restored $path: out of scope, drift from a tool');
-    }
-    record?.call(LedgerRow.reverted(paths: drift.toList()));
-  }
-
   Future<String> commit({
     required String subject,
     required Map<String, String> trailers,
     required CommitScope scope,
     String body = '',
   }) async {
-    List<Change> changes = _inScope(await pending(), scope);
-    final Set<String> drift = await _drift(changes, scope);
-    _haltOutsideScope(changes, drift, scope, trailers);
-    if (drift.isNotEmpty) {
-      await _revertDrift(drift);
-      changes = _withoutDrift(changes, drift);
-    }
-    _haltOnDeletes(changes, scope, trailers);
-    await _haltOnSecrets(changes, '$subject\n$body', trailers);
-    await _stage(changes);
-    final String message = _commitMessage(subject, body, trailers);
-    await gitRepository.out(<String>[
-      'commit',
-      '--no-verify',
-      if (changes.isEmpty) '--allow-empty',
-      '--cleanup=strip',
-      '-m',
-      message,
-    ]).orThrow();
-    return gitRepository.head().orThrow();
-  }
-
-  static List<Change> _inScope(List<Change> all, CommitScope scope) => <Change>[
-    for (final Change c in all)
-      if (scope.include == null || scope.include!(c)) c,
-  ];
-
-  static List<Change> _withoutDrift(List<Change> changes, Set<String> drift) =>
-      <Change>[
-        for (final Change c in changes)
-          if (!drift.contains(c.path)) c,
-      ];
-
-  static void _haltOutsideScope(
-    List<Change> changes,
-    Set<String> drift,
-    CommitScope scope,
-    Map<String, String> trailers,
-  ) {
-    final List<String> outside = <String>[
-      for (final Change c in changes)
-        if (!scope.allowed(c.path) && !drift.contains(c.path)) c.toString(),
-    ];
-    if (outside.isNotEmpty) {
-      throw _stepHalt(
-        trailers,
-        'changes outside the allowed scope: ${outside.take(10).join(', ')}',
-      );
-    }
-  }
-
-  static void _haltOnDeletes(
-    List<Change> changes,
-    CommitScope scope,
-    Map<String, String> trailers,
-  ) {
-    if (scope.allowDeletes) {
-      return;
-    }
-    final List<String> deleted = <String>[
-      for (final Change c in changes)
-        if (c.status == 'D') c.path,
-    ];
-    if (deleted.isNotEmpty) {
-      throw _stepHalt(
-        trailers,
-        'this phase may not delete files: ${deleted.join(', ')}',
-      );
-    }
-  }
-
-  Future<void> _stage(List<Change> changes) async {
-    final Set<String> deleted = <String>{
-      for (final Change c in changes)
-        if (c.status == 'D') c.path,
-    };
-    final Set<String> present = <String>{
-      for (final Change c in changes)
-        if (c.status != 'D') c.path,
-    };
-    if (deleted.isNotEmpty) {
-      await gitRepository.out(<String>[
-        'rm',
-        '--cached',
-        '--ignore-unmatch',
-        '--quiet',
-        '--',
-        ...deleted,
-      ]).orThrow();
-    }
-    if (present.isNotEmpty) {
-      await gitRepository.out(<String>[
-        'add',
-        '--all',
-        '--',
-        ...present,
-      ]).orThrow();
-    }
-  }
-
-  String _commitMessage(
-    String subject,
-    String body,
-    Map<String, String> trailers,
-  ) => Templates.fill(templates.source('commit'), <String, String>{
-    'subject': subject,
-    'body': body,
-    'trailers': '${renderTrailers(trailers)}\n$trailer',
-  }).replaceAll('_none_\n\n', '');
-
-  static Halt _stepHalt(Map<String, String> trailers, String reason) =>
-      Halt(_unitOf(trailers), reason, step: trailers['Step'] ?? '');
-
-  static String _unitOf(Map<String, String> trailers) {
-    for (final String key in <String>['Step', 'Phase']) {
-      final String? v = trailers[key];
-      if (v != null && v.isNotEmpty) {
-        return v;
-      }
-    }
-    return 'commit';
-  }
-
-  Future<void> _haltOnSecrets(
-    List<Change> changes,
-    String message,
-    Map<String, String> trailers,
-  ) async {
-    final SecretSet set = secrets =
-        (secrets ?? SecretSet.load(ws, environment: environment)).refreshed();
-    if (set.isEmpty) {
-      return;
-    }
-    final List<String> hits = <String>[];
-    final List<String> inMessage = set.find(message);
-    if (inMessage.isNotEmpty) {
-      hits.add('commit message: ${inMessage.join(', ')}');
-    }
-    final Set<String> untracked = <String>{
-      for (final Change c in await gitRepository.untracked().orThrow()) c.path,
-    };
-    for (final Change c in changes) {
-      if (c.status == 'D') {
-        continue;
-      }
-      final List<String> names = set.find(await _addedText(c.path, untracked));
-      if (names.isNotEmpty) {
-        hits.add('${c.path}: ${names.join(', ')}');
-      }
-    }
-    if (hits.isEmpty) {
-      return;
-    }
-    final String step = trailers['Step'] ?? '';
-    throw Halt(
-      _unitOf(trailers),
-      'a secret value appears in the changes',
-      details: hits.join('\n'),
-      step: step,
+    final List<Change> all = await pending();
+    return RepoCommit(
+      ws,
+      git: gitRepository,
+      templates: templates,
+      secrets: RepoSecretScan(
+        ws,
+        gitRepository,
+        () =>
+            secrets = (secrets ?? SecretSet.load(ws, environment: environment))
+                .refreshed(),
+      ),
+      log: log,
+      record: record,
+    ).commit(
+      pending: all,
+      subject: subject,
+      trailers: trailers,
+      scope: scope,
+      body: body,
     );
-  }
-
-  Future<String> _addedText(String path, Set<String> untracked) async {
-    final String abs = ws.abs(path);
-    String whole() => ws.files.type(abs) == EntryType.file
-        ? utf8.decode(ws.files.readBytes(abs).orThrow(), allowMalformed: true)
-        : '';
-    if (untracked.contains(path)) {
-      return whole();
-    }
-    final ProcResult r = await ws.git(<String>[
-      'diff',
-      'HEAD',
-      '--no-renames',
-      '--no-color',
-      '-U0',
-      '--',
-      ':(literal)$path',
-    ]);
-    if (!r.ok) {
-      throw GateError('git diff failed: ${r.stderr}');
-    }
-    if (RegExp(
-      r'^Binary files .* differ$',
-      multiLine: true,
-    ).hasMatch(r.stdout)) {
-      return whole();
-    }
-    return <String>[
-      for (final String line in const LineSplitter().convert(r.stdout))
-        if (line.startsWith('+') && !line.startsWith('+++ ')) line.substring(1),
-    ].join('\n');
   }
 
   Future<void> push(String branch, {bool force = false}) =>

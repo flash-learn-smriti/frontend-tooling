@@ -11,17 +11,13 @@ final RegExp _privateInitializer = RegExp(r'=\s*_');
 /// const of the same file, which nothing else uses, is an alias; initialise
 /// the public const with the value instead.
 class ConstAliasRule extends LintRule {
-  @override
-  String get id => 'smriti/const-alias';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Naming';
-
-  @override
-  List<String> get covers => const <String>['smriti/const-alias'];
-
-  @override
-  bool get needsUnit => true;
+  const ConstAliasRule()
+    : super(
+        id: 'smriti/const-alias',
+        guide: 'docs/guides/code_style.md#Naming',
+        covers: const <String>['smriti/const-alias'],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _libSource.hasMatch(path);

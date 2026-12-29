@@ -24,6 +24,22 @@ class TestOutcome {
   };
 }
 
+_RunEvents _eventsOf(String stdout) {
+  final _RunEvents events = _RunEvents();
+  for (final String line in const LineSplitter().convert(stdout)) {
+    final Map<String, Object?>? event = _decodeEvent(line);
+    if (event != null) {
+      events.apply(event);
+    }
+  }
+  return events;
+}
+
+// ponytail: A process killed after its done event takes its verdict from
+// the reporter, not its exit code.
+int _verdictExitCode(ProcResult r, bool? doneSuccess) =>
+    r.settled && doneSuccess != null ? (doneSuccess ? 0 : 1) : r.exitCode;
+
 final RegExp _resolution = RegExp(
   'Got socket error trying to find package|Failed host lookup|'
   'version solving failed|Failed to update packages|'
@@ -34,18 +50,9 @@ class TestRun {
   TestRun(this.exitCode, this.tests, this.loadErrors, this.rawTail);
 
   factory TestRun.parse(ProcResult r) {
-    final _RunEvents events = _RunEvents();
-    for (final String line in const LineSplitter().convert(r.stdout)) {
-      final Map<String, Object?>? event = _decodeEvent(line);
-      if (event != null) {
-        events.apply(event);
-      }
-    }
-    final bool? doneSuccess = events.doneSuccess;
+    final _RunEvents events = _eventsOf(r.stdout);
     return TestRun(
-      // ponytail: A process killed after its done event takes its verdict from
-      // the reporter, not its exit code.
-      r.settled && doneSuccess != null ? (doneSuccess ? 0 : 1) : r.exitCode,
+      _verdictExitCode(r, events.doneSuccess),
       events.byId.values.toList(),
       events.loadErrors(r),
       tail(r.output, 80),

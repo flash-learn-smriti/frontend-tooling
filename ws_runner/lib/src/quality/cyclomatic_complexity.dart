@@ -2,6 +2,9 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:ws_runner/src/quality/context.dart';
 
+// quality-ignore: cohesion — the four empty visit overrides are how RecursiveAstVisitor keeps nested functions out of the count
+// quality-ignore: dependency-fan-out — its dependencies are the AST node types whose decision points it counts
+
 void checkCyclomaticComplexity(QualityContext context) {
   const int limit = 10;
   for (final String path in context.targets) {

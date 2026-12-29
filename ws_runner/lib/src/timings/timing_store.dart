@@ -33,19 +33,18 @@ class TimingStore {
 
   /// Overwrites the [finished] entries and keeps every other one.
   void merge(Map<String, Duration> finished) {
-    final Map<String, Duration> all = <String, Duration>{
-      ...read(),
-      ...finished,
-    };
-    final List<String> keys = all.keys.toList()..sort();
-    final Map<String, double> out = <String, double>{
-      for (final String k in keys)
-        k: double.parse((all[k]!.inMilliseconds / 1000).toStringAsFixed(1)),
-    };
+    final String text = _encode(<String, Duration>{...read(), ...finished});
     final File file = files.file(path);
     files.directory(p.dirname(path)).createSync(recursive: true);
-    file.writeAsStringSync(
-      '${const JsonEncoder.withIndent('  ').convert(out)}\n',
-    );
+    file.writeAsStringSync(text);
   }
+}
+
+String _encode(Map<String, Duration> all) {
+  final List<String> keys = all.keys.toList()..sort();
+  final Map<String, double> out = <String, double>{
+    for (final String k in keys)
+      k: double.parse((all[k]!.inMilliseconds / 1000).toStringAsFixed(1)),
+  };
+  return '${const JsonEncoder.withIndent('  ').convert(out)}\n';
 }

@@ -5,6 +5,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 
+// quality-ignore: dependency-fan-out — 13 dependencies are node types of one visitor
+
 final RegExp _usecases = RegExp(
   r'^(apps|packages)/[^/]+/lib/src/(.+/)?domain/usecases/.+\.dart$',
 );
@@ -13,20 +15,13 @@ final RegExp _usecases = RegExp(
 /// is not one forwarded call to a collaborator, and it does not only add an
 /// analytics event to one; the bloc calls the repository directly instead.
 class UsecaseDepthRule extends StructureRule {
-  @override
-  String get id => 'smriti/usecase-depth';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/usecase-depth',
-    'pass-through use case',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  UsecaseDepthRule()
+    : super(
+        id: 'smriti/usecase-depth',
+        guide: architectureLintGuide,
+        covers: const <String>['smriti/usecase-depth', 'pass-through use case'],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _usecases.hasMatch(path);
@@ -145,7 +140,8 @@ String? _analyticsMessage(
     return null;
   }
   final String receiver = others.single;
-  final _BodyScan scan = _BodyScan(receiver, analytics)..scan(execute.body);
+  final _BodyScan scan = _BodyScan(receiver, analytics);
+  execute.body.accept(scan);
   if (scan.branches || scan.calls != 1) {
     return null;
   }
@@ -203,8 +199,6 @@ class _BodyScan extends RecursiveAstVisitor<void> {
   int calls = 0;
   String? method;
   int _closures = 0;
-
-  void scan(AstNode node) => node.accept(this);
 
   void _branch() {
     if (_closures == 0) {

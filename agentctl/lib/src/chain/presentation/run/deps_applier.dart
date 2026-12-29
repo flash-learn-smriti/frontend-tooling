@@ -11,6 +11,7 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:yaml/yaml.dart';
 
+// quality-ignore: dependency-fan-out — the count comes from entry, package and process result types in private helper signatures, only two services are injected
 class DepsApplier {
   DepsApplier(this.ws, {required this.host, this.sdk});
 
@@ -71,14 +72,8 @@ class DepsApplier {
       }
       dirs[pkg] = dir;
     }
-    final Map<String, String> snapshot = <String, String>{
-      for (final String dir in dirs.values)
-        '$dir/pubspec.yaml': ws.read('$dir/pubspec.yaml'),
-      if (ws.exists(_lock)) _lock: ws.read(_lock),
-    };
-    final Map<String, String> env = <String, String>{
-      if (sdk != null) 'PATH': '$sdk/bin:${host['PATH']}',
-    };
+    final Map<String, String> snapshot = _snapshot(dirs);
+    final Map<String, String> env = _env();
 
     for (final MapEntry<String, String>(key: String pkg, value: String dir)
         in dirs.entries) {
@@ -95,6 +90,16 @@ class DepsApplier {
     }
     return const Right<Failure, Unit>(unit);
   }
+
+  Map<String, String> _snapshot(Map<String, String> dirs) => <String, String>{
+    for (final String dir in dirs.values)
+      '$dir/pubspec.yaml': ws.read('$dir/pubspec.yaml'),
+    if (ws.exists(_lock)) _lock: ws.read(_lock),
+  };
+
+  Map<String, String> _env() => <String, String>{
+    if (sdk != null) 'PATH': '$sdk/bin:${host['PATH']}',
+  };
 
   Future<Either<Failure, Unit>> _applyPackage(
     Step step,

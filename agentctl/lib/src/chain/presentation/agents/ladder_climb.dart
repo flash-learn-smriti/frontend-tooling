@@ -10,11 +10,14 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
+import 'package:agentctl/src/chain/presentation/agents/attempt_target.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
+
+// quality-ignore: dependency-fan-out — LadderClimb is one climb state machine, and its eight dependency types are the per-climb inputs it cannot drop
 
 abstract interface class LadderHost {
   Budgets get budgets;
@@ -28,13 +31,8 @@ abstract interface class LadderHost {
   AgentOutcome? get lastAgent;
 
   Future<LadderResult?> attempt(
-    AgentSpec spec, {
-    required String key,
-    required Rung rung,
-    required int attempt,
-    required List<String> gate,
-    required String step,
-    required List<GateOutcome> failures,
+    AgentSpec spec,
+    AttemptTarget target, {
     bool arbitrated = false,
     Halt? Function(GateOutcome g)? haltIf,
   });
@@ -234,12 +232,14 @@ class LadderClimb {
 
   Future<LadderResult?> _attempt(AgentSpec spec, Rung rung) => ladder.attempt(
     spec,
-    key: key,
-    rung: rung,
-    attempt: attempt,
-    gate: gate,
-    step: step,
-    failures: failures,
+    AttemptTarget(
+      key: key,
+      rung: rung,
+      attempt: attempt,
+      gate: gate,
+      step: step,
+      failures: failures,
+    ),
     arbitrated: arbitrated,
     haltIf: haltIf,
   );

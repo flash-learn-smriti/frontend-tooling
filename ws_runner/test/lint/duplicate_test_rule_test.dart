@@ -9,15 +9,15 @@ String sameBody(String earlier, int line) =>
 
 void main() {
   test('covers its id and the same-body phrase', () {
-    expect(DuplicateTestRule().id, 'smriti/duplicate-test');
-    expect(DuplicateTestRule().covers, contains('smriti/duplicate-test'));
-    expect(DuplicateTestRule().covers, contains('same body'));
+    expect(const DuplicateTestRule().id, 'smriti/duplicate-test');
+    expect(const DuplicateTestRule().covers, contains('smriti/duplicate-test'));
+    expect(const DuplicateTestRule().covers, contains('same body'));
   });
 
   test('flags a later case whose body matches an earlier one in its group', () {
     expect(
       violationMessages(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  group('g', () {\n"
         "    test('a', () {\n"
@@ -36,7 +36,7 @@ void main() {
   test('flags a testWidgets case that repeats a test body', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {\n"
         '    expect(1, 1);\n'
@@ -53,7 +53,7 @@ void main() {
   test('reports each later copy against the earliest identical case', () {
     expect(
       violationMessages(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {\n"
         '    expect(1, 1);\n'
@@ -73,7 +73,7 @@ void main() {
   test('flags a copy of a body directly under main', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {\n"
         '    expect(1, 1);\n'
@@ -90,7 +90,7 @@ void main() {
   test('does not flag copies that run under different options', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  testWidgets('a', (tester) async {\n"
         '    await tester.pump();\n'
@@ -107,7 +107,7 @@ void main() {
   test('does not compare cases in different groups', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  group('one', () {\n"
         "    test('a', () {\n"
@@ -128,7 +128,7 @@ void main() {
   test('does not compare a case in main with one in a group', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {\n"
         '    expect(1, 1);\n'
@@ -147,7 +147,7 @@ void main() {
   test('does not compare a case with one in a nested group', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  group('outer', () {\n"
         "    test('a', () {\n"
@@ -168,7 +168,7 @@ void main() {
   test('ignores whitespace and comments when comparing bodies', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {\n"
         '    expect(1,1);\n'
@@ -186,7 +186,7 @@ void main() {
   test('does not flag bodies that differ in one token', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {\n"
         '    expect(1, 1);\n'
@@ -203,7 +203,7 @@ void main() {
   test('does not flag two empty bodies', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {});\n"
         "  test('b', () {});\n"
@@ -216,7 +216,7 @@ void main() {
   test('does not flag a setUp body that matches a test body', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         '  setUp(() {\n'
         '    expect(1, 1);\n'
@@ -233,7 +233,7 @@ void main() {
   test('does not flag a file with a single case', () {
     expect(
       violationLines(
-        DuplicateTestRule(),
+        const DuplicateTestRule(),
         'void main() {\n'
         "  test('a', () {\n"
         '    expect(1, 1);\n'

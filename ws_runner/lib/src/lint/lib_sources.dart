@@ -131,17 +131,21 @@ Future<Map<String, String>> readLintSourcesParallel(
   String root, {
   HostFiles files = const IoHostFiles(),
 }) async {
-  final List<String> dirs = <String>[
-    for (final WorkspaceMember m in loadWorkspace(root, files: files))
-      p.join(root, m.dir),
-  ];
+  final List<String> dirs = _memberDirs(
+    root,
+    loadWorkspace(root, files: files),
+  );
   final List<Map<String, String>> parts = await Future.wait(
     <Future<Map<String, String>>>[
       for (final String dir in dirs)
         Isolate.run(() => readDartSources(root, dir, files: files)),
     ],
   );
-  return <String, String>{
-    for (final Map<String, String> part in parts) ...part,
-  };
+  return _mergeParts(parts);
 }
+
+List<String> _memberDirs(String root, List<WorkspaceMember> members) =>
+    <String>[for (final WorkspaceMember m in members) p.join(root, m.dir)];
+
+Map<String, String> _mergeParts(List<Map<String, String>> parts) =>
+    <String, String>{for (final Map<String, String> part in parts) ...part};

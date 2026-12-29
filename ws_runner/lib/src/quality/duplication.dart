@@ -317,9 +317,9 @@ void _index(
       hash = (hash - tokens[start - 1].value.hashCode * power) & _mask;
       hash = (hash * _base + tokens[start + length - 1].value.hashCode) & _mask;
     }
-    index
-        .putIfAbsent(hash, () => <_Occurrence>[])
-        .add(_Occurrence(path, tokens, start, length));
+    (index[hash] ??= <_Occurrence>[]).add(
+      _Occurrence(path, tokens, start, length),
+    );
   }
 }
 

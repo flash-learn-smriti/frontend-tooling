@@ -9,12 +9,12 @@ const String kMessage =
     'differs; keep the declared type and read with `row.read<T>`';
 
 List<int> _lines(String source, {String path = kLibPath}) =>
-    violationLines(ExpressionCastRule(), source, path: path);
+    violationLines(const ExpressionCastRule(), source, path: path);
 
 void main() {
   group('ExpressionCastRule identity', () {
     test('has the rule id, guide and covers', () {
-      final ExpressionCastRule rule = ExpressionCastRule();
+      const ExpressionCastRule rule = ExpressionCastRule();
       expect(rule.id, 'smriti/expression-cast');
       expect(rule.guide, 'docs/guides/testing.md#Lint rules');
       expect(rule.covers, <String>['smriti/expression-cast', 'as Expression<']);
@@ -29,7 +29,7 @@ void main() {
   });
 
   group('ExpressionCastRule applies to', () {
-    final ExpressionCastRule rule = ExpressionCastRule();
+    const ExpressionCastRule rule = ExpressionCastRule();
 
     test('lib, test and integration_test sources of apps and packages', () {
       expect(rule.appliesTo('packages/foo/lib/src/a.dart'), isTrue);
@@ -60,7 +60,7 @@ void main() {
     test('every cast with its line and the message', () {
       expect(
         violationMessages(
-          ExpressionCastRule(),
+          const ExpressionCastRule(),
           'final a = x as Expression<int>;\n'
           'final b = y as Expression<String>;\n',
           path: kLibPath,

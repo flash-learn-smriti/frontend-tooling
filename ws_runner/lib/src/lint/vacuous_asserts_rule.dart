@@ -17,15 +17,15 @@ const String _atMostOneMessage =
 /// check on a result, `verify` of `captureException(any(), …)`, and an upper
 /// bound of at most one on a count.
 class VacuousAssertsRule extends TestLintRule {
-  @override
-  String get id => 'smriti/vacuous-asserts';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/vacuous-asserts',
-    'captureException(any()',
-    'lessThanOrEqualTo(1)',
-  ];
+  const VacuousAssertsRule()
+    : super(
+        id: 'smriti/vacuous-asserts',
+        covers: const <String>[
+          'smriti/vacuous-asserts',
+          'captureException(any()',
+          'lessThanOrEqualTo(1)',
+        ],
+      );
 
   @override
   List<LintViolation> check(

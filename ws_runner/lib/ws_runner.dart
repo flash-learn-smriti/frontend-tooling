@@ -96,6 +96,7 @@ export 'src/lint/private_doc_link_rule.dart';
 export 'src/lint/prompt_stub_rule.dart';
 export 'src/lint/pump_and_settle_rule.dart';
 export 'src/lint/pure_entry_rule.dart';
+export 'src/lint/quality_ignore_rule.dart';
 export 'src/lint/random_bound_rule.dart';
 export 'src/lint/raw_exception_rule.dart';
 export 'src/lint/removed_cases.dart';

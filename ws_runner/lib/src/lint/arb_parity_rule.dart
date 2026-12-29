@@ -9,22 +9,15 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 /// declared only in `@key` metadata is not compared, and a pair is matched by
 /// file name only (`_en.arb` with `_bn.arb`).
 class ArbParityRule extends LintRule {
+  ArbParityRule()
+    : super(
+        id: 'smriti/arb-parity',
+        guide: 'docs/guides/localization.md#Lint rules',
+        covers: const <String>['smriti/arb-parity', 'placeholders differ'],
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
-
-  @override
-  String get id => 'smriti/arb-parity';
-
-  @override
-  String get guide => 'docs/guides/localization.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/arb-parity',
-    'placeholders differ',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>
@@ -87,14 +80,6 @@ class ArbParityRule extends LintRule {
     return found;
   }
 
-  String _missingFileMessage(bool isEn, String siblingPath) => isEn
-      ? 'the Bengali file $siblingPath does not exist'
-      : 'the English file $siblingPath does not exist';
-
-  String _missingKeyMessage(bool isEn, String key, String siblingPath) => isEn
-      ? '"$key" is missing from $siblingPath'
-      : '"$key" is not in $siblingPath';
-
   LintViolation? _placeholderDrift(
     String path,
     ArbSource self,
@@ -113,8 +98,15 @@ class ArbParityRule extends LintRule {
       '"$key" placeholders differ: $siblingPath has {${other.join(', ')}}, this file has {${own.join(', ')}}',
     );
   }
-
-  List<String> _names(String? message) =>
-      (message == null ? <String>{} : arbPlaceholders(message)).toList()
-        ..sort();
 }
+
+String _missingFileMessage(bool isEn, String siblingPath) => isEn
+    ? 'the Bengali file $siblingPath does not exist'
+    : 'the English file $siblingPath does not exist';
+
+String _missingKeyMessage(bool isEn, String key, String siblingPath) => isEn
+    ? '"$key" is missing from $siblingPath'
+    : '"$key" is not in $siblingPath';
+
+List<String> _names(String? message) =>
+    (message == null ? <String>{} : arbPlaceholders(message)).toList()..sort();

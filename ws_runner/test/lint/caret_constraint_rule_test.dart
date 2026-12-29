@@ -5,7 +5,7 @@ const String kPubspecPath = 'packages/foo/pubspec.yaml';
 const String kCaretId = 'smriti/caret-constraint';
 
 List<LintViolation> _run(String source, {String path = kPubspecPath}) =>
-    LintEngine(<LintRule>[CaretConstraintRule()])
+    LintEngine(<LintRule>[const CaretConstraintRule()])
         .run(<String, String>{path: source});
 
 List<int> _lines(String source, {String path = kPubspecPath}) => <int>[
@@ -18,18 +18,18 @@ String _deps(String entry, {String section = 'dependencies'}) =>
 void main() {
   group('CaretConstraintRule identity', () {
     test('has the rule id', () {
-      expect(CaretConstraintRule().id, kCaretId);
+      expect(const CaretConstraintRule().id, kCaretId);
     });
 
     test('points at the versioning guide', () {
       expect(
-        CaretConstraintRule().guide,
+        const CaretConstraintRule().guide,
         'docs/guides/code_style.md#Versioning',
       );
     });
 
     test('covers its id and message phrase', () {
-      expect(CaretConstraintRule().covers, <String>[
+      expect(const CaretConstraintRule().covers, <String>[
         kCaretId,
         'caret constraint',
       ]);

@@ -75,6 +75,26 @@ void main() {
     );
   });
 
+  test('allows quality-ignore directives, trailing included', () {
+    expect(
+      run(<String, String>{
+        src:
+            '// quality-ignore: parameter-count — the callers share one shape\n'
+            'int f() => 1; // quality-ignore: cohesion — kept in one place\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a word that only starts with quality-ignore is prose', () {
+    expect(
+      run(<String, String>{
+        src: '// quality-ignored by someone\nint f() => 1;\n',
+      }),
+      <String>['$src:1 prose comment'],
+    );
+  });
+
   test('ignores comment markers inside strings', () {
     expect(
       run(<String, String>{

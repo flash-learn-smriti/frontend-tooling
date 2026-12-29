@@ -36,74 +36,82 @@ HostProfile loadHostProfile({
   required String hostRoot,
   required String agentctlHome,
 }) {
-  final HostConfig host;
+  final HostConfig host = _hostConfig(hostRoot);
+  final String file = p.join(hostRoot, 'tooling.yaml');
+  final YamlMap section = _section(file, 'agentctl');
+  final YamlMap secrets = _section(file, 'secrets');
+  final String agentctlDir = _within(_real(hostRoot), agentctlHome);
   try {
-    host = HostConfig.load(hostRoot);
-  } on FormatException catch (e) {
-    throw GateError(e.message);
-  }
-  final YamlMap section = _section(
-    p.join(hostRoot, 'tooling.yaml'),
-    'agentctl',
-  );
-  final String root = _real(hostRoot);
-
-  String within(String path) {
-    final String abs = _real(p.absolute(path));
-    return p.isWithin(root, abs)
-        ? p.posix.joinAll(p.split(p.relative(abs, from: root)))
-        : abs;
-  }
-
-  String text(YamlMap m, String key, String fallback) {
-    final Object? v = m[key];
-    return v == null ? fallback : '$v';
-  }
-
-  const HostProfile base = HostProfile();
-  final Object? recipes = section['recipes'];
-  final YamlMap secrets = _section(p.join(hostRoot, 'tooling.yaml'), 'secrets');
-  final String? secretsManifest = secrets['manifest'] as String?;
-  final HostSdk sdk = host.sdk;
-  final Object? platforms = section['platforms'];
-  try {
-    return HostProfile(
-      sdk: sdk,
-      baseBranch: text(section, 'base_branch', base.baseBranch),
-      branchPrefix: text(section, 'branch_prefix', base.branchPrefix),
-      selfHosting: section['self_hosting'] == true,
-      agentctlDir: within(agentctlHome),
-      specsDir: text(section, 'specs_dir', base.specsDir),
-      vaultDir: text(section, 'vault_dir', base.vaultDir),
-      vaultFolders: _strings(section['vault_folders'])?.toSet(),
-      milestonesDir: text(section, 'milestones_dir', base.milestonesDir),
-      lessonsDir: text(section, 'lessons_dir', base.lessonsDir),
-      specTemplatesDir: text(section, 'templates_dir', base.specTemplatesDir),
-      versionPubspec: section['version_pubspec'] as String?,
-      protectedPaths: _strings(section['protected']) ?? base.protectedPaths,
-      assetDirs: _strings(section['asset_dirs']) ?? const <String>[],
-      tlsDir: section['tls_dir'] as String?,
-      secretsManifest: secretsManifest,
-      secretsProfile: secretsManifest == null
-          ? null
-          : text(secrets, 'profile', 'dev'),
-      testSupportLib: section['test_support_lib'] as String?,
-      testingGuide: section['testing_guide'] as String?,
-      recipes: recipes is YamlMap ? Recipes.forSdk(sdk).merge(recipes) : null,
-      nativeAssets: section['native_assets'] as bool?,
-      nativeAssetsHint: section['native_assets_hint'] as String?,
-      uiRoots: _strings(section['ui_roots']) ?? const <String>[],
-      importBoundaries: section['import_boundaries'] as String?,
-      motionSkip: _strings(section['motion_skip']) ?? const <String>[],
-      platforms: platforms is YamlMap ? parsePlatforms(platforms) : null,
-      configOverrides: <String, Object?>{
-        for (final String key in _configKeys)
-          if (section.containsKey(key)) key: section[key],
-      },
-    );
+    return _profileOf(host.sdk, section, secrets, agentctlDir);
   } on FormatException catch (e) {
     throw GateError('tooling.yaml: ${e.message}');
   }
+}
+
+HostConfig _hostConfig(String hostRoot) {
+  try {
+    return HostConfig.load(hostRoot);
+  } on FormatException catch (e) {
+    throw GateError(e.message);
+  }
+}
+
+String _within(String root, String path) {
+  final String abs = _real(p.absolute(path));
+  return p.isWithin(root, abs)
+      ? p.posix.joinAll(p.split(p.relative(abs, from: root)))
+      : abs;
+}
+
+String _text(YamlMap m, String key, String fallback) {
+  final Object? v = m[key];
+  return v == null ? fallback : '$v';
+}
+
+HostProfile _profileOf(
+  HostSdk sdk,
+  YamlMap section,
+  YamlMap secrets,
+  String agentctlDir,
+) {
+  const HostProfile base = HostProfile();
+  final Object? recipes = section['recipes'];
+  final String? secretsManifest = secrets['manifest'] as String?;
+  final Object? platforms = section['platforms'];
+  return HostProfile(
+    sdk: sdk,
+    baseBranch: _text(section, 'base_branch', base.baseBranch),
+    branchPrefix: _text(section, 'branch_prefix', base.branchPrefix),
+    selfHosting: section['self_hosting'] == true,
+    agentctlDir: agentctlDir,
+    specsDir: _text(section, 'specs_dir', base.specsDir),
+    vaultDir: _text(section, 'vault_dir', base.vaultDir),
+    vaultFolders: _strings(section['vault_folders'])?.toSet(),
+    milestonesDir: _text(section, 'milestones_dir', base.milestonesDir),
+    lessonsDir: _text(section, 'lessons_dir', base.lessonsDir),
+    specTemplatesDir: _text(section, 'templates_dir', base.specTemplatesDir),
+    versionPubspec: section['version_pubspec'] as String?,
+    protectedPaths: _strings(section['protected']) ?? base.protectedPaths,
+    assetDirs: _strings(section['asset_dirs']) ?? const <String>[],
+    tlsDir: section['tls_dir'] as String?,
+    secretsManifest: secretsManifest,
+    secretsProfile: secretsManifest == null
+        ? null
+        : _text(secrets, 'profile', 'dev'),
+    testSupportLib: section['test_support_lib'] as String?,
+    testingGuide: section['testing_guide'] as String?,
+    recipes: recipes is YamlMap ? Recipes.forSdk(sdk).merge(recipes) : null,
+    nativeAssets: section['native_assets'] as bool?,
+    nativeAssetsHint: section['native_assets_hint'] as String?,
+    uiRoots: _strings(section['ui_roots']) ?? const <String>[],
+    importBoundaries: section['import_boundaries'] as String?,
+    motionSkip: _strings(section['motion_skip']) ?? const <String>[],
+    platforms: platforms is YamlMap ? parsePlatforms(platforms) : null,
+    configOverrides: <String, Object?>{
+      for (final String key in _configKeys)
+        if (section.containsKey(key)) key: section[key],
+    },
+  );
 }
 
 const List<String> _configKeys = <String>[

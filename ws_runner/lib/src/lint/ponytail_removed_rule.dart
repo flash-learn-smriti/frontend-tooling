@@ -9,17 +9,15 @@ const String _message =
 
 /// Flags a removed `ponytail:` limitation whose code is still there.
 class PonytailRemovedRule extends ChangeRule {
-  @override
-  String get id => 'smriti/ponytail-removed';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Comments';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/ponytail-removed',
-    'ponytail: limitation was removed',
-  ];
+  const PonytailRemovedRule()
+    : super(
+        id: 'smriti/ponytail-removed',
+        guide: 'docs/guides/code_style.md#Comments',
+        covers: const <String>[
+          'smriti/ponytail-removed',
+          'ponytail: limitation was removed',
+        ],
+      );
 
   @override
   List<LintViolation> check(ChangeSet change) {

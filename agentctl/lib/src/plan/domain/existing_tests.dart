@@ -68,23 +68,27 @@ List<String> stepTestScopeDirs(Workspace ws, Iterable<String> packages) =>
         ...testScopeDirs(ws, name, transitive: true),
     }.toList();
 
+List<(String, RegExp)> _matchersFor(Iterable<String> symbols) =>
+    <(String, RegExp)>[
+      for (final String symbol in symbols.toSet())
+        (symbol, RegExp(r'\b' + RegExp.escape(symbol) + r'\b')),
+    ];
+
+String? _readText(Workspace ws, String file) =>
+    ws.files.read(ws.abs(file)).fold<String?>((_) => null, (String t) => t);
+
 List<ExistingTestHit> existingTestHits(
   Workspace ws,
   Iterable<String> packageDirs,
   Iterable<String> symbols,
 ) {
-  final List<(String, RegExp)> matchers = <(String, RegExp)>[
-    for (final String symbol in symbols.toSet())
-      (symbol, RegExp(r'\b' + RegExp.escape(symbol) + r'\b')),
-  ];
+  final List<(String, RegExp)> matchers = _matchersFor(symbols);
   if (matchers.isEmpty) {
     return <ExistingTestHit>[];
   }
   final List<ExistingTestHit> hits = <ExistingTestHit>[];
   for (final String file in testFilesIn(ws, packageDirs)) {
-    final String? text = ws.files
-        .read(ws.abs(file))
-        .fold<String?>((_) => null, (String t) => t);
+    final String? text = _readText(ws, file);
     if (text == null) {
       continue;
     }

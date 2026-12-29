@@ -5,16 +5,8 @@ import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 class _CoverRule extends LintRule {
-  _CoverRule(this.id, this.covers);
-
-  @override
-  final String id;
-
-  @override
-  final List<String> covers;
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Naming';
+  _CoverRule(String id, List<String> covers)
+    : super(id: id, guide: 'docs/guides/code_style.md#Naming', covers: covers);
 
   @override
   bool appliesTo(String path) => true;

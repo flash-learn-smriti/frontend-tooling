@@ -13,6 +13,8 @@ import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 
+// quality-ignore: dependency-fan-out — AgentRunEnv is a wiring bag handed from AgentLauncher to each AgentRun, so its nine fields are the collaborators one agent run needs
+
 const Set<String> reviewRoles = <String>{
   'spec-reviewer',
   'quality-reviewer',
@@ -156,10 +158,12 @@ class AgentRun {
       agentLedgerRow(
         launch,
         o,
-        launchId: launchId,
-        key: key,
-        rung: rung,
-        attempt: attempt,
+        LedgerAttempt(
+          launchId: launchId,
+          key: key,
+          rung: rung,
+          attempt: attempt,
+        ),
       ),
     );
     _recordOrThrowCap(o, phaseCapped);

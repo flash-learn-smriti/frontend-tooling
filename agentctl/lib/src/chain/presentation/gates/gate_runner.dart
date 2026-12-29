@@ -21,6 +21,8 @@ import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — GateRunner only wires gate execution to ledger, status, clock and git
+
 @LazySingleton(scope: 'run')
 class GateRunner with RunAccess {
   GateRunner({

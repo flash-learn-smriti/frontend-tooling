@@ -51,11 +51,17 @@ List<String> _sizePinLines(
   Workspace ws,
   List<String> dirs,
   Set<String> grown,
-) => <String>[
-  for (final String file in testFilesIn(ws, dirs))
-    for (final (int, String) line in ws.read(file).split('\n').indexed)
-      if (_sizePinLine(file, line, grown) case final String pinLine) pinLine,
-];
+) => _sizePinsIn(<String, String>{
+  for (final String file in testFilesIn(ws, dirs)) file: ws.read(file),
+}, grown);
+
+List<String> _sizePinsIn(Map<String, String> sources, Set<String> grown) =>
+    <String>[
+      for (final MapEntry<String, String> source in sources.entries)
+        for (final (int, String) line in source.value.split('\n').indexed)
+          if (_sizePinLine(source.key, line, grown) case final String pinLine)
+            pinLine,
+    ];
 
 String? _sizePinLine(String file, (int, String) line, Set<String> grown) {
   if (_sizePin.stringMatch(line.$2) case final String pin?) {

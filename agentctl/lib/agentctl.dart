@@ -50,10 +50,7 @@ Future<int> run(List<String> argv) async {
   if (_wantsHelp(argv, command, runner)) {
     return await runner.dispatch(argv);
   }
-  final List<String> args = argv
-      .skip(1)
-      .where((String a) => !a.startsWith('--'))
-      .toList();
+  final List<String> args = _positionalArgs(argv);
 
   void say(String line) => stderr.writeln(line);
 
@@ -117,6 +114,9 @@ Future<int> run(List<String> argv) async {
     }
   }
 }
+
+List<String> _positionalArgs(List<String> argv) =>
+    argv.skip(1).where((String a) => !a.startsWith('--')).toList();
 
 Iterable<AgentctlCommand> _registeredCommands() =>
     GetIt.instance.isRegistered<AgentctlCommand>()

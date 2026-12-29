@@ -6,7 +6,7 @@ const String _kBn = 'packages/a/lib/l10n/a_bn.arb';
 
 List<String> _run(Map<String, String> sources) => <String>[
   for (final LintViolation v in LintEngine(<LintRule>[
-    ArbDescriptionsRule(),
+    const ArbDescriptionsRule(),
   ]).run(sources))
     '${v.path}:${v.line} ${v.message}',
 ];
@@ -15,7 +15,7 @@ void main() {
   _noWorkspaceTests();
   group('ArbDescriptionsRule', () {
     test('has its id and guide', () {
-      final ArbDescriptionsRule rule = ArbDescriptionsRule();
+      const ArbDescriptionsRule rule = ArbDescriptionsRule();
       expect(rule.id, 'smriti/arb-descriptions');
       expect(rule.guide, 'docs/guides/localization.md#Lint rules');
       expect(rule.crossFile, isFalse);
@@ -154,7 +154,7 @@ void _noWorkspaceTests() {
   group('ArbDescriptionsRule workspace', () {
     test('a lone en ARB target does not read the workspace', () {
       int reads = 0;
-      LintEngine(<LintRule>[ArbDescriptionsRule()]).run(
+      LintEngine(<LintRule>[const ArbDescriptionsRule()]).run(
         <String, String>{_kEn: '{\n  "hello": "Hello"\n}\n'},
         workspace: () {
           reads++;

@@ -55,12 +55,16 @@ Future<List<String>> stubDriftVerdict(StepContext ctx) async {
   );
   final _WorkspaceView view = _WorkspaceView(ctx.ws);
   final Map<String, String> now = <String, String>{
-    for (final String dir in ctx.packageDirs)
-      for (final String f in view.dartFiles(dir))
-        if (f.contains('/lib/')) f: view.read(f),
+    for (final String f in _libPaths(view, ctx.packageDirs)) f: view.read(f),
   };
   return stubDriftFindings(keys, was, headerIndex(now));
 }
+
+List<String> _libPaths(_WorkspaceView view, List<String> dirs) => <String>[
+  for (final String dir in dirs)
+    for (final String f in view.dartFiles(dir))
+      if (f.contains('/lib/')) f,
+];
 
 Future<Map<String, String>> _libSourcesAtRed(
   StepContext ctx,

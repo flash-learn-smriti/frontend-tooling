@@ -9,7 +9,7 @@ const String kUpperBoundMessage =
 
 void main() {
   List<int> lines(String body) =>
-      violationLines(VacuousAssertsRule(), 'void main() {\n$body}\n');
+      violationLines(const VacuousAssertsRule(), 'void main() {\n$body}\n');
 
   test('flags the same expression on both sides and equals of itself', () {
     expect(lines('  expect(x, x);\n  expect(a.b, equals(a.b));\n'), <int>[
@@ -204,7 +204,7 @@ void main() {
   test('reports the at-most-one message on an upper bound count', () {
     expect(
       violationMessages(
-        VacuousAssertsRule(),
+        const VacuousAssertsRule(),
         'void main() {\n  expect(calls.length, lessThanOrEqualTo(1));\n}\n',
       ),
       <String>['2 $kUpperBoundMessage'],
@@ -227,13 +227,13 @@ void main() {
   );
 
   test('covers names lessThanOrEqualTo(1)', () {
-    expect(VacuousAssertsRule().covers, contains('lessThanOrEqualTo(1)'));
+    expect(const VacuousAssertsRule().covers, contains('lessThanOrEqualTo(1)'));
   });
 
   test('reports the exact message for each vacuous shape, in order', () {
     expect(
       violationMessages(
-        VacuousAssertsRule(),
+        const VacuousAssertsRule(),
         'void main() {\n'
         '  expect(x, x);\n'
         '  expect(1, isTrue);\n'

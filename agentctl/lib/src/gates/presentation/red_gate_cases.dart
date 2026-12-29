@@ -133,10 +133,8 @@ void _judgeFailing(
     _classify(
       '${spec.file}: "$c"',
       hits.where((TestOutcome t) => !t.passed),
-      r.wrongReason,
-      r.unclassified,
+      r,
       body: _caseBody(r.ctx, spec.file, c),
-      subjects: r.subjects,
     );
   }
 }

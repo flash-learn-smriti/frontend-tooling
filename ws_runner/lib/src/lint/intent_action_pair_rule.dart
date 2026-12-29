@@ -4,6 +4,8 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 import 'package:ws_runner/src/lint/ui_rule.dart';
 
+// quality-ignore: cohesion — appliesTo matches app paths and mayReport looks for the words Intent and Action, without touching the workspace sources
+
 final RegExp _interactions = RegExp('/lib/(.+/)?interactions/');
 
 const String _gap = r'(?:\s|//[^\n]*|/\*[\s\S]*?\*/)';
@@ -19,24 +21,17 @@ typedef _Decl = ({String path, int line, String name});
 /// another package counts), and every public `Action` subclass is named
 /// `…Action` and lives under an `interactions/` directory.
 class IntentActionPairRule extends StructureRule {
+  IntentActionPairRule()
+    : super(
+        id: 'smriti/intent-action-pair',
+        guide: 'docs/guides/interactions.md#Writing one',
+        covers: const <String>['smriti/intent-action-pair', 'no Action binds'],
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
   _Global? _global;
   bool _narrowed = false;
-
-  @override
-  String get id => 'smriti/intent-action-pair';
-
-  @override
-  String get guide => 'docs/guides/interactions.md#Writing one';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/intent-action-pair',
-    'no Action binds',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

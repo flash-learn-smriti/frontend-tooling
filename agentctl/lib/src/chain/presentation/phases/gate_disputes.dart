@@ -16,6 +16,8 @@ import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — GateDisputes wires the arbiter, amendment hand-off, records and ledger together
+
 @LazySingleton(scope: 'run')
 class GateDisputes with RunAccess {
   GateDisputes({
@@ -81,9 +83,7 @@ class GateDisputes with RunAccess {
       ledger: ledger,
       records: records,
       disputes: disputes,
-      step: s.id,
-      dispute: dispute,
-      verdict: verdict,
+      ruling: DisputeVerdict(step: s.id, dispute: dispute, verdict: verdict),
     );
     if (verdict['verdict'] == 'spec_wrong') {
       await specDisputes.amend(s, dispute, verdict, phase: phase);

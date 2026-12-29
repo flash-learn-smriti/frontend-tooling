@@ -3,7 +3,7 @@ import 'package:test/test.dart';
 
 void main() {
   test('kind names each variant with its ledger kind string', () {
-    const List<(LedgerRow, String)> rows = <(LedgerRow, String)>[
+    const List<(LedgerRow, Object?)> rows = <(LedgerRow, Object?)>[
       (LedgerRow.runStart(), 'run_start'),
       (LedgerRow.runEnd(), 'run_end'),
       (LedgerRow.interrupted(key: 'k'), 'interrupted'),
@@ -74,10 +74,10 @@ void main() {
         LedgerRow.unknown(raw: <String, Object?>{'kind': 'brand_new'}),
         'brand_new',
       ),
-      (LedgerRow.unknown(raw: <String, Object?>{}), ''),
+      (LedgerRow.unknown(raw: <String, Object?>{}), null),
     ];
-    for (final (LedgerRow row, String kind) in rows) {
-      expect(row.kind, kind, reason: row.toString());
+    for (final (LedgerRow row, Object? kind) in rows) {
+      expect(row.toJson()['kind'], kind, reason: row.toString());
     }
   });
 }

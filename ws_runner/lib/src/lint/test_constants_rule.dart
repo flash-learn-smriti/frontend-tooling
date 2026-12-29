@@ -8,13 +8,11 @@ final RegExp _kName = RegExp('^_?k[A-Z0-9]');
 /// `smriti/test-constants`: a top-level `const` or `final` in a test file is
 /// named with a `k` prefix.
 class TestConstantsRule extends TestLintRule {
-  @override
-  String get id => 'smriti/test-constants';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/test-constants',
-    'k prefix',
-  ];
+  const TestConstantsRule()
+    : super(
+        id: 'smriti/test-constants',
+        covers: const <String>['smriti/test-constants', 'k prefix'],
+      );
 
   @override
   List<LintViolation> check(

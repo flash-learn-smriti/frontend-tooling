@@ -13,25 +13,36 @@ List<String> noteIdIssues(Workspace ws, Plan plan, List<LinkedNote> notes) {
   final List<String> issues = <String>[];
   for (final Chain chain in plan.chains) {
     for (final Step step in chain.steps) {
-      if (ws.exists(step.path)) {
-        issues.addAll(_stepIssues(ws, plan.topic, step, decisions, behaviours));
-      }
+      issues.addAll(_fileIssues(ws, plan.topic, step, decisions, behaviours));
     }
   }
   return issues;
 }
 
-List<String> _stepIssues(
+List<String> _fileIssues(
   Workspace ws,
   String topic,
   Step step,
+  Set<String> decisions,
+  Set<String> behaviours,
+) {
+  if (!ws.exists(step.path)) {
+    return const <String>[];
+  }
+  return _stepIssues(topic, step, ws.read(step.path), decisions, behaviours);
+}
+
+List<String> _stepIssues(
+  String topic,
+  Step step,
+  String text,
   Set<String> decisions,
   Set<String> behaviours,
 ) => <String>[
   for (final String d in step.decisions)
     if (!decisions.contains(d))
       '${step.path}: decision $d has no note under specs/$topic/notes/',
-  for (final String a in _citedInOrder(ws.read(step.path)))
+  for (final String a in _citedInOrder(text))
     if (!behaviours.contains(a))
       '${step.path}: cites $a, which no behaviour note of this spec declares',
 ];

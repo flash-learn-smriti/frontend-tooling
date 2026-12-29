@@ -10,6 +10,8 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: dependency-fan-out — StepContext answers the git and test-file questions of 46 gate files, so it needs workspace, git, change and host types.
+
 class StepContext {
   StepContext._(
     this.ws,
@@ -126,34 +128,11 @@ class StepContext {
 
   Future<List<String>> testFiles(String dir) async {
     final Set<String> out = <String>{
-      ..._dartFilesOnDisk(dir),
+      ..._dartFilesOnDisk(ws, dir),
       for (final Change c in await changesSinceBase())
-        if (_isEditedDartTest(c, dir)) c.path,
+        if (_isEditedDartTest(ws, c, dir)) c.path,
     };
     return out.toList()..sort();
-  }
-
-  List<String> _dartFilesOnDisk(String dir) {
-    final String tests = ws.abs('$dir/test');
-    if (ws.files.type(tests) != EntryType.directory) {
-      return <String>[];
-    }
-    return <String>[
-      for (final FileEntry e in ws.files.list(tests, recursive: true).orThrow())
-        if (e.type == EntryType.file &&
-            e.path.endsWith('.dart') &&
-            !isGenerated(e.path))
-          p.relative(e.path, from: ws.root).replaceAll(r'\', '/'),
-    ];
-  }
-
-  bool _isEditedDartTest(Change c, String dir) {
-    if (c.status == 'D' || !c.isTest || !c.isDart) {
-      return false;
-    }
-    return c.path.startsWith('$dir/') &&
-        !isGenerated(c.path) &&
-        ws.exists(c.path);
   }
 
   bool inStepPackages(String path) =>
@@ -217,4 +196,27 @@ class StepContext {
       touched.contains(c.path) &&
       !isProtectedPath(c.path, selfHosting: plan.selfHosting) &&
       !isGateIgnored(c.path);
+}
+
+List<String> _dartFilesOnDisk(Workspace ws, String dir) {
+  final String tests = ws.abs('$dir/test');
+  if (ws.files.type(tests) != EntryType.directory) {
+    return <String>[];
+  }
+  return <String>[
+    for (final FileEntry e in ws.files.list(tests, recursive: true).orThrow())
+      if (e.type == EntryType.file &&
+          e.path.endsWith('.dart') &&
+          !isGenerated(e.path))
+        p.relative(e.path, from: ws.root).replaceAll(r'\', '/'),
+  ];
+}
+
+bool _isEditedDartTest(Workspace ws, Change c, String dir) {
+  if (c.status == 'D' || !c.isTest || !c.isDart) {
+    return false;
+  }
+  return c.path.startsWith('$dir/') &&
+      !isGenerated(c.path) &&
+      ws.exists(c.path);
 }

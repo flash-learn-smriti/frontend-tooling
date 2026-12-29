@@ -22,6 +22,9 @@ import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: cohesion — MutationPhase must expose the Phase overrides order, appliesTo, isDone and run as instance members
+// quality-ignore: dependency-fan-out — MutationPhase wires the mutation scan, ladder, ledger, notes and committer together
+
 class MutationScan {
   const MutationScan({
     required this.tried,
@@ -188,15 +191,15 @@ class MutationPhase with RunAccess implements Phase {
     );
     return true;
   }
-
-  String _packageDir(MutationHunk h) => h.file.split('/').take(2).join('/');
-
-  String _note(MutationHunk h, String reason) =>
-      'Untested hunk in ${h.file} ${h.header}: $reason\n\n${_hunkText(h)}';
-
-  String _hunkText(MutationHunk h) => <String>[
-    '${h.file} ${h.header}',
-    ...h.removed.map((String l) => '-$l'),
-    ...h.added.map((String l) => '+$l'),
-  ].join('\n');
 }
+
+String _packageDir(MutationHunk h) => h.file.split('/').take(2).join('/');
+
+String _note(MutationHunk h, String reason) =>
+    'Untested hunk in ${h.file} ${h.header}: $reason\n\n${_hunkText(h)}';
+
+String _hunkText(MutationHunk h) => <String>[
+  '${h.file} ${h.header}',
+  ...h.removed.map((String l) => '-$l'),
+  ...h.added.map((String l) => '+$l'),
+].join('\n');

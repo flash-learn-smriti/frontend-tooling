@@ -19,6 +19,8 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 
 part 'stack_restack.dart';
 
+// quality-ignore: parameter-count — restack and featureRun take the GitHub port, optional board and repo or runner callbacks as independent injected collaborators, and each caller passes them by name
+
 ({String baseRef, String prBase}) stackBase(
   String topic,
   String tag,
@@ -53,20 +55,13 @@ Future<List<String>> restack(
   Map<String, PullRequest>? prs,
 }) async {
   final List<Change> dirty = await repo.pending();
-  if (dirty.isNotEmpty && running == null) {
-    throw GateError(
-      'uncommitted changes — commit or discard them before restacking:\n'
-      '${dirty.take(10).map((Change c) => '  $c').join('\n')}',
-    );
-  }
+  _rejectDirty(dirty, running);
   await repo.fetch();
   final String feat = featureBranch(topic);
   final List<Chain> chains = plan.chains;
   final Map<String, PullRequest> found =
       prs ?? await gh.findPrs(headPrefix: feat).orThrow();
-  final List<PullRequest?> chainPrs = <PullRequest?>[
-    for (final Chain c in chains) found[chainBranch(topic, c.tag)],
-  ];
+  final List<PullRequest?> chainPrs = _chainPrsOf(topic, chains, found);
   await _checkChainOrder(repo, feat, chains, chainPrs);
 
   final _Restack restacker = _Restack(
@@ -94,6 +89,23 @@ Future<List<String>> restack(
   await _closeMergedChains(gh, board, topic, chains, chainPrs);
   return lines;
 }
+
+void _rejectDirty(List<Change> dirty, String? running) {
+  if (dirty.isNotEmpty && running == null) {
+    throw GateError(
+      'uncommitted changes — commit or discard them before restacking:\n'
+      '${dirty.take(10).map((Change c) => '  $c').join('\n')}',
+    );
+  }
+}
+
+List<PullRequest?> _chainPrsOf(
+  String topic,
+  List<Chain> chains,
+  Map<String, PullRequest> found,
+) => <PullRequest?>[
+  for (final Chain c in chains) found[chainBranch(topic, c.tag)],
+];
 
 Future<int> featureRun(
   Workspace ws,

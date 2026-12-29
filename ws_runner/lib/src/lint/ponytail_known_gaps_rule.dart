@@ -3,6 +3,8 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
+// quality-ignore: cohesion — appliesTo and reportsOn test README and lib path patterns only, and prepare and check own the source index
+
 const String _marker = 'ponytail:';
 final RegExp _markerPattern = RegExp(_marker);
 RegExp get _readme => HostLayout.packagePattern(r'README\.md$');
@@ -16,20 +18,16 @@ final RegExp _word = RegExp('[A-Za-z0-9]+');
 /// `smriti/ponytail-known-gaps`: every `ponytail:` in a package's `lib/` is
 /// listed under its README's known gaps section, and every listed gap has one.
 class PonytailKnownGapsRule extends LintRule {
+  PonytailKnownGapsRule()
+    : super(
+        id: 'smriti/ponytail-known-gaps',
+        guide: 'docs/guides/code_style.md#Comments',
+        covers: const <String>['smriti/ponytail-known-gaps'],
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
   Map<String, List<_Site>> _sites = <String, List<_Site>>{};
-
-  @override
-  String get id => 'smriti/ponytail-known-gaps';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Comments';
-
-  @override
-  List<String> get covers => const <String>['smriti/ponytail-known-gaps'];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>

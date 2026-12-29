@@ -8,7 +8,7 @@ String _message(String path) =>
     "the step's Do list deletes `$path`, but the change doesn't delete it";
 
 List<LintViolation> _run(List<FileChange> files, {StepAllowances? step}) =>
-    DoDeletionsRule().check(
+    const DoDeletionsRule().check(
       ChangeSet(base: 'origin/dev', files: files, step: step),
     );
 
@@ -20,14 +20,14 @@ List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
 void main() {
   group('DoDeletionsRule identity', () {
     test('has the rule id and guide', () {
-      final DoDeletionsRule rule = DoDeletionsRule();
+      const DoDeletionsRule rule = DoDeletionsRule();
       expect(rule.id, 'smriti/do-deletions');
       expect(rule.guide, 'docs/guides/planning.md#Step files');
     });
 
     test('covers the deleted-path phrase', () {
       expect(
-        DoDeletionsRule().covers,
+        const DoDeletionsRule().covers,
         equals(<String>['smriti/do-deletions', 'path the Do list deletes']),
       );
     });

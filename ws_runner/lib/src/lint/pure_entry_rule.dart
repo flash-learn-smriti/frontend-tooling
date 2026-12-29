@@ -19,29 +19,23 @@ final RegExp _flutterSdk = RegExp(r'sdk:\s*flutter\b');
 class PureEntryRule extends LintRule {
   PureEntryRule({DirectiveCache? cache, PureEntryConfig? config})
     : _directives = cache,
-      _hostConfig = config;
+      _hostConfig = config,
+      super(
+        id: 'smriti/pure-entry',
+        guide: architectureLintGuide,
+        covers: const <String>[
+          'smriti/pure-entry',
+          'package:flutter/',
+          'dart:ui',
+        ],
+        crossFile: true,
+      );
 
   final DirectiveCache? _directives;
   final PureEntryConfig? _hostConfig;
 
   Map<String, List<LintViolation>> _byPath =
       const <String, List<LintViolation>>{};
-
-  @override
-  String get id => 'smriti/pure-entry';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/pure-entry',
-    'package:flutter/',
-    'dart:ui',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>

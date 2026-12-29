@@ -11,17 +11,12 @@ final RegExp _allowComment = RegExp(
 
 /// `smriti/caret-constraint`: a pubspec dependency pinned without `^`.
 class CaretConstraintRule extends LintRule {
-  @override
-  String get id => 'smriti/caret-constraint';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Versioning';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/caret-constraint',
-    'caret constraint',
-  ];
+  const CaretConstraintRule()
+    : super(
+        id: 'smriti/caret-constraint',
+        guide: 'docs/guides/code_style.md#Versioning',
+        covers: const <String>['smriti/caret-constraint', 'caret constraint'],
+      );
 
   @override
   bool appliesTo(String path) =>

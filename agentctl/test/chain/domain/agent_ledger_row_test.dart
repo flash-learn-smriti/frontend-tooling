@@ -33,10 +33,12 @@ void main() {
     final AgentRow row = agentLedgerRow(
       spec,
       outcome(denials: const <String>['d0', 'd1']),
-      launchId: 'launch-7',
-      key: '01-01/green',
-      rung: 2,
-      attempt: 3,
+      const LedgerAttempt(
+        launchId: 'launch-7',
+        key: '01-01/green',
+        rung: 2,
+        attempt: 3,
+      ),
     ) as AgentRow;
 
     expect(row.launch, 'launch-7');
@@ -64,10 +66,12 @@ void main() {
     final AgentRow row = agentLedgerRow(
       spec,
       outcome(denials: many),
-      launchId: 'launch-7',
-      key: '01-01/green',
-      rung: 1,
-      attempt: 1,
+      const LedgerAttempt(
+        launchId: 'launch-7',
+        key: '01-01/green',
+        rung: 1,
+        attempt: 1,
+      ),
     ) as AgentRow;
 
     expect(row.denials, hasLength(10));

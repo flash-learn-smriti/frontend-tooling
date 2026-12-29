@@ -26,6 +26,9 @@ import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: dependency-fan-out — _PlanPublish runs one publish sequence whose commit, label, issue, pull request and board steps each draw on different ports
+// quality-ignore: parameter-count — publishPlan is the command entry point and its repo factory, config files, clock, board and config are separate injected inputs
+
 Future<GateResult> publishPlan(
   Workspace ws,
   String topic,
@@ -251,9 +254,7 @@ final class _PlanPublish {
     ChainSlot? slot,
     String? priority,
   ) async {
-    for (final String line in await syncChain(
-      gh,
-      board,
+    final ChainSync sync = ChainSync(
       tag: c.tag,
       feature: feature,
       issue: issue,
@@ -261,7 +262,8 @@ final class _PlanPublish {
       blocker: blocker,
       slot: slot,
       priority: priority,
-    )) {
+    );
+    for (final String line in await syncChain(gh, board, sync)) {
       say('✔ $line');
     }
   }

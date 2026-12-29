@@ -18,6 +18,8 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/ws_runner.dart' show HostLayout;
 import 'package:yaml/yaml.dart';
 
+// quality-ignore: parameter-count — deps wires independent injected collaborators clock, host and git with the sdk and selfHosting options.
+
 const List<String> _sections = <String>[
   'dependencies',
   'dev_dependencies',

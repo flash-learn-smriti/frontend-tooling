@@ -30,6 +30,7 @@ import 'package:injectable/injectable.dart';
 export '../domain/chain_titles.dart';
 export '../domain/entities/review_state.dart';
 
+// quality-ignore: dependency-fan-out — the run orchestrator wires one collaborator per stage of the run loop, so its constructor is the wiring list itself
 @LazySingleton(scope: 'run')
 class ChainRun with RunAccess {
   ChainRun({

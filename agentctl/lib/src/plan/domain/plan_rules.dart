@@ -18,7 +18,11 @@ import 'package:agentctl/src/plan/domain/test_import_rules.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
+import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
+
+// quality-ignore: parameter-count — the check entry points take independent injected collaborators and options; a bag type would hide which caller sets which.
+// quality-ignore: dependency-fan-out — the checks class is the one place that joins config, budgets and the workspace for the per-section checks.
 
 Future<List<String>> planIssuesAtBase(
   Workspace ws,
@@ -160,19 +164,22 @@ List<String> _format4Branch(Workspace ws, Plan plan) => <String>[
 
 Map<String, PackageBaseline> _workingTreeBaselines(Workspace ws, Plan plan) {
   final Map<String, PackageBaseline> out = <String, PackageBaseline>{};
-  final Iterable<String> names = plan.chains
-      .expand((Chain chain) => chain.steps)
-      .expand((Step step) => step.packages);
-  for (final String name in names) {
+  for (final String name in _stepPackageNames(plan)) {
     final String? dir = ws.packageDir(name);
     if (dir == null) {
       continue;
     }
-    PackageBaseline.fromPubspec(ws.read('$dir/pubspec.yaml'))
-        .fold((_) {}, (PackageBaseline b) => out[name] = b);
+    if (PackageBaseline.fromPubspec(ws.read('$dir/pubspec.yaml'))
+        case Right<Failure, PackageBaseline>(value: final PackageBaseline b)) {
+      out[name] = b;
+    }
   }
   return out;
 }
+
+Iterable<String> _stepPackageNames(Plan plan) => plan.chains
+    .expand((Chain chain) => chain.steps)
+    .expand((Step step) => step.packages);
 
 List<String> runnerIssues(Plan plan) => <String>[
   for (final Chain chain in plan.chains)

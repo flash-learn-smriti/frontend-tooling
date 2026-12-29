@@ -10,6 +10,9 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: parameter-count — _runWatched is the private worker behind runWithEnv and takes exactly what that port method receives.
+// quality-ignore: dependency-fan-out — IoShell is the dart:io adapter of Shell, and the supervisor and process control serve only its watched runs.
+
 class IoShell implements Shell {
   const IoShell({
     this.supervisor,

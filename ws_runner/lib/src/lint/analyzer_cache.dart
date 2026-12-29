@@ -109,16 +109,10 @@ void _prune(
       now().difference(marker.lastModifiedSync()) < _pruneEvery) {
     return;
   }
-  final List<(File, FileStat)> entries = <(File, FileStat)>[
-    for (final FileSystemEntity e
-        in files.directory(dir).listSync(recursive: true))
-      if (e is File && p.basename(e.path) != _pruneMarker) (e, e.statSync()),
-  ];
-  int size = entries.fold(0, (int s, (File, FileStat) f) => s + f.$2.size);
-  entries.sort(
-    ((File, FileStat) a, (File, FileStat) b) =>
-        a.$2.modified.compareTo(b.$2.modified),
+  final List<(File, FileStat)> entries = _oldestFirst(
+    _entriesUnder(files.directory(dir)),
   );
+  int size = _totalBytes(entries);
   for (final (File file, FileStat stat) in entries) {
     if (size <= _diskBytes) {
       break;
@@ -132,6 +126,20 @@ void _prune(
   }
   marker.writeAsStringSync('');
 }
+
+List<(File, FileStat)> _entriesUnder(Directory dir) => <(File, FileStat)>[
+  for (final FileSystemEntity e in dir.listSync(recursive: true))
+    if (e is File && p.basename(e.path) != _pruneMarker) (e, e.statSync()),
+];
+
+List<(File, FileStat)> _oldestFirst(List<(File, FileStat)> entries) => entries
+  ..sort(
+    ((File, FileStat) a, (File, FileStat) b) =>
+        a.$2.modified.compareTo(b.$2.modified),
+  );
+
+int _totalBytes(List<(File, FileStat)> entries) =>
+    entries.fold(0, (int s, (File, FileStat) f) => s + f.$2.size);
 
 String? dartSdkPath({HostFiles files = const IoHostFiles()}) {
   final String? fromEnv = Platform.environment['DART_SDK'];

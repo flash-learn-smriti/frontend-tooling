@@ -7,15 +7,15 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 /// `smriti/called-zero`: no `verify(…).called(0)`, computed or literal; a
 /// call that must not happen is asserted with `verifyNever`.
 class CalledZeroRule extends TestLintRule {
-  @override
-  String get id => 'smriti/called-zero';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/called-zero',
-    'called(0)',
-    'verifyNever',
-  ];
+  const CalledZeroRule()
+    : super(
+        id: 'smriti/called-zero',
+        covers: const <String>[
+          'smriti/called-zero',
+          'called(0)',
+          'verifyNever',
+        ],
+      );
 
   @override
   List<LintViolation> check(

@@ -13,20 +13,17 @@ final RegExp _pages = RegExp(
 /// provider (`FeatureScope`, `BlocProvider`, `MultiBlocProvider`, …) before
 /// its view.
 class PageStructureRule extends StructureRule {
-  @override
-  String get id => 'smriti/page-structure';
-
-  @override
-  String get guide => 'docs/guides/state_management.md#Page structure';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/page-structure',
-    'builds no scope or provider',
-    'presentation/pages',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  const PageStructureRule()
+    : super(
+        id: 'smriti/page-structure',
+        guide: 'docs/guides/state_management.md#Page structure',
+        covers: const <String>[
+          'smriti/page-structure',
+          'builds no scope or provider',
+          'presentation/pages',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _pages.hasMatch(path);

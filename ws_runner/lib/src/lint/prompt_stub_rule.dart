@@ -7,21 +7,14 @@ const String _stubMarker = 'tdd-stub';
 /// `smriti/prompt-stub`: an agentctl prompt the step doesn't list must not
 /// gain a literal stub marker.
 class PromptStubRule extends ChangeRule {
-  // ignore: prefer_initializing_formals
-  PromptStubRule({String? promptDir}) : _promptDir = promptDir;
+  PromptStubRule({this._promptDir})
+    : super(
+        id: 'smriti/prompt-stub',
+        guide: 'docs/guides/planning.md#Step files',
+        covers: const <String>['smriti/prompt-stub', 'stub markers out of'],
+      );
 
   final String? _promptDir;
-  @override
-  String get id => 'smriti/prompt-stub';
-
-  @override
-  String get guide => 'docs/guides/planning.md#Step files';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/prompt-stub',
-    'stub markers out of',
-  ];
 
   @override
   List<LintViolation> check(ChangeSet change) {

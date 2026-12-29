@@ -12,17 +12,12 @@ import 'package:ws_runner/src/lint/removed_cases.dart';
 /// earlier step of the chain listed may be edited while that step's cases stay
 /// intact ([keepsNamedCases]).
 class StepScopeRule extends ChangeRule {
-  @override
-  String get id => 'smriti/step-scope';
-
-  @override
-  String get guide => 'docs/guides/planning.md#Step files';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/step-scope',
-    "Files and Don't lists",
-  ];
+  const StepScopeRule()
+    : super(
+        id: 'smriti/step-scope',
+        guide: 'docs/guides/planning.md#Step files',
+        covers: const <String>['smriti/step-scope', "Files and Don't lists"],
+      );
 
   @override
   List<LintViolation> check(ChangeSet change) {

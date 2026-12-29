@@ -25,11 +25,11 @@ typedef _Index = ({
 /// `smriti/shadowed-stub`: a literal-argument stub in a case that returns what
 /// a `setUp` `any()` stub of the same call already returns.
 class ShadowedStubRule extends TestLintRule {
-  @override
-  String get id => 'smriti/shadowed-stub';
-
-  @override
-  List<String> get covers => const <String>['smriti/shadowed-stub'];
+  const ShadowedStubRule()
+    : super(
+        id: 'smriti/shadowed-stub',
+        covers: const <String>['smriti/shadowed-stub'],
+      );
 
   @override
   List<LintViolation> check(

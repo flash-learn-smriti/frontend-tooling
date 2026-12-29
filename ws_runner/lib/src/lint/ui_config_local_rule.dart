@@ -18,29 +18,21 @@ const String _testMarker = 'visibleForTesting';
 /// package.
 class UiConfigLocalRule extends LintRule {
   UiConfigLocalRule({UiConfigSettings? config})
-    : _className = config?.className;
+    : _className = config?.className,
+      super(
+        id: 'smriti/ui-config-local',
+        guide: 'docs/guides/design_system.md#Non-negotiables',
+        covers: const <String>[
+          'smriti/ui-config-local',
+          'package UiConfig member used by one library',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
 
   final String? _className;
   Map<String, String> _sources = const <String, String>{};
   _Index? _index;
-
-  @override
-  String get id => 'smriti/ui-config-local';
-
-  @override
-  String get guide => 'docs/guides/design_system.md#Non-negotiables';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/ui-config-local',
-    'package UiConfig member used by one library',
-  ];
-
-  @override
-  bool get crossFile => true;
-
-  @override
-  bool get needsUnit => true;
 
   @override
   bool appliesTo(String path) =>

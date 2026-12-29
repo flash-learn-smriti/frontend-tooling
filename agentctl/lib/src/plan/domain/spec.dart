@@ -211,12 +211,8 @@ List<Step> _loadSteps(
   String chainDir,
   List<String> issues,
 ) {
-  final Iterable<FileEntry> files = ws.files
-      .list(chainPath)
-      .orThrow()
-      .where((FileEntry e) => e.type == EntryType.file);
   final List<Step> steps = <Step>[];
-  for (final FileEntry f in files) {
+  for (final FileEntry f in _listedFiles(ws, chainPath)) {
     final String base = p.basename(f.path);
     if (!base.endsWith('.md')) {
       continue;
@@ -230,3 +226,8 @@ List<Step> _loadSteps(
   }
   return steps;
 }
+
+Iterable<FileEntry> _listedFiles(Workspace ws, String chainPath) => ws.files
+    .list(chainPath)
+    .orThrow()
+    .where((FileEntry e) => e.type == EntryType.file);

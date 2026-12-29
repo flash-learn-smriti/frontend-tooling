@@ -11,7 +11,7 @@ void main() {
   test('flags a call verified twice with the same arguments', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(1)).called(1);\n'
@@ -28,7 +28,7 @@ void main() {
     () {
       expect(
         violationLines(
-          VerifyOnceRule(),
+          const VerifyOnceRule(),
           'void main() {\n'
           '  test("a", () {\n'
           '    verifyInOrder(<void Function()>[() => m.save(1), () => m.load()]);\n'
@@ -44,7 +44,7 @@ void main() {
   test('allows distinct arguments, separate tests, and a reset in between', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(1)).called(1);\n'
@@ -65,7 +65,7 @@ void main() {
   test('flags each repeat in event order across differing arguments', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(1));\n'
@@ -84,7 +84,7 @@ void main() {
   test('a captureAny wildcard overlaps and a mixed list does not', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(1, 2));\n'
@@ -101,7 +101,7 @@ void main() {
   test('a reset starts that receiver afresh and leaves others alone', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(1));\n'
@@ -120,7 +120,7 @@ void main() {
   test('ignores a targeted verify and a verify without arguments', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    x.verify(() => m.save(1));\n'
@@ -137,7 +137,7 @@ void main() {
   test('a verify without an expression closure or with a block body is not tracked', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(m.save(1));\n'
@@ -158,7 +158,7 @@ void main() {
   test('an expression closure without a receiver call is not tracked', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => save(1));\n'
@@ -175,7 +175,7 @@ void main() {
   test('verifyInOrder skips spreads and non-list arguments', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verifyInOrder(calls);\n'
@@ -192,7 +192,7 @@ void main() {
   test('a verify outside any function body is not tracked', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'final Object a = verify(() => m.save(1));\n'
         'final Object b = verify(() => m.save(1));\n',
       ),
@@ -203,7 +203,7 @@ void main() {
   test('a nested closure keeps its verifies apart from the enclosing test', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    run(() {\n'
@@ -223,7 +223,7 @@ void main() {
     () {
       expect(
         violationLines(
-          VerifyOnceRule(),
+          const VerifyOnceRule(),
           'void main() {\n'
           '  test("a", () {\n'
           '    verify(() => m.save(1));\n'
@@ -240,7 +240,7 @@ void main() {
   test('a zero-argument verify does not overlap a call with arguments', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.close());\n'
@@ -257,7 +257,7 @@ void main() {
   test('calls with different named argument names do not overlap', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         "    verify(() => m.save(a: any(named: 'a')));\n"
@@ -272,7 +272,7 @@ void main() {
   test('a named wildcard does not overlap a positional argument', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         "    verify(() => m.save(a: any(named: 'a')));\n"
@@ -287,7 +287,7 @@ void main() {
   test('a wildcard still overlaps the same names in another order', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         "    verify(() => m.save(a: any(named: 'a'), b: any(named: 'b')));\n"
@@ -302,7 +302,7 @@ void main() {
   test('any() overlaps any() and a positional one overlaps any()', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(any()));\n'
@@ -318,7 +318,7 @@ void main() {
   test('two zero-argument verifies of one method overlap', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.close()).called(1);\n'
@@ -333,7 +333,7 @@ void main() {
   test('clearInteractions and reset clear every receiver argument only', () {
     expect(
       violationLines(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(1));\n'
@@ -355,7 +355,7 @@ void main() {
   test('the violation message names the receiver and method', () {
     expect(
       violationMessages(
-        VerifyOnceRule(),
+        const VerifyOnceRule(),
         'void main() {\n'
         '  test("a", () {\n'
         '    verify(() => m.save(1));\n'
@@ -368,6 +368,6 @@ void main() {
   });
 
   test('check skips a source without verify and needs no unit', () {
-    expect(VerifyOnceRule().check(kTestPath, 'void main() {}'), isEmpty);
+    expect(const VerifyOnceRule().check(kTestPath, 'void main() {}'), isEmpty);
   });
 }

@@ -17,6 +17,9 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — AgentLauncher is the single agent entry point and needs the ledger, runner, status file, clock, support and budget guard to launch an agent
+// quality-ignore: parameter-count — the AgentSpec builder turns a role, a rung and independent run identifiers into one AgentSpec, and callers pass each separately
+
 @LazySingleton(scope: 'run')
 class AgentLauncher with RunAccess {
   AgentLauncher({

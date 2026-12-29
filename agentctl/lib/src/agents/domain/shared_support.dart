@@ -14,11 +14,15 @@ String sharedSupportSection(Workspace ws, Step step) {
     for (final String name in step.packages) ?ws.packageDir(name),
   ];
   final String? testSupportLib = HostProfile.current.testSupportLib;
+  final Map<String, String> support = _readFiles(
+    ws,
+    testSupportLib != null &&
+            dirs.any((String dir) => _usesTestSupport(ws, dir))
+        ? _dartFiles(ws, testSupportLib)
+        : const <String>[],
+  );
   final List<String> shared = <String>[
-    if (testSupportLib != null &&
-        dirs.any((String dir) => _usesTestSupport(ws, dir)))
-      for (final String file in _dartFiles(ws, testSupportLib))
-        ...sharedTestNames(ws.read(file)),
+    for (final String text in support.values) ...sharedTestNames(text),
   ];
   return <String>[
     for (final String dir in dirs) ..._packageBullets(ws, step, dir),
@@ -48,13 +52,18 @@ List<String> _packageBullets(Workspace ws, Step step, String dir) {
     ..._dartFiles(ws, '$dir/test/support'),
     if (ws.exists(config)) config,
   ]..sort();
-  return <String>[
-    for (final String file in files)
-      if (sharedTestNames(ws.read(file)) case final List<String> names
-          when names.isNotEmpty)
-        _bullet(p.posix.relative(file, from: base), names),
-  ];
+  return _bulletsFor(base, _readFiles(ws, files));
 }
+
+List<String> _bulletsFor(String base, Map<String, String> sources) => <String>[
+  for (final MapEntry<String, String> source in sources.entries)
+    if (sharedTestNames(source.value) case final List<String> names
+        when names.isNotEmpty)
+      _bullet(p.posix.relative(source.key, from: base), names),
+];
+
+Map<String, String> _readFiles(Workspace ws, Iterable<String> files) =>
+    <String, String>{for (final String file in files) file: ws.read(file)};
 
 String _bullet(String uri, List<String> names) =>
     "- `import '$uri';` — ${names.map((String n) => '`$n`').join(', ')}";

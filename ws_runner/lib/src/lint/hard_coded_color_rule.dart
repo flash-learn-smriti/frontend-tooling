@@ -8,16 +8,16 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// `Color.fromARGB`/`Color.fromRGBO` and reads no `Colors.<name>` but
 /// `Colors.transparent`; colours come from the `ColorScheme`.
 class HardCodedColorRule extends UiLintRule {
-  @override
-  String get id => 'smriti/hard-coded-color';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/hard-coded-color',
-    'Color(0x',
-    'Color.fromARGB',
-    'Color.fromRGBO',
-  ];
+  const HardCodedColorRule()
+    : super(
+        id: 'smriti/hard-coded-color',
+        covers: const <String>[
+          'smriti/hard-coded-color',
+          'Color(0x',
+          'Color.fromARGB',
+          'Color.fromRGBO',
+        ],
+      );
 
   @override
   List<LintViolation> check(

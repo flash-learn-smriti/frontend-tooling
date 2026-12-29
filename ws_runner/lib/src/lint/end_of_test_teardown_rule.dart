@@ -12,15 +12,15 @@ const String _platformHelper = 'withTargetPlatform';
 /// So no `addTearDown(handle.dispose)` on a `SemanticsHandle`, and no
 /// assignment to a `debug…Override` outside a `withTargetPlatform` helper.
 class EndOfTestTeardownRule extends TestLintRule {
-  @override
-  String get id => 'smriti/end-of-test-teardown';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/end-of-test-teardown',
-    'SemanticsHandle',
-    'withTargetPlatform',
-  ];
+  const EndOfTestTeardownRule()
+    : super(
+        id: 'smriti/end-of-test-teardown',
+        covers: const <String>[
+          'smriti/end-of-test-teardown',
+          'SemanticsHandle',
+          'withTargetPlatform',
+        ],
+      );
 
   @override
   List<LintViolation> check(

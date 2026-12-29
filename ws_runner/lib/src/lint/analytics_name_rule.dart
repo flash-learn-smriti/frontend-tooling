@@ -94,23 +94,20 @@ class _Decl {
 /// and returns its own class name from `analyticsName`. Text-level; the
 /// `extends` chain is followed across files.
 class AnalyticsNameRule extends LintRule {
+  AnalyticsNameRule()
+    : super(
+        id: 'smriti/analytics-name',
+        guide: 'docs/guides/state_management.md#Conventions',
+        covers: const <String>[
+          'smriti/analytics-name',
+          'AnalyticsNamed',
+          'analyticsName',
+        ],
+        crossFile: true,
+      );
+
   Map<String, List<LintViolation>> _byPath =
       const <String, List<LintViolation>>{};
-
-  @override
-  String get id => 'smriti/analytics-name';
-
-  @override
-  String get guide => 'docs/guides/state_management.md#Conventions';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/analytics-name',
-    'AnalyticsNamed',
-    'analyticsName',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _appLib.hasMatch(path);

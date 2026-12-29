@@ -33,7 +33,10 @@ List<String>? _caseNames(Workspace ws, String path) {
   if (!ws.exists(path)) {
     return null;
   }
-  final List<String> declarations = testDeclarations(ws.read(path));
+  return _pinnableNames(testDeclarations(ws.read(path)));
+}
+
+List<String>? _pinnableNames(List<String> declarations) {
   final Set<String> names = <String>{
     for (final String d in declarations)
       if (d.startsWith('testWidgets: ')) d.substring('testWidgets: '.length),

@@ -29,9 +29,17 @@ String lessonsFor(
   if (!ws.exists(path)) {
     return '';
   }
+  return _recentLessons(ws.read(path), tags: tags, max: max);
+}
+
+String _recentLessons(
+  String text, {
+  required Set<String> tags,
+  required int max,
+}) {
   final List<(String, int, String)> entries =
       <(String date, int order, String line)>[];
-  for (final String line in ws.read(path).split('\n')) {
+  for (final String line in text.split('\n')) {
     if (!line.startsWith('- ')) {
       continue;
     }

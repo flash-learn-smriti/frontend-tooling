@@ -7,6 +7,8 @@ import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/workspace/host_files.dart';
 
+// quality-ignore: cohesion — the path and annotation-marker hooks hold no state, and only prepare and check use the registry
+
 final RegExp _libDart = RegExp(r'^((?:apps|packages)/[^/]+/lib)/.+\.dart$');
 final RegExp _annotation = RegExp(
   r'^\s*@(?:injectable|lazySingleton|singleton|Injectable|LazySingleton|'
@@ -36,29 +38,23 @@ class _Registry {
 /// over several lines is not followed to its class, and an annotation inside a
 /// block comment or a string literal is still matched by its line.
 class StaleCodegenRule extends LintRule {
-  StaleCodegenRule({this.files = const IoHostFiles()});
+  StaleCodegenRule({this.files = const IoHostFiles()})
+    : super(
+        id: 'smriti/stale-codegen',
+        guide: 'docs/guides/dependency_injection.md#Annotations',
+        covers: const <String>[
+          'smriti/stale-codegen',
+          'regenerate the package',
+          '*.config.dart',
+          '*.module.dart',
+        ],
+        crossFile: true,
+      );
 
   final HostFiles files;
   Map<String, String> _sources = const <String, String>{};
   String? _root;
   final Map<String, _Registry> _registries = <String, _Registry>{};
-
-  @override
-  String get id => 'smriti/stale-codegen';
-
-  @override
-  String get guide => 'docs/guides/dependency_injection.md#Annotations';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/stale-codegen',
-    'regenerate the package',
-    '*.config.dart',
-    '*.module.dart',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _libDart.hasMatch(path);

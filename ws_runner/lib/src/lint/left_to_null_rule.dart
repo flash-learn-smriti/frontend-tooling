@@ -9,17 +9,12 @@ final RegExp _data = RegExp('/lib/src/(.+/)?data/');
 /// `smriti/left-to-null`: `fold` or `getOrElse` whose left branch returns
 /// `null`, which swallows the `Failure`.
 class LeftToNullRule extends AstLintRule {
-  @override
-  String get id => 'smriti/left-to-null';
-
-  @override
-  String get guide => 'docs/guides/error_handling.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/left-to-null',
-    'Left into null',
-  ];
+  const LeftToNullRule()
+    : super(
+        id: 'smriti/left-to-null',
+        guide: 'docs/guides/error_handling.md#Lint rules',
+        covers: const <String>['smriti/left-to-null', 'Left into null'],
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path) && _data.hasMatch(path);

@@ -19,6 +19,8 @@ import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
+// quality-ignore: parameter-count — runLint and runLintFiles take the lint flags and injected collaborators as named options of one entry point
+
 /// `just lint`: analyze and the host's `lint.checks` as processes, and every custom rule over
 /// the workspace's hand-written Dart, one job per rule id so failures print
 /// grouped by rule.
@@ -70,18 +72,6 @@ Future<int> runLint(
   if (changesOnly) {
     return _report(<Job>[?changesJob], out);
   }
-  final LintCheck analyze = LintCheck(
-    'analyze',
-    config.sdk == HostSdk.flutter ? 'flutter' : 'dart',
-    <String>[
-      if (config.sdk == HostSdk.flutter) ...<String>['analyze', '--no-pub'] else
-        'analyze',
-      '--fatal-infos',
-      '--fatal-warnings',
-      for (final WorkspaceMember m in loadWorkspace(root, files: hostFiles))
-        m.dir,
-    ],
-  );
   final LintEngine engine = LintEngine(
     _enabled(
       rules?.call() ??
@@ -93,32 +83,18 @@ Future<int> runLint(
       config,
     ),
   );
-  final Future<Map<String, List<LintViolation>>> violations = () async {
-    final Map<String, String> sources = readLintSources(root, files: hostFiles);
-    await engine.resolve(root, sources);
-    final Map<String, List<LintViolation>> byRule =
-        <String, List<LintViolation>>{};
-    for (final LintViolation v in engine.run(sources)) {
-      (byRule[v.rule] ??= <LintViolation>[]).add(v);
-    }
-    return byRule;
-  }();
+  final LintCheck analyze = _analyzeCheck(root, config, hostFiles);
+  final Future<Map<String, List<LintViolation>>> violations = _violationsByRule(
+    root,
+    engine,
+    hostFiles,
+  );
   final List<Job> list = <Job>[
     for (final LintCheck c in <LintCheck>[
       analyze,
       ...checks ?? config.lint.checks,
     ])
-      Job(
-        id: c.name,
-        run: () async {
-          final ProcessOutput r = await runner.run(
-            c.executable,
-            c.arguments,
-            workingDirectory: root,
-          );
-          return JobResult(ok: r.exitCode == 0, output: r.output);
-        },
-      ),
+      _processJob(root, runner, c),
     for (final String id in engine.ids)
       Job(
         id: id,
@@ -145,6 +121,50 @@ Future<int> runLint(
   ];
   return _report(list, out, printWhenPassed: engine.ids.toSet());
 }
+
+LintCheck _analyzeCheck(String root, HostConfig config, HostFiles hostFiles) =>
+    LintCheck(
+      'analyze',
+      config.sdk == HostSdk.flutter ? 'flutter' : 'dart',
+      <String>[
+        if (config.sdk == HostSdk.flutter) ...<String>[
+          'analyze',
+          '--no-pub',
+        ] else
+          'analyze',
+        '--fatal-infos',
+        '--fatal-warnings',
+        for (final WorkspaceMember m in loadWorkspace(root, files: hostFiles))
+          m.dir,
+      ],
+    );
+
+Future<Map<String, List<LintViolation>>> _violationsByRule(
+  String root,
+  LintEngine engine,
+  HostFiles hostFiles,
+) async {
+  final Map<String, String> sources = readLintSources(root, files: hostFiles);
+  await engine.resolve(root, sources);
+  final Map<String, List<LintViolation>> byRule =
+      <String, List<LintViolation>>{};
+  for (final LintViolation v in engine.run(sources)) {
+    (byRule[v.rule] ??= <LintViolation>[]).add(v);
+  }
+  return byRule;
+}
+
+Job _processJob(String root, ProcessRunner runner, LintCheck c) => Job(
+  id: c.name,
+  run: () async {
+    final ProcessOutput r = await runner.run(
+      c.executable,
+      c.arguments,
+      workingDirectory: root,
+    );
+    return JobResult(ok: r.exitCode == 0, output: r.output);
+  },
+);
 
 Map<String, String> _workspaceSources(String root, HostFiles hostFiles) =>
     hostFiles.file(p.join(root, 'pubspec.yaml')).existsSync()
@@ -185,46 +205,61 @@ Future<String?> _resolveBase(
   return r.exitCode == 0 ? 'origin/dev' : null;
 }
 
+class _JobRun {
+  final Map<String, String> logs = <String, String>{};
+  final List<String> failed = <String>[];
+}
+
 Future<int> _report(
   List<Job> list,
   StringSink out, {
   Set<String> printWhenPassed = const <String>{},
 }) async {
-  final List<String> failed = <String>[];
-  final Map<String, String> logs = <String, String>{};
+  final _JobRun run = await _runJobs(list);
+  for (final String line in _reportLines(run, printWhenPassed)) {
+    out.writeln(line);
+  }
+  return run.failed.isEmpty ? 0 : 1;
+}
+
+Future<_JobRun> _runJobs(List<Job> list) async {
+  final _JobRun run = _JobRun();
   await for (final JobOutcome o in Scheduler(
     jobs: list.isEmpty ? 1 : list.length,
   ).run(list)) {
-    logs[o.id] = o.output;
+    run.logs[o.id] = o.output;
     if (o.status != JobStatus.passed) {
-      failed.add(o.id);
+      run.failed.add(o.id);
     }
   }
-  for (final String n in <String>[
-    ...printWhenPassed.where((String id) => !failed.contains(id)).toList()
-      ..sort(),
-  ]) {
-    if ((logs[n] ?? '').isEmpty) {
-      continue;
-    }
-    out
-      ..writeln('---------------- warnings: $n ----------------')
-      ..writeln(logs[n]);
+  return run;
+}
+
+List<String> _reportLines(_JobRun run, Set<String> printWhenPassed) {
+  final List<String> warnings = <String>[
+    for (final String n
+        in printWhenPassed
+            .where((String id) => !run.failed.contains(id))
+            .toList()
+          ..sort())
+      if ((run.logs[n] ?? '').isNotEmpty) ...<String>[
+        '---------------- warnings: $n ----------------',
+        '${run.logs[n]}',
+      ],
+  ];
+  if (run.failed.isEmpty) {
+    return <String>[...warnings, 'LINT PASSED'];
   }
-  if (failed.isEmpty) {
-    out.writeln('LINT PASSED');
-    return 0;
-  }
-  failed.sort();
-  for (final String n in failed) {
-    out
-      ..writeln('---------------- output: $n ----------------')
-      ..writeln(logs[n]);
-  }
-  out
-    ..writeln()
-    ..writeln('LINT FAILED: ${failed.join(', ')}');
-  return 1;
+  final List<String> failed = run.failed.toList()..sort();
+  return <String>[
+    ...warnings,
+    for (final String n in failed) ...<String>[
+      '---------------- output: $n ----------------',
+      '${run.logs[n]}',
+    ],
+    '',
+    'LINT FAILED: ${failed.join(', ')}',
+  ];
 }
 
 /// `ws lint --file <path>…`: the custom rules over just [files] (absolute or

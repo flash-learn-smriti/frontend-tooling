@@ -29,6 +29,7 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — one fix attempt drives the escalation ladder, committer, ledger, reporter and lessons in turn
 @LazySingleton(scope: 'run')
 class FindingFixer with RunAccess {
   FindingFixer({
@@ -91,7 +92,7 @@ class FindingFixer with RunAccess {
     final _FixJob job = _FixJob(
       findings: findings,
       removable: removable,
-      testDir: testDir,
+      needsTest: testDir != null,
       findingText: findingText,
       selfCheck: check.toArgs().join(' '),
     );
@@ -203,29 +204,36 @@ class FindingFixer with RunAccess {
     ReviewBook book,
     void Function(ReviewState) save,
   ) async {
-    final String idList = findings.map((Finding f) => f.id).join(', ');
+    final String idList = _idList(findings);
     for (final Finding f in findings) {
       log('  finding ${f.id}: deferred to the reviewer — ${h.reason}');
     }
     await _discardAttempt();
     await committer.commitPhase(
-      subject: findings.length == 1
-          ? 'chore($topic): defer review finding ${findings.first.id}'
-          : 'chore($topic): defer review findings $idList',
-      body:
-          '${findings.map((Finding f) => findings.length == 1 ? f.title : '${f.id}: ${f.title}').join('\n')}\n\n${h.reason}',
+      subject: _deferSubject(topic, findings, idList),
+      body: _deferBody(findings, h.reason),
       trailers: trailersFor('review-defer', review: stage, finding: idList),
       scope: CommitScope(allowed: inRunPackages),
     );
-    for (Finding f in findings) {
-      ledger.record(
-        LedgerRow.deferred(stage: stage, id: f.id, reason: h.reason),
-      );
-      f = book.put(f.copyWith(deferred: true, deferReason: h.reason));
-      save(book.state);
-      await reporter.ensureLabel('agent:deferred');
-      await replyDeferred(f, book, save);
+    for (final Finding f in findings) {
+      await _recordDeferral(stage, f, h.reason, book, save);
     }
+  }
+
+  Future<void> _recordDeferral(
+    String stage,
+    Finding f,
+    String reason,
+    ReviewBook book,
+    void Function(ReviewState) save,
+  ) async {
+    ledger.record(LedgerRow.deferred(stage: stage, id: f.id, reason: reason));
+    final Finding deferred = book.put(
+      f.copyWith(deferred: true, deferReason: reason),
+    );
+    save(book.state);
+    await reporter.ensureLabel('agent:deferred');
+    await replyDeferred(deferred, book, save);
   }
 
   Future<void> _discardAttempt() async {
@@ -280,6 +288,22 @@ class FindingFixer with RunAccess {
   }
 }
 
+String _idList(List<Finding> findings) =>
+    findings.map((Finding f) => f.id).join(', ');
+
+String _deferSubject(String topic, List<Finding> findings, String idList) =>
+    findings.length == 1
+    ? 'chore($topic): defer review finding ${findings.first.id}'
+    : 'chore($topic): defer review findings $idList';
+
+String _deferBody(List<Finding> findings, String reason) {
+  final bool single = findings.length == 1;
+  final String titles = findings
+      .map((Finding f) => single ? f.title : '${f.id}: ${f.title}')
+      .join('\n');
+  return '$titles\n\n$reason';
+}
+
 String _findingText(List<Finding> findings) {
   final bool single = findings.length == 1;
   return findings
@@ -295,19 +319,18 @@ class _FixJob {
   const _FixJob({
     required this.findings,
     required this.removable,
-    required this.testDir,
+    required this.needsTest,
     required this.findingText,
     required this.selfCheck,
   });
 
   final List<Finding> findings;
   final List<String> removable;
-  final String? testDir;
+  final bool needsTest;
   final String findingText;
   final String selfCheck;
 
   bool get single => findings.length == 1;
-  bool get needsTest => testDir != null;
   List<String> get ids => <String>[for (final Finding f in findings) f.id];
   String get idList => ids.join(', ');
   String get title => single

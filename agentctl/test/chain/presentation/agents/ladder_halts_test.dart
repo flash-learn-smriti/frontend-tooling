@@ -3,6 +3,7 @@ import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/presentation/agents/attempt_target.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
@@ -60,19 +61,26 @@ void main() {
     when(() => agents.warm(any())).thenReturn(age.inMinutes < 10);
   }
 
-  List<Object?> capturedAttempt() => verify(
-    () => attempts.attempt(
-      captureAny(),
-      key: '01-01/green',
-      rung: captureAny(named: 'rung'),
-      attempt: 3,
-      gate: any(named: 'gate'),
-      step: any(named: 'step'),
-      failures: any(named: 'failures'),
-      arbitrated: any(named: 'arbitrated'),
-      haltIf: any(named: 'haltIf'),
-    ),
-  ).captured;
+  List<Object?> capturedAttempt() {
+    final List<Object?> pairs = verify(
+      () => attempts.attempt(
+        captureAny(),
+        captureAny(),
+        arbitrated: any(named: 'arbitrated'),
+        haltIf: any(named: 'haltIf'),
+      ),
+    ).captured;
+    final List<Object?> out = <Object?>[];
+    for (int i = 0; i < pairs.length; i += 2) {
+      final AttemptTarget target = pairs[i + 1]! as AttemptTarget;
+      if (target.key == '01-01/green' && target.attempt == 3) {
+        out
+          ..add(pairs[i])
+          ..add(target.rung);
+      }
+    }
+    return out;
+  }
 
   test('differing failures: two attempts per rung up to 5, diagnose once, notes to rung 5 (A12)', () async {
     script();

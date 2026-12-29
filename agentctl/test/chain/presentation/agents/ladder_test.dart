@@ -3,6 +3,7 @@ import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/chain/presentation/agents/attempt_target.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
@@ -27,6 +28,16 @@ void main() {
   setUpAll(() {
     registerFallbackValue(roles['implementer']);
     registerFallbackValue(const Rung(1, 'sonnet', 'low'));
+    registerFallbackValue(
+      const AttemptTarget(
+        key: 'k',
+        rung: Rung(1, 'sonnet', 'low'),
+        attempt: 1,
+        gate: <String>[],
+        step: 's',
+        failures: <GateOutcome>[],
+      ),
+    );
     registerFallbackValue(GateOutcome(1, <String, Object?>{}, ''));
     registerFallbackValue(const LadderResult(rung: 0));
     registerFallbackValue(
@@ -100,19 +111,14 @@ void main() {
     when(
       () => attempts.attempt(
         any(),
-        key: any(named: 'key'),
-        rung: any(named: 'rung'),
-        attempt: any(named: 'attempt'),
-        gate: any(named: 'gate'),
-        step: any(named: 'step'),
-        failures: any(named: 'failures'),
+        any(),
         arbitrated: any(named: 'arbitrated'),
         haltIf: any(named: 'haltIf'),
       ),
     ).thenAnswer((Invocation i) async {
-      final Rung rung = i.namedArguments[#rung] as Rung;
+      final Rung rung = (i.positionalArguments[1] as AttemptTarget).rung;
       final List<GateOutcome> failures =
-          i.namedArguments[#failures] as List<GateOutcome>;
+          (i.positionalArguments[1] as AttemptTarget).failures;
       rungs.add(rung.number);
       specs.add(i.positionalArguments.first as AgentSpec);
       final Map<String, Object?>? json = outcomes(call++);

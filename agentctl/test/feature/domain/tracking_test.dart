@@ -433,14 +433,16 @@ void main() {
     }) => syncChain(
       gh,
       onBoard ? board : null,
-      tag: '02',
-      feature: 7,
-      issue: gh.issues[12]!,
-      pr: pr,
-      blocker: blocker,
-      slot: slot,
-      priority: priority,
-      done: done,
+      ChainSync(
+        tag: '02',
+        feature: 7,
+        issue: gh.issues[12]!,
+        pr: pr,
+        blocker: blocker,
+        slot: slot,
+        priority: priority,
+        done: done,
+      ),
     );
 
     test(

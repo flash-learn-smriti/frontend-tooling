@@ -175,7 +175,7 @@ void main() {
       seconds: 95,
     );
     expect(_read(row), row);
-    expect(row.kind, 'mutation');
+    expect(row.toJson()['kind'], 'mutation');
     expect(row.toJson(), <String, Object?>{
       'kind': 'mutation',
       'key': '01-02/mutation',
@@ -330,9 +330,9 @@ void main() {
       expect(row.ts, _kTs);
       expect(row.toJson(), raw);
     }
-    expect(LedgerRow.fromJson(unknownKind).kind, 'brand_new');
-    expect(LedgerRow.fromJson(missingKind).kind, '');
-    expect(LedgerRow.fromJson(numericKind).kind, '7');
+    expect(LedgerRow.fromJson(unknownKind).toJson()['kind'], 'brand_new');
+    expect(LedgerRow.fromJson(missingKind).toJson()['kind'], isNull);
+    expect(LedgerRow.fromJson(numericKind).toJson()['kind'], 7);
   });
 
   test('a row missing fields reads defaults: empty strings, zero ints, false bools, '

@@ -48,6 +48,18 @@ with `--fatal-warnings`; `--require-evidence` also returns 1 for missing evidenc
 JSON, or rule IDs return 2. Without fatal flags, review-level findings and missing evidence are
 reported but do not fail the command.
 
+A file silences one rule with a directive on its own line, before the first declaration (imports and `part` lines may come first), for example
+`// quality-ignore: parameter-count — the callers share one fixed signature`. It covers the whole
+file for that rule, one directive per rule. The reason needs at least three words saying why the
+code is right as it is; placeholders (TODO, FIXME, TBD) and reasons citing the plan or step that
+produced them are rejected, as are unknown rule ids, malformed or duplicate directives, and
+trailing directives, and directives after the first declaration. Each of these is a hard `quality-ignore` finding and silences nothing. A
+valid directive whose rule ran and found nothing in its file is a hard `quality-ignore` finding
+too (`silences nothing`), except for the evidence rules, which may not have run. An ignore in a
+library file also silences cohesion, weighted-methods and dependency-fan-out findings in its
+parts. Silenced findings are counted in a final `<n> finding(s) ignored` line and never fail the run.
+The `smriti/quality-ignore` lint rule checks the directive text in every Dart file.
+
 Evidence object keys and paths below use host-root-relative source paths. Counts/line numbers are
 integers; branch hit arrays list each branch's execution count. The four external evidence rules:
 
@@ -130,7 +142,8 @@ executes at runtime or that every finding can be deleted in isolation.
 
 ```zsh
 just deps      # dart pub get
-just lint      # analyze --fatal-infos plus a format check
+just lint      # analyze --fatal-infos, ws quality --fatal-warnings, plus a format check
+just quality   # ws quality --fatal-warnings on this repo (lint runs it too)
 just test      # ws_runner then agentctl; PKG=agentctl just test for one (agentctl's suite is slow)
 just format
 just codegen   # build_runner in agentctl

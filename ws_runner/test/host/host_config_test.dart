@@ -479,7 +479,7 @@ void main() {
         out: enabled,
         changeRules: () => const <ChangeRule>[],
         host: HostConfig.parse('', root: dir.path),
-        rules: () => <LintRule>[ClockRule()],
+        rules: () => <LintRule>[const ClockRule()],
       );
       await runLint(
         dir.path,
@@ -487,7 +487,7 @@ void main() {
         out: disabled,
         changeRules: () => const <ChangeRule>[],
         host: HostConfig.parse('lint: {disabled: [clock]}\n', root: dir.path),
-        rules: () => <LintRule>[ClockRule()],
+        rules: () => <LintRule>[const ClockRule()],
       );
       expect(enabled.toString(), contains('LINT FAILED: smriti/clock'));
       expect(disabled.toString(), contains('LINT PASSED'));

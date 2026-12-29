@@ -9,6 +9,17 @@ import 'package:ws_runner/src/lint/word_scan.dart';
 /// ponytail: a key counts as used when any `lib/` Dart file of the workspace has `.key` as a member
 /// access, so a same-named member of an unrelated type hides an unused key.
 class ArbUnusedRule extends LintRule {
+  ArbUnusedRule()
+    : super(
+        id: 'smriti/arb-unused',
+        guide: 'docs/guides/localization.md#Lint rules',
+        covers: const <String>[
+          'smriti/arb-unused',
+          'not referenced from any lib/',
+        ],
+        crossFile: true,
+      );
+
   static final RegExp _wordKey = RegExp(r'^[A-Za-z0-9_]+$');
 
   List<String> _libSources = const <String>[];
@@ -17,26 +28,10 @@ class ArbUnusedRule extends LintRule {
   String get _joined => _joinedSources ??= _libSources.join('\n');
 
   @override
-  String get id => 'smriti/arb-unused';
-
-  @override
-  String get guide => 'docs/guides/localization.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/arb-unused',
-    'not referenced from any lib/',
-  ];
-
-  @override
-  bool get crossFile => true;
-
-  @override
   bool reportsOn(String path) => path.endsWith('_en.arb');
 
   @override
-  bool appliesTo(String path) =>
-      path.endsWith('_en.arb') || path.endsWith('.dart');
+  bool appliesTo(String path) => reportsOn(path) || path.endsWith('.dart');
 
   @override
   void prepare(Map<String, String> sources) {
@@ -54,7 +49,7 @@ class ArbUnusedRule extends LintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (!path.endsWith('_en.arb')) {
+    if (!reportsOn(path)) {
       return const <LintViolation>[];
     }
     final ArbSource? arb = ArbSource.parse(source);

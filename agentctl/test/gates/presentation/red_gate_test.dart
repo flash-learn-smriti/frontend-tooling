@@ -1624,13 +1624,15 @@ void main() {
     }) => redProblems(
       tdd: tdd,
       fix: fix,
-      missing: missing,
-      failing: failing,
-      passing: passing,
-      libChanges: libChanges,
-      stubsDeclared: stubsDeclared,
-      stubs: stubs,
-      wrongReason: wrongReason,
+      evidence: RedEvidence(
+        missing: missing,
+        failing: failing,
+        passing: passing,
+        libChanges: libChanges,
+        stubsDeclared: stubsDeclared,
+        stubs: stubs,
+        wrongReason: wrongReason,
+      ),
     );
 
     test('a missing planned case is reported even under --fix', () {

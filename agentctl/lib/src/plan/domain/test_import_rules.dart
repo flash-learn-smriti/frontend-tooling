@@ -29,11 +29,8 @@ List<String> testImportIssues(
 List<String> _stepImportIssues(Workspace ws, Step step, Set<String> listed) {
   final List<String> issues = <String>[];
   final Set<String> seen = <String>{};
-  for (final String test in _testPaths(ws, step)) {
-    if (!ws.exists(test)) {
-      continue;
-    }
-    for (final RegExpMatch m in _kPackageImport.allMatches(ws.read(test))) {
+  for (final (String, String) test in _existingTestTexts(ws, step)) {
+    for (final RegExpMatch m in _kPackageImport.allMatches(test.$2)) {
       final String? lib = _importedLib(ws, step, m);
       if (lib == null ||
           ws.exists(lib) ||
@@ -42,7 +39,7 @@ List<String> _stepImportIssues(Workspace ws, Step step, Set<String> listed) {
         continue;
       }
       issues.add(
-        '${step.path}: tests: $test imports $lib, which does not '
+        '${step.path}: tests: ${test.$1} imports $lib, which does not '
         'exist and is in no files: of this or an earlier step; add '
         '$lib to files: of this or an earlier step',
       );
@@ -50,6 +47,12 @@ List<String> _stepImportIssues(Workspace ws, Step step, Set<String> listed) {
   }
   return issues;
 }
+
+List<(String, String)> _existingTestTexts(Workspace ws, Step step) =>
+    <(String, String)>[
+      for (final String test in _testPaths(ws, step))
+        if (ws.exists(test)) (test, ws.read(test)),
+    ];
 
 List<String> _testPaths(Workspace ws, Step step) =>
     stepPaths(ws, step, <String>[for (final TestSpec t in step.tests) t.file]);

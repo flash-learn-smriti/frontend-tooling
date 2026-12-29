@@ -14,19 +14,14 @@ final RegExp _memberDart = RegExp(
 /// `lib`, `test` or `integration_test`. A package may import its own barrel;
 /// the import of a concern library it re-exports is the narrow path.
 class NarrowEntryRule extends AstLintRule {
-  // ignore: prefer_initializing_formals
-  NarrowEntryRule({required List<String> barrels}) : _barrels = barrels;
+  NarrowEntryRule({required this._barrels})
+    : super(
+        id: 'smriti/narrow-entry',
+        guide: 'docs/guides/code_style.md#Custom lint rules',
+        covers: const <String>['smriti/narrow-entry'],
+      );
 
   final List<String> _barrels;
-
-  @override
-  String get id => 'smriti/narrow-entry';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Custom lint rules';
-
-  @override
-  List<String> get covers => const <String>['smriti/narrow-entry'];
 
   @override
   bool appliesTo(String path) =>

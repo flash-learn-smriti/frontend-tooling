@@ -24,7 +24,7 @@ void main() {
   test('flags a MockBloc double', () {
     expect(
       violationMessages(
-        BoundaryTestRealRule(),
+        const BoundaryTestRealRule(),
         'void main() {}\n'
         '\n'
         'class MockDeckBloc extends MockBloc<DeckEvent, DeckState> {}\n',
@@ -37,7 +37,7 @@ void main() {
   test('flags a MockCubit double', () {
     expect(
       violationMessages(
-        BoundaryTestRealRule(),
+        const BoundaryTestRealRule(),
         'void main() {}\n'
         '\n'
         'class MockDeckCubit extends MockCubit<DeckState> {}\n',
@@ -50,7 +50,7 @@ void main() {
   test('flags a mocktail mock of a repository interface', () {
     expect(
       violationMessages(
-        BoundaryTestRealRule(),
+        const BoundaryTestRealRule(),
         'void main() {}\n'
         '\n'
         'class MockDeckRepository extends Mock implements '
@@ -64,7 +64,7 @@ void main() {
   test('flags a mocktail mock of a bloc type', () {
     expect(
       violationMessages(
-        BoundaryTestRealRule(),
+        const BoundaryTestRealRule(),
         'void main() {}\n'
         '\n'
         'class MockDeckBloc extends Mock implements DeckBloc {}\n',
@@ -77,7 +77,7 @@ void main() {
   test('flags whenListen', () {
     expect(
       violationMessages(
-        BoundaryTestRealRule(),
+        const BoundaryTestRealRule(),
         'void main() {\n'
         '  testWidgets("deck", (t) async {\n'
         '    whenListen(bloc, Stream.value(state));\n'
@@ -92,7 +92,7 @@ void main() {
   test('passes fakes and mocks of collaborators beyond the package', () {
     expect(
       violationMessages(
-        BoundaryTestRealRule(),
+        const BoundaryTestRealRule(),
         'class MockAnalytics extends Mock implements AnalyticsInterface {}\n'
         'class FakeClock extends Fake implements Clock {}\n'
         'class _FakeDestinations implements DeckDestinations {}\n',
@@ -105,7 +105,7 @@ void main() {
   test('ignores tests outside test/boundary', () {
     expect(
       violationMessages(
-        BoundaryTestRealRule(),
+        const BoundaryTestRealRule(),
         'void main() {}\n'
         '\n'
         'class MockDeckBloc extends MockBloc<DeckEvent, DeckState> {}\n',

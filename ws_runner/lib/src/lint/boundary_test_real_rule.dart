@@ -14,11 +14,11 @@ final RegExp _boundary = RegExp(
 /// mocks no type named `…Bloc`, `…Cubit`, `…Repository` or
 /// `…RepositoryInterface`; only what lies beyond the package is faked.
 class BoundaryTestRealRule extends TestLintRule {
-  @override
-  String get id => 'smriti/boundary-test-real';
-
-  @override
-  List<String> get covers => const <String>['smriti/boundary-test-real'];
+  const BoundaryTestRealRule()
+    : super(
+        id: 'smriti/boundary-test-real',
+        covers: const <String>['smriti/boundary-test-real'],
+      );
 
   @override
   bool appliesTo(String path) => _boundary.hasMatch(path);

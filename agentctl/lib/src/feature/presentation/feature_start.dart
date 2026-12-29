@@ -21,6 +21,9 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: parameter-count — featureStart is the command entry point and its repo factory, host, clock, GitHub and board ports are injected separately
+// quality-ignore: dependency-fan-out — _FeatureStart runs the requirements seeding and code preparation phases of one worktree, and both read the same workspace, repo and clock
+
 Future<GateResult> featureStart(
   Workspace ws,
   String topic,

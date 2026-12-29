@@ -25,6 +25,18 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: cohesion — CheckPhase must expose the Phase overrides order, appliesTo, isDone and run as instance members
+// quality-ignore: dependency-fan-out — CheckPhase wires the gate runner, ladder, committer and dispute collaborators of one check
+
+const List<String> _humanOnlyCheck = <String>[
+  'outside_packages',
+  'undeclared_images',
+  'lost_cases',
+  'outside_tests',
+  'weakened_tests',
+  'pubspec_edits',
+];
+
 @LazySingleton(as: Phase, scope: 'run')
 class CheckPhase with RunAccess implements Phase {
   CheckPhase({
@@ -62,31 +74,6 @@ class CheckPhase with RunAccess implements Phase {
   @override
   bool isDone(Step s) => false;
 
-  static const List<String> _humanOnlyCheck = <String>[
-    'outside_packages',
-    'undeclared_images',
-    'lost_cases',
-    'outside_tests',
-    'weakened_tests',
-    'pubspec_edits',
-  ];
-
-  Halt? haltFor(Step s, GateOutcome g) {
-    final List<String> humanOnly = <String>[
-      for (final String k in _humanOnlyCheck)
-        if ((g.json[k] as List<Object?>?)?.isNotEmpty ?? false) k,
-    ];
-    if (!g.broken && humanOnly.isEmpty) {
-      return null;
-    }
-    return Halt(
-      '${s.id} check',
-      g.summary,
-      details: fenced(g.feedback, 'json'),
-      step: s.id,
-    );
-  }
-
   @override
   Future<void> run(Step s, {bool gateFirst = false}) async {
     final String key = '${s.id}/check';
@@ -104,7 +91,7 @@ class CheckPhase with RunAccess implements Phase {
     if (record == null || record.key != key || record.role == 'gate') {
       support.markGatePhase(key);
       g = await gateRunner.runGate(gate, key: key);
-      final Halt? halt = haltFor(s, g);
+      final Halt? halt = _haltFor(s, g);
       if (halt != null) {
         throw halt;
       }
@@ -180,7 +167,7 @@ class CheckPhase with RunAccess implements Phase {
         startRung: startRung,
         gateFirst: first,
         arbitrated: true,
-        haltIf: (GateOutcome o) => haltFor(s, o),
+        haltIf: (GateOutcome o) => _haltFor(s, o),
       );
       if (r.dispute == null) {
         fixRung = r.rung;
@@ -198,23 +185,39 @@ class CheckPhase with RunAccess implements Phase {
     );
     return s;
   }
+}
 
-  String _fixerTask(TrailerCommit? red) {
-    return <String>[
-      "The step's check gate is red. Fix exactly what it reports, inside the step's packages:",
-      "- `forbidden`: rewrite the added lines so no `forbid:` or `forbid_global:` pattern matches, keeping the behaviour. Each pattern is a **Don't** of the step or of the project, with its reason.",
-      if (red != null)
-        '- `missing_cases` / `test_drift`: the tests changed after the '
-            'red commit `${red.sha}`. Restore those test files from it '
-            '(`git show ${red.sha}:<path>`) and make the code pass '
-            'them. Never change a test to fit the code.'
-      else
-        '- `missing_cases`: add each listed case, named exactly as planned, as one plain string literal.',
-      '- `failing_cases` (a `tdd: refactor` step): a test the refactor could have broken fails. Make the code pass it; never change an assertion.',
-      "- `outside_files`: a hand-written file the step's `files:` does not list changed. Undo that change, unless the step's **Do** forces it: then return `test_dispute` naming the file and the **Do** bullet.",
-      '- `postconditions`: a `deletes:`, `moves:` or `exports:` of the step does not hold. Delete, move or export exactly what it names.',
-      "- `stub_drift`: a declaration `stubs:` names changed its header since the red commit. Restore the red header, unless the step's **Do** forces the change: then return `test_dispute` naming the symbol and the **Do** bullet.",
-      "Never delete a test, weaken an assertion or add `// ignore:`. Keep the step's tests passing.",
-    ].join('\n');
+Halt? _haltFor(Step s, GateOutcome g) {
+  final List<String> humanOnly = <String>[
+    for (final String k in _humanOnlyCheck)
+      if ((g.json[k] as List<Object?>?)?.isNotEmpty ?? false) k,
+  ];
+  if (!g.broken && humanOnly.isEmpty) {
+    return null;
   }
+  return Halt(
+    '${s.id} check',
+    g.summary,
+    details: fenced(g.feedback, 'json'),
+    step: s.id,
+  );
+}
+
+String _fixerTask(TrailerCommit? red) {
+  return <String>[
+    "The step's check gate is red. Fix exactly what it reports, inside the step's packages:",
+    "- `forbidden`: rewrite the added lines so no `forbid:` or `forbid_global:` pattern matches, keeping the behaviour. Each pattern is a **Don't** of the step or of the project, with its reason.",
+    if (red != null)
+      '- `missing_cases` / `test_drift`: the tests changed after the '
+          'red commit `${red.sha}`. Restore those test files from it '
+          '(`git show ${red.sha}:<path>`) and make the code pass '
+          'them. Never change a test to fit the code.'
+    else
+      '- `missing_cases`: add each listed case, named exactly as planned, as one plain string literal.',
+    '- `failing_cases` (a `tdd: refactor` step): a test the refactor could have broken fails. Make the code pass it; never change an assertion.',
+    "- `outside_files`: a hand-written file the step's `files:` does not list changed. Undo that change, unless the step's **Do** forces it: then return `test_dispute` naming the file and the **Do** bullet.",
+    '- `postconditions`: a `deletes:`, `moves:` or `exports:` of the step does not hold. Delete, move or export exactly what it names.',
+    "- `stub_drift`: a declaration `stubs:` names changed its header since the red commit. Restore the red header, unless the step's **Do** forces the change: then return `test_dispute` naming the symbol and the **Do** bullet.",
+    "Never delete a test, weaken an assertion or add `// ignore:`. Keep the step's tests passing.",
+  ].join('\n');
 }

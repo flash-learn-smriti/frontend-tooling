@@ -14,11 +14,11 @@ final RegExp _member = RegExp('^((?:apps|packages)/([^/]+))/');
 /// `package:<own>/di/` and `package:<own>/l10n/`, and a relative import
 /// stays inside `test/boundary/`.
 class BoundaryTestImportsRule extends TestLintRule {
-  @override
-  String get id => 'smriti/boundary-test-imports';
-
-  @override
-  List<String> get covers => const <String>['smriti/boundary-test-imports'];
+  const BoundaryTestImportsRule()
+    : super(
+        id: 'smriti/boundary-test-imports',
+        covers: const <String>['smriti/boundary-test-imports'],
+      );
 
   @override
   bool appliesTo(String path) => _boundary.hasMatch(path);

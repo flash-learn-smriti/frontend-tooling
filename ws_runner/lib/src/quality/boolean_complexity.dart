@@ -2,6 +2,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:ws_runner/src/quality/context.dart';
 
+// quality-ignore: dependency-fan-out — the visitor's dependencies are the condition-bearing AST node types it overrides
+
 void checkBooleanComplexity(QualityContext context) {
   for (final String path in context.targets) {
     context.unit(path).accept(_BooleanConditionVisitor(path, context));

@@ -7,7 +7,7 @@ void main() {
   test('flags called(0) and a conditional count with a zero branch', () {
     expect(
       violationLines(
-        CalledZeroRule(),
+        const CalledZeroRule(),
         'void f() {\n'
         '  verify(() => m.a()).called(0);\n'
         '  verify(() => m.b()).called(on ? 1 : 0);\n'
@@ -20,7 +20,7 @@ void main() {
   test('allows non-zero counts and verifyNever', () {
     expect(
       violationLines(
-        CalledZeroRule(),
+        const CalledZeroRule(),
         'void f() {\n'
         '  verify(() => m.a()).called(1);\n'
         '  verifyNever(() => m.b());\n'
@@ -33,7 +33,7 @@ void main() {
   test('flags zero behind parentheses and in either conditional branch', () {
     expect(
       violationLines(
-        CalledZeroRule(),
+        const CalledZeroRule(),
         'void f() {\n'
         '  verify(() => m.a()).called((0));\n'
         '  verify(() => m.b()).called(on ? 0 : 1);\n'
@@ -47,7 +47,7 @@ void main() {
   test('allows counts that are not a literal zero', () {
     expect(
       violationLines(
-        CalledZeroRule(),
+        const CalledZeroRule(),
         'void f() {\n'
         '  verify(() => m.a()).called(2);\n'
         '  verify(() => m.b()).called(on ? 2 : 3);\n'
@@ -61,7 +61,7 @@ void main() {
   test('ignores a bare called(0) and other methods', () {
     expect(
       violationLines(
-        CalledZeroRule(),
+        const CalledZeroRule(),
         'void f() {\n'
         '  called(0);\n'
         '  verify(() => m.a()).count(0);\n'
@@ -74,7 +74,7 @@ void main() {
   test('reports the exact message at the called name', () {
     expect(
       violationMessages(
-        CalledZeroRule(),
+        const CalledZeroRule(),
         'void f() {\n'
         '  verify(() => m.a()).called(0);\n'
         '}\n',

@@ -14,7 +14,7 @@ ChangedLine _line(int line, String text, [int hunk = 0]) =>
     ChangedLine(line: line, text: text, hunk: hunk);
 
 List<LintViolation> _run(List<FileChange> files, {StepAllowances? step}) =>
-    InnerTestDeclaredRule().check(
+    const InnerTestDeclaredRule().check(
       ChangeSet(base: 'origin/dev', files: files, step: step),
     );
 

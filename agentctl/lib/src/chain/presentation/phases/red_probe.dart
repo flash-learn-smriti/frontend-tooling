@@ -27,6 +27,8 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: dependency-fan-out — RedProbe takes optional git, host, copier and control overrides at construction
+
 class _NoHostEnvironment implements HostEnvironment {
   const _NoHostEnvironment();
 
@@ -237,10 +239,12 @@ class RedProbe with RunAccess {
       agentLedgerRow(
         spec,
         o,
-        launchId: launchId,
-        key: key,
-        rung: rung.number,
-        attempt: 1,
+        LedgerAttempt(
+          launchId: launchId,
+          key: key,
+          rung: rung.number,
+          attempt: 1,
+        ),
       ),
     );
     if (o.subtype != 'crash' && !(o.isError && o.turns == 0)) {

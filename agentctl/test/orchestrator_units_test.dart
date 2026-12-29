@@ -1298,13 +1298,15 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     }) => redProblems(
       tdd: tdd,
       fix: fix,
-      missing: missing,
-      failing: failing,
-      passing: passing,
-      wrongReason: wrongReason,
-      libChanges: libChanges,
-      stubsDeclared: stubsDeclared,
-      stubs: stubs,
+      evidence: RedEvidence(
+        missing: missing,
+        failing: failing,
+        passing: passing,
+        wrongReason: wrongReason,
+        libChanges: libChanges,
+        stubsDeclared: stubsDeclared,
+        stubs: stubs,
+      ),
     );
 
     test('characterize red passes when every case exists and passes (A47)', () {

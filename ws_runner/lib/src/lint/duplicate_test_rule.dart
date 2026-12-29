@@ -8,14 +8,11 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 /// `smriti/duplicate-test`: no two cases in one group, or one `main`, have the
 /// same body; the later one is a copy the earlier one already covers.
 class DuplicateTestRule extends TestLintRule {
-  @override
-  String get id => 'smriti/duplicate-test';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/duplicate-test',
-    'same body',
-  ];
+  const DuplicateTestRule()
+    : super(
+        id: 'smriti/duplicate-test',
+        covers: const <String>['smriti/duplicate-test', 'same body'],
+      );
 
   @override
   List<LintViolation> check(

@@ -10,7 +10,7 @@ ChangedLine _line(int line, String text, {int hunk = 0}) =>
     ChangedLine(line: line, text: text, hunk: hunk);
 
 List<String> _check(ChangeSet change) => <String>[
-  for (final LintViolation v in PonytailRemovedRule().check(change))
+  for (final LintViolation v in const PonytailRemovedRule().check(change))
     '${v.path}:${v.line} ${v.message}',
 ];
 
@@ -18,7 +18,7 @@ ChangeSet _set(List<FileChange> files, {StepAllowances? step}) =>
     ChangeSet(base: 'origin/dev', files: files, step: step);
 
 void main() {
-  final PonytailRemovedRule rule = PonytailRemovedRule();
+  const PonytailRemovedRule rule = PonytailRemovedRule();
 
   test('has the documented id and guide', () {
     expect(rule.id, 'smriti/ponytail-removed');

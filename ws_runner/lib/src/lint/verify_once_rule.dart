@@ -12,14 +12,15 @@ const Set<String> _wildcards = <String>{'any', 'captureAny'};
 /// arguments or matches every argument with `any`/`captureAny`.
 /// `clearInteractions`/`reset` on the receiver starts it afresh.
 class VerifyOnceRule extends TestLintRule {
-  @override
-  String get id => 'smriti/verify-once';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/verify-once',
-    'already verified',
-    'verifyInOrder',
-  ];
+  const VerifyOnceRule()
+    : super(
+        id: 'smriti/verify-once',
+        covers: const <String>[
+          'smriti/verify-once',
+          'already verified',
+          'verifyInOrder',
+        ],
+      );
 
   @override
   List<LintViolation> check(

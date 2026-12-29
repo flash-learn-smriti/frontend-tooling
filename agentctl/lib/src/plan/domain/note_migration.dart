@@ -10,6 +10,8 @@ import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_notes.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: computational-isolation — _putSteps reads each file right before out.put, which only fills an in-memory map despite its name.
+
 final RegExp _frontmatter = RegExp(r'^---\r?\n.*?\r?\n---\r?\n?', dotAll: true);
 
 NoteMigration noteMigration(Workspace ws, Plan plan) {
@@ -35,11 +37,7 @@ NoteMigration noteMigration(Workspace ws, Plan plan) {
   final List<LinkedNote> existing = specNotes(ws, plan);
   final Map<String, String> conflicts = _noteConflicts(ws, plan, all, existing);
   if (conflicts.isNotEmpty) {
-    final List<String> keys = conflicts.keys.toList()..sort();
-    return NoteMigration(
-      writes: const <String, String>{},
-      conflicts: <String>[for (final String k in keys) conflicts[k]!],
-    );
+    return _conflictedMigration(conflicts);
   }
 
   final Map<String, String> writes = _newNoteWrites(ws, plan, all);
@@ -62,12 +60,24 @@ NoteMigration noteMigration(Workspace ws, Plan plan) {
   );
   final String newPlan = migratedPlan(planText, plan.topic, decisions);
   out.put(planPath, newPlan, newPlan.replaceFirst(_frontmatter, ''));
+  _putSteps(ws, plan, out);
+  return NoteMigration(writes: writes, conflicts: const <String>[]);
+}
+
+NoteMigration _conflictedMigration(Map<String, String> conflicts) {
+  final List<String> keys = conflicts.keys.toList()..sort();
+  return NoteMigration(
+    writes: const <String, String>{},
+    conflicts: <String>[for (final String k in keys) conflicts[k]!],
+  );
+}
+
+void _putSteps(Workspace ws, Plan plan, _NoteWriter out) {
   for (final Chain chain in plan.chains) {
     for (final Step step in chain.steps) {
       out.put(step.path, ws.read(step.path), step.body);
     }
   }
-  return NoteMigration(writes: writes, conflicts: const <String>[]);
 }
 
 List<MigratedNote> _migrated(String topic, Iterable<OldEntry> entries) =>
@@ -77,6 +87,15 @@ String _notePath(Plan plan, MigratedNote n) => '${plan.dir}/notes/${n.name}.md';
 
 Map<String, String> _noteConflicts(
   Workspace ws,
+  Plan plan,
+  List<MigratedNote> all,
+  List<LinkedNote> existing,
+) => <String, String>{
+  ..._declaredConflicts(plan, all, existing),
+  ..._contentConflicts(ws, plan, all),
+};
+
+Map<String, String> _declaredConflicts(
   Plan plan,
   List<MigratedNote> all,
   List<LinkedNote> existing,
@@ -91,6 +110,15 @@ Map<String, String> _noteConflicts(
       conflicts[note.path] = '${note.path}: already declares ${note.id}';
     }
   }
+  return conflicts;
+}
+
+Map<String, String> _contentConflicts(
+  Workspace ws,
+  Plan plan,
+  List<MigratedNote> all,
+) {
+  final Map<String, String> conflicts = <String, String>{};
   for (final MigratedNote n in all) {
     final String path = _notePath(plan, n);
     if (ws.exists(path) && ws.read(path) != n.content) {

@@ -7,17 +7,15 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// `smriti/catch-is-rethrow`: a catch of `Object` that tests the exception
 /// with `is` and rethrows; catch the specific type with `on T` instead.
 class CatchIsRethrowRule extends AstLintRule {
-  @override
-  String get id => 'smriti/catch-is-rethrow';
-
-  @override
-  String get guide => 'docs/guides/error_handling.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/catch-is-rethrow',
-    'is check and rethrow',
-  ];
+  const CatchIsRethrowRule()
+    : super(
+        id: 'smriti/catch-is-rethrow',
+        guide: 'docs/guides/error_handling.md#Lint rules',
+        covers: const <String>[
+          'smriti/catch-is-rethrow',
+          'is check and rethrow',
+        ],
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

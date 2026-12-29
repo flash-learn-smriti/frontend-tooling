@@ -69,14 +69,24 @@ Future<TestRun> runFlutterTests(
 ]) async {
   final List<String> device = files.where(isIntegrationTest).toList();
   if (device.isEmpty) {
-    return _packageTest(ws, packageDir, files, timeout: '60s');
+    return _packageTest(
+      ws,
+      packageDir,
+      files,
+      const _TestOptions(timeout: '60s'),
+    );
   }
   final List<String> others = files
       .where((String f) => !isIntegrationTest(f))
       .toList();
   final List<TestRun> runs = <TestRun>[
     if (others.isNotEmpty)
-      await _packageTest(ws, packageDir, others, timeout: '60s'),
+      await _packageTest(
+        ws,
+        packageDir,
+        others,
+        const _TestOptions(timeout: '60s'),
+      ),
     for (final String f in device) await runDeviceTest(ws, packageDir, f),
   ];
   return combineRuns(runs);
@@ -91,8 +101,7 @@ Future<TestRun> runPackageTests(
   ws,
   packageDir,
   const <String>[],
-  coverage: coverage,
-  concurrency: concurrency,
+  _TestOptions(coverage: coverage, concurrency: concurrency),
 );
 
 bool usesFlutter(Workspace ws, String dir) {
@@ -100,15 +109,19 @@ bool usesFlutter(Workspace ws, String dir) {
   if (!ws.exists(pubspec)) {
     return true;
   }
-  final Object? yaml;
+  final Object? yaml = _loadPubspec(ws.read(pubspec));
+  return yaml is! YamlMap || _declaresFlutter(yaml);
+}
+
+Object? _loadPubspec(String text) {
   try {
-    yaml = loadYaml(ws.read(pubspec));
+    return loadYaml(text);
   } on YamlException {
-    return true;
+    return null;
   }
-  if (yaml is! YamlMap) {
-    return true;
-  }
+}
+
+bool _declaresFlutter(YamlMap yaml) {
   for (final String section in const <String>[
     'dependencies',
     'dev_dependencies',
@@ -134,15 +147,24 @@ bool usesFlutter(Workspace ws, String dir) {
 const int _dartCoverageConcurrency = 2;
 const Settle _reporterDone = Settle('"type":"done"');
 
+class _TestOptions {
+  const _TestOptions({this.timeout, this.coverage = false, this.concurrency});
+
+  final String? timeout;
+  final bool coverage;
+  final int? concurrency;
+}
+
 Future<TestRun> _packageTest(
   Workspace ws,
   String packageDir,
-  List<String> files, {
-  String? timeout,
-  bool coverage = false,
-  int? concurrency,
-}) async {
+  List<String> files,
+  _TestOptions options,
+) async {
   final bool flutter = usesFlutter(ws, packageDir);
+  final bool coverage = options.coverage;
+  final String? timeout = options.timeout;
+  final int? concurrency = options.concurrency;
   final bool dartCoverage = coverage && !flutter;
   final int? width = dartCoverage
       ? min(concurrency ?? _dartCoverageConcurrency, _dartCoverageConcurrency)

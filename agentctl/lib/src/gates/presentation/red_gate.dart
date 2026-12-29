@@ -122,16 +122,38 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   }
   r.missing.addAll(_missingGoldens(ctx));
   final ({int stubs, List<String> libChanges}) lib = await _libChanges(ctx);
+  final _RedStatic s = await _staticChecks(ctx, r, lib);
+  if (r.problems.isEmpty) {
+    r.problems.addAll(
+      redProblems(
+        tdd: step.tdd,
+        fix: fix,
+        evidence: RedEvidence(
+          missing: r.missing,
+          failing: r.unplannedFailing,
+          passing: r.unexpected,
+          wrongReason: r.wrongReason.length,
+          libChanges: lib.libChanges,
+          stubsDeclared: step.stubsThrow,
+          stubs: lib.stubs,
+        ),
+      ),
+    );
+  }
+  r.problems.addAll(s.goldenSetup);
+  return _redResult(r, s);
+}
+
+Future<_RedStatic> _staticChecks(
+  StepContext ctx,
+  _RedCases r,
+  ({int stubs, List<String> libChanges}) lib,
+) async {
   final List<String> outsideTests = await outsideTestsVerdict(
     ctx,
     await ctx.agentChanges(),
   );
-  r.wrongReason.addAll(<Map<String, String>>[
-    for (final String file in outsideTests) _outsideTestReason(file),
-  ]);
-  r.problems.addAll(<String>[
-    for (final String file in outsideTests) '$file changed outside tests:',
-  ]);
+  _addOutsideTests(r, outsideTests);
   final List<String> analyzer = await _analyzeTests(ctx);
   final List<String> duplicates = await _duplicateDoubles(ctx);
   r.problems.addAll(analyzerProblems(analyzer));
@@ -145,68 +167,72 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
   final List<String> casesMissing = casesMissingSubject(ctx);
   r.problems.addAll(casesMissing);
   r.problems.addAll(duplicates);
-  if (r.problems.isEmpty) {
-    r.problems.addAll(
-      redProblems(
-        tdd: step.tdd,
-        fix: fix,
-        missing: r.missing,
-        failing: r.unplannedFailing,
-        passing: r.unexpected,
-        wrongReason: r.wrongReason.length,
-        libChanges: lib.libChanges,
-        stubsDeclared: step.stubsThrow,
-        stubs: lib.stubs,
-      ),
-    );
-  }
-  final List<String> goldenSetup = _goldenSetupProblems(ctx);
-  r.problems.addAll(goldenSetup);
-
-  return _redResult(
-    r,
-    _RedStatic(
-      libChanges: lib.libChanges,
-      stubs: lib.stubs,
-      analyzer: analyzer,
-      duplicates: duplicates,
-      casesMissing: casesMissing,
-      deletedRefs: deletedRefs,
-      doubles: doubles,
-      goldenSetup: goldenSetup,
-    ),
+  return _RedStatic(
+    libChanges: lib.libChanges,
+    stubs: lib.stubs,
+    analyzer: analyzer,
+    duplicates: duplicates,
+    casesMissing: casesMissing,
+    deletedRefs: deletedRefs,
+    doubles: doubles,
+    goldenSetup: _goldenSetupProblems(ctx),
   );
+}
+
+void _addOutsideTests(_RedCases r, List<String> outsideTests) {
+  r.wrongReason.addAll(<Map<String, String>>[
+    for (final String file in outsideTests) _outsideTestReason(file),
+  ]);
+  r.problems.addAll(<String>[
+    for (final String file in outsideTests) '$file changed outside tests:',
+  ]);
+}
+
+final class RedEvidence {
+  const RedEvidence({
+    this.missing = const <String>[],
+    this.failing = const <String>[],
+    this.passing = const <String>[],
+    this.wrongReason = 0,
+    this.libChanges = const <String>[],
+    this.stubsDeclared = false,
+    this.stubs = 0,
+  });
+  final List<String> missing;
+  final List<String> failing;
+  final List<String> passing;
+  final int wrongReason;
+  final List<String> libChanges;
+  final bool stubsDeclared;
+  final int stubs;
 }
 
 List<String> redProblems({
   required String tdd,
   required bool fix,
-  required List<String> missing,
-  required List<String> failing,
-  required List<String> libChanges,
-  required bool stubsDeclared,
-  required int stubs,
-  List<String> passing = const <String>[],
-  int wrongReason = 0,
+  required RedEvidence evidence,
 }) {
   final List<String> problems = <String>[
-    if (missing.isNotEmpty) '${missing.length} planned case(s) not found',
+    if (evidence.missing.isNotEmpty)
+      '${evidence.missing.length} planned case(s) not found',
   ];
   if (tdd == 'characterize') {
-    problems.addAll(_characterizeProblems(failing, libChanges));
+    problems.addAll(
+      _characterizeProblems(evidence.failing, evidence.libChanges),
+    );
     return problems;
   }
   if (fix) {
     return problems;
   }
   problems.addAll(<String>[
-    if (passing.isNotEmpty)
-      '${passing.length} planned case(s) pass before any implementation',
-    if (wrongReason > 0)
-      '$wrongReason case(s) fail on test setup, not on the behaviour',
-    if (missing.isEmpty && failing.isEmpty)
+    if (evidence.passing.isNotEmpty)
+      '${evidence.passing.length} planned case(s) pass before any implementation',
+    if (evidence.wrongReason > 0)
+      '${evidence.wrongReason} case(s) fail on test setup, not on the behaviour',
+    if (evidence.missing.isEmpty && evidence.failing.isEmpty)
       'no planned case fails — nothing is pinned by these tests',
-    if (stubsDeclared && stubs == 0)
+    if (evidence.stubsDeclared && evidence.stubs == 0)
       "step declares stubs but no UnimplementedError('$stubMarker') was found",
   ]);
   return problems;

@@ -10,7 +10,7 @@ const String kMessage =
 void main() {
   group('LeftToNullRule identity', () {
     test('has the rule id, guide and covers', () {
-      final LeftToNullRule rule = LeftToNullRule();
+      const LeftToNullRule rule = LeftToNullRule();
       expect(rule.id, 'smriti/left-to-null');
       expect(rule.guide, 'docs/guides/error_handling.md#Lint rules');
       expect(rule.covers, contains('Left into null'));
@@ -24,7 +24,7 @@ void main() {
     });
 
     test('applies to data layer lib sources only', () {
-      final LeftToNullRule rule = LeftToNullRule();
+      const LeftToNullRule rule = LeftToNullRule();
       expect(rule.appliesTo(kDataPath), isTrue);
       expect(
         rule.appliesTo('packages/feature_a/lib/src/domain/a_usecase.dart'),
@@ -38,7 +38,7 @@ void main() {
     test('fold with an underscore arrow returning null, with the message', () {
       expect(
         violationMessages(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) => e.fold((_) => null, (r) => r);\n',
           path: kDataPath,
         ),
@@ -49,7 +49,7 @@ void main() {
     test('fold with a named parameter arrow returning null', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) => e.fold((l) => null, (r) => r);\n',
           path: kDataPath,
         ),
@@ -60,7 +60,7 @@ void main() {
     test('fold with a block body returning null', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) {\n'
           '  return e.fold((_) {\n'
           '    return null;\n'
@@ -75,7 +75,7 @@ void main() {
     test('getOrElse with a function returning null', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) => e.getOrElse((_) => null);\n',
           path: kDataPath,
         ),
@@ -88,7 +88,7 @@ void main() {
     test('fold that returns the Either from the left branch', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'Either<Failure, int> f(Either<Failure, int> e) =>\n'
           '    e.fold((f) => left(f), (r) => right(r));\n',
           path: kDataPath,
@@ -100,7 +100,7 @@ void main() {
     test('fold that returns a typed fallback from the left branch', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int f(Either<Failure, int> e) => e.fold((_) => 0, (r) => r);\n',
           path: kDataPath,
         ),
@@ -111,7 +111,7 @@ void main() {
     test('fold where only the second argument returns null', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) => e.fold((l) => 1, (_) => null);\n',
           path: kDataPath,
         ),
@@ -122,7 +122,7 @@ void main() {
     test('getOrElse with no arguments', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) => e.getOrElse();\n',
           path: kDataPath,
         ),
@@ -133,7 +133,7 @@ void main() {
     test('a method other than fold or getOrElse that returns null', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) =>\n'
           '    e.map((_) => null).fold(() => 0, (r) => r);\n',
           path: kDataPath,
@@ -145,7 +145,7 @@ void main() {
     test('fold whose left argument is a named function, not a literal', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e, int? Function(Failure) g) =>\n'
           '    e.fold(g, (r) => r);\n',
           path: kDataPath,
@@ -157,7 +157,7 @@ void main() {
     test('block body with a null return after another statement', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) {\n'
           '  return e.fold((_) {\n'
           '    print(1);\n'
@@ -173,7 +173,7 @@ void main() {
     test('block body returning a non-null value', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) {\n'
           '  return e.fold((_) {\n'
           '    return 0;\n'
@@ -188,7 +188,7 @@ void main() {
     test('reports every flagged call, in source order', () {
       expect(
         violationLines(
-          LeftToNullRule(),
+          const LeftToNullRule(),
           'int? f(Either<Failure, int> e) => e.fold((_) => null, (r) => r);\n'
           'int? g(Either<Failure, int> e) => e.getOrElse((_) => null);\n',
           path: kDataPath,

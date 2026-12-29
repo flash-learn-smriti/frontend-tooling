@@ -339,28 +339,23 @@ bool _hasBundleableMain(CompilationUnit unit) {
 }
 
 String _source(String dir, List<_Member> files, {required bool flutter}) {
-  final StringBuffer b = StringBuffer()
-    ..writeln('// ignore_for_file: type=lint')
-    ..writeln()
-    ..writeln(
-      flutter
-          ? "import 'package:flutter_test/flutter_test.dart';"
-          : "import 'package:test/test.dart';",
-    )
-    ..writeln();
-  for (int i = 0; i < files.length; i++) {
-    b.writeln("import '${_quoted(_importPath(dir, files[i].path))}' as t$i;");
-  }
-  b
-    ..writeln()
-    ..writeln('void main() {');
-  for (int i = 0; i < files.length; i++) {
-    b.writeln(
+  final List<String> lines = <String>[
+    '// ignore_for_file: type=lint',
+    '',
+    if (flutter)
+      "import 'package:flutter_test/flutter_test.dart';"
+    else
+      "import 'package:test/test.dart';",
+    '',
+    for (int i = 0; i < files.length; i++)
+      "import '${_quoted(_importPath(dir, files[i].path))}' as t$i;",
+    '',
+    'void main() {',
+    for (int i = 0; i < files.length; i++)
       "  group('${_quoted(files[i].path)}', t$i.main${files[i].group});",
-    );
-  }
-  b.writeln('}');
-  return b.toString();
+    '}',
+  ];
+  return '${lines.join('\n')}\n';
 }
 
 String _importPath(String dir, String file) =>

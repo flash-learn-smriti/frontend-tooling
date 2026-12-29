@@ -3,6 +3,8 @@ import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/scheduler/windows_memory.dart';
 import 'package:ws_runner/src/workspace/host_files.dart';
 
+// quality-ignore: parameter-count — runner, readFile, windowsMemory and files are independent injected collaborators of one probe
+
 /// What the machine offers a run: usable cores and, when known, total and
 /// currently available memory.
 class MachineResources {

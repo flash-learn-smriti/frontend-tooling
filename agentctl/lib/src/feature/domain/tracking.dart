@@ -155,22 +155,39 @@ Future<bool> syncChecklist(
   return true;
 }
 
+final class ChainSync {
+  const ChainSync({
+    required this.tag,
+    required this.feature,
+    required this.issue,
+    required this.pr,
+    this.blocker,
+    this.slot,
+    this.priority,
+    this.done,
+  });
+  final String tag;
+  final int feature;
+  final Issue issue;
+  final PullRequest? pr;
+  final int? blocker;
+  final ChainSlot? slot;
+  final String? priority;
+  final Set<String>? done;
+}
+
 Future<List<String>> syncChain(
   GitHubRepositoryInterface gh,
-  BoardRepositoryInterface? board, {
-  required String tag,
-  required int feature,
-  required Issue issue,
-  required PullRequest? pr,
-  int? blocker,
-  ChainSlot? slot,
-  String? priority,
-  Set<String>? done,
-}) async {
+  BoardRepositoryInterface? board,
+  ChainSync sync,
+) async {
   final List<String> lines = <String>[];
+  final String tag = sync.tag;
+  final PullRequest? pr = sync.pr;
+  final Issue issue = sync.issue;
   final int n = issue.number;
-  await gh.addSubIssue(feature, n).orThrow();
-  lines.addAll(await _blockerLines(gh, tag, n, blocker));
+  await gh.addSubIssue(sync.feature, n).orThrow();
+  lines.addAll(await _blockerLines(gh, tag, n, sync.blocker));
   // ponytail: Links the PR to the issue before the card write, because the
   // board's own "PR linked" workflow moves the issue to In progress and would
   // overwrite the card.
@@ -181,10 +198,13 @@ Future<List<String>> syncChain(
   if (await setCard(board, n, status)) {
     lines.add('chain $tag: #$n → ${status.name}');
   }
+  final ChainSlot? slot = sync.slot;
+  final String? priority = sync.priority;
   final bool hasFields = slot != null || priority != null;
   if (board != null && hasFields) {
     await _setChainFields(board, n, priority, slot);
   }
+  final Set<String>? done = sync.done;
   if (done != null && await syncChecklist(gh, n, done)) {
     lines.add('chain $tag: #$n checklist ${done.length} done');
   }

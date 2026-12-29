@@ -48,7 +48,7 @@ void main() {
     test('flags Color literals, fromARGB/fromRGBO and Colors.<name>', () {
       expect(
         uiLines(
-          HardCodedColorRule(),
+          const HardCodedColorRule(),
           'final a = Color(0xFF000000);\n'
           'final b = const Color(0x00000000);\n'
           'final c = Color.fromARGB(255, 1, 2, 3);\n'
@@ -64,7 +64,7 @@ void main() {
     test('allows Colors.transparent, scheme roles and Color(variable)', () {
       expect(
         uiLines(
-          HardCodedColorRule(),
+          const HardCodedColorRule(),
           'final a = Colors.transparent;\n'
           'final b = context.colorScheme.primary;\n'
           'final c = Color(theme.argb);\n',
@@ -76,7 +76,7 @@ void main() {
     test('ignores files outside UI code', () {
       expect(
         uiLines(
-          HardCodedColorRule(),
+          const HardCodedColorRule(),
           'final a = Colors.white;\n',
           path: 'packages/design/lib/src/theme/a.dart',
         ),
@@ -89,7 +89,7 @@ void main() {
     test('flags TextStyle with arguments and literal fontSize/fontWeight', () {
       expect(
         uiLines(
-          HardCodedTypeRule(),
+          const HardCodedTypeRule(),
           'final a = TextStyle(color: c);\n'
           'final b = const TextStyle(height: 1);\n'
           'final c = s.copyWith(fontSize: 12);\n'
@@ -102,7 +102,7 @@ void main() {
     test('allows an empty TextStyle and non-literal sizes and weights', () {
       expect(
         uiLines(
-          HardCodedTypeRule(),
+          const HardCodedTypeRule(),
           'final a = s ?? const TextStyle();\n'
           'final b = s.copyWith(fontSize: UiConfig.x, fontWeight: weight);\n',
         ),
@@ -115,7 +115,7 @@ void main() {
     test('flags non-zero literals in the listed calls and arguments', () {
       expect(
         uiLines(
-          HardCodedLayoutRule(),
+          const HardCodedLayoutRule(),
           'final a = EdgeInsets.all(8);\n'
           'final b = const EdgeInsets.symmetric(horizontal: 4);\n'
           'final c = EdgeInsetsDirectional.only(start: -2);\n'
@@ -134,7 +134,7 @@ void main() {
     test('allows zero, constants, calendar spans and other calls', () {
       expect(
         uiLines(
-          HardCodedLayoutRule(),
+          const HardCodedLayoutRule(),
           'final a = EdgeInsets.all(0);\n'
           'final b = EdgeInsets.all(UiConfig.spacingSm);\n'
           'final c = SizedBox(width: 0.0, child: x);\n'
@@ -150,7 +150,7 @@ void main() {
     test('names the literal and the call in its message', () {
       expect(
         violationMessages(
-          HardCodedLayoutRule(),
+          const HardCodedLayoutRule(),
           'final a = EdgeInsets.only(left: 8);\n',
           path: kUiPath,
         ),
@@ -165,7 +165,7 @@ void main() {
       () {
         expect(
           uiLines(
-            HardCodedLayoutRule(),
+            const HardCodedLayoutRule(),
             'const kFade = Duration(milliseconds: 300);\n',
           ),
           isEmpty,
@@ -178,7 +178,7 @@ void main() {
       () {
         expect(
           uiLines(
-            HardCodedLayoutRule(),
+            const HardCodedLayoutRule(),
             'const kPad = EdgeInsets.symmetric(horizontal: 4);\n',
           ),
           isEmpty,
@@ -189,7 +189,7 @@ void main() {
     test('still flags a Duration literal inside a build method (A10)', () {
       expect(
         uiLines(
-          HardCodedLayoutRule(),
+          const HardCodedLayoutRule(),
           'class W {\n'
           '  Widget build(c) {\n'
           '    return Fade(d: const Duration(milliseconds: 300));\n'
@@ -203,7 +203,7 @@ void main() {
     test('still flags a Duration literal in a static const field of a widget class (A10)', () {
       expect(
         uiLines(
-          HardCodedLayoutRule(),
+          const HardCodedLayoutRule(),
           'class W {\n'
           '  static const d = Duration(milliseconds: 300);\n'
           '}\n',
@@ -217,7 +217,7 @@ void main() {
       () {
         expect(
           uiLines(
-            HardCodedLayoutRule(),
+            const HardCodedLayoutRule(),
             'final kFade = Duration(milliseconds: 300);\n',
           ),
           <int>[1],
@@ -228,7 +228,7 @@ void main() {
     test('still flags a Duration literal in a local const (A10)', () {
       expect(
         uiLines(
-          HardCodedLayoutRule(),
+          const HardCodedLayoutRule(),
           'void f() {\n'
           '  const d = Duration(milliseconds: 300);\n'
           '}\n',
@@ -240,7 +240,7 @@ void main() {
     test('the message names a UiConfig constant or a purpose-named top-level const (A10)', () {
       expect(
         violationMessages(
-          HardCodedLayoutRule(),
+          const HardCodedLayoutRule(),
           'final a = SizedBox(width: 16);\n',
           path: kUiPath,
         ).single,
@@ -253,7 +253,7 @@ void main() {
     test('flags literal and interpolated text and labels', () {
       expect(
         uiLines(
-          LiteralUiStringRule(),
+          const LiteralUiStringRule(),
           "final a = Text('Hi');\n"
           "final b = const SelectableText('x');\n"
           r"final c = Text('$n');"
@@ -269,7 +269,7 @@ void main() {
     test('allows l10n getters, empty strings and other calls', () {
       expect(
         uiLines(
-          LiteralUiStringRule(),
+          const LiteralUiStringRule(),
           'final a = Text(l10n.title);\n'
           "final b = Text('');\n"
           "final c = Key('k');\n"

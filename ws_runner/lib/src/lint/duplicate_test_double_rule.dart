@@ -14,8 +14,18 @@ String _member(String path) => path.split('/').take(2).join('/');
 // a lint-allow), a double with its own members counts as a different double,
 // and copies with no shared declaration are not reported.
 class DuplicateTestDoubleRule extends LintRule {
-  // ignore: prefer_initializing_formals
-  DuplicateTestDoubleRule({String? testSupport}) : _testSupport = testSupport;
+  DuplicateTestDoubleRule({this._testSupport})
+    : super(
+        id: 'smriti/duplicate-test-double',
+        guide: testLintGuide,
+        covers: const <String>[
+          'smriti/duplicate-test-double',
+          'redeclare a shared double',
+          'mocks or factories',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
 
   final String? _testSupport;
   final Map<(String, String), (String, TestDouble)> _shared =
@@ -26,28 +36,9 @@ class DuplicateTestDoubleRule extends LintRule {
       HostLayout.memberTestSupport.hasMatch(path);
 
   @override
-  String get id => 'smriti/duplicate-test-double';
-
-  @override
-  String get guide => testLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/duplicate-test-double',
-    'redeclare a shared double',
-    'mocks or factories',
-  ];
-
-  @override
-  bool get needsUnit => true;
-
-  @override
-  bool get crossFile => true;
-
-  @override
   bool appliesTo(String path) =>
       _testSupport != null &&
-      (isTestSource(path) || path.startsWith('$_testSupport/lib/'));
+      (reportsOn(path) || path.startsWith('$_testSupport/lib/'));
 
   @override
   bool reportsOn(String path) => isTestSource(path);
@@ -73,7 +64,7 @@ class DuplicateTestDoubleRule extends LintRule {
       ).unit;
       for (final TestDouble d in testDoubles(unit)) {
         if (!d.name.startsWith('_') && !d.hasMembers) {
-          _shared.putIfAbsent((_member(path), d.doubles), () => (path, d));
+          _shared[(_member(path), d.doubles)] ??= (path, d);
         }
       }
     }

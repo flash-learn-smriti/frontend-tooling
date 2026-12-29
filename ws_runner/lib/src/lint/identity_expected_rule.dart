@@ -10,14 +10,14 @@ const Set<String> _wrappers = <String>{'Right', 'Left', 'Some', 'Option.of'};
 /// isn't a record literal holding a collection literal: `==` on those
 /// compares the collection by identity.
 class IdentityExpectedRule extends TestLintRule {
-  @override
-  String get id => 'smriti/identity-expected';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/identity-expected',
-    'compares it by identity',
-  ];
+  const IdentityExpectedRule()
+    : super(
+        id: 'smriti/identity-expected',
+        covers: const <String>[
+          'smriti/identity-expected',
+          'compares it by identity',
+        ],
+      );
 
   @override
   List<LintViolation> check(

@@ -12,29 +12,20 @@ final RegExp _scaleToken = RegExp('^(spacing|motion|fontWeight)[A-Z0-9]');
 /// scale token (`spacing*`, `motion*`, `fontWeight*`, `cornerRadius`), is used
 /// by the `lib/` of at least two packages. Off without `lint.ui_config`.
 class UiConfigSharedRule extends LintRule {
-  // ignore: prefer_initializing_formals
-  UiConfigSharedRule({UiConfigSettings? config}) : _config = config;
+  UiConfigSharedRule({this._config})
+    : super(
+        id: 'smriti/ui-config-shared',
+        guide: 'docs/guides/design_system.md#Non-negotiables',
+        covers: const <String>[
+          'smriti/ui-config-shared',
+          'UiConfig member used by one package',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
 
   final UiConfigSettings? _config;
   Map<String, Set<String>> _users = <String, Set<String>>{};
-
-  @override
-  String get id => 'smriti/ui-config-shared';
-
-  @override
-  String get guide => 'docs/guides/design_system.md#Non-negotiables';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/ui-config-shared',
-    'UiConfig member used by one package',
-  ];
-
-  @override
-  bool get crossFile => true;
-
-  @override
-  bool get needsUnit => true;
 
   @override
   bool appliesTo(String path) =>
@@ -62,7 +53,7 @@ class UiConfigSharedRule extends LintRule {
         parseString(content: source, throwIfDiagnostics: false).unit,
         className,
       )) {
-        _users.putIfAbsent(member, () => <String>{}).add(pkg);
+        (_users[member] ??= <String>{}).add(pkg);
       }
     }
   }

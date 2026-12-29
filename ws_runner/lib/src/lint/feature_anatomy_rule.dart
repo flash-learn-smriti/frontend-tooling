@@ -24,28 +24,22 @@ List<String> featureAnatomy(
 class FeatureAnatomyRule extends LintRule {
   FeatureAnatomyRule({FeatureAnatomyConfig? config})
     : _config = config,
-      _feature = config == null ? null : _patternOf(config.glob);
+      _feature = config == null ? null : _patternOf(config.glob),
+      super(
+        id: 'smriti/feature-anatomy',
+        guide: 'docs/guides/architecture.md#Feature package anatomy',
+        covers: const <String>[
+          'smriti/feature-anatomy',
+          'configure_dependencies.dart',
+          '_scope.dart',
+        ],
+        crossFile: true,
+      );
 
   final FeatureAnatomyConfig? _config;
   final RegExp? _feature;
   Map<String, List<LintViolation>> _byPath =
       const <String, List<LintViolation>>{};
-
-  @override
-  String get id => 'smriti/feature-anatomy';
-
-  @override
-  String get guide => 'docs/guides/architecture.md#Feature package anatomy';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/feature-anatomy',
-    'configure_dependencies.dart',
-    '_scope.dart',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _feature?.hasMatch(path) ?? false;

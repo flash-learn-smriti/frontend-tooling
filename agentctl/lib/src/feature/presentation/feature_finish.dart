@@ -22,6 +22,8 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: parameter-count — featureFinish takes the GitHub port, board, repo factory and state paths as separate injected inputs, each used once in the gate
+
 Future<GateResult> featureFinish(
   Workspace ws,
   String topic,
@@ -39,17 +41,10 @@ Future<GateResult> featureFinish(
   final PullRequest pr = await _mergedPr(gh, feat);
   final String wt = worktreePathFor(ws.root, topic);
   final Workspace wtWs = Workspace(wt, ws.shell, files: ws.files);
-  final Plan? plan = ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
-  final List<String> chains =
-      plan?.chains.map((Chain c) => c.tag).toList() ?? <String>[];
-  final List<String> branches = <String>[
-    for (final String c in chains) chainBranch(topic, c),
-    feat,
-  ];
-  say('Finishing $topic (${pr.url}):');
-  say('  close the chain issues and the feature issue');
-  say('  delete branches: ${branches.join(', ')} (local and origin)');
-  say('  remove the worktree $wt');
+  final Plan? plan = _worktreePlan(ws, wt, wtWs, topic);
+  final List<String> chains = _chainTags(plan);
+  final List<String> branches = _branchesToDelete(topic, chains, feat);
+  _announce(say, topic, pr.url, wt, branches);
   if (!yes) {
     return GateResult(
       'feature-finish',
@@ -86,6 +81,31 @@ Future<GateResult> featureFinish(
   _saveGateFailures(ws, topic, say);
   await _clearState(ws, state, git);
   return GateResult('feature-finish', ok: true, summary: '$topic finished');
+}
+
+Plan? _worktreePlan(Workspace ws, String wt, Workspace wtWs, String topic) =>
+    ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
+
+List<String> _chainTags(Plan? plan) =>
+    plan?.chains.map((Chain c) => c.tag).toList() ?? <String>[];
+
+List<String> _branchesToDelete(
+  String topic,
+  List<String> chains,
+  String feat,
+) => <String>[for (final String c in chains) chainBranch(topic, c), feat];
+
+void _announce(
+  Say say,
+  String topic,
+  String prUrl,
+  String wt,
+  List<String> branches,
+) {
+  say('Finishing $topic ($prUrl):');
+  say('  close the chain issues and the feature issue');
+  say('  delete branches: ${branches.join(', ')} (local and origin)');
+  say('  remove the worktree $wt');
 }
 
 Future<PullRequest> _mergedPr(GitHubRepositoryInterface gh, String feat) async {

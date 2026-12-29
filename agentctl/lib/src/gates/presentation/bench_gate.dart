@@ -92,6 +92,11 @@ Future<Map<String, String>> benchMachine(Workspace ws) async {
   };
 }
 
+typedef _Measurements = ({
+  Map<String, List<Map<String, BenchMetrics>>> measured,
+  Map<String, Object?> errors,
+});
+
 Future<GateResult> bench(
   Workspace ws, {
   bool writeBaseline = false,
@@ -99,6 +104,32 @@ Future<GateResult> bench(
 }) async {
   final Map<String, List<String>> packages = benchmarkFiles(ws);
   final Map<String, String> machine = await benchMachine(ws);
+  final _Measurements m = await _measure(ws, packages, runs);
+  final Map<String, Map<String, BenchMetrics>> now = _medians(m.measured);
+  final String failed = m.errors.isEmpty
+      ? ''
+      : ', ${m.errors.length} package(s) failed';
+  if (writeBaseline) {
+    _writeBaselines(ws, now, machine, runs, m.errors);
+    return GateResult(
+      'bench',
+      ok: m.errors.isEmpty,
+      summary: 'baselines written, median of $runs run(s)$failed',
+      data: <String, Object?>{
+        'rows': const <Object>[],
+        'failed': m.errors.keys.toList(),
+      },
+      details: m.errors,
+    );
+  }
+  return _compare(ws, now, machine, m.errors, failed);
+}
+
+Future<_Measurements> _measure(
+  Workspace ws,
+  Map<String, List<String>> packages,
+  int runs,
+) async {
   final Map<String, List<Map<String, BenchMetrics>>> measured =
       <String, List<Map<String, BenchMetrics>>>{};
   final Map<String, Object?> errors = <String, Object?>{};
@@ -117,48 +148,44 @@ Future<GateResult> bench(
       }
     }
   }
-  final Map<String, Map<String, BenchMetrics>> now =
-      <String, Map<String, BenchMetrics>>{
-        for (final MapEntry<String, List<Map<String, BenchMetrics>>>(
-              key: String dir,
-              value: List<Map<String, BenchMetrics>> results,
-            )
-            in measured.entries)
-          dir: medianOfRuns(results),
-      };
-  final String failed = errors.isEmpty
-      ? ''
-      : ', ${errors.length} package(s) failed';
-  if (writeBaseline) {
-    for (final MapEntry<String, Map<String, BenchMetrics>>(
-          key: String dir,
-          value: Map<String, BenchMetrics> benchmarks,
-        )
-        in now.entries) {
-      if (!errors.containsKey(dir)) {
-        final BenchBaseline baseline = BenchBaseline(
-          runs: runs,
-          machine: machine,
-          benchmarks: benchmarks,
-        );
-        ws.write(
-          baselineOf(dir),
-          '${const JsonEncoder.withIndent('  ').convert(baseline.toJson())}\n',
-        );
-      }
+  return (measured: measured, errors: errors);
+}
+
+Map<String, Map<String, BenchMetrics>> _medians(
+  Map<String, List<Map<String, BenchMetrics>>> measured,
+) => <String, Map<String, BenchMetrics>>{
+  for (final MapEntry<String, List<Map<String, BenchMetrics>>>(
+        key: String dir,
+        value: List<Map<String, BenchMetrics>> results,
+      )
+      in measured.entries)
+    dir: medianOfRuns(results),
+};
+
+void _writeBaselines(
+  Workspace ws,
+  Map<String, Map<String, BenchMetrics>> now,
+  Map<String, String> machine,
+  int runs,
+  Map<String, Object?> errors,
+) {
+  for (final MapEntry<String, Map<String, BenchMetrics>>(
+        key: String dir,
+        value: Map<String, BenchMetrics> benchmarks,
+      )
+      in now.entries) {
+    if (!errors.containsKey(dir)) {
+      final BenchBaseline baseline = BenchBaseline(
+        runs: runs,
+        machine: machine,
+        benchmarks: benchmarks,
+      );
+      ws.write(
+        baselineOf(dir),
+        '${const JsonEncoder.withIndent('  ').convert(baseline.toJson())}\n',
+      );
     }
-    return GateResult(
-      'bench',
-      ok: errors.isEmpty,
-      summary: 'baselines written, median of $runs run(s)$failed',
-      data: <String, Object?>{
-        'rows': const <Object>[],
-        'failed': errors.keys.toList(),
-      },
-      details: errors,
-    );
   }
-  return _compare(ws, now, machine, errors, failed);
 }
 
 Future<ProcResult> _runPackage(Workspace ws, String dir, List<String> files) =>

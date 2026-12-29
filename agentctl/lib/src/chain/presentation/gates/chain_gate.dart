@@ -30,6 +30,8 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — ChainGate only sequences the gate tiers; each collaborator owns one tier
+
 class _Tier {
   const _Tier({
     required this.phase,

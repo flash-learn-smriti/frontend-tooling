@@ -27,17 +27,12 @@ const Set<String> arbBnScriptAllowlist = <String>{
 /// ponytail: only message text outside ICU syntax is read, so a Latin word
 /// that looks like a branch selector (a word directly before `{`) is not seen.
 class ArbBnScriptRule extends LintRule {
-  @override
-  String get id => 'smriti/arb-bn-script';
-
-  @override
-  String get guide => 'docs/guides/localization.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/arb-bn-script',
-    'has no Bengali script',
-  ];
+  const ArbBnScriptRule()
+    : super(
+        id: 'smriti/arb-bn-script',
+        guide: 'docs/guides/localization.md#Lint rules',
+        covers: const <String>['smriti/arb-bn-script', 'has no Bengali script'],
+      );
 
   @override
   bool appliesTo(String path) => path.endsWith('_bn.arb');

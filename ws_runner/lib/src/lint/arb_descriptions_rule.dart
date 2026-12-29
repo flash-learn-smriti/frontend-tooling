@@ -7,17 +7,12 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 ///
 /// ponytail: an unparseable ARB is skipped here; `smriti/arb-parity` reports it.
 class ArbDescriptionsRule extends LintRule {
-  @override
-  String get id => 'smriti/arb-descriptions';
-
-  @override
-  String get guide => 'docs/guides/localization.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/arb-descriptions',
-    'ARB description',
-  ];
+  const ArbDescriptionsRule()
+    : super(
+        id: 'smriti/arb-descriptions',
+        guide: 'docs/guides/localization.md#Lint rules',
+        covers: const <String>['smriti/arb-descriptions', 'ARB description'],
+      );
 
   @override
   bool appliesTo(String path) => path.endsWith('_en.arb');

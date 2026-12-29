@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'package:ws_runner/src/commands/test_failure_report.dart';
 import 'package:ws_runner/src/coverage/merge_lcov.dart';
 import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/io/io_host_files.dart';
@@ -58,6 +59,27 @@ class TestOptions {
   final HostFiles files;
 }
 
+class _PackageRuns {
+  _PackageRuns({
+    required this.options,
+    required this.runner,
+    required this.concurrency,
+    required this.timings,
+  });
+
+  final TestOptions options;
+  final ProcessRunner runner;
+  final int concurrency;
+  final Map<String, Duration> timings;
+  final Map<String, BundlePlan> plans = <String, BundlePlan>{};
+}
+
+class _Outcomes {
+  final Map<String, String> logs = <String, String>{};
+  final List<String> failed = <String>[];
+  final Map<String, Duration> finished = <String, Duration>{};
+}
+
 Future<int> runTests(
   TestOptions options, {
   required ProcessRunner runner,
@@ -76,58 +98,41 @@ Future<int> runTests(
     p.join(options.root, '.dart_tool', 'ws_runner', 'timings.json'),
     files: options.files,
   );
-  final Map<String, Duration> timings = localStore.read();
   final int jobs = options.jobs ?? defaultJobs(options.cores);
-  final int concurrency =
-      options.concurrency ?? perPackageConcurrency(options.cores, jobs);
+  final _PackageRuns runs = _PackageRuns(
+    options: options,
+    runner: runner,
+    concurrency:
+        options.concurrency ?? perPackageConcurrency(options.cores, jobs),
+    timings: localStore.read(),
+  );
   final int total0 = members.length;
-  final Map<String, WorkspaceMember> byName = <String, WorkspaceMember>{
-    for (final WorkspaceMember m in members) m.name: m,
-  };
+  final Map<String, WorkspaceMember> byName = _indexByName(members);
 
   out
     ..writeln('Running tests in $total0 packages')
     ..writeln();
 
-  final Map<String, String> logs = <String, String>{};
-  final List<String> failed = <String>[];
-  final Map<String, Duration> finished = <String, Duration>{};
-  final Map<String, BundlePlan> plans = <String, BundlePlan>{};
-
-  final List<Job> list = <Job>[
-    for (final WorkspaceMember m in members)
-      Job(
-        id: m.name,
-        cost: timings[m.name],
-        run: () => _runPackage(options, runner, m, concurrency, plans),
-      ),
-  ];
-
-  await for (final JobOutcome o in Scheduler(
-    jobs: jobs,
-    admit: options.admit,
-  ).run(list)) {
-    final WorkspaceMember m = byName[o.id]!;
-    final String log = _clean(o.output);
-    logs[m.name] = log;
-    finished[m.name] = o.elapsed;
-    final bool ok = o.status == JobStatus.passed;
-    if (!ok) {
-      failed.add(m.name);
-    }
-    _writeOutcome(out, m.name, log, ok: ok, verbose: options.verbose);
-  }
+  final _Outcomes outcomes = await _collect(
+    out,
+    Scheduler(jobs: jobs, admit: options.admit).run(_jobs(runs, members)),
+    byName,
+    verbose: options.verbose,
+  );
 
   if (options.coverage) {
     _writeMergedCoverage(options.root, members, options.files);
   }
 
-  localStore.merge(finished);
+  localStore.merge(outcomes.finished);
   if (options.recordTimingsTo != null) {
-    TimingStore(options.recordTimingsTo!, files: options.files).merge(finished);
+    TimingStore(
+      options.recordTimingsTo!,
+      files: options.files,
+    ).merge(outcomes.finished);
   }
 
-  if (failed.isEmpty) {
+  if (outcomes.failed.isEmpty) {
     out
       ..writeln()
       ..writeln(_bar)
@@ -136,47 +141,62 @@ Future<int> runTests(
     return 0;
   }
 
-  failed.sort();
-  _writeFailedLogs(out, failed, logs);
+  final List<String> failed = outcomes.failed..sort();
+  writeFailedLogs(out, failed, outcomes.logs);
   out
     ..writeln()
     ..writeln(_bar)
     ..writeln('TESTS FAILED  (${failed.length}/$total0 packages)')
     ..writeln(_bar);
-  _writeFailureReport(
+  writeFailureReport(
     out,
     options.root,
-    <WorkspaceMember>[for (final String name in failed) byName[name]!],
-    logs,
-    plans,
+    _members(failed, byName),
+    outcomes.logs,
+    runs.plans,
   );
-  _writeStaleDepsNote(out, logs.values);
+  writeStaleDepsNote(out, outcomes.logs.values);
   return 1;
 }
 
-void _writeFailedLogs(
-  StringSink out,
-  List<String> failed,
-  Map<String, String> logs,
-) {
-  for (final String name in failed) {
-    out
-      ..writeln()
-      ..writeln('---------------- output: $name ----------------')
-      ..write(logs[name]!.endsWith('\n') ? logs[name] : '${logs[name]}\n');
-  }
-}
+Map<String, WorkspaceMember> _indexByName(List<WorkspaceMember> members) =>
+    <String, WorkspaceMember>{
+      for (final WorkspaceMember m in members) m.name: m,
+    };
 
-void _writeFailureReport(
+List<WorkspaceMember> _members(
+  List<String> names,
+  Map<String, WorkspaceMember> byName,
+) => <WorkspaceMember>[for (final String name in names) byName[name]!];
+
+List<Job> _jobs(_PackageRuns runs, List<WorkspaceMember> members) => <Job>[
+  for (final WorkspaceMember m in members)
+    Job(
+      id: m.name,
+      cost: runs.timings[m.name],
+      run: () => _runPackage(runs, m),
+    ),
+];
+
+Future<_Outcomes> _collect(
   StringSink out,
-  String root,
-  List<WorkspaceMember> failed,
-  Map<String, String> logs,
-  Map<String, BundlePlan> plans,
-) {
-  for (final WorkspaceMember m in failed) {
-    _writePackageFailure(out, root, m, logs[m.name]!, plans[m.name]);
+  Stream<JobOutcome> outcomes,
+  Map<String, WorkspaceMember> byName, {
+  required bool verbose,
+}) async {
+  final _Outcomes result = _Outcomes();
+  await for (final JobOutcome o in outcomes) {
+    final WorkspaceMember m = byName[o.id]!;
+    final String log = _clean(o.output);
+    result.logs[m.name] = log;
+    result.finished[m.name] = o.elapsed;
+    final bool ok = o.status == JobStatus.passed;
+    if (!ok) {
+      result.failed.add(m.name);
+    }
+    _writeOutcome(out, m.name, log, ok: ok, verbose: verbose);
   }
+  return result;
 }
 
 const String _bar =
@@ -191,18 +211,9 @@ List<WorkspaceMember> _shardMembers(
   if (index == null || total == null) {
     return members;
   }
-  final String? committedPath =
-      (options.host ?? HostConfig.load(options.root, files: options.files))
-          .timings;
-  final Map<String, Duration> committed = committedPath == null
-      ? const <String, Duration>{}
-      : TimingStore(
-          p.join(options.root, committedPath),
-          files: options.files,
-        ).read();
   final Set<String> mine = shards(
     <String>[for (final WorkspaceMember m in members) m.name],
-    committed,
+    _committedTimings(options),
     total,
   )[index].toSet();
   return <WorkspaceMember>[
@@ -211,25 +222,32 @@ List<WorkspaceMember> _shardMembers(
   ];
 }
 
-Future<JobResult> _runPackage(
-  TestOptions options,
-  ProcessRunner runner,
-  WorkspaceMember m,
-  int concurrency,
-  Map<String, BundlePlan> plans,
-) async {
+Map<String, Duration> _committedTimings(TestOptions options) {
+  final String? committedPath =
+      (options.host ?? HostConfig.load(options.root, files: options.files))
+          .timings;
+  return committedPath == null
+      ? const <String, Duration>{}
+      : TimingStore(
+          p.join(options.root, committedPath),
+          files: options.files,
+        ).read();
+}
+
+Future<JobResult> _runPackage(_PackageRuns runs, WorkspaceMember m) async {
+  final TestOptions options = runs.options;
   if (options.coverage) {
     _lcovFile(options.root, m.dir, options.files).deleteIfExists();
   }
   final String dir = p.join(options.root, m.dir);
   final BundlePlan? plan = options.bundle
-      ? _prepareBundles(dir, m, concurrency, plans, options.files)
+      ? _prepareBundles(dir, m, runs.concurrency, runs.plans, options.files)
       : null;
   final ProcessOutput r;
   try {
-    r = await runner.run(
+    r = await runs.runner.run(
       m.isFlutter ? 'flutter' : 'dart',
-      _testArgs(m, concurrency, coverage: options.coverage, plan: plan),
+      _testArgs(m, runs.concurrency, coverage: options.coverage, plan: plan),
       workingDirectory: dir,
     );
   } finally {
@@ -302,114 +320,8 @@ String _passCount(String log) {
   return count == null ? '' : ' ($count tests)';
 }
 
-void _writePackageFailure(
-  StringSink out,
-  String root,
-  WorkspaceMember m,
-  String log,
-  BundlePlan? plan,
-) {
-  out.writeln('${m.name}  (${m.dir})');
-  final List<String> names = _failedTestNames(log, root, m);
-  if (names.isEmpty) {
-    out.writeln(
-      '    (no test names — the package failed to build; see its output above)',
-    );
-  } else {
-    for (final String n in names) {
-      out.writeln('    $n');
-    }
-  }
-  _writeRerun(out, m, names, plan);
-}
-
-List<String> _failedTestNames(String log, String root, WorkspaceMember m) =>
-    <String>{
-      for (final String line in log.split('\n'))
-        if (line.endsWith(' [E]')) _testName(line, root, m),
-    }.toList()..sort();
-
-String _testName(String line, String root, WorkspaceMember m) => line
-    .replaceFirst(_timePrefix, '')
-    .replaceAll('$root/', '')
-    .replaceFirst(RegExp(r' \[E\]$'), '')
-    .replaceFirstMapped(_bundledName, (Match b) => '${m.dir}/${b[1]}: ');
-
-void _writeStaleDepsNote(StringSink out, Iterable<String> logs) {
-  if (!logs.any(_needsDeps)) {
-    return;
-  }
-  out
-    ..writeln()
-    ..writeln(
-      "note: tests run with --no-pub; run 'just deps' if dependencies are stale",
-    );
-}
-
-bool _needsDeps(String log) =>
-    log.contains('No pubspec.lock') || log.contains('flutter pub get');
-
 String _clean(String raw) =>
     raw.replaceAll('\r', '\n').replaceAll(RegExp('\x1B\\[[0-9;]*[a-zA-Z]'), '');
-
-final RegExp _bundledName = RegExp(
-  r'^\S*\.ws_bundle_\d+\.dart: (test/\S*_test\.dart) ',
-);
-final RegExp _testPath = RegExp(r'(?:^|[\s/"])(test/\S*?_test\.dart)');
-final RegExp _timePrefix = RegExp(r'^\d{2}:\d{2} *\+\d+ *(-\d+)?: *');
-const int _maxHints = 10;
-
-void _writeRerun(
-  StringSink out,
-  WorkspaceMember m,
-  List<String> names,
-  BundlePlan? plan,
-) {
-  final String tool = m.isFlutter ? 'flutter' : 'dart';
-  final Set<String> files = <String>{};
-  bool unattributed = false;
-  for (final String n in names) {
-    if (_isBundleLoadFailure(n)) {
-      _writeBundleFailure(out, n, plan);
-      continue;
-    }
-    final String? file = _testPath.firstMatch(n)?.group(1);
-    if (file == null) {
-      unattributed = true;
-    } else {
-      files.add(file);
-    }
-  }
-  final List<String> sorted = files.toList()..sort();
-  for (final String f in sorted.take(_maxHints)) {
-    out.writeln('    re-run: cd ${m.dir} && $tool test $f');
-  }
-  if (sorted.length > _maxHints) {
-    out.writeln('    …and ${sorted.length - _maxHints} more');
-  }
-  if (sorted.isEmpty || unattributed) {
-    out.writeln('    re-run: cd ${m.dir} && $tool test');
-  }
-}
-
-bool _isBundleLoadFailure(String name) =>
-    name.startsWith('loading ') && name.contains('.ws_bundle_');
-
-void _writeBundleFailure(StringSink out, String name, BundlePlan? plan) {
-  final String bundle = RegExp(r'\.ws_bundle_\d+\.dart')
-      .firstMatch(name)!
-      .group(0)!;
-  final TestBundle? b = plan?.bundles
-      .where((TestBundle b) => p.posix.basename(b.path) == bundle)
-      .firstOrNull;
-  out.writeln(
-    '    bundle $bundle failed to compile; a member file is the culprit'
-    '${b == null ? '' : ':'}',
-  );
-  for (final String f in b?.files ?? const <String>[]) {
-    out.writeln('      $f');
-  }
-}
 
 const String _lcovRel = 'coverage/lcov.info';
 

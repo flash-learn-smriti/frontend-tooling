@@ -16,6 +16,10 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+// quality-ignore: parameter-count — the gate options are independent switches, each caller sets only the ones it needs
+// quality-ignore: dependency-fan-out — the class is the orchestrator that wires the cache, scheduler, git, workspace and coverage collaborators for one run
+// quality-ignore: weighted-methods — caching, recording, agentctl gating, base-failure dropping and coverage all mutate the same failing, entries and cached maps of one run
+
 const int coverageThreshold = 90;
 
 List<String> testPackages(Workspace ws) => <String>[
@@ -280,12 +284,9 @@ final class _WorkspaceGate {
   }
 
   void _forgetPredating(String dir, List<TestOutcome> gone) {
-    atBaseFailures[dir] = <String>[for (final TestOutcome t in gone) t.name];
+    atBaseFailures[dir] = _outcomeNames(gone);
     final TestRun run = failing[dir]!;
-    final List<TestOutcome> left = <TestOutcome>[
-      for (final TestOutcome t in run.failing)
-        if (!gone.contains(t)) t,
-    ];
+    final List<TestOutcome> left = _stillFailing(run.failing, gone);
     if (left.isEmpty) {
       failing.remove(dir);
       if (dir == agentctlDir) {
@@ -384,3 +385,15 @@ final class _WorkspaceGate {
     if (failing.isNotEmpty) 'failing_packages': failingPackageNames(failing),
   };
 }
+
+List<String> _outcomeNames(List<TestOutcome> outcomes) => <String>[
+  for (final TestOutcome t in outcomes) t.name,
+];
+
+List<TestOutcome> _stillFailing(
+  List<TestOutcome> failing,
+  List<TestOutcome> gone,
+) => <TestOutcome>[
+  for (final TestOutcome t in failing)
+    if (!gone.contains(t)) t,
+];

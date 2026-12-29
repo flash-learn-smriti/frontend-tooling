@@ -12,6 +12,7 @@ import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:get_it/get_it.dart';
 
+// quality-ignore: parameter-count — the scope entry point registers independent injected collaborators, one GetIt binding each, so no parameter belongs with another
 void pushChainRunScope(
   GetIt getIt, {
   required RunContext ctx,

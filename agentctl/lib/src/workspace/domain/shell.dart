@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+// quality-ignore: parameter-count — Shell.runWithEnv is the port signature that IoShell and every fake shell implement, so its named options stay as they are.
+
 class ProcResult {
   const ProcResult(this.exitCode, this.stdout, this.stderr);
 

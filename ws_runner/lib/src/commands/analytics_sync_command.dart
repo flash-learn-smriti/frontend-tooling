@@ -10,6 +10,8 @@ import 'package:ws_runner/src/scheduler/job.dart';
 import 'package:ws_runner/src/scheduler/scheduler.dart';
 import 'package:ws_runner/src/workspace/host_files.dart';
 
+// quality-ignore: parameter-count — dryRun is the CLI flag, the rest are injected collaborators of one sync
+
 /// ponytail: one call at a time; each `posthog-cli` run rewrites its bundled
 /// `~/.posthog/api-cli/<version>/posthog-api-cli.mjs`, so concurrent runs can
 /// load a half-written file and die with a SyntaxError.
@@ -51,8 +53,7 @@ Future<int> runAnalyticsSync(
         : const <String, Object?>{},
   );
   if (dryRun) {
-    plan.calls.forEach(out.writeln);
-    out.writeln('ANALYTICS SYNC DRY RUN  (${plan.calls.length} calls)');
+    _printLines(out, _dryRunLines(plan));
     return 0;
   }
 
@@ -76,9 +77,7 @@ Future<int> runAnalyticsSync(
   final _SyncTally tally = await _pushCalls(runner, root, plan);
   lockFile
     ..createSync(recursive: true)
-    ..writeAsStringSync(
-      '${const JsonEncoder.withIndent('  ').convert(plan.nextLock(syncedEvents: tally.synced))}\n',
-    );
+    ..writeAsStringSync(_lockText(plan, tally));
 
   final ProcessOutput listing = await runner.run(
     'posthog-cli',
@@ -86,29 +85,53 @@ Future<int> runAnalyticsSync(
     workingDirectory: root,
     environment: posthogCliEnvironment,
   );
-  _writeLines(
-    out,
-    plan.unknownEvents(listing.output),
-    header: 'Events PostHog has seen that the catalogue lacks:',
-  );
-  _writeLines(
-    out,
-    tally.unseen..sort(),
-    header: 'Not seen by PostHog yet (synced and frozen once first captured):',
-  );
-  for (final String f in tally.failed) {
-    out
-      ..writeln()
-      ..writeln('---------------- failed ----------------')
-      ..writeln(f);
-  }
-  out.writeln(
-    '${tally.failed.isEmpty ? 'ANALYTICS SYNC DONE' : 'ANALYTICS SYNC INCOMPLETE'}  '
-    '(${plan.calls.length - tally.failed.length - tally.unseen.length}/'
-    '${plan.calls.length} calls, ${tally.unseen.length} not seen yet, '
-    '${tally.synced.length} events frozen)',
-  );
+  _printLines(out, _summaryLines(plan, tally, listing.output));
   return tally.failed.isEmpty ? 0 : 1;
+}
+
+List<String> _dryRunLines(AnalyticsSyncPlan plan) => <String>[
+  ...plan.calls.map((PosthogCall call) => '$call'),
+  'ANALYTICS SYNC DRY RUN  (${plan.calls.length} calls)',
+];
+
+void _printLines(StringSink out, List<String> lines) {
+  for (final String line in lines) {
+    out.writeln(line);
+  }
+}
+
+String _lockText(AnalyticsSyncPlan plan, _SyncTally tally) =>
+    '${const JsonEncoder.withIndent('  ').convert(plan.nextLock(syncedEvents: tally.synced))}\n';
+
+List<String> _summaryLines(
+  AnalyticsSyncPlan plan,
+  _SyncTally tally,
+  String listingOutput,
+) => <String>[
+  ..._section(
+    'Events PostHog has seen that the catalogue lacks:',
+    plan.unknownEvents(listingOutput),
+  ),
+  ..._section(
+    'Not seen by PostHog yet (synced and frozen once first captured):',
+    tally.unseen..sort(),
+  ),
+  for (final String f in tally.failed) ...<String>[
+    '',
+    '---------------- failed ----------------',
+    f,
+  ],
+  _verdictLine(plan, tally),
+];
+
+String _verdictLine(AnalyticsSyncPlan plan, _SyncTally tally) {
+  final String verdict = tally.failed.isEmpty
+      ? 'ANALYTICS SYNC DONE'
+      : 'ANALYTICS SYNC INCOMPLETE';
+  final int done =
+      plan.calls.length - tally.failed.length - tally.unseen.length;
+  return '$verdict  ($done/${plan.calls.length} calls, '
+      '${tally.unseen.length} not seen yet, ${tally.synced.length} events frozen)';
 }
 
 Future<ProcessOutput?> _runCatalogueCheck({
@@ -158,15 +181,9 @@ Future<_SyncTally> _pushCalls(
   return tally;
 }
 
-void _writeLines(StringSink out, List<String> lines, {required String header}) {
-  if (lines.isEmpty) {
-    return;
-  }
-  out.writeln(header);
-  for (final String line in lines) {
-    out.writeln('  $line');
-  }
-}
+List<String> _section(String header, List<String> lines) => lines.isEmpty
+    ? <String>[]
+    : <String>[header, for (final String line in lines) '  $line'];
 
 class _SyncTally {
   final Set<String> synced = <String>{};

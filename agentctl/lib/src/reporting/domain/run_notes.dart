@@ -2,28 +2,12 @@ import 'dart:convert';
 
 import 'package:agentctl/src/agents/domain/rule_ids.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
+import 'package:agentctl/src/reporting/domain/chain_run_report.dart';
 import 'package:agentctl/src/reporting/domain/run_stats.dart';
 
+export 'package:agentctl/src/reporting/domain/chain_run_report.dart';
+
 part 'run_notes_findings.dart';
-
-class RunFailure {
-  RunFailure({
-    required this.kind,
-    required this.where,
-    required this.gate,
-    required this.cause,
-  });
-
-  final String kind;
-
-  final String where;
-
-  final String gate;
-
-  final String cause;
-  String lastCause = '';
-  int count = 1;
-}
 
 List<RunFailure> failuresIn(
   List<LedgerRow> records, {
@@ -116,17 +100,17 @@ String chainRunNote({
   required String chain,
   required DateTime finished,
   required Ledger ledger,
-  required String costTable,
-  required List<RunFailure> failures,
-  Map<String, ReviewTally> review = const <String, ReviewTally>{},
-  DateTime? now,
-  String? gateFailuresPath,
+  required ChainRunReport report,
 }) {
+  final String costTable = report.costTable;
+  final List<RunFailure> failures = report.failures;
+  final Map<String, ReviewTally> review = report.review;
+  final String? gateFailuresPath = report.gateFailuresPath;
   final List<LedgerRow> rows = ledger.rows();
   final List<VerdictRow> confirmed = confirmedFindingsIn(rows);
   final List<Launch> launches = launchesIn(rows);
   final List<GateStat> gates = gateStatsIn(rows);
-  final RunTimes times = runTimes(rows, now: now);
+  final RunTimes times = runTimes(rows, now: finished);
   final Usage usage = launches.fold(
     const Usage(),
     (Usage s, Launch l) => s + l.usage,

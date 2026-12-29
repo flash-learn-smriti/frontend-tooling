@@ -11,6 +11,8 @@ import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
+// quality-ignore: parameter-count — check, files and host are this command's CLI options, out and hostFiles are injected collaborators
+
 // ponytail: only members under the configured packages_dir have generated blocks.
 Future<int> runAgentsSync(
   String root, {
@@ -27,14 +29,13 @@ Future<int> runAgentsSync(
     return 1;
   }
   final List<WorkspaceMember> members = loadWorkspace(root, files: hostFiles);
-  final List<WorkspaceMember> scoped = members
-      .where(
-        (WorkspaceMember m) =>
-            m.dir.startsWith(config.packagesDir) &&
-            hostFiles.file(p.join(root, m.dir, 'AGENTS.md')).existsSync() &&
-            _inScope(m.dir, files),
-      )
-      .toList();
+  final List<WorkspaceMember> scoped = _scoped(
+    root,
+    members,
+    config,
+    hostFiles,
+    files,
+  );
   final Map<String, String> sources = _readSources(
     root,
     members,
@@ -46,30 +47,65 @@ Future<int> runAgentsSync(
       _packageResult(root, m, sources, config, hostFiles),
   ];
 
-  final List<_Result> failed = results
-      .where((_Result r) => r.error != null)
-      .toList();
+  final List<_Result> failed = _failed(results);
   if (failed.isNotEmpty) {
-    for (final _Result r in failed) {
-      out.writeln('${r.path}: ${r.error}');
-    }
+    _printLines(out, _failureLines(failed));
     return 1;
   }
 
-  final List<_Result> changed = results
-      .where((_Result r) => r.text != r.original)
-      .toList();
+  final List<_Result> changed = _changed(results);
+  _writeChanged(out, root, changed, check, hostFiles);
+  if (check && changed.isNotEmpty) {
+    out.writeln('run `just agents-sync`');
+    return 1;
+  }
+  return 0;
+}
+
+List<WorkspaceMember> _scoped(
+  String root,
+  List<WorkspaceMember> members,
+  AgentsSyncConfig config,
+  HostFiles hostFiles,
+  List<String> files,
+) => members
+    .where(
+      (WorkspaceMember m) =>
+          m.dir.startsWith(config.packagesDir) &&
+          hostFiles.file(p.join(root, m.dir, 'AGENTS.md')).existsSync() &&
+          _inScope(m.dir, files),
+    )
+    .toList();
+
+List<_Result> _failed(List<_Result> results) =>
+    results.where((_Result r) => r.error != null).toList();
+
+List<_Result> _changed(List<_Result> results) =>
+    results.where((_Result r) => r.text != r.original).toList();
+
+List<String> _failureLines(List<_Result> failed) => <String>[
+  for (final _Result r in failed) '${r.path}: ${r.error}',
+];
+
+void _printLines(StringSink out, List<String> lines) {
+  for (final String line in lines) {
+    out.writeln(line);
+  }
+}
+
+void _writeChanged(
+  StringSink out,
+  String root,
+  List<_Result> changed,
+  bool check,
+  HostFiles hostFiles,
+) {
   for (final _Result r in changed) {
     if (!check) {
       hostFiles.file(p.join(root, r.path)).writeAsStringSync(r.text!);
     }
     out.writeln(r.path);
   }
-  if (check && changed.isNotEmpty) {
-    out.writeln('run `just agents-sync`');
-    return 1;
-  }
-  return 0;
 }
 
 class _Result {
@@ -96,12 +132,27 @@ Map<String, String> _readSources(
   List<WorkspaceMember> members,
   AgentsSyncConfig config,
   HostFiles hostFiles,
+) => <String, String>{
+  for (final MapEntry<String, File> e in _sourceFiles(
+    root,
+    members,
+    config,
+    hostFiles,
+  ).entries)
+    e.key: e.value.readAsStringSync(),
+};
+
+Map<String, File> _sourceFiles(
+  String root,
+  List<WorkspaceMember> members,
+  AgentsSyncConfig config,
+  HostFiles hostFiles,
 ) {
-  final Map<String, String> out = <String, String>{};
+  final Map<String, File> out = <String, File>{};
   for (final WorkspaceMember m in members) {
-    out['${m.dir}/pubspec.yaml'] = hostFiles
-        .file(p.join(root, m.dir, 'pubspec.yaml'))
-        .readAsStringSync();
+    out['${m.dir}/pubspec.yaml'] = hostFiles.file(
+      p.join(root, m.dir, 'pubspec.yaml'),
+    );
     if (!m.dir.startsWith(config.packagesDir)) {
       continue;
     }
@@ -112,7 +163,7 @@ Map<String, String> _readSources(
     for (final FileSystemEntity e in lib.listSync(recursive: true)) {
       if (e is File && e.path.endsWith('.dart')) {
         final String rel = p.relative(e.path, from: root).replaceAll(r'\', '/');
-        out[rel] = e.readAsStringSync();
+        out[rel] = e;
       }
     }
   }

@@ -4,6 +4,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:ws_runner/src/lint/clock_rule.dart';
 import 'package:ws_runner/src/quality/context.dart';
 
+// quality-ignore: dependency-fan-out — the visitor's dependencies are the AST node types and identifiers it inspects
+
 const String _rule = 'hidden-dependencies';
 final RegExp _adapterPath = RegExp(
   r'(^|/)([^/]+_)?(adapter|data_source)\.dart$',
@@ -148,12 +150,6 @@ class _DependencyVisitor extends RecursiveAstVisitor<void> {
     super.visitMethodInvocation(node);
   }
 
-  String _targetName(Expression? target) => switch (target) {
-    SimpleIdentifier() => target.name,
-    PrefixedIdentifier() => target.prefix.name,
-    _ => '',
-  };
-
   void _checkConstruction(
     MethodInvocation node,
     Expression? target,
@@ -198,7 +194,7 @@ class _DependencyVisitor extends RecursiveAstVisitor<void> {
   void _checkDateTime(MethodInvocation node, String targetName, String name) {
     if (targetName == 'DateTime' &&
         (name == 'now' || name == 'timestamp') &&
-        !ClockRule().appliesTo(path)) {
+        !const ClockRule().appliesTo(path)) {
       context.report(_rule, path, node.offset, 'Ambient DateTime.$name');
     }
   }
@@ -227,41 +223,47 @@ class _DependencyVisitor extends RecursiveAstVisitor<void> {
     }
     super.visitAssignmentExpression(node);
   }
+}
 
-  bool _isServiceLocatorLookup(
-    Expression? target,
-    String targetName,
-    String name,
-  ) =>
-      _isGetItLookup(targetName, name) ||
-      (target?.toSource().startsWith('GetIt.') == true &&
-          _lookups.contains(name)) ||
-      _isLocatorLookup(targetName, name) ||
-      (target == null && _locators.contains(name));
+String _targetName(Expression? target) => switch (target) {
+  SimpleIdentifier() => target.name,
+  PrefixedIdentifier() => target.prefix.name,
+  _ => '',
+};
 
-  bool _isGetItLookup(String targetName, String name) =>
-      targetName == 'GetIt' &&
-      (name == 'instance' || name == 'I' || _lookups.contains(name));
+bool _isServiceLocatorLookup(
+  Expression? target,
+  String targetName,
+  String name,
+) =>
+    _isGetItLookup(targetName, name) ||
+    (target?.toSource().startsWith('GetIt.') == true &&
+        _lookups.contains(name)) ||
+    _isLocatorLookup(targetName, name) ||
+    (target == null && _locators.contains(name));
 
-  bool _isLocatorLookup(String targetName, String name) =>
-      _locators.contains(targetName) &&
-      (name == 'call' || _lookups.contains(name));
+bool _isGetItLookup(String targetName, String name) =>
+    targetName == 'GetIt' &&
+    (name == 'instance' || name == 'I' || _lookups.contains(name));
 
-  bool _isUiCompositionPath(String path) =>
-      RegExp(r'(^|/)presentation/(pages|widgets)(/|$)').hasMatch(path) ||
-      RegExp(r'(^|/)[^/]*_bloc_widget\.dart$').hasMatch(path);
+bool _isLocatorLookup(String targetName, String name) =>
+    _locators.contains(targetName) &&
+    (name == 'call' || _lookups.contains(name));
 
-  bool _inCompositionClass(AstNode node) {
-    AstNode? parent = node.parent;
-    while (parent != null && parent is! ClassDeclaration) {
-      parent = parent.parent;
-    }
-    if (parent is! ClassDeclaration) {
-      return false;
-    }
-    final String name = parent.namePart.typeName.lexeme;
-    return name.endsWith('Composition') ||
-        name.endsWith('Bootstrap') ||
-        name.endsWith('Module');
+bool _isUiCompositionPath(String path) =>
+    RegExp(r'(^|/)presentation/(pages|widgets)(/|$)').hasMatch(path) ||
+    RegExp(r'(^|/)[^/]*_bloc_widget\.dart$').hasMatch(path);
+
+bool _inCompositionClass(AstNode node) {
+  AstNode? parent = node.parent;
+  while (parent != null && parent is! ClassDeclaration) {
+    parent = parent.parent;
   }
+  if (parent is! ClassDeclaration) {
+    return false;
+  }
+  final String name = parent.namePart.typeName.lexeme;
+  return name.endsWith('Composition') ||
+      name.endsWith('Bootstrap') ||
+      name.endsWith('Module');
 }

@@ -5,6 +5,8 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 import 'package:ws_runner/src/lint/ui_rule.dart';
 
+// quality-ignore: cohesion — mayReport counts type keywords and appliesTo filters app paths, and neither reads the member index or family cache
+
 const List<String> _keywords = <String>['class', 'mixin', 'enum', 'extension'];
 
 final RegExp _mentionsClosedFamily = RegExp('sealed|reezed');
@@ -25,28 +27,22 @@ Map<String, List<String>> _groupByMember(Iterable<String> paths) {
 /// A form bloc's `inputs.dart` holds all its formz inputs.
 /// Split the rest into their own files or `part` files, or make them private.
 class OnePublicTypeRule extends StructureRule {
+  OnePublicTypeRule()
+    : super(
+        id: 'smriti/one-public-type',
+        guide: layoutLintGuide,
+        covers: const <String>[
+          'smriti/one-public-type',
+          'second public type',
+          'one public type',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
   Map<String, List<String>>? _members;
   Map<String, Set<String>> _families = const <String, Set<String>>{};
-
-  @override
-  String get id => 'smriti/one-public-type';
-
-  @override
-  String get guide => layoutLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/one-public-type',
-    'second public type',
-    'one public type',
-  ];
-
-  @override
-  bool get needsUnit => true;
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>

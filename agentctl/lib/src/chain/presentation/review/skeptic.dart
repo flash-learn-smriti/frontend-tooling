@@ -17,6 +17,7 @@ import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the skeptic launches one verdict agent per finding batch and records each verdict in the ledger, so the launcher, diffs and committer are all used per batch
 class _Round {
   const _Round(this.stage, this.book, this.save, this.base);
 
@@ -147,14 +148,24 @@ class Skeptic with RunAccess {
       role: role('skeptic'),
       brief: _skepticBrief(round.stage, findings, diff, round.base),
     );
-    final Map<String, Finding> byId = <String, Finding>{
-      for (final Finding f in findings) f.id: f,
-    };
+    _applyVerdicts(round, key, findings, o);
+    round.save(round.book.state);
+  }
+
+  void _applyVerdicts(
+    _Round round,
+    String key,
+    List<Finding> findings,
+    AgentOutcome o,
+  ) {
+    final Map<String, Finding> byId = _byId(findings);
     for (final Map<String, Object?> v in _verdicts(o)) {
       _applyVerdict(round, key, byId, v);
     }
-    round.save(round.book.state);
   }
+
+  static Map<String, Finding> _byId(List<Finding> findings) =>
+      <String, Finding>{for (final Finding f in findings) f.id: f};
 
   static Iterable<Map<String, Object?>> _verdicts(AgentOutcome o) =>
       ((o.structured?['verdicts'] as List<Object?>?) ?? const <Object?>[])

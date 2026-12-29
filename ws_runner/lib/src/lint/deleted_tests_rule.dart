@@ -26,14 +26,12 @@ final RegExp _specTag = RegExp(
 /// adjacent literals after it are joined, on that line and on the changed lines
 /// that directly follow.
 class DeletedTestsRule extends ChangeRule {
-  @override
-  String get id => 'smriti/deleted-tests';
-
-  @override
-  String get guide => 'docs/guides/testing.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>['smriti/deleted-tests'];
+  const DeletedTestsRule()
+    : super(
+        id: 'smriti/deleted-tests',
+        guide: 'docs/guides/testing.md#Lint rules',
+        covers: const <String>['smriti/deleted-tests'],
+      );
 
   @override
   List<LintViolation> check(ChangeSet change) {

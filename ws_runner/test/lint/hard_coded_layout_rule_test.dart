@@ -10,7 +10,7 @@ const String _tail =
     '(placement: design_system#Non-negotiables)';
 
 List<String> _messages(String source, {String path = _uiPath}) =>
-    violationMessages(HardCodedLayoutRule(), source, path: path);
+    violationMessages(const HardCodedLayoutRule(), source, path: path);
 
 void main() {
   setUpAll(kFixtureHost.applyLayout);
@@ -62,7 +62,7 @@ void main() {
   test('allows zero, non-literal values and calls outside the list', () {
     expect(
       violationLines(
-        HardCodedLayoutRule(),
+        const HardCodedLayoutRule(),
         'final a = Duration(seconds: 0);\n'
         'final b = SizedBox(height: 0);\n'
         'final c = Progress(strokeWidth: 0.0);\n'
@@ -80,7 +80,7 @@ void main() {
   test('flags a negative literal', () {
     expect(
       violationLines(
-        HardCodedLayoutRule(),
+        const HardCodedLayoutRule(),
         'final a = SizedBox(width: -4);\n',
         path: _uiPath,
       ),
@@ -109,7 +109,7 @@ void main() {
   test('does not read a method on a lowercase receiver as a constructor', () {
     expect(
       violationLines(
-        HardCodedLayoutRule(),
+        const HardCodedLayoutRule(),
         'final a = box.resize(width: 16);\n',
         path: _uiPath,
       ),
@@ -120,7 +120,7 @@ void main() {
   test('exempts a top-level const initializer but not a top-level final', () {
     expect(
       violationLines(
-        HardCodedLayoutRule(),
+        const HardCodedLayoutRule(),
         'const kR = BorderRadius.circular(4);\n'
         'final kS = BorderRadius.circular(4);\n',
         path: _uiPath,
@@ -132,7 +132,7 @@ void main() {
   test('still flags a const Duration declared inside a function body', () {
     expect(
       violationLines(
-        HardCodedLayoutRule(),
+        const HardCodedLayoutRule(),
         'void f() {\n'
         '  const d = Duration(seconds: 1);\n'
         '}\n',
@@ -145,7 +145,7 @@ void main() {
   test('ignores files outside UI code', () {
     expect(
       violationLines(
-        HardCodedLayoutRule(),
+        const HardCodedLayoutRule(),
         'final a = EdgeInsets.all(8);\n',
         path: 'packages/design/lib/src/theme/app_theme.dart',
       ),

@@ -55,20 +55,17 @@ bool isVoid(TypeAnnotation? t) {
 /// public method, `execute`, returning `Either<Failure, T>`, a
 /// `Future`/`Stream` of it, or `void`/`Future<void>` for fire-and-forget.
 class UsecaseShapeRule extends StructureRule {
-  @override
-  String get id => 'smriti/usecase-shape';
-
-  @override
-  String get guide => architectureLintGuide;
-  @override
-  List<String> get covers => const <String>[
-    'smriti/usecase-shape',
-    'use case has one public method',
-    'has no execute method',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  UsecaseShapeRule()
+    : super(
+        id: 'smriti/usecase-shape',
+        guide: architectureLintGuide,
+        covers: const <String>[
+          'smriti/usecase-shape',
+          'use case has one public method',
+          'has no execute method',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _usecases.hasMatch(path);
