@@ -30,19 +30,27 @@ List<String> caseNamesIn(String src) => <String>[
     if (!d.startsWith('group: ')) d.substring(d.indexOf(': ') + 2),
 ];
 
-List<String> derivedRemovesTests(Workspace ws, Step step) {
+List<String> derivedRemovesTests(Workspace ws, Step step) =>
+    <String>{...step.removesTests, ..._removedCaseNames(ws, step)}.toList();
+
+Set<String> _removedCaseNames(Workspace ws, Step step) {
+  final Set<String> names = <String>{};
+  for (final String path in _removedTestPaths(ws, step)) {
+    if (ws.exists(path)) {
+      names.addAll(caseNamesIn(ws.read(path)));
+    }
+  }
+  return names;
+}
+
+List<String> _removedTestPaths(Workspace ws, Step step) {
   final List<String> packageDirs = <String>[
     for (final String name in step.packages)
       if (ws.packageDir(name) case final String dir) dir,
   ];
-  final Set<String> names = <String>{...step.removesTests};
-  for (final String entry in step.removesFiles) {
-    final String? path = entry.endsWith('_test.dart')
-        ? resolveStepPath(entry, packageDirs)
-        : null;
-    if (path != null && ws.exists(path)) {
-      names.addAll(caseNamesIn(ws.read(path)));
-    }
-  }
-  return names.toList();
+  return <String>[
+    for (final String entry in step.removesFiles)
+      if (entry.endsWith('_test.dart'))
+        if (resolveStepPath(entry, packageDirs) case final String path) path,
+  ];
 }

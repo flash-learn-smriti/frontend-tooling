@@ -8,7 +8,7 @@ const String kMessage =
     'neutrally named test-only class';
 
 List<int> _lines(String body, {String path = kTestPath}) => violationLines(
-  GatePatternExceptionRule(),
+  const GatePatternExceptionRule(),
   'void f() {\n$body\n}\n',
   path: path,
 );
@@ -16,7 +16,7 @@ List<int> _lines(String body, {String path = kTestPath}) => violationLines(
 void main() {
   group('GatePatternExceptionRule identity', () {
     test('has the rule id, guide and covers', () {
-      final GatePatternExceptionRule rule = GatePatternExceptionRule();
+      const GatePatternExceptionRule rule = GatePatternExceptionRule();
       expect(rule.id, 'smriti/gate-pattern-exception');
       expect(rule.guide, 'docs/guides/testing.md#Lint rules');
       expect(rule.covers, <String>[
@@ -26,7 +26,7 @@ void main() {
     });
 
     test('applies to test and integration_test sources only', () {
-      final GatePatternExceptionRule rule = GatePatternExceptionRule();
+      const GatePatternExceptionRule rule = GatePatternExceptionRule();
       expect(rule.appliesTo('packages/foo/test/a_test.dart'), isTrue);
       expect(rule.appliesTo('apps/smriti/integration_test/flow.dart'), isTrue);
       expect(rule.appliesTo('packages/foo/lib/a.dart'), isFalse);
@@ -81,7 +81,7 @@ void main() {
     test('reports the rule message', () {
       expect(
         violationMessages(
-          GatePatternExceptionRule(),
+          const GatePatternExceptionRule(),
           "void f() {\n  throw TimeoutException('x');\n}\n",
         ),
         <String>['2 $kMessage'],

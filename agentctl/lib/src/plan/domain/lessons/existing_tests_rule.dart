@@ -35,7 +35,21 @@ List<String> existingTestIssues(
   return <String>[
     for (final String line in section.split('\n'))
       if (_deletedSymbol.firstMatch(line) case final RegExpMatch m)
-        for (final String file in referencing(dir, m[1]!))
-          if (!listed.contains(file)) _stillReferenced(step.path, m[1]!, file),
+        ..._unlistedReferences(
+          step.path,
+          m[1]!,
+          referencing(dir, m[1]!),
+          listed,
+        ),
   ];
 }
+
+List<String> _unlistedReferences(
+  String path,
+  String symbol,
+  List<String> files,
+  Set<String> listed,
+) => <String>[
+  for (final String file in files)
+    if (!listed.contains(file)) _stillReferenced(path, symbol, file),
+];

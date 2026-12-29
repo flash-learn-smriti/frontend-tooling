@@ -9,14 +9,12 @@ final RegExp _privateLink = RegExp(r'\[(?:[A-Za-z]\w*\.)?(_\w+)(?:\.\w+)*\]');
 /// in brackets, which readers of the API cannot see; state the value in
 /// words or drop the brackets.
 class PrivateDocLinkRule extends LintRule {
-  @override
-  String get id => 'smriti/private-doc-link';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Comments';
-
-  @override
-  List<String> get covers => const <String>['smriti/private-doc-link'];
+  const PrivateDocLinkRule()
+    : super(
+        id: 'smriti/private-doc-link',
+        guide: 'docs/guides/code_style.md#Comments',
+        covers: const <String>['smriti/private-doc-link'],
+      );
 
   @override
   bool appliesTo(String path) => _libSource.hasMatch(path);

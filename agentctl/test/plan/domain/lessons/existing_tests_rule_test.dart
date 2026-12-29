@@ -8,6 +8,10 @@ import '../../../support/recording_shell.dart';
 
 const String _kPath = 'docs/specs/topic/chains/01-a/01-01-a.md';
 
+String _stillIssue(String path, String file) =>
+    '$path: `OldDialog` is deleted but $file still references it; list the '
+    'file in tests: or in removes: files:';
+
 Workspace _newWs() =>
     Workspace('/w', RecordingShell(), files: MemoryFileStore())
       ..write('packages/p/pubspec.yaml', 'name: p\n');
@@ -16,6 +20,7 @@ Step _stepOf({
   String doBody = '- Delete `OldDialog` widget\n',
   List<String> testFiles = const <String>[],
   List<String> removesFiles = const <String>[],
+  String packages = 'p',
 }) {
   final String tests = testFiles.isEmpty
       ? ''
@@ -24,7 +29,7 @@ Step _stepOf({
       ? ''
       : 'removes:\n  files: [${removesFiles.join(', ')}]\n';
   final String source =
-      '---\nid: 01-01\npackages: [p]\ntdd: strict\n'
+      '---\nid: 01-01\npackages: [$packages]\ntdd: strict\n'
       'files:\n  - packages/p/lib/a.dart\n'
       '$tests$removes---\n# 01-01\n\n## Do\n\n$doBody\n'
       "## Don't\n\n- Delete `Keep` anything\n";
@@ -149,6 +154,74 @@ void main() {
         _stepOf(
           doBody: '- Move `Foo` to `bar.dart`\n- Delete the old dialog\n',
         ),
+        referencing: (String dir, String symbol) {
+          seen.add((dir, symbol));
+          return <String>['packages/p/test/any_test.dart'];
+        },
+      );
+      expect(issues, isEmpty);
+      expect(seen, isEmpty);
+    });
+
+    test(
+      'Drop and Rename bullets are checked on their first backticked name',
+      () {
+        final List<(String, String)> seen = <(String, String)>[];
+        final List<String> issues = existingTestIssues(
+          _newWs(),
+          _stepOf(doBody: '- Drop `OldA` table\n- Rename `OldB` to `NewB`\n'),
+          referencing: (String dir, String symbol) {
+            seen.add((dir, symbol));
+            return <String>['packages/p/test/any_test.dart'];
+          },
+        );
+        expect(seen, <(String, String)>[
+          ('packages/p', 'OldA'),
+          ('packages/p', 'OldB'),
+        ]);
+        expect(issues, hasLength(2));
+        expect(issues[0], contains('`OldA`'));
+        expect(issues[1], contains('`OldB`'));
+      },
+    );
+
+    test(
+      'several unlisted referencing files are reported in returned order',
+      () {
+        final List<String> issues = existingTestIssues(
+          _newWs(),
+          _stepOf(),
+          referencing: (String dir, String symbol) => <String>[
+            'packages/p/test/a_test.dart',
+            'packages/p/test/b_test.dart',
+          ],
+        );
+        expect(issues, <String>[
+          _stillIssue(_kPath, 'packages/p/test/a_test.dart'),
+          _stillIssue(_kPath, 'packages/p/test/b_test.dart'),
+        ]);
+      },
+    );
+
+    test('a step over several packages is not checked', () {
+      final List<(String, String)> seen = <(String, String)>[];
+      final List<String> issues = existingTestIssues(
+        _newWs(),
+        _stepOf(packages: 'p, q'),
+        referencing: (String dir, String symbol) {
+          seen.add((dir, symbol));
+          return <String>['packages/p/test/any_test.dart'];
+        },
+      );
+      expect(issues, isEmpty);
+      expect(seen, isEmpty);
+    });
+
+    test('a step whose package is unknown is not checked', () {
+      final List<(String, String)> seen = <(String, String)>[];
+      final List<String> issues = existingTestIssues(
+        Workspace('/w', RecordingShell(), files: MemoryFileStore()),
+        _stepOf(),
         referencing: (String dir, String symbol) {
           seen.add((dir, symbol));
           return <String>['packages/p/test/any_test.dart'];

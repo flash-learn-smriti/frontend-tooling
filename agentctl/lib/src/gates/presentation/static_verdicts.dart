@@ -52,71 +52,27 @@ Future<StaticVerdicts> staticVerdicts(
   final String base = await ctx.base();
   final List<Change> all = changes ?? await ctx.agentChanges();
 
-  final List<String> outsideFiles = step.files.isEmpty
-      ? const <String>[]
-      : <String>[
-          for (final Change c in all)
-            if (_handWritten(ctx, c.path) &&
-                !coveredByFiles(step.files, c.path) &&
-                !(step.tdd == 'refactor' && await _importsOnly(ctx, base, c)) &&
-                !await _partLibraryImportsOnly(ctx, base, c, step.files))
-              c.toString(),
-        ];
+  final List<String> outsideFiles = await _outsideFiles(ctx, base, step, all);
   if (outsideFiles.isNotEmpty) {
     problems.add('lib/ files outside files: ${outsideFiles.join(', ')}');
   }
 
   final List<String> forbidden = <String>[];
   final List<String> inLib = await _addedIn(ctx, base, 'lib');
-  final List<String> inTests = step.forbidTests.isEmpty
-      ? const <String>[]
-      : <String>[
-          ...await _addedIn(ctx, base, 'test'),
-          ...await _addedIn(ctx, base, 'integration_test'),
-        ];
-  for (final (List<String> patterns, List<String> lines)
-      in <(List<String>, List<String>)>[
-        (step.forbid, inLib),
-        (step.forbidTests, <String>[...inLib, ...inTests]),
-      ]) {
-    for (final String pattern in patterns) {
-      final RegExp re = RegExp(pattern);
-      for (final String line in lines) {
-        if (re.hasMatch(line)) {
-          forbidden.add('/$pattern/ matches: ${line.trim()}');
-          break;
-        }
-      }
-    }
-  }
-  final bool noConfig = configPath == null || !ctx.ws.files.exists(configPath);
-  final List<ForbidRule> globalRules;
-  if (selfHosting && noConfig) {
-    problems.add(
-      'forbid_global unreadable: the trusted config.yaml '
-      '(${configPath ?? 'no --config'}) is missing',
-    );
-    globalRules = const <ForbidRule>[];
-  } else {
-    globalRules = configFiles
-        .at(
-          configPath ??
-              ctx.ws.abs(HostProfile.current.agentctlPath('config.yaml')),
-        )
-        .forbidGlobal()
-        .orThrow();
-  }
-  for (final ForbidRule rule in globalRules) {
-    final RegExp re = rule.regExp;
-    for (final String line in inLib) {
-      if (re.hasMatch(line)) {
-        forbidden.add(
-          '/${rule.pattern}/ matches: ${line.trim()} — ${rule.why}',
-        );
-        break;
-      }
-    }
-  }
+  final List<String> inTests = await _addedInTests(ctx, base, step);
+  _collectPatternHits(step.forbid, inLib, forbidden);
+  _collectPatternHits(step.forbidTests, <String>[
+    ...inLib,
+    ...inTests,
+  ], forbidden);
+  final List<ForbidRule> globalRules = _globalForbidRules(
+    ctx,
+    configFiles: configFiles,
+    configPath: configPath,
+    selfHosting: selfHosting,
+    problems: problems,
+  );
+  _collectGlobalHits(globalRules, inLib, forbidden);
   if (forbidden.isNotEmpty) {
     problems.add('${forbidden.length} forbid pattern(s) matched');
   }
@@ -192,6 +148,109 @@ Future<List<String>> _addedIn(StepContext ctx, String base, String dir) => ctx
       ),
     )
     .orThrow();
+
+Future<List<String>> _outsideFiles(
+  StepContext ctx,
+  String base,
+  Step step,
+  List<Change> all,
+) async {
+  if (step.files.isEmpty) {
+    return const <String>[];
+  }
+  return <String>[
+    for (final Change c in all)
+      if (await _outsideScope(ctx, base, step, c)) c.toString(),
+  ];
+}
+
+Future<bool> _outsideScope(
+  StepContext ctx,
+  String base,
+  Step step,
+  Change c,
+) async {
+  if (!_handWritten(ctx, c.path) || coveredByFiles(step.files, c.path)) {
+    return false;
+  }
+  if (step.tdd == 'refactor' && await _importsOnly(ctx, base, c)) {
+    return false;
+  }
+  return !await _partLibraryImportsOnly(ctx, base, c, step.files);
+}
+
+Future<List<String>> _addedInTests(
+  StepContext ctx,
+  String base,
+  Step step,
+) async {
+  if (step.forbidTests.isEmpty) {
+    return const <String>[];
+  }
+  return <String>[
+    ...await _addedIn(ctx, base, 'test'),
+    ...await _addedIn(ctx, base, 'integration_test'),
+  ];
+}
+
+String? _firstMatch(RegExp re, List<String> lines) {
+  for (final String line in lines) {
+    if (re.hasMatch(line)) {
+      return line;
+    }
+  }
+  return null;
+}
+
+void _collectPatternHits(
+  List<String> patterns,
+  List<String> lines,
+  List<String> forbidden,
+) {
+  for (final String pattern in patterns) {
+    final String? line = _firstMatch(RegExp(pattern), lines);
+    if (line != null) {
+      forbidden.add('/$pattern/ matches: ${line.trim()}');
+    }
+  }
+}
+
+List<ForbidRule> _globalForbidRules(
+  StepContext ctx, {
+  required ConfigFiles configFiles,
+  required String? configPath,
+  required bool selfHosting,
+  required List<String> problems,
+}) {
+  final bool noConfig = configPath == null || !ctx.ws.files.exists(configPath);
+  if (selfHosting && noConfig) {
+    problems.add(
+      'forbid_global unreadable: the trusted config.yaml '
+      '(${configPath ?? 'no --config'}) is missing',
+    );
+    return const <ForbidRule>[];
+  }
+  return configFiles
+      .at(
+        configPath ??
+            ctx.ws.abs(HostProfile.current.agentctlPath('config.yaml')),
+      )
+      .forbidGlobal()
+      .orThrow();
+}
+
+void _collectGlobalHits(
+  List<ForbidRule> rules,
+  List<String> inLib,
+  List<String> forbidden,
+) {
+  for (final ForbidRule rule in rules) {
+    final String? line = _firstMatch(rule.regExp, inLib);
+    if (line != null) {
+      forbidden.add('/${rule.pattern}/ matches: ${line.trim()} — ${rule.why}');
+    }
+  }
+}
 
 Future<bool> _importsOnly(StepContext ctx, String base, Change c) async {
   if (c.status != 'M' || !c.isDart || !ctx.ws.exists(c.path)) {

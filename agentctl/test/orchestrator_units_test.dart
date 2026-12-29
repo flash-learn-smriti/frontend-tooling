@@ -14,7 +14,7 @@ import 'package:agentctl/src/chain/domain/pr_body.dart';
 import 'package:agentctl/src/chain/domain/run_env.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
-import 'package:agentctl/src/feature/domain/local_env.dart';
+import 'package:agentctl/src/feature/domain/tls_dir.dart';
 import 'package:agentctl/src/feature/presentation/local_env_files.dart';
 import 'package:agentctl/src/gates/domain/bench_results.dart';
 import 'package:agentctl/src/gates/domain/deps.dart';
@@ -26,9 +26,9 @@ import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
@@ -1298,13 +1298,15 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     }) => redProblems(
       tdd: tdd,
       fix: fix,
-      missing: missing,
-      failing: failing,
-      passing: passing,
-      wrongReason: wrongReason,
-      libChanges: libChanges,
-      stubsDeclared: stubsDeclared,
-      stubs: stubs,
+      evidence: RedEvidence(
+        missing: missing,
+        failing: failing,
+        passing: passing,
+        wrongReason: wrongReason,
+        libChanges: libChanges,
+        stubsDeclared: stubsDeclared,
+        stubs: stubs,
+      ),
     );
 
     test('characterize red passes when every case exists and passes (A47)', () {

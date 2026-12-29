@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/workspace/data/host_profile_loader.dart';
+import 'package:agentctl/src/workspace/data/io/host_profile_loader.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/platforms.dart';

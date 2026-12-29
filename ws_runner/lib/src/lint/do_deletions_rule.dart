@@ -5,17 +5,15 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 /// `smriti/do-deletions`: a path the step's `Do` list deletes must be
 /// deleted, or renamed away, by the change.
 class DoDeletionsRule extends ChangeRule {
-  @override
-  String get id => 'smriti/do-deletions';
-
-  @override
-  String get guide => 'docs/guides/planning.md#Step files';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/do-deletions',
-    'path the Do list deletes',
-  ];
+  const DoDeletionsRule()
+    : super(
+        id: 'smriti/do-deletions',
+        guide: 'docs/guides/planning.md#Step files',
+        covers: const <String>[
+          'smriti/do-deletions',
+          'path the Do list deletes',
+        ],
+      );
 
   @override
   List<LintViolation> check(ChangeSet change) {

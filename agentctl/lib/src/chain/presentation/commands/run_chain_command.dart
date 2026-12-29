@@ -1,21 +1,24 @@
 import 'package:agentctl/src/chain/domain/gate_override.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/di/chain_run_root.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:args/args.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class RunChainCommand extends AgentctlCommand {
-  RunChainCommand() {
+  RunChainCommand({required this.workspaceOf, required this.host}) {
     argParser
       ..addFlag('retry', negatable: false)
       ..addOption('override')
       ..addOption('reason');
   }
+
+  final Provide<Workspace> workspaceOf;
+  final HostEnvironment host;
 
   @override
   String get name => 'run-chain';
@@ -35,7 +38,7 @@ class RunChainCommand extends AgentctlCommand {
         (throw GateError('"$chain" is not a chain number'));
     final ArgResults results = argResults!;
     return await runChainCommand(
-      GetIt.instance<Workspace>(),
+      workspaceOf(),
       topic,
       number,
       retry: results.flag('retry'),
@@ -46,7 +49,7 @@ class RunChainCommand extends AgentctlCommand {
                   (throw GateError('$name: missing --reason=<value>\n$usage')),
             )
           : null,
-      host: GetIt.instance<HostEnvironment>(),
+      host: host,
     );
   }
 }

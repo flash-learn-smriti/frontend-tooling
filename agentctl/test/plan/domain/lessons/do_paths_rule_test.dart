@@ -92,5 +92,33 @@ void main() {
       expect(issues[0], contains('`x.dart`'));
       expect(issues[1], contains('`y.dart`'));
     });
+
+    test('only lines that start with "- " are read, so * bullets, indented '
+        'bullets and plain lines are ignored', () {
+      expect(
+        doPathIssues(
+          stepOf(
+            doBody:
+                '* Edit `lib/src/foo.dart`\n'
+                '  - Edit `lib/src/bar.dart`\n'
+                'Edit `lib/src/baz.dart`\n',
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a token with a space inside its backticks is not a path', () {
+      expect(doPathIssues(stepOf(doBody: '- Edit `my file.dart`\n')), isEmpty);
+    });
+
+    test('a step without a Do section has no Do paths to check', () {
+      final Step step = Step.parse(
+        'docs/specs/topic/chains/01-a/01-01-a.md',
+        "---\nid: 01-01\npackages: [p]\n---\n# 01-01\n\n## Don't\n\n"
+            '- Edit `lib/src/foo.dart`\n',
+      );
+      expect(doPathIssues(step), isEmpty);
+    });
   });
 }

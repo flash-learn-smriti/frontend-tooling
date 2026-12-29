@@ -1,18 +1,27 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/presentation/migrate_notes.dart';
 import 'package:agentctl/src/plan/presentation/plan_check.dart';
 import 'package:agentctl/src/workspace/domain/repositories/config_files.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class MigrateNotesCommand extends GateCommand {
-  MigrateNotesCommand() {
+  MigrateNotesCommand({
+    required super.workspaceOf,
+    required this.gitHubOf,
+    required this.gitOf,
+    required this.configFiles,
+  }) {
     argParser.addFlag('force', negatable: false);
   }
+
+  final Provide<GitHubRepositoryInterface> gitHubOf;
+  final Provide<GitRepositoryInterface> gitOf;
+  final ConfigFiles configFiles;
 
   @override
   String get name => 'migrate-notes';
@@ -28,14 +37,14 @@ class MigrateNotesCommand extends GateCommand {
     return migrateNotes(
       workspace,
       topic,
-      gh: GetIt.instance<GitHubRepositoryInterface>(),
+      gh: gitHubOf(),
       force: argResults!.flag('force'),
       planIssues: () async {
         final GateResult result = await planCheck(
           workspace,
-          GetIt.instance<GitRepositoryInterface>(),
+          gitOf(),
           topic,
-          configFiles: GetIt.instance<ConfigFiles>(),
+          configFiles: configFiles,
         );
         return (result.data['issues']! as List<dynamic>).cast<String>();
       },

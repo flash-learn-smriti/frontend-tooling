@@ -6,6 +6,11 @@ import 'package:test/test.dart';
 
 import '../../../support/recording_shell.dart';
 
+String _passIssue(String testCase) =>
+    'docs/specs/topic/chains/01-a/01-01-a.md: case "$testCase" tests `bar`, '
+    'which already exists at base: list the case in passes_at_red: if it '
+    'passes before the change';
+
 void main() {
   Workspace newWs() =>
       Workspace('/w', RecordingShell(), files: MemoryFileStore())
@@ -15,9 +20,10 @@ void main() {
     String? tdd,
     List<String> cases = const <String>[],
     List<String> passes = const <String>[],
+    String packages = 'p',
   }) {
     final String source =
-        '---\nid: 01-01\npackages: [p]\n'
+        '---\nid: 01-01\npackages: [$packages]\n'
         '${tdd == null ? '' : 'tdd: $tdd\n'}'
         'files:\n  - packages/p/lib/a.dart\n'
         'tests:\n  - file: packages/p/test/a_test.dart\n    cases:\n'
@@ -106,6 +112,53 @@ void main() {
         );
       },
     );
+
+    test('each flagged case gets its own warning, in test order', () {
+      expect(
+        warningsFor(stepOf(cases: <String>['`bar` returns 1', '`bar` throws'])),
+        <String>[_passIssue('`bar` returns 1'), _passIssue('`bar` throws')],
+      );
+    });
+
+    test('only the case listed in passes_at_red is exempt', () {
+      expect(
+        warningsFor(
+          stepOf(
+            cases: <String>['`bar` returns 1', '`bar` throws'],
+            passes: <String>['`bar` returns 1'],
+          ),
+        ),
+        hasLength(1),
+      );
+    });
+
+    test('a step over several packages is not checked', () {
+      final List<(String, String)> seen = <(String, String)>[];
+      final List<String> warnings = passesAtRedWarnings(
+        newWs(),
+        stepOf(packages: 'p, q', cases: <String>['`bar` returns 1']),
+        atBase: (String dir, String symbol) {
+          seen.add((dir, symbol));
+          return true;
+        },
+      );
+      expect(warnings, isEmpty);
+      expect(seen, isEmpty);
+    });
+
+    test('a step whose package is unknown is not checked', () {
+      final List<(String, String)> seen = <(String, String)>[];
+      final List<String> warnings = passesAtRedWarnings(
+        Workspace('/w', RecordingShell(), files: MemoryFileStore()),
+        stepOf(cases: <String>['`bar` returns 1']),
+        atBase: (String dir, String symbol) {
+          seen.add((dir, symbol));
+          return true;
+        },
+      );
+      expect(warnings, isEmpty);
+      expect(seen, isEmpty);
+    });
 
     test('tdd none and characterize steps are skipped', () {
       for (final String tdd in <String>['none', 'characterize']) {

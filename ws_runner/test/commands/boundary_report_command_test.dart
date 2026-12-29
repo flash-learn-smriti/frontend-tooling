@@ -1,5 +1,24 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
+
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
 
 const String kCountsBoundaryInnerOther =
     'counts boundary, inner and other tests per package';
@@ -118,6 +137,87 @@ void main() {
           'package                boundary    inner    other  boundary%',
           'total                         0        0        0       0.0%',
         ].join('\n'),
+      );
+    });
+  });
+
+  group('runBoundaryReport', () {
+    late Directory tmp;
+    late String root;
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('ws_boundary_report_');
+      root = tmp.path;
+    });
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    void file(String relative, String source) {
+      File(p.join(root, relative))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(source);
+    }
+
+    test('prints the header and a zero total, then returns 0, for a root with '
+        'no members', () async {
+      final StringBuffer out = StringBuffer();
+
+      final int code = await runBoundaryReport(root: root, out: out);
+
+      expect(code, 0);
+      expect(
+        out.toString(),
+        'package                boundary    inner    other  boundary%\n'
+        'total                         0        0        0       0.0%\n',
+      );
+    });
+
+    test('classifies the test files of apps and packages and prints one row '
+        'per member, sorted by name', () async {
+      file('apps/shell/test/boundary/a_test.dart', 'void main() {}\n');
+      file(
+        'apps/shell/test/boundary/deep/b_test.dart',
+        "import 'package:shell/src/b.dart';\n",
+      );
+      file(
+        'packages/core/test/c_test.dart',
+        "import 'package:core/src/c.dart';\n",
+      );
+      file('packages/core/test/nested/d_test.dart', 'void main() {}\n');
+      file('packages/core/test/support/helper.dart', 'void main() {}\n');
+      file('packages/core/lib/e_test.dart', 'void main() {}\n');
+      Directory(p.join(root, 'packages', 'no_tests', 'lib'))
+          .createSync(recursive: true);
+      file('packages/README.md', 'docs\n');
+      final StringBuffer out = StringBuffer();
+
+      final int code = await runBoundaryReport(root: root, out: out);
+
+      expect(code, 0);
+      expect(
+        out.toString(),
+        'package                boundary    inner    other  boundary%\n'
+        'core                          0        1        1       0.0%\n'
+        'shell                         2        0        0     100.0%\n'
+        'total                         2        1        1      50.0%\n',
+      );
+    });
+
+    test('reads the member test dirs through the injected HostFiles', () async {
+      file('packages/core/test/a_test.dart', 'void main() {}\n');
+      final _RecordingHostFiles recorder = _RecordingHostFiles();
+      final StringBuffer out = StringBuffer();
+
+      final int code = await runBoundaryReport(
+        root: root,
+        out: out,
+        files: recorder,
+      );
+
+      expect(code, 0);
+      expect(recorder.paths, contains(p.join(root, 'packages')));
+      expect(
+        recorder.paths,
+        contains(p.join(root, 'packages', 'core', 'test')),
       );
     });
   });

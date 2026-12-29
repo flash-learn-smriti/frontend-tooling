@@ -3,6 +3,8 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
+// quality-ignore: cohesion — appliesTo and reportsOn test README and lib path patterns only, and prepare and check own the source index
+
 const String _marker = 'ponytail:';
 final RegExp _markerPattern = RegExp(_marker);
 RegExp get _readme => HostLayout.packagePattern(r'README\.md$');
@@ -16,20 +18,16 @@ final RegExp _word = RegExp('[A-Za-z0-9]+');
 /// `smriti/ponytail-known-gaps`: every `ponytail:` in a package's `lib/` is
 /// listed under its README's known gaps section, and every listed gap has one.
 class PonytailKnownGapsRule extends LintRule {
+  PonytailKnownGapsRule()
+    : super(
+        id: 'smriti/ponytail-known-gaps',
+        guide: 'docs/guides/code_style.md#Comments',
+        covers: const <String>['smriti/ponytail-known-gaps'],
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
   Map<String, List<_Site>> _sites = <String, List<_Site>>{};
-
-  @override
-  String get id => 'smriti/ponytail-known-gaps';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Comments';
-
-  @override
-  List<String> get covers => const <String>['smriti/ponytail-known-gaps'];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>
@@ -162,41 +160,58 @@ class _Known {
 
   factory _Known.parse(List<String> lines) {
     final _Known out = _Known();
-    int? level;
-    _Gap? open;
+    final _KnownParser parser = _KnownParser(out);
     for (int i = 0; i < lines.length; i++) {
-      final String line = lines[i];
-      final RegExpMatch? h = _heading.firstMatch(line);
-      if (h != null) {
-        open = null;
-        if (level != null && h.group(1)!.length <= level) {
-          level = null;
-        }
-        final RegExpMatch? known = _knownHeading.firstMatch(line);
-        if (known != null && level == null) {
-          level = known.group(1)!.length;
-          out.heading ??= i + 1;
-        }
-        continue;
-      }
-      if (level == null) {
-        continue;
-      }
-      if (line.trim().isEmpty) {
-        open = null;
-      } else if (_bullet.hasMatch(line)) {
-        final _Gap gap = _Gap(i + 1, line.replaceFirst(_bullet, ''));
-        out.gaps.add(gap);
-        open = gap;
-      } else if (open != null && line.startsWith(RegExp(r'\s'))) {
-        open.text = '${open.text} ${line.trim()}';
-      } else {
-        open = null;
-      }
+      parser.feed(i, lines[i]);
     }
     return out;
   }
 
   int? heading;
   final List<_Gap> gaps = <_Gap>[];
+}
+
+class _KnownParser {
+  _KnownParser(this._out);
+
+  final _Known _out;
+  int? _level;
+  _Gap? _open;
+
+  void feed(int index, String line) {
+    final RegExpMatch? h = _heading.firstMatch(line);
+    if (h != null) {
+      _onHeading(index, line, h);
+    } else if (_level != null) {
+      _onBody(index, line);
+    }
+  }
+
+  void _onHeading(int index, String line, RegExpMatch h) {
+    _open = null;
+    final int? level = _level;
+    if (level != null && h.group(1)!.length <= level) {
+      _level = null;
+    }
+    final RegExpMatch? known = _knownHeading.firstMatch(line);
+    if (known != null && _level == null) {
+      _level = known.group(1)!.length;
+      _out.heading ??= index + 1;
+    }
+  }
+
+  void _onBody(int index, String line) {
+    final _Gap? open = _open;
+    if (line.trim().isEmpty) {
+      _open = null;
+    } else if (_bullet.hasMatch(line)) {
+      final _Gap gap = _Gap(index + 1, line.replaceFirst(_bullet, ''));
+      _out.gaps.add(gap);
+      _open = gap;
+    } else if (open != null) {
+      open.text = '${open.text} ${line.trim()}';
+    } else {
+      _open = null;
+    }
+  }
 }

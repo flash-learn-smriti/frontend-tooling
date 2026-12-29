@@ -3,6 +3,7 @@ import 'package:ws_runner/ws_runner.dart';
 
 const String kTest = 'packages/foo/test/a_test.dart';
 const String kIntegration = 'apps/smriti/integration_test/flow_test.dart';
+const String kNested = 'packages/foo/test/nested/a_test.dart';
 const String kLib = 'packages/foo/lib/src/a.dart';
 
 ChangedLine _line(int line, [String text = 'x']) =>
@@ -16,7 +17,7 @@ String _dontMessage(String path) =>
     "the step's Don't list forbids changing `$path`";
 
 List<LintViolation> _run(List<FileChange> files, {StepAllowances? step}) =>
-    StepScopeRule().check(
+    const StepScopeRule().check(
       ChangeSet(base: 'origin/dev', files: files, step: step),
     );
 
@@ -28,14 +29,14 @@ List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
 void main() {
   group('StepScopeRule identity', () {
     test('has the rule id and guide', () {
-      final StepScopeRule rule = StepScopeRule();
+      const StepScopeRule rule = StepScopeRule();
       expect(rule.id, 'smriti/step-scope');
       expect(rule.guide, 'docs/guides/planning.md#Step files');
     });
 
     test("covers the Files and Don't lists phrase", () {
       expect(
-        StepScopeRule().covers,
+        const StepScopeRule().covers,
         equals(<String>['smriti/step-scope', "Files and Don't lists"]),
       );
     });
@@ -240,6 +241,43 @@ void main() {
           const FileChange(path: 'packages/foo/lib/src/a.dart.bak'),
         ], step: const StepAllowances(dontPaths: <String>[kLib])),
         isEmpty,
+      );
+    });
+  });
+
+  group('StepScopeRule test detection', () {
+    test('a _test.dart file outside test directories is not a test', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: 'packages/foo/lib/src/a_test.dart',
+            added: <ChangedLine>[_line(2)],
+          ),
+          FileChange(
+            path: 'packages/foo/tool/a_test.dart',
+            added: <ChangedLine>[_line(3)],
+          ),
+          FileChange(path: 'tool/a_test.dart', added: <ChangedLine>[_line(5)]),
+        ], step: const StepAllowances()),
+        isEmpty,
+      );
+    });
+
+    test('an unlisted test under a root-level test/ is flagged', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: 'test/a_test.dart', added: <ChangedLine>[_line(4)]),
+        ], step: const StepAllowances()),
+        <String>['test/a_test.dart:4 ${_editMessage('test/a_test.dart')}'],
+      );
+    });
+
+    test('an unlisted test under test/ is flagged at its first added line', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kNested, added: <ChangedLine>[_line(4), _line(9)]),
+        ], step: const StepAllowances()),
+        <String>['$kNested:4 ${_editMessage(kNested)}'],
       );
     });
   });

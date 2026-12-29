@@ -14,17 +14,13 @@ final RegExp _views = RegExp(
 /// `smriti/page-view-suffix`: a public widget under `presentation/pages/`
 /// ends in `Page`, and one under `presentation/**/views/` in `View`.
 class PageViewSuffixRule extends StructureRule {
-  @override
-  String get id => 'smriti/page-view-suffix';
-
-  @override
-  String get guide => namingLintGuide;
-
-  @override
-  List<String> get covers => const <String>['smriti/page-view-suffix'];
-
-  @override
-  bool get needsUnit => true;
+  PageViewSuffixRule()
+    : super(
+        id: 'smriti/page-view-suffix',
+        guide: namingLintGuide,
+        covers: const <String>['smriti/page-view-suffix'],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _pages.hasMatch(path) || _views.hasMatch(path);

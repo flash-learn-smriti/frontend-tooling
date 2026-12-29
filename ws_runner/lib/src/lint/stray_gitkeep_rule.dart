@@ -10,19 +10,15 @@ import 'package:ws_runner/src/lint/structure.dart';
 /// ponytail: sees the files `ws lint` reads (Dart, ARB and structure files),
 /// so a `.gitkeep` beside only an image or a JSON fixture goes unreported.
 class StrayGitkeepRule extends LintRule {
+  StrayGitkeepRule()
+    : super(
+        id: 'smriti/stray-gitkeep',
+        guide: architectureLintGuide,
+        covers: const <String>['smriti/stray-gitkeep', '.gitkeep'],
+        crossFile: true,
+      );
+
   Set<String> _filled = const <String>{};
-
-  @override
-  String get id => 'smriti/stray-gitkeep';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>['smriti/stray-gitkeep', '.gitkeep'];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => true;

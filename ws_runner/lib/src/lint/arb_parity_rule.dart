@@ -9,22 +9,15 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 /// declared only in `@key` metadata is not compared, and a pair is matched by
 /// file name only (`_en.arb` with `_bn.arb`).
 class ArbParityRule extends LintRule {
+  ArbParityRule()
+    : super(
+        id: 'smriti/arb-parity',
+        guide: 'docs/guides/localization.md#Lint rules',
+        covers: const <String>['smriti/arb-parity', 'placeholders differ'],
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
-
-  @override
-  String get id => 'smriti/arb-parity';
-
-  @override
-  String get guide => 'docs/guides/localization.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/arb-parity',
-    'placeholders differ',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>
@@ -53,13 +46,7 @@ class ArbParityRule extends LintRule {
     final String? siblingSource = _sources[siblingPath];
     if (siblingSource == null) {
       return <LintViolation>[
-        violation(
-          path,
-          1,
-          isEn
-              ? 'the Bengali file $siblingPath does not exist'
-              : 'the English file $siblingPath does not exist',
-        ),
+        violation(path, 1, _missingFileMessage(isEn, siblingPath)),
       ];
     }
     final ArbSource? sibling = ArbSource.parse(siblingSource);
@@ -74,29 +61,52 @@ class ArbParityRule extends LintRule {
           violation(
             path,
             self.lineOf(key),
-            isEn
-                ? '"$key" is missing from $siblingPath'
-                : '"$key" is not in $siblingPath',
+            _missingKeyMessage(isEn, key, siblingPath),
           ),
         );
       } else if (!isEn) {
-        final List<String> own = _names(self.message(key));
-        final List<String> other = _names(sibling.message(key));
-        if (own.join(',') != other.join(',')) {
-          found.add(
-            violation(
-              path,
-              self.lineOf(key),
-              '"$key" placeholders differ: $siblingPath has {${other.join(', ')}}, this file has {${own.join(', ')}}',
-            ),
-          );
+        final LintViolation? drift = _placeholderDrift(
+          path,
+          self,
+          sibling,
+          key,
+          siblingPath,
+        );
+        if (drift != null) {
+          found.add(drift);
         }
       }
     }
     return found;
   }
 
-  List<String> _names(String? message) =>
-      (message == null ? <String>{} : arbPlaceholders(message)).toList()
-        ..sort();
+  LintViolation? _placeholderDrift(
+    String path,
+    ArbSource self,
+    ArbSource sibling,
+    String key,
+    String siblingPath,
+  ) {
+    final List<String> own = _names(self.message(key));
+    final List<String> other = _names(sibling.message(key));
+    if (own.join(',') == other.join(',')) {
+      return null;
+    }
+    return violation(
+      path,
+      self.lineOf(key),
+      '"$key" placeholders differ: $siblingPath has {${other.join(', ')}}, this file has {${own.join(', ')}}',
+    );
+  }
 }
+
+String _missingFileMessage(bool isEn, String siblingPath) => isEn
+    ? 'the Bengali file $siblingPath does not exist'
+    : 'the English file $siblingPath does not exist';
+
+String _missingKeyMessage(bool isEn, String key, String siblingPath) => isEn
+    ? '"$key" is missing from $siblingPath'
+    : '"$key" is not in $siblingPath';
+
+List<String> _names(String? message) =>
+    (message == null ? <String>{} : arbPlaceholders(message)).toList()..sort();

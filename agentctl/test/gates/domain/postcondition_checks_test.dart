@@ -363,63 +363,6 @@ void main() {
     });
   });
 
-  group('onlyRemovesCases', () {
-    test('is true when the only change drops a listed case', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x', 'y']),
-          _cases(<String>['y']),
-          const <String>{'x'},
-        ),
-        isTrue,
-      );
-    });
-
-    test('is false when a case is also added', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x']),
-          _cases(<String>['y']),
-          const <String>{'x'},
-        ),
-        isFalse,
-      );
-    });
-
-    test('is false when the dropped case is not listed', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x']),
-          _cases(const <String>[]),
-          const <String>{},
-        ),
-        isFalse,
-      );
-    });
-
-    test('is false when no case is lost', () {
-      expect(
-        onlyRemovesCases(
-          _cases(<String>['x']),
-          _cases(<String>['x']),
-          const <String>{'x'},
-        ),
-        isFalse,
-      );
-    });
-
-    test('is false when either side is missing', () {
-      expect(
-        onlyRemovesCases(null, _cases(<String>['x']), const <String>{'x'}),
-        isFalse,
-      );
-      expect(
-        onlyRemovesCases(_cases(<String>['x']), null, const <String>{'x'}),
-        isFalse,
-      );
-    });
-  });
-
   group('scope of the checks', () {
     test(
       'a deleted symbol declared outside the step packages is not reported',
@@ -782,6 +725,151 @@ void main() {
       };
       expect(
         _issues('exports:\n  lib/demo.dart:\n    - A\n    - "-B"\n', barrel),
+        isEmpty,
+      );
+    });
+  });
+
+  group('paths that do not resolve or resolve to nothing', () {
+    test('a deleted path outside the step package is not checked', () {
+      expect(
+        _issues('deletes:\n  - "../lib/src/shell.dart"\n', <String, String>{
+          'packages/demo/lib/src/shell.dart': 'class Shell {}',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('a move whose target does not resolve is not checked, even though '
+        'its origin still exists', () {
+      expect(
+        _issues('moves:\n  lib/a.dart: "../b.dart"\n', <String, String>{
+          'packages/demo/lib/a.dart': 'class A {}',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('an export from a barrel outside the step package is not checked', () {
+      expect(
+        _issues('exports:\n  "../demo.dart":\n    - Foo\n', <String, String>{
+          'packages/demo/lib/demo.dart': 'class Foo {}',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('a negated symbol that is not exported gives no issue', () {
+      expect(
+        _issues('exports:\n  lib/demo.dart:\n    - "-Gone"\n', <String, String>{
+          'packages/demo/lib/demo.dart': 'class Other {}',
+        }),
+        isEmpty,
+      );
+    });
+  });
+
+  group('deletes across several packages', () {
+    test('a symbol declared only in a second package is reported with its '
+        'file', () {
+      expect(
+        postconditionProblems(
+          _step('deletes:\n  - Shell\n'),
+          const <String>['packages/demo', 'packages/two'],
+          _Files(<String, String>{
+            'packages/demo/lib/a.dart': 'class Other {}',
+            'packages/two/lib/s.dart': 'class Shell {}',
+          }),
+        ),
+        equals(<String>[
+          'deletes: Shell still declared in packages/two/lib/s.dart',
+        ]),
+      );
+    });
+
+    test(
+      'a symbol declared in two packages is reported once, from the first',
+      () {
+        expect(
+          postconditionProblems(
+            _step('deletes:\n  - Shell\n'),
+            const <String>['packages/demo', 'packages/two'],
+            _Files(<String, String>{
+              'packages/demo/lib/a.dart': 'class Shell {}',
+              'packages/two/lib/b.dart': 'class Shell {}',
+            }),
+          ),
+          equals(<String>[
+            'deletes: Shell still declared in packages/demo/lib/a.dart',
+          ]),
+        );
+      },
+    );
+  });
+
+  group('export chains that loop or point at missing files', () {
+    test('a cycle of exports ends without exporting the missing symbol', () {
+      expect(
+        _issues('exports:\n  lib/demo.dart:\n    - Missing\n', <String, String>{
+          'packages/demo/lib/demo.dart': "export 'src/a.dart';\n",
+          'packages/demo/lib/src/a.dart': "export '../demo.dart';\n",
+        }),
+        equals(<String>['exports: lib/demo.dart does not export Missing']),
+      );
+    });
+
+    test('an export of a file that is not there does not export its names', () {
+      expect(
+        _issues('exports:\n  lib/demo.dart:\n    - Foo\n', <String, String>{
+          'packages/demo/lib/demo.dart': "export 'src/gone.dart';\n",
+        }),
+        equals(<String>['exports: lib/demo.dart does not export Foo']),
+      );
+    });
+  });
+
+  group('deletes, moves and exports together', () {
+    test(
+      'the issues of all three come in the order deletes, moves, exports',
+      () {
+        expect(
+          _issues(
+            'exports:\n  lib/demo.dart:\n    - Missing\n'
+            'moves:\n  lib/a.dart: lib/b.dart\n'
+            'deletes:\n  - lib/gone.dart\n',
+            <String, String>{
+              'packages/demo/lib/demo.dart': 'class Foo {}\n',
+              'packages/demo/lib/a.dart': 'class A {}\n',
+              'packages/demo/lib/gone.dart': 'class Gone {}\n',
+            },
+          ),
+          equals(<String>[
+            'deletes: lib/gone.dart still exists',
+            'moves: lib/a.dart still exists',
+            'moves: lib/b.dart is missing',
+            'exports: lib/demo.dart does not export Missing',
+          ]),
+        );
+      },
+    );
+  });
+
+  group('outsideTestFiles filters', () {
+    test('generated, support, non-dart, non-suffixed and out-of-package '
+        'changes are never reported', () {
+      expect(
+        outsideTestFiles(
+          changes: const <Change>[
+            Change('M', 'packages/demo/test/a_test.g.dart'),
+            Change('M', 'packages/demo/test/support/s_test.dart'),
+            Change('M', 'packages/demo/test/data.json'),
+            Change('M', 'packages/demo/test/helper.dart'),
+            Change('M', 'apps/other/test/c_test.dart'),
+          ],
+          packageDirs: _kDirs,
+          allowed: const <String>{},
+          moved: const <String>{},
+        ),
         isEmpty,
       );
     });

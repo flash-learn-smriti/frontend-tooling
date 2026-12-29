@@ -12,17 +12,12 @@ final RegExp _baseVersion = RegExp('^version:', multiLine: true);
 /// ponytail: skipped under `--step`, where the orchestrator writes the plan's
 /// version.
 class VersionBumpRule extends ChangeRule {
-  @override
-  String get id => 'smriti/version-bump';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Versioning';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/version-bump',
-    'without a version bump',
-  ];
+  const VersionBumpRule()
+    : super(
+        id: 'smriti/version-bump',
+        guide: 'docs/guides/code_style.md#Versioning',
+        covers: const <String>['smriti/version-bump', 'without a version bump'],
+      );
 
   @override
   List<LintViolation> check(ChangeSet change) {

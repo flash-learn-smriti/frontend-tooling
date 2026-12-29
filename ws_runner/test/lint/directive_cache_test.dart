@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
@@ -26,6 +27,35 @@ List<(String, int)> _fresh(String path, String source) => <(String, int)>[
   for (final UriDirective d in directivesOf(parseDart(path, source)))
     (d.uri, d.line),
 ];
+
+String _storedHash(String file, String path) =>
+    ((jsonDecode(File(file).readAsStringSync()) as Map<String, dynamic>)[path]
+            as Map<String, dynamic>)['hash']
+        as String;
+
+void _writeEntry(String file, String path, String hash, String directives) {
+  File(file)
+    ..createSync(recursive: true)
+    ..writeAsStringSync(
+      '{"$path": {"hash": "$hash", "directives": $directives}}',
+    );
+}
+
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
 
 void main() {
   setUpAll(kFixtureHost.applyLayout);
@@ -160,6 +190,15 @@ void main() {
       expect(File(file).existsSync(), isFalse);
     });
 
+    test('reads and writes its file through the injected HostFiles', () {
+      final _RecordingHostFiles host = _RecordingHostFiles();
+      DirectiveCache.open(file, files: host)!
+        ..directivesFor('lib/a.dart', _kRich)
+        ..save();
+      expect(host.paths, contains(file));
+      expect(File(file).existsSync(), isTrue);
+    });
+
     test('save does not reuse the pid-only temp name', () {
       Directory('$file.$pid.tmp').createSync(recursive: true);
       DirectiveCache.open(file)!
@@ -212,6 +251,105 @@ void main() {
         '${blocker.path}/x/cache.json',
       )!..directivesFor('lib/a.dart', _kRich);
       expect(cache.save, returnsNormally);
+    });
+
+    test('a save whose rename fails leaves no temp file behind', () {
+      Directory(file).createSync(recursive: true);
+      File('$file/child').writeAsStringSync('');
+      final DirectiveCache cache = DirectiveCache.open(file)!
+        ..directivesFor('lib/a.dart', _kRich);
+      expect(cache.save, returnsNormally);
+      expect(
+        Directory(File(file).parent.path)
+            .listSync()
+            .map((FileSystemEntity e) => p.normalize(e.path)),
+        <String>[p.normalize(file)],
+      );
+    });
+
+    test(
+      'opening for a hash keeps plain files beside the hash directories',
+      () {
+        final String cacheDir = '${dir.path}/cache';
+        File('$cacheDir/old/pure_entry_directives.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{}');
+        File('$cacheDir/new/pure_entry_directives.json')
+          ..createSync(recursive: true)
+          ..writeAsStringSync('{}');
+        File('$cacheDir/stray.txt').writeAsStringSync('x');
+        DirectiveCache.open('$cacheDir/new/pure_entry_directives.json');
+        final List<String> names =
+            Directory(cacheDir)
+                .listSync()
+                .map((FileSystemEntity e) => p.basename(e.path))
+                .toList()
+              ..sort();
+        expect(names, <String>['new', 'stray.txt']);
+      },
+    );
+
+    test('opening under a missing directory still yields a working cache', () {
+      final String missing =
+          '${dir.path}/absent/cache/pure_entry_directives.json';
+      final DirectiveCache cache = DirectiveCache.open(missing)!;
+      expect(
+        cache.directivesFor('lib/a.dart', "import 'x.dart';\n"),
+        <(String, int)>[('x.dart', 1)],
+      );
+      expect(Directory('${dir.path}/absent').existsSync(), isFalse);
+    });
+
+    test('an entry whose hash matches is returned as stored', () {
+      const String src = "import 'x.dart';\n";
+      DirectiveCache.open(file)!
+        ..directivesFor('lib/a.dart', src)
+        ..save();
+      _writeEntry(
+        file,
+        'lib/a.dart',
+        _storedHash(file, 'lib/a.dart'),
+        '[["zz.dart", 9]]',
+      );
+      expect(
+        DirectiveCache.open(file)!.directivesFor('lib/a.dart', src),
+        <(String, int)>[('zz.dart', 9)],
+      );
+    });
+
+    test('an entry with any malformed directive is dropped whole', () {
+      const String src = "import 'x.dart';\n";
+      DirectiveCache.open(file)!
+        ..directivesFor('lib/a.dart', src)
+        ..save();
+      final String hash = _storedHash(file, 'lib/a.dart');
+      for (final String bad in <String>[
+        '[["zz.dart", 9], "bad"]',
+        '[["zz.dart", "9"]]',
+        '[["zz.dart"]]',
+        '[["zz.dart", 9, 1]]',
+        '[[1, 9]]',
+        '["zz.dart"]',
+      ]) {
+        _writeEntry(file, 'lib/a.dart', hash, bad);
+        expect(
+          DirectiveCache.open(file)!.directivesFor('lib/a.dart', src),
+          <(String, int)>[('x.dart', 1)],
+          reason: bad,
+        );
+      }
+    });
+
+    test('a source with no directives caches and returns an empty list', () {
+      const String src = 'void main() {}\n';
+      final DirectiveCache cache = DirectiveCache.open(file)!;
+      expect(cache.directivesFor('lib/a.dart', src), isEmpty);
+      cache.save();
+      expect(File(file).readAsStringSync(), contains('"directives":[]'));
+      expect(
+        DirectiveCache.open(file)!.directivesFor('lib/a.dart', src),
+        isEmpty,
+      );
     });
   });
 

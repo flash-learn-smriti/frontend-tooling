@@ -14,22 +14,19 @@ const Map<String, List<String>> _siblings = <String, List<String>>{
 /// holds `barrel.dart` and `states.dart`. `inputs.dart` sits only beside a
 /// form bloc's `states.dart`, one that mixes in `FormzMixin`.
 class BlocLayoutRule extends LintRule {
+  BlocLayoutRule()
+    : super(
+        id: 'smriti/bloc-layout',
+        guide: 'docs/guides/state_management.md#Bloc directory layout',
+        covers: const <String>[
+          'smriti/bloc-layout',
+          'inputs.dart',
+          'FormzMixin',
+        ],
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
-
-  @override
-  String get id => 'smriti/bloc-layout';
-
-  @override
-  String get guide => 'docs/guides/state_management.md#Bloc directory layout';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/bloc-layout',
-    'inputs.dart',
-    'FormzMixin',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

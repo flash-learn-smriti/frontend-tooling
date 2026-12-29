@@ -2,7 +2,7 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/green_gate.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';

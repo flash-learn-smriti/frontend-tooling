@@ -384,4 +384,106 @@ void main() {
       expect(g.feedback, contains('WIN-TAIL: Expected: 3'));
     },
   );
+
+  group('merge details', () {
+    test('the summary is the remote summary alone when the chain leg has '
+        'none', () async {
+      final GateOutcome g = await _merged(
+        sandbox: _green(<String, Object?>{}),
+        remote: _red(<String, Object?>{'summary': 'failed: test:win'}),
+      );
+      expect(g.json['summary'], 'failed: test:win');
+    });
+
+    test('with no summaries and no broken leg, the summary is empty and no '
+        'error key is set', () async {
+      final GateOutcome g = await _merged(
+        sandbox: _green(<String, Object?>{}),
+        remote: _green(<String, Object?>{}),
+      );
+      expect(g.json['summary'], '');
+      expect(g.json, isNot(contains('error')));
+    });
+
+    test('the errors of two broken legs are joined by a newline in leg '
+        'order', () async {
+      final GateOutcome g = await _merged(
+        sandbox: GateOutcome(2, <String, Object?>{'error': 'chain boom'}, ''),
+        remote: GateOutcome(2, <String, Object?>{'error': 'remote boom'}, ''),
+      );
+      expect(g.json['error'], 'chain boom\nremote boom');
+      expect(g.json['summary'], 'error: chain boom; error: remote boom');
+    });
+
+    test('a broken chain leg with no error key names the tail of its raw '
+        'output', () async {
+      final GateOutcome g = await _merged(
+        sandbox: GateOutcome(2, <String, Object?>{}, 'CHAIN-BOOM'),
+        remote: _green(<String, Object?>{}),
+      );
+      expect(g.json['error'], 'CHAIN-BOOM');
+      expect(g.json['summary'], 'error: CHAIN-BOOM');
+    });
+
+    test('two broken legs merge to the larger exit code', () async {
+      final GateOutcome g = await _merged(
+        sandbox: GateOutcome(2, <String, Object?>{}, 'crash'),
+        remote: GateOutcome(3, <String, Object?>{}, 'crash'),
+      );
+      expect(g.exitCode, 3);
+    });
+
+    test('failing_packages is set only when a leg has it, and from either '
+        'leg', () async {
+      final GateOutcome none = await _merged(
+        sandbox: _green(<String, Object?>{}),
+        remote: _green(<String, Object?>{}),
+      );
+      expect(none.json, isNot(contains('failing_packages')));
+
+      final GateOutcome remoteOnly = await _merged(
+        sandbox: _green(<String, Object?>{}),
+        remote: _red(<String, Object?>{
+          'failing_packages': <String, Object?>{'win:x': <String>[]},
+        }),
+      );
+      expect(remoteOnly.json['failing_packages'], <String, Object?>{
+        'win:x': <String>[],
+      });
+    });
+
+    test('unreachable comes only from the remote leg, and an empty list is '
+        'dropped', () async {
+      final GateOutcome chainOnly = await _merged(
+        sandbox: _red(<String, Object?>{
+          'unreachable': <String>['linux'],
+        }),
+        remote: _green(<String, Object?>{}),
+      );
+      expect(chainOnly.json, isNot(contains('unreachable')));
+
+      final GateOutcome emptyRemote = await _merged(
+        sandbox: _green(<String, Object?>{}),
+        remote: _green(<String, Object?>{'unreachable': <String>[]}),
+      );
+      expect(emptyRemote.json, isNot(contains('unreachable')));
+    });
+
+    test('a non-list unreachable on the remote leg is not reported', () async {
+      final GateOutcome g = await _merged(
+        sandbox: _green(<String, Object?>{}),
+        remote: _red(<String, Object?>{'unreachable': 'mac'}),
+      );
+      expect(g.json, isNot(contains('unreachable')));
+    });
+
+    test('the merged gate is chain-tests even when the chain leg reports '
+        'another gate', () async {
+      final GateOutcome g = await _merged(
+        sandbox: _green(<String, Object?>{'gate': 'chain-gate'}),
+        remote: _green(<String, Object?>{}),
+      );
+      expect(g.json['gate'], 'chain-tests');
+    });
+  });
 }

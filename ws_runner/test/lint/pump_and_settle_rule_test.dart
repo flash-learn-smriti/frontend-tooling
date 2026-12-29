@@ -11,19 +11,19 @@ void main() {
       '}\n';
 
   test('flags a pumpAndSettle call and tear-off in a widget test', () {
-    expect(violationLines(PumpAndSettleRule(), kSource), <int>[2, 3]);
+    expect(violationLines(const PumpAndSettleRule(), kSource), <int>[2, 3]);
   });
 
   test(
     'tells a widget test to lint-allow and a device flow to bound the pump',
     () {
       expect(
-        violationMessages(PumpAndSettleRule(), kSource).first,
+        violationMessages(const PumpAndSettleRule(), kSource).first,
         contains('lint-allow: smriti/pump-and-settle'),
       );
       expect(
         violationMessages(
-          PumpAndSettleRule(),
+          const PumpAndSettleRule(),
           kSource,
           path: 'apps/smriti/integration_test/flows/f.dart',
         ).first,
@@ -36,7 +36,7 @@ void main() {
   test('allows bounded pumps', () {
     expect(
       violationLines(
-        PumpAndSettleRule(),
+        const PumpAndSettleRule(),
         'Future<void> f(WidgetTester t) async { await t.pump(); }\n',
       ),
       isEmpty,

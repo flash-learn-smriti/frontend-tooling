@@ -5,6 +5,8 @@ import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class TestFilesCommand extends GateCommand {
+  TestFilesCommand({required super.workspaceOf});
+
   @override
   String get name => 't';
 

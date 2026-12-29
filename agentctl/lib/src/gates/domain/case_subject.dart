@@ -1,4 +1,5 @@
 import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/gates/domain/close_paren.dart';
 
 final RegExp _call = RegExp(
   r'\b(group|test|testWidgets|fuzzProperty|property|blocTest)(?:<[^(]*>)?\s*\(',
@@ -60,7 +61,7 @@ List<_Call> _calls(String masked, String stripped) => <_Call>[
     _Call(
       kind: m[1]!,
       start: m.start,
-      end: _closeParen(masked, m.end - 1),
+      end: closeParen(masked, m.end - 1),
       name: _name(stripped, m.end),
     ),
 ];
@@ -68,21 +69,6 @@ List<_Call> _calls(String masked, String stripped) => <_Call>[
 String? _name(String stripped, int at) {
   final Match? m = _caseName.matchAsPrefix(stripped, at);
   return m == null ? null : m[1] ?? m[2];
-}
-
-int _closeParen(String s, int open) {
-  int depth = 0;
-  for (int i = open; i < s.length; i++) {
-    if (s[i] == '(') {
-      depth++;
-    } else if (s[i] == ')') {
-      depth--;
-      if (depth == 0) {
-        return i;
-      }
-    }
-  }
-  return s.length - 1;
 }
 
 List<(int, int)> _blocks(String s) {

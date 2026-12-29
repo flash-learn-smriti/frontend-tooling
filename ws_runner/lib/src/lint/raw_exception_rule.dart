@@ -10,22 +10,18 @@ const Set<String> _raw = <String>{'Exception', 'StateError'};
 /// app's or a package's `lib/` (test helper packages aside); throw a typed exception that maps to a
 /// `Failure`.
 class RawExceptionRule extends AstLintRule {
-  // ignore: prefer_initializing_formals
-  RawExceptionRule({List<String> exempt = const <String>[]}) : _exempt = exempt;
+  RawExceptionRule({this._exempt = const <String>[]})
+    : super(
+        id: 'smriti/raw-exception',
+        guide: 'docs/guides/error_handling.md#Lint rules',
+        covers: const <String>[
+          'smriti/raw-exception',
+          'throw Exception(',
+          'throw StateError(',
+        ],
+      );
 
   final List<String> _exempt;
-  @override
-  String get id => 'smriti/raw-exception';
-
-  @override
-  String get guide => 'docs/guides/error_handling.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/raw-exception',
-    'throw Exception(',
-    'throw StateError(',
-  ];
 
   @override
   bool appliesTo(String path) =>

@@ -15,7 +15,7 @@ Barrel `lib/ws_runner.dart`; sources under `lib/src/`, tests under `test/` mirro
 `workspace/` (the member model from the root `pubspec.yaml`), `scheduler/` (job pool, budget),
 `timings/` (`TimingStore`, shards), `coverage/` (lcov merge), `process/` (`ProcessRunner`, the only
 seam to processes), `lint/` (the `LintRule` interface, `LintEngine` with `lint-allow`, one
-`<name>_rule.dart` per rule, plus `claude_symlink_check.dart`, a filesystem check run as its own lint job), `commands/` (one file per subcommand), `agents/` (the package AGENTS.md generated blocks:
+`<name>_rule.dart` per rule, plus `claude_symlink_check.dart`, a filesystem check run as its own lint job), `commands/` (one file per subcommand), `quality/` (one `check…(QualityContext)` per `ws quality` rule, registered in `quality_command.dart`), `agents/` (the package AGENTS.md generated blocks:
 barrel, deps, map, and the design widget index).
 
 ## Commands
@@ -26,6 +26,7 @@ barrel, deps, map, and the design widget index).
 `ws env-defines --env <name>` (`secrets:` in `tooling.yaml`: runs `secretspec export -P <name>` in the root and writes `<out_dir>/<name>.json`, mode 600, for `flutter --dart-define-from-file`; prints the path only),
 `ws lint --file <path|dir>` (custom rules only; what the hooks and `polish` run),
 `ws lint --changes-only --base <ref> [--step <file>]` (change rules only; agentctl's `check`),
+`ws quality [--file <path|dir>] [--rules <ids>] [--evidence <json>]` (code metrics; rules, evidence format and exit codes in `../README.md#quality-reference`; a file silences one rule with `// quality-ignore: <rule-id> — <reason>`, validated and stale-checked by `quality/quality_ignore*.dart`, the same text checked by the `smriti/quality-ignore` lint rule),
 `ws boundary-report` (per member, how many test files are boundary (`test/boundary/`), inner (import their own `src/`) or other; report-only, run by the host's `just lint`),
 `ws analytics-sync [--dry-run]` (`just analytics-sync`: the catalogue to PostHog through `posthog-cli`,
 then the frozen lock, both named under `analytics:`; needs the network, so never inside the agent sandbox).

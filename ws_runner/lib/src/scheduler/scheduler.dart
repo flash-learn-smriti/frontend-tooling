@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:ws_runner/src/scheduler/job.dart';
 
+// quality-ignore: computational-isolation — pump must gate each job, record its skip and emit it in one ordered pass
+
 /// A bounded pool: orders, waits and reports; it never looks inside a job.
 class Scheduler {
   Scheduler({

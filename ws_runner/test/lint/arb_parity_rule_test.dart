@@ -179,5 +179,72 @@ void main() {
         <String>['$_kEn:1 "b" is missing from $_kBn'],
       );
     });
+
+    test('reports invalid JSON in the bn file and nothing for the en file', () {
+      expect(
+        _run(<String, String>{_kEn: '{\n  "a": "A"\n}\n', _kBn: '{ not json'}),
+        <String>['$_kBn:1 not a JSON object'],
+      );
+    });
+
+    test('compares placeholders only on the bn file', () {
+      expect(
+        _run(<String, String>{
+          _kEn: '{\n  "g": "{a}"\n}\n',
+          _kBn: '{\n  "g": "{b}"\n}\n',
+        }),
+        <String>[
+          '$_kBn:2 "g" placeholders differ: $_kEn has {a}, this file has {b}',
+        ],
+      );
+    });
+
+    test('shows an empty placeholder set as {}', () {
+      expect(
+        _run(<String, String>{
+          _kEn: '{\n  "g": "Hi"\n}\n',
+          _kBn: '{\n  "g": "হ্যালো {x}"\n}\n',
+        }),
+        <String>[
+          '$_kBn:2 "g" placeholders differ: $_kEn has {}, this file has {x}',
+        ],
+      );
+    });
+
+    test('passes a pair where neither message has placeholders', () {
+      expect(
+        _run(<String, String>{
+          _kEn: '{\n  "g": "Hi"\n}\n',
+          _kBn: '{\n  "g": "হ্যালো"\n}\n',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('reports missing keys in en file order', () {
+      expect(
+        _run(<String, String>{
+          _kEn: '{\n  "z": "Z",\n  "a": "A"\n}\n',
+          _kBn: '{\n  "@@locale": "bn"\n}\n',
+        }),
+        <String>[
+          '$_kEn:2 "z" is missing from $_kBn',
+          '$_kEn:3 "a" is missing from $_kBn',
+        ],
+      );
+    });
+
+    test('reports a missing key and a placeholder difference together', () {
+      expect(
+        _run(<String, String>{
+          _kEn: '{\n  "a": "A {x}",\n  "b": "B"\n}\n',
+          _kBn: '{\n  "a": "ক {y}"\n}\n',
+        }),
+        <String>[
+          '$_kBn:2 "a" placeholders differ: $_kEn has {x}, this file has {y}',
+          '$_kEn:3 "b" is missing from $_kBn',
+        ],
+      );
+    });
   });
 }

@@ -39,7 +39,20 @@ test:
 format:
     dart format agentctl ws_runner
 
-lint: analyze
+[unix]
+quality:
+    #!/usr/bin/env zsh
+    set -euo pipefail
+    ws_runner/ws.sh --root . quality --fatal-warnings
+
+[windows]
+[script("pwsh", "-NoLogo", "-NoProfile")]
+quality:
+    $ErrorActionPreference = 'Stop'
+    $PSNativeCommandUseErrorActionPreference = $true
+    ws_runner/ws.ps1 --root . quality --fatal-warnings
+
+lint: analyze quality
     dart format --set-exit-if-changed --output=none agentctl ws_runner
 
 codegen:

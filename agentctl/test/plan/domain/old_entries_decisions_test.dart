@@ -115,4 +115,39 @@ void main() {
       expect(oldDecisions(lines.join('\n')), expected);
     }
   });
+
+  test(
+    'an unclosed backtick or wikilink does not hide the pipe after it (A3)',
+    () {
+      final List<OldEntry> entries = oldDecisions(
+        '| D1 | `a|b | text |\n'
+        '| D2 | [[a|b | x |',
+      );
+      expect(entries[0].topic, '`a');
+      expect(entries[0].text, 'b | text');
+      expect(entries[1].topic, '[[a');
+      expect(entries[1].text, 'b | x');
+    },
+  );
+
+  test(
+    'a row with no pipe after the topic keeps the rest as the topic (A3)',
+    () {
+      final List<OldEntry> entries = oldDecisions('| D1 | topic only');
+      expect(entries.single.topic, 'topic only');
+      expect(entries.single.text, '');
+    },
+  );
+
+  test('a row with no closing pipe keeps everything after the topic (A3)', () {
+    final List<OldEntry> entries = oldDecisions('| D1 | Topic | the decision');
+    expect(entries.single.topic, 'Topic');
+    expect(entries.single.text, 'the decision');
+  });
+
+  test('a backslash not before a pipe is kept as written (A3)', () {
+    final List<OldEntry> entries = oldDecisions(r'| D1 | a\b | t |');
+    expect(entries.single.topic, r'a\b');
+    expect(entries.single.text, 't');
+  });
 }

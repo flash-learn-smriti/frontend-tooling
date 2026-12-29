@@ -9,23 +9,28 @@ Set<String> briefIds(
   List<LinkedNote> notes = const <LinkedNote>[],
 }) {
   final String source = '${step.fields.values.join('\n')}\n${step.body}';
-  final Set<String> planIds = <String>{
-    for (final String line in planDoc.split('\n'))
-      if (decisionRowPattern.firstMatch(line) case final RegExpMatch m?) m[1]!,
-  };
-  final Set<String> requirementIds = <String>{
-    for (final String line in requirements.split('\n'))
-      if (acceptanceBulletPattern.firstMatch(line) case final RegExpMatch m?)
-        m[1]!,
-  };
+  final Set<String> planIds = _firstGroups(planDoc, decisionRowPattern);
+  final Set<String> requirementIds = _firstGroups(
+    requirements,
+    acceptanceBulletPattern,
+  );
   final Set<String> noteIds = <String>{
     for (final LinkedNote note in notes)
       if (note.id case final String id) id,
   };
   return <String>{
-    for (final String id in step.decisions)
-      if (planIds.contains(id) || noteIds.contains(id)) id,
-    for (final String id in citedExamples(source))
-      if (requirementIds.contains(id) || noteIds.contains(id)) id,
+    ..._linked(step.decisions, planIds, noteIds),
+    ..._linked(citedExamples(source), requirementIds, noteIds),
   };
 }
+
+Set<String> _firstGroups(String doc, RegExp pattern) => <String>{
+  for (final String line in doc.split('\n'))
+    if (pattern.firstMatch(line) case final RegExpMatch m?) m[1]!,
+};
+
+Iterable<String> _linked(
+  Iterable<String> ids,
+  Set<String> sourceIds,
+  Set<String> noteIds,
+) => ids.where((String id) => sourceIds.contains(id) || noteIds.contains(id));

@@ -11,17 +11,15 @@ const String _message =
 /// `smriti/unreported-failure`: data code that turns an exception into a
 /// `Left` without capturing it.
 class UnreportedFailureRule extends AstLintRule {
-  @override
-  String get id => 'smriti/unreported-failure';
-
-  @override
-  String get guide => 'docs/guides/error_handling.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/unreported-failure',
-    'drops the exception without reporting it',
-  ];
+  const UnreportedFailureRule()
+    : super(
+        id: 'smriti/unreported-failure',
+        guide: 'docs/guides/error_handling.md#Lint rules',
+        covers: const <String>[
+          'smriti/unreported-failure',
+          'drops the exception without reporting it',
+        ],
+      );
 
   @override
   bool appliesTo(String path) =>

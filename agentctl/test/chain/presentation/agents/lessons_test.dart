@@ -282,6 +282,54 @@ void main() {
     expect(written, isNot(contains('not-a-tag')));
   });
 
+  test('a pass at the first launched rung is not a hard phase, so no note '
+      'reaches the scribe (A12)', () async {
+    u.ledger
+      ..record(_launch('01-01/green', 2))
+      ..record(const LedgerRow.pass(key: '01-01/green', rung: 2));
+
+    expect(await lessons.appendLessons(), '');
+    expect(keys, isEmpty);
+  });
+
+  test('the needed-rung note measures from the lowest rung launched, whatever '
+      'the order (A12)', () async {
+    u.ledger
+      ..record(_launch('01-01/green', 3))
+      ..record(_launch('01-01/green', 1))
+      ..record(
+        const LedgerRow.pass(key: '01-01/green', rung: 2, lastFailure: 'boom'),
+      );
+
+    await lessons.appendLessons();
+
+    expect(
+      briefs.single,
+      contains('01-01/green needed rung 2 (started at 1): boom'),
+    );
+  });
+
+  test('a new entry is appended after the lessons file already on disk, '
+      'keeping its lines (A12)', () async {
+    u.ws.write(lessonsPath('planner'), '# Lessons: planner\n- old line\n');
+    when(() => records.disputes()).thenReturn(_kDispute);
+    answer = (_) => _outcome(<String, Object?>{
+      'entries': <Map<String, Object?>>[
+        _entry('planner', rule: 'new planner rule'),
+      ],
+    });
+
+    await lessons.appendLessons();
+
+    final String written = u.ws.read(lessonsPath('planner'));
+    expect(
+      written,
+      startsWith('# Lessons: planner\n- old line\n- **2026-10-01**'),
+    );
+    expect(written, contains('**Rule:** new planner rule'));
+    expect(written, endsWith('\n'));
+  });
+
   String docOf(int n) =>
       '# Lessons: planner\n'
       '${<String>[for (int i = 0; i < n; i++) _entryLine(i)].join('\n')}\n';
@@ -337,6 +385,18 @@ void main() {
 
     expect(await lessons.capLessons(doc, cap: 3), doc);
     expect(keys, isEmpty);
+  });
+
+  test('a merge that fits under the cap is kept whole, not cut to the cap '
+      '(A27)', () async {
+    answer = (_) => _outcome(<String, Object?>{
+      'text': <String>[for (int i = 10; i < 12; i++) _entryLine(i)].join('\n'),
+    });
+
+    expect(
+      await lessons.capLessons(docOf(5), cap: 3),
+      mergedOf(<String>[for (int i = 10; i < 12; i++) _entryLine(i)]),
+    );
   });
 
   group('word cap', () {

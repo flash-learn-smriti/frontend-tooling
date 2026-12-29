@@ -5,7 +5,7 @@ import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class BenchCommand extends GateCommand {
-  BenchCommand() {
+  BenchCommand({required super.workspaceOf}) {
     argParser
       ..addFlag('write-baseline', negatable: false)
       ..addOption(

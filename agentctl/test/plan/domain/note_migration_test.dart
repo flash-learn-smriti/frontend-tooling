@@ -240,4 +240,45 @@ void main() {
       );
     }
   });
+
+  test('lists differing targets in path order and writes nothing (A7)', () {
+    final Workspace ws = _spec()
+      ..write('$_kNotes/d2_links.md', '# other\n')
+      ..write('$_kNotes/d1_scope.md', '# other\n');
+    final NoteMigration migration = _run(ws);
+    expect(migration.conflicts, <String>[
+      '$_kNotes/d1_scope.md: exists with other content',
+      '$_kNotes/d2_links.md: exists with other content',
+    ]);
+    expect(migration.writes, isEmpty);
+  });
+
+  test(
+    'lists an id conflict and a content conflict together, sorted by path (A7)',
+    () {
+      final Workspace ws = _spec()
+        ..write(
+          '$_kNotes/a_other.md',
+          '---\ntags:\n  - spec-note\ntopic: topic\nkind: behaviour\nid: A1\n---\n'
+              '# A1 · Other\n\nbody\n',
+        )
+        ..write('$_kNotes/d1_scope.md', '# something else\n');
+      final NoteMigration migration = _run(ws);
+      expect(migration.conflicts, <String>[
+        '$_kNotes/a_other.md: already declares A1',
+        '$_kNotes/d1_scope.md: exists with other content',
+      ]);
+      expect(migration.writes, isEmpty);
+    },
+  );
+
+  test('a spec with no examples or decisions writes no notes (A1)', () {
+    final Workspace ws = _spec(bullets: '', rows: '');
+    final NoteMigration migration = _run(ws);
+    expect(migration.conflicts, isEmpty);
+    expect(
+      migration.writes.keys.where((String k) => k.startsWith(_kNotes)),
+      isEmpty,
+    );
+  });
 }

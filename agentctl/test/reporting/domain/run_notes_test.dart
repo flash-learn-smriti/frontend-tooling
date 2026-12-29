@@ -5,10 +5,10 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/domain/pr_body.dart';
 import 'package:agentctl/src/reporting/domain/run_notes.dart';
 import 'package:agentctl/src/reporting/domain/run_stats.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -95,12 +95,13 @@ String _noteOf(
 }) => chainRunNote(
   topic: 't',
   chain: '05',
-  finished: DateTime.utc(2026, 10, 4, 12),
+  finished: _kT0.add(const Duration(hours: 5)),
   ledger: ledger,
-  costTable: '| cost table |',
-  failures: failuresIn(ledger.rows(), topic: 't', chain: '05'),
-  review: review,
-  now: _kT0.add(const Duration(hours: 5)),
+  report: ChainRunReport(
+    costTable: '| cost table |',
+    failures: failuresIn(ledger.rows(), topic: 't', chain: '05'),
+    review: review,
+  ),
 );
 
 Map<String, Object?> _mutation(
@@ -263,11 +264,12 @@ void main() {
       final String note = chainRunNote(
         topic: 't',
         chain: '05',
-        finished: DateTime.utc(2026, 10, 4, 12),
+        finished: _kT0.add(const Duration(hours: 5)),
         ledger: ledger,
-        costTable: '| cost table |',
-        failures: const <RunFailure>[],
-        now: _kT0.add(const Duration(hours: 5)),
+        report: const ChainRunReport(
+          costTable: '| cost table |',
+          failures: <RunFailure>[],
+        ),
       );
       expect(_frontmatter(note)['mutation_survivors'], 3);
       final int disputes = note.indexOf('## Disputes');
@@ -366,6 +368,22 @@ void main() {
       );
     });
 
+    test('places a failed keyless gate naming several units at its last '
+        'unit', () {
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
+          _gate('check t 05-02 05-03'),
+          _gate('check t 05-02 chain'),
+        ],
+        topic: 't',
+        chain: '05',
+      );
+      expect(
+        <String>[for (final RunFailure x in f) '${x.gate}@${x.where}'],
+        <String>['check@05-03', 'check@chain'],
+      );
+    });
+
     test('lists every halt after the gates, with its reason', () {
       final List<RunFailure> f = _failuresIn(
         <Map<String, Object?>>[
@@ -412,6 +430,71 @@ void main() {
       expect(failures, contains('packages/x/test/a_test.dart:12'));
       expect(failures, contains('smriti/clock'));
     });
+
+    test('a repeat of the first cause clears the last cause', () {
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
+          _gate('check t 05-02', summary: 'A'),
+          _gate('check t 05-02', summary: 'B'),
+          _gate('check t 05-02', summary: 'A'),
+        ],
+        topic: 't',
+        chain: '05',
+      );
+      expect(f, hasLength(1));
+      expect(f.single.count, 3);
+      expect(f.single.cause, 'A');
+      expect(f.single.lastCause, '');
+    });
+
+    test('rows that are neither a failed gate nor a halt are ignored', () {
+      expect(
+        _failuresIn(
+          <Map<String, Object?>>[
+            <String, Object?>{'kind': 'sleep', 'seconds': 5},
+            _gate('check t 05-01', ok: true),
+          ],
+          topic: 't',
+          chain: '05',
+        ),
+        isEmpty,
+      );
+    });
+
+    test(
+      'one gate on two units gives one row per unit, in first-seen order',
+      () {
+        final List<RunFailure> f = _failuresIn(
+          <Map<String, Object?>>[
+            _gate('check t 05-02'),
+            _gate('check t 05-01'),
+            _gate('check t 05-02'),
+          ],
+          topic: 't',
+          chain: '05',
+        );
+        expect(
+          <String>[
+            for (final RunFailure x in f) '${x.gate}@${x.where} ×${x.count}',
+          ],
+          <String>['check@05-02 ×2', 'check@05-01 ×1'],
+        );
+      },
+    );
+
+    test('a key that is not a unit of work is the place itself', () {
+      final List<RunFailure> f = _failuresIn(
+        <Map<String, Object?>>[
+          <String, Object?>{..._gate('check t 05-02'), 'key': 'lint'},
+        ],
+        topic: 't',
+        chain: '05',
+      );
+      expect(
+        <String>[for (final RunFailure x in f) '${x.gate}@${x.where}'],
+        <String>['check@lint'],
+      );
+    });
   });
 
   test('the chain note links the gate failure summary when given its path', () {
@@ -423,9 +506,11 @@ void main() {
       chain: '05',
       finished: DateTime.utc(2026, 10, 4, 12),
       ledger: ledger,
-      costTable: '| cost table |',
-      failures: const <RunFailure>[],
-      gateFailuresPath: path,
+      report: ChainRunReport(
+        costTable: '| cost table |',
+        failures: const <RunFailure>[],
+        gateFailuresPath: path,
+      ),
     );
     expect(
       noteWith(gateFailuresPath('docs/specs/t')),
@@ -474,8 +559,7 @@ void main() {
       chain: '05',
       finished: DateTime.utc(2026, 9, 30, 12),
       ledger: ledger,
-      costTable: '| cost table |',
-      failures: failures,
+      report: ChainRunReport(costTable: '| cost table |', failures: failures),
     );
     expect(_frontmatter(note), <String, Object>{
       'tags': <String>['chain-run'],
@@ -840,6 +924,93 @@ void main() {
     expect(notes.keys, <String>['halt-1.md', 'halt-2.md']);
   });
 
+  test('a failure with no place and no gate is named by its position', () {
+    final Map<String, String> notes = failureNotes(
+      topic: 't',
+      chain: '05',
+      finished: DateTime.utc(2026, 9, 30),
+      failures: <RunFailure>[
+        RunFailure(kind: 'gate', where: '', gate: '', cause: 'boom'),
+        RunFailure(kind: 'gate', where: '', gate: '', cause: 'bang'),
+      ],
+    );
+    expect(notes.keys, <String>['failure-1.md', 'failure-2.md']);
+    final Map<Object?, Object?> fm = _frontmatter(notes['failure-1.md']!);
+    expect(fm.containsKey('gate'), isFalse);
+    expect(fm['kind'], 'gate');
+    expect(fm['cause'], 'boom');
+  });
+
+  test('a third failure in the same place takes the next free name', () {
+    final Map<String, String> notes = failureNotes(
+      topic: 't',
+      chain: '05',
+      finished: DateTime.utc(2026, 9, 30),
+      failures: _failuresIn(
+        <Map<String, Object?>>[
+          <String, Object?>{
+            'kind': 'halt',
+            'where': '05-02/check',
+            'reason': 'a',
+          },
+          <String, Object?>{
+            'kind': 'halt',
+            'where': '05-02/check',
+            'reason': 'b',
+          },
+          <String, Object?>{
+            'kind': 'halt',
+            'where': '05-02/check',
+            'reason': 'c',
+          },
+        ],
+        topic: 't',
+        chain: '05',
+      ),
+    );
+    expect(notes.keys, <String>[
+      'halt-05-02-check.md',
+      'halt-05-02-check-2.md',
+      'halt-05-02-check-3.md',
+    ]);
+    expect(
+      notes['halt-05-02-check-3.md'],
+      contains('# Chain 05 halted at 05-02/check'),
+    );
+  });
+
+  test('a gate note carries its last cause, its count and the chain link', () {
+    final Map<String, String> notes = failureNotes(
+      topic: 't',
+      chain: '05',
+      finished: DateTime.utc(2026, 9, 30),
+      failures: _failuresIn(
+        <Map<String, Object?>>[
+          _gate('check t 05-02', summary: 'A'),
+          _gate('check t 05-02', summary: 'B'),
+        ],
+        topic: 't',
+        chain: '05',
+      ),
+    );
+    expect(notes.keys, <String>['05-02-check.md']);
+    final String note = notes['05-02-check.md']!;
+    expect(_frontmatter(note), <String, Object>{
+      'tags': <String>['run-failure'],
+      'topic': 't',
+      'chain': '05',
+      'finished': '2026-09-30',
+      'kind': 'gate',
+      'where': '05-02',
+      'gate': 'check',
+      'failures': 2,
+      'cause': 'A',
+      'last_cause': 'B',
+    });
+    expect(note, contains('# check failed at 05-02 in chain 05'));
+    expect(note, contains('[[specs/t/runs/chain-05|Chain 05 run]]'));
+  });
+
   group('the halt report appendix', () {
     test('collapses the launches and gates tables in a details block', () {
       final Directory dir = Directory.systemTemp.createTempSync('run_notes_');
@@ -1163,11 +1334,12 @@ void main() {
       return chainRunNote(
         topic: 't',
         chain: '05',
-        finished: DateTime.utc(2026, 10, 4, 12),
+        finished: _kT0.add(const Duration(hours: 5)),
         ledger: _ledgerOf(dir, records),
-        costTable: '| cost table |',
-        failures: const <RunFailure>[],
-        now: _kT0.add(const Duration(hours: 5)),
+        report: const ChainRunReport(
+          costTable: '| cost table |',
+          failures: <RunFailure>[],
+        ),
       );
     }
 
@@ -1211,11 +1383,12 @@ void main() {
       return chainRunNote(
         topic: 't',
         chain: '05',
-        finished: DateTime.utc(2026, 10, 4, 12),
+        finished: _kT0.add(const Duration(hours: 5)),
         ledger: _ledgerOf(dir, records),
-        costTable: '| cost table |',
-        failures: const <RunFailure>[],
-        now: _kT0.add(const Duration(hours: 5)),
+        report: const ChainRunReport(
+          costTable: '| cost table |',
+          failures: <RunFailure>[],
+        ),
       );
     }
 

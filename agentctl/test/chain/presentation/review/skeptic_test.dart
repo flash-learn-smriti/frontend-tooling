@@ -166,4 +166,113 @@ void main() {
     expect(s.launches[1].brief, isNot(contains('diff of')));
     verifyNever(() => s.diffs.unitDiff(any(), any(), any()));
   });
+
+  test(
+    'no pending findings means no chain base lookup and no launch',
+    () async {
+      final SkepticUnit s = SkepticUnit();
+
+      await s.skeptic.challengeFindings(
+        'spec',
+        ReviewBook(const ReviewState(findings: <Finding>[])),
+        (_) {},
+      );
+
+      verifyNever(s.committer.chainBase);
+      verifyNever(
+        () => s.agents.runFixed(
+          key: any(named: 'key'),
+          role: any(named: 'role'),
+          brief: any(named: 'brief'),
+          inlined: any(named: 'inlined'),
+        ),
+      );
+    },
+  );
+
+  test('a verdict whose refuted is not a bool is not applied, so the finding '
+      'is confirmed after its retry (A15)', () async {
+    final SkepticUnit s = SkepticUnit();
+    final List<String> keys = <String>[];
+    final List<AgentOutcome> replies = <AgentOutcome>[
+      const AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{
+          'verdicts': <Map<String, Object?>>[
+            <String, Object?>{'id': 'S1', 'refuted': 'yes', 'reasoning': 'r'},
+          ],
+        },
+      ),
+      const AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{'verdicts': <Map<String, Object?>>[]},
+      ),
+    ];
+    s.stubLaunches((String key, Role role, String brief) async {
+      keys.add(key);
+      return replies.removeAt(0);
+    });
+    final ReviewBook book = ReviewBook(
+      ReviewState(findings: <Finding>[_kFinding('S1', source: '01-01')]),
+    );
+
+    await s.skeptic.challengeFindings('spec', book, (_) {});
+
+    expect(keys, <String>[
+      'review/spec/01-01-skeptic',
+      'review/spec/01-01-skeptic-retry',
+    ]);
+    final Finding f = book.state.findings.single;
+    expect(f.refuted, isFalse);
+    expect(f.skeptic, 'no verdict returned');
+    expect(f.challenged, isTrue);
+  });
+
+  test('an outcome without structured verdicts counts as no verdict and is '
+      'retried (A15)', () async {
+    final SkepticUnit s = SkepticUnit();
+    final List<String> keys = <String>[];
+    s.stubLaunches((String key, Role role, String brief) async {
+      keys.add(key);
+      return const AgentOutcome(sessionId: 's');
+    });
+    final ReviewBook book = ReviewBook(
+      ReviewState(findings: <Finding>[_kFinding('S1', source: '01-01')]),
+    );
+
+    await s.skeptic.challengeFindings('spec', book, (_) {});
+
+    expect(keys, hasLength(2));
+    expect(keys.last, 'review/spec/01-01-skeptic-retry');
+    final Finding f = book.state.findings.single;
+    expect(f.refuted, isFalse);
+    expect(f.skeptic, 'no verdict returned');
+  });
+
+  test(
+    'a verdict without reasoning records an empty skeptic note (A15)',
+    () async {
+      final SkepticUnit s = SkepticUnit()
+        ..stubLaunches((String key, Role role, String brief) async {
+          return const AgentOutcome(
+            sessionId: 's',
+            structured: <String, Object?>{
+              'verdicts': <Map<String, Object?>>[
+                <String, Object?>{'id': 'S1', 'refuted': true},
+              ],
+            },
+          );
+        });
+      final ReviewBook book = ReviewBook(
+        ReviewState(findings: <Finding>[_kFinding('S1', source: '01-01')]),
+      );
+
+      await s.skeptic.challengeFindings('spec', book, (_) {});
+
+      final Finding f = book.state.findings.single;
+      expect(f.refuted, isTrue);
+      expect(f.skeptic, '');
+      expect(f.challenged, isTrue);
+    },
+  );
 }

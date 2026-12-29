@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/ws_runner.dart' show HostLayout;
 import 'package:yaml/yaml.dart';
 
+// quality-ignore: parameter-count — Workspace.runWithEnv mirrors Shell.runWithEnv, which callers and fakes pass by name.
+
 class Workspace {
   Workspace(
     this.root,
@@ -108,7 +110,4 @@ class Workspace {
     timeout: timeout,
     settle: settle,
   );
-
-  Future<ProcResult> zsh(String command, {String? cwd}) =>
-      run('zsh', <String>['-c', command], cwd: cwd);
 }

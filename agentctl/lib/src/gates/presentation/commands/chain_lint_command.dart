@@ -1,15 +1,17 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/static_checks.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class ChainLintCommand extends GateCommand {
-  ChainLintCommand() {
+  ChainLintCommand({required super.workspaceOf, required this.gitOf}) {
     argParser.addOption('base');
   }
+
+  final Provide<GitRepositoryInterface> gitOf;
 
   @override
   String get name => 'chain-lint';
@@ -22,11 +24,7 @@ class ChainLintCommand extends GateCommand {
     final String base =
         argResults!.option('base') ??
         (throw GateError('$name: missing --base=<value>\n$usage'));
-    final StaticChecks s = await runStaticChecks(
-      workspace,
-      GetIt.instance<GitRepositoryInterface>(),
-      base,
-    );
+    final StaticChecks s = await runStaticChecks(workspace, gitOf(), base);
     final List<String> failed = <String>[
       for (final MapEntry<String, bool> e in s.checks.entries)
         if (!e.value) e.key,

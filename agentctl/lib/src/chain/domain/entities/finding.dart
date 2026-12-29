@@ -42,8 +42,6 @@ abstract class Finding with _$Finding {
   String get package => '${data['package'] ?? ''}';
   bool get isCorrectness => category == 'correctness' || category == 'spec';
 
-  bool get inTest => file.contains('/test/') || file.startsWith('test/');
-
   bool get inLib => file.contains('/lib/') || file.startsWith('lib/');
 
   List<String> get removeTests => <String>[

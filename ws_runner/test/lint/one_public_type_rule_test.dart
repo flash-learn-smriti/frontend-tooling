@@ -110,6 +110,48 @@ void main() {
     });
   });
 
+  test('an action without a type argument does not bind a local intent', () {
+    expect(
+      run(
+        'class GoIntent extends Intent {}\nclass GoAction extends Action {}\n',
+      ),
+      <int>[2],
+    );
+  });
+
+  test('a non-Action superclass with a local type argument does not bind', () {
+    expect(
+      run('class GoIntent {}\nclass Box extends Wrapper<GoIntent> {}\n'),
+      <int>[2],
+    );
+  });
+
+  const String beside =
+      'is a second public type beside A; move it to its own file or a '
+      '`part` file, or make it private';
+
+  test('reports the second public type with the exact message', () {
+    expect(
+      violationMessages(
+        OnePublicTypeRule(),
+        'class A {}\nclass B {}\n',
+        path: path,
+      ),
+      <String>['2 B $beside'],
+    );
+  });
+
+  test('names the first public type after skipping private declarations', () {
+    expect(
+      violationMessages(
+        OnePublicTypeRule(),
+        'class _P {}\nclass A {}\nclass B {}\n',
+        path: path,
+      ),
+      <String>['3 B $beside'],
+    );
+  });
+
   group('mayReport gate (needs the new hook)', () {
     final OnePublicTypeRule r = OnePublicTypeRule();
     test('true only with at least two type keyword occurrences', () {

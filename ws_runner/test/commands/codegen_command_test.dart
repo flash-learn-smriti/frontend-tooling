@@ -12,6 +12,22 @@ class Call {
   final String dir;
 }
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 class FakeRunner implements ProcessRunner {
   FakeRunner({this.fail = const <String>{}, this.onRun});
   final Set<String> fail;
@@ -110,6 +126,48 @@ void main() {
     env('prod');
   });
   tearDown(() => tmp.deleteSync(recursive: true));
+
+  test('loads tooling.yaml and the workspace through the injected HostFiles when no host is given', () async {
+    final _RecordingHostFiles recorder = _RecordingHostFiles();
+    await runCodegen(
+      CodegenOptions(root: root, env: 'dev', files: recorder),
+      runner: FakeRunner(),
+      out: StringBuffer(),
+    );
+    expect(
+      recorder.paths,
+      containsAll(<String>[
+        p.join(root, 'tooling.yaml'),
+        p.join(root, 'pubspec.yaml'),
+      ]),
+    );
+  });
+
+  test('reads and writes the stamp through the injected HostFiles', () async {
+    final _RecordingHostFiles recorder = _RecordingHostFiles();
+    final FakeRunner r = FakeRunner();
+    final int code = await runCodegen(
+      CodegenOptions(
+        root: root,
+        env: 'dev',
+        host: kFixtureHost,
+        files: recorder,
+      ),
+      runner: r,
+      out: StringBuffer(),
+    );
+    expect(code, 0);
+    expect(recorder.paths, contains(p.join(root, 'pubspec.lock')));
+    expect(
+      recorder.paths,
+      contains(p.join(root, '.dart_tool', 'ws_runner', 'codegen.dev.sha256')),
+    );
+    expect(
+      File(p.join(root, '.dart_tool', 'ws_runner', 'codegen.dev.sha256'))
+          .existsSync(),
+      isTrue,
+    );
+  });
 
   test('skips build_runner and prints codegen up to date (dev) when the '
       'stamp matches (A11)', () async {
@@ -232,4 +290,78 @@ void main() {
     expect(r.calls.single.dir, p.join(root, 'packages/feat'));
     expect(r.calls.single.arguments, contains('--workspace'));
   });
+
+  test('a failing dart format of injectable output exits 1 with its output '
+      'and writes no stamp', () async {
+    Directory(p.join(root, 'packages/feat/lib/di')).createSync(recursive: true);
+    File(p.join(root, 'packages/feat/lib/di/x.module.dart'))
+        .writeAsStringSync('m');
+    final (int code, FakeRunner r, String out) = await go(
+      cwdMember: 'packages/feat',
+      fail: <String>{p.basename(root)},
+    );
+    expect(code, 1);
+    expect(r.calls, hasLength(2));
+    expect(r.calls.last.arguments.take(1), <String>['format']);
+    expect(
+      out,
+      contains('---------------- output: dart format ----------------'),
+    );
+    expect(out, contains('CODEGEN FAILED  (dart format exit 1)'));
+    expect(
+      File(p.join(root, '.dart_tool/ws_runner/codegen.dev.sha256'))
+          .existsSync(),
+      isFalse,
+    );
+  });
+
+  test('prints the build line and CODEGEN DONE exactly on success', () async {
+    final (int code, _, String out) = await go();
+    expect(code, 0);
+    expect(
+      out,
+      'Running build_runner once for 2 packages (--workspace)\n'
+      'CODEGEN DONE\n',
+    );
+  });
+
+  test('counts only members with build_runner in the build line', () async {
+    pkg('plain', br: false);
+    workspace(<String>['core', 'feat', 'plain']);
+    final (int code, _, String out) = await go();
+    expect(code, 0);
+    expect(
+      out.split('\n').first,
+      'Running build_runner once for 2 packages (--workspace)',
+    );
+  });
+
+  test('a failing build_runner prints only the last 80 output lines', () async {
+    final StringBuffer out = StringBuffer();
+    final int code = await runCodegen(
+      CodegenOptions(root: root, env: 'dev', host: kFixtureHost),
+      runner: _TailRunner(),
+      out: out,
+    );
+    final String text = '$out';
+    expect(code, 1);
+    expect(text, contains('line 21\nline 22\n'));
+    expect(text, contains('line 100\n\nCODEGEN FAILED  (build_runner exit 2)'));
+    expect(text, isNot(contains('line 20\n')));
+  });
+}
+
+class _TailRunner implements ProcessRunner {
+  @override
+  Future<ProcessOutput> run(
+    String executable,
+    List<String> arguments, {
+    required String workingDirectory,
+    Map<String, String>? environment,
+  }) async {
+    return ProcessOutput(
+      2,
+      <String>[for (int i = 1; i <= 100; i++) 'line $i'].join('\n'),
+    );
+  }
 }

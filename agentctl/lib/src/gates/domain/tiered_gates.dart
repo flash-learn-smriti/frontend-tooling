@@ -54,31 +54,22 @@ class TieredGates implements Gates {
   }
 
   static GateOutcome _merge(GateOutcome chain, GateOutcome remote) {
-    final bool ok = chain.ok && remote.ok;
-    final Object? remoteUnreachable = remote.json['unreachable'];
-    final List<String> errors = <String>[
-      for (final GateOutcome leg in <GateOutcome>[chain, remote])
-        if (leg.broken) (leg.json['error'] as String?) ?? tail(leg.raw, 5),
-    ];
+    final List<String> errors = _legErrors(chain, remote);
     final Map<String, Object?> json = <String, Object?>{
       ...chain.json,
       'gate': 'chain-tests',
-      'ok': ok,
-      'summary': <String>[
-        if (chain.json['summary'] != null) '${chain.json['summary']}',
-        if (remote.json['summary'] != null) '${remote.json['summary']}',
-        for (final String e in errors) 'error: $e',
-      ].join('; '),
+      'ok': chain.ok && remote.ok,
+      'summary': _summary(chain, remote, errors),
       'checks': _union(chain.json['checks'], remote.json['checks']),
       'details': _union(chain.json['details'], remote.json['details']),
-      if (chain.json['failing_packages'] != null ||
-          remote.json['failing_packages'] != null)
+      if (_hasFailingPackages(chain, remote))
         'failing_packages': _union(
           chain.json['failing_packages'],
           remote.json['failing_packages'],
         ),
       if (errors.isNotEmpty) 'error': errors.join('\n'),
     }..remove('unreachable');
+    final Object? remoteUnreachable = remote.json['unreachable'];
     if (remoteUnreachable is List<Object?> && remoteUnreachable.isNotEmpty) {
       json['unreachable'] = remoteUnreachable;
     }
@@ -88,6 +79,26 @@ class TieredGates implements Gates {
       '${chain.raw}\n${remote.raw}',
     );
   }
+
+  static List<String> _legErrors(GateOutcome chain, GateOutcome remote) =>
+      <String>[
+        for (final GateOutcome leg in <GateOutcome>[chain, remote])
+          if (leg.broken) (leg.json['error'] as String?) ?? tail(leg.raw, 5),
+      ];
+
+  static String _summary(
+    GateOutcome chain,
+    GateOutcome remote,
+    List<String> errors,
+  ) => <String>[
+    if (chain.json['summary'] != null) '${chain.json['summary']}',
+    if (remote.json['summary'] != null) '${remote.json['summary']}',
+    for (final String e in errors) 'error: $e',
+  ].join('; ');
+
+  static bool _hasFailingPackages(GateOutcome chain, GateOutcome remote) =>
+      chain.json['failing_packages'] != null ||
+      remote.json['failing_packages'] != null;
 
   static int _exitCode(List<int> codes) {
     if (codes.contains(1)) {

@@ -1,6 +1,8 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:meta/meta.dart';
 
+// quality-ignore: cohesion — LintRule hook defaults stand alone by design
+
 /// Whether a violation fails `ws lint` or is only reported.
 enum LintSeverity { error, warning }
 
@@ -52,23 +54,31 @@ abstract interface class LessonCovering {
 
 /// A deterministic check over hand-written Dart, run by `ws lint`.
 abstract class LintRule implements LessonCovering {
+  const LintRule({
+    required this.id,
+    required this.guide,
+    this.covers = const <String>[],
+    this.needsUnit = false,
+    this.crossFile = false,
+  });
+
   /// `smriti/<name>`, the id a `// lint-allow:` names.
   @override
-  String get id;
+  final String id;
 
   /// The guide section the rule enforces: `docs/guides/<file>.md#<Heading>`.
-  String get guide;
+  final String guide;
 
   /// Lesson keywords the rule makes redundant: no docs/lessons entry may contain one.
   @override
-  List<String> get covers => const <String>[];
+  final List<String> covers;
 
   /// Whether [check] wants the file's parsed (unresolved) [CompilationUnit].
-  bool get needsUnit => false;
+  final bool needsUnit;
 
   /// Whether the rule reasons across files: [prepare] then sees every file
   /// it applies to in the workspace, even when only one file is checked.
-  bool get crossFile => false;
+  final bool crossFile;
 
   /// Whether the rule checks the root-relative [path]. Generated Dart never
   /// reaches a rule.

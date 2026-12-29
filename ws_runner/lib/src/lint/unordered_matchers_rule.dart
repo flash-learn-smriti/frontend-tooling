@@ -12,16 +12,16 @@ const Set<String> _loose = <String>{
 /// `smriti/unordered-matchers`: `unorderedEquals`, `containsAll` and
 /// `anyElement` each need a `lint-allow` stating why order doesn't matter.
 class UnorderedMatchersRule extends TestLintRule {
-  @override
-  String get id => 'smriti/unordered-matchers';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/unordered-matchers',
-    'unorderedEquals',
-    'containsAll',
-    'anyElement',
-  ];
+  const UnorderedMatchersRule()
+    : super(
+        id: 'smriti/unordered-matchers',
+        covers: const <String>[
+          'smriti/unordered-matchers',
+          'unorderedEquals',
+          'containsAll',
+          'anyElement',
+        ],
+      );
 
   @override
   List<LintViolation> check(

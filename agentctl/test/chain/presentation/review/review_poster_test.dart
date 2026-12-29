@@ -149,6 +149,60 @@ void main() {
     expect(u.files.exists(u.paths.needsSync), isFalse);
   });
 
+  test('without a pull request nothing is posted or read back (A15)', () async {
+    u.store.update((RunState s) => s.copyWith(pr: null));
+
+    await poster.postReview('spec', book(<Finding>[_finding()]));
+
+    expect(github.calls, isEmpty);
+    expect(github.posted, isEmpty);
+  });
+
+  test('a refuted finding is listed as refuted with its first skeptic line, '
+      'and only the confirmed one gets an inline comment (A15)', () async {
+    const Finding refuted = Finding(
+      id: 'S2',
+      data: <String, Object?>{
+        'title': 'style nit',
+        'file': _kFile,
+        'line': 4,
+        'category': 'convention',
+        'body': 'b',
+      },
+      refuted: true,
+      skeptic: 'Not a defect\nsecond line',
+      challenged: true,
+    );
+
+    await poster.postReview('spec', book(<Finding>[_finding(), refuted]));
+
+    expect(github.posted.first, contains('1 finding(s) survived the skeptic'));
+    expect(
+      github.posted.first,
+      contains('| S2 style nit | convention | `$_kFile:4` | refuted |'),
+    );
+    expect(
+      github.posted.first,
+      contains('| S1 off by one | correctness | `$_kFile:1` | to fix |'),
+    );
+    expect(
+      github.posted.first,
+      contains('Refuted by the skeptic: S2 (Not a defect)'),
+    );
+    expect(github.inlineComments, hasLength(1));
+    expect(github.inlineComments.single, startsWith('**S1 · correctness**'));
+  });
+
+  test('an empty review says so, with the Code-quality heading and an empty '
+      'row (A15)', () async {
+    await poster.postReview('quality', book(const <Finding>[]));
+
+    expect(github.posted.first, contains('Code-quality review of chain'));
+    expect(github.posted.first, contains('No findings.'));
+    expect(github.posted.first, contains('| — | | | |'));
+    expect(github.inlineComments, isEmpty);
+  });
+
   test('posting the review runs outside the display budget (A15)', () async {
     github.dropInlineComments = 2;
 

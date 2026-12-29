@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/analysis/session.dart';
@@ -9,8 +7,10 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/analyzer_cache.dart';
 import 'package:ws_runner/src/lint/fallback_types.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 typedef FallbackViolation = ({
   String type,
@@ -33,19 +33,23 @@ Future<FallbackCoverage> checkFallbackCoverage({
   required String packageRoot,
   required List<String> testFiles,
   String? cacheRoot,
+  HostFiles files = const IoHostFiles(),
 }) async {
   final AnalysisContextCollection collection = analysisCollection(
     packageRoot,
     cacheRoot: cacheRoot,
+    files: files,
   );
   try {
     final List<MatcherLookup> matched = await matcherLookups(
       collection: collection,
       testFiles: testFiles,
+      files: files,
     );
     final Map<String, _Registration> registered = await _registrations(
       collection,
       packageRoot,
+      files,
     );
     final List<String> names = registered.keys.toList();
     final List<DartType> registeredTypes = <DartType>[
@@ -113,9 +117,10 @@ Future<TypeSystem> _typeSystem(
 Future<Map<String, _Registration>> _registrations(
   AnalysisContextCollection collection,
   String packageRoot,
+  HostFiles files,
 ) async {
   final String config = p.join(packageRoot, fallbackConfigPath);
-  if (!File(config).existsSync()) {
+  if (!files.file(config).existsSync()) {
     return <String, _Registration>{};
   }
   final String absolute = analyzerPath(config);

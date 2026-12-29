@@ -124,6 +124,78 @@ void main() {
     );
   });
 
+  test('checks an entry point outside the pure roots', () {
+    expect(
+      run(<String, String>{
+        'packages/core/lib/pure.dart':
+            "import 'package:flutter/widgets.dart';\n",
+      }),
+      <String>[
+        'packages/core/lib/pure.dart:1 pure Dart reaches Flutter: package:flutter/widgets.dart; import a pure library instead',
+      ],
+    );
+  });
+
+  test('leaves a Dart file outside the pure roots and entries alone', () {
+    expect(
+      run(<String, String>{'packages/other/lib/x.dart': "import 'dart:ui';\n"}),
+      isEmpty,
+    );
+  });
+
+  test('does not follow a non-Dart file under a pure root', () {
+    expect(
+      run(<String, String>{'tool/t/lib/notes.txt': "import 'dart:ui';\n"}),
+      isEmpty,
+    );
+  });
+
+  test('a pubspec whose sdk only starts with flutter is not Flutter-only', () {
+    expect(
+      run(<String, String>{
+        'packages/core/pubspec.yaml':
+            'name: core\ndependencies:\n  flutterx:\n    sdk: flutterx\n',
+        'packages/core/lib/core.dart': '',
+        'tool/t/lib/t.dart': "import 'package:core/core.dart';\n",
+      }),
+      isEmpty,
+    );
+  });
+
+  test('reports a flutter_ package import by its uri', () {
+    expect(
+      run(<String, String>{
+        'tool/t/lib/t.dart':
+            "import 'package:flutter_bloc/flutter_bloc.dart';\n",
+      }),
+      <String>[
+        'tool/t/lib/t.dart:1 pure Dart reaches Flutter: package:flutter_bloc/flutter_bloc.dart; import a pure library instead',
+      ],
+    );
+  });
+
+  test('reports a sky_engine import by its uri', () {
+    expect(
+      run(<String, String>{
+        'tool/t/lib/t.dart': "import 'package:sky_engine/ui.dart';\n",
+      }),
+      <String>[
+        'tool/t/lib/t.dart:1 pure Dart reaches Flutter: package:sky_engine/ui.dart; import a pure library instead',
+      ],
+    );
+  });
+
+  test('an import within the same Flutter-only member is not flagged', () {
+    expect(
+      run(<String, String>{
+        'tool/t/pubspec.yaml': flutterPubspec,
+        'tool/t/lib/t.dart': "import 'src/a.dart';\n",
+        'tool/t/lib/src/a.dart': '',
+      }),
+      isEmpty,
+    );
+  });
+
   test('PureEntryRule() never touches the disk even with WS_BUILD_HASH set', () {
     final Directory work = Directory.systemTemp.createTempSync('pure_env');
     addTearDown(() => work.deleteSync(recursive: true));

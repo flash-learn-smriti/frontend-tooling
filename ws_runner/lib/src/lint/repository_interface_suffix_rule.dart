@@ -12,20 +12,17 @@ final RegExp _repositories = RegExp(
 /// class under `domain/repositories/` ends in `RepositoryInterface`; a
 /// `@freezed` or `sealed` value class is not a contract.
 class RepositoryInterfaceSuffixRule extends StructureRule {
-  @override
-  String get id => 'smriti/repository-interface-suffix';
-
-  @override
-  String get guide => namingLintGuide;
-  @override
-  List<String> get covers => const <String>[
-    'smriti/repository-interface-suffix',
-    'is a repository contract',
-    'RepositoryInterface',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  RepositoryInterfaceSuffixRule()
+    : super(
+        id: 'smriti/repository-interface-suffix',
+        guide: namingLintGuide,
+        covers: const <String>[
+          'smriti/repository-interface-suffix',
+          'is a repository contract',
+          'RepositoryInterface',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _repositories.hasMatch(path);
@@ -38,9 +35,7 @@ class RepositoryInterfaceSuffixRule extends StructureRule {
   ]) => <LintViolation>[
     for (final ClassDeclaration c
         in unit!.declarations.whereType<ClassDeclaration>())
-      if (isPublicName(c.namePart.typeName.lexeme) &&
-          (c.abstractKeyword != null || c.interfaceKeyword != null) &&
-          !isClosedFamily(c) &&
+      if (_isContract(c) &&
           !c.namePart.typeName.lexeme.endsWith('RepositoryInterface'))
         at(
           path,
@@ -51,3 +46,11 @@ class RepositoryInterfaceSuffixRule extends StructureRule {
         ),
   ];
 }
+
+bool _isContract(ClassDeclaration c) =>
+    isPublicName(c.namePart.typeName.lexeme) &&
+    _isAbstractOrInterface(c) &&
+    !isClosedFamily(c);
+
+bool _isAbstractOrInterface(ClassDeclaration c) =>
+    c.abstractKeyword != null || c.interfaceKeyword != null;

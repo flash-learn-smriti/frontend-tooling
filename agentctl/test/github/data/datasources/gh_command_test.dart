@@ -2,9 +2,10 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/data/datasources/gh_command.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:test/test.dart';
 
@@ -27,10 +28,10 @@ void main() {
 
   test("ghCommand returns gh's trimmed stdout", () async {
     shell.on(gh, const ProcResult(0, '  42\n', ''));
-    final Either<Failure, String> r = await ghCommand(shell, '/repo', <String>[
-      'pr',
-      'list',
-    ], files: const IoFileStore());
+    final Either<Failure, String> r = await ghCommand(
+      Workspace('/repo', shell, files: const IoFileStore()),
+      <String>['pr', 'list'],
+    );
     expect(r, right<Failure, String>('42'));
     expect(shell.calls.single.$2, <String>['pr', 'list']);
     expect(shell.cwds.single, '/repo');
@@ -39,11 +40,9 @@ void main() {
   test('ghCommand replaces @INPUT with a temp file holding the input and '
       'deletes it afterwards', () async {
     final Either<Failure, String> r = await ghCommand(
-      shell,
-      '/repo',
+      Workspace('/repo', shell, files: const IoFileStore()),
       <String>['issue', 'edit', '--body-file', '@INPUT'],
       input: 'the body',
-      files: const IoFileStore(),
     );
     expect(r.isRight(), isTrue);
     expect(shell.inputs.single, 'the body');
@@ -56,12 +55,10 @@ void main() {
   test('a failure is Failure.gate naming the first three args and the output '
       '(A1)', () async {
     shell.on(gh, const ProcResult(1, 'no such pull request', ''));
-    final Either<Failure, String> r = await ghCommand(shell, '/repo', <String>[
-      'pr',
-      'list',
-      '--head',
-      'feat-x',
-    ], files: const IoFileStore());
+    final Either<Failure, String> r = await ghCommand(
+      Workspace('/repo', shell, files: const IoFileStore()),
+      <String>['pr', 'list', '--head', 'feat-x'],
+    );
     expect(
       r,
       left<Failure, String>(
@@ -72,12 +69,10 @@ void main() {
 
   test('an outage-looking failure is transient (A1)', () async {
     shell.on(gh, outage);
-    final Either<Failure, String> r = await ghCommand(shell, '/repo', <String>[
-      'pr',
-      'list',
-      '--head',
-      'x',
-    ], files: const IoFileStore());
+    final Either<Failure, String> r = await ghCommand(
+      Workspace('/repo', shell, files: const IoFileStore()),
+      <String>['pr', 'list', '--head', 'x'],
+    );
     expect(
       r,
       left<Failure, String>(
@@ -95,10 +90,8 @@ void main() {
     () async {
       shell.on(gh, outage);
       final Either<Failure, String> r = await ghCommand(
-        shell,
-        '/repo',
+        Workspace('/repo', shell, files: const IoFileStore()),
         <String>['pr', 'list', '--head', 'x'],
-        files: const IoFileStore(),
         retry: InfraRetry(
           clock: FunctionClock(() => clock, (Duration d) async {
             slept.add(d);

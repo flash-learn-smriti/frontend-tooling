@@ -5,6 +5,10 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/source_comments.dart';
+import 'package:ws_runner/src/lint/structure.dart';
+import 'package:ws_runner/src/quality/quality_rules.dart';
+
+// quality-ignore: cohesion — appliesTo tests the Dart path pattern with no rule state, and the export index belongs to prepare and check
 
 final RegExp _dart = RegExp(r'^(apps|packages|tool)/[^/]+/.+\.dart$');
 final RegExp _libraryRoot = RegExp(
@@ -12,11 +16,33 @@ final RegExp _libraryRoot = RegExp(
 );
 final RegExp _packageLib = RegExp('^((packages|tool)/[^/]+/lib)/');
 final RegExp _directive = RegExp(
-  r'^(ignore(_for_file)?\s*:|lint-allow\b|dart format (off|on)\b|coverage:ignore-|'
+  r'^(ignore(_for_file)?\s*:|lint-allow\b|'
+  '$qualityIgnorePattern|'
+  r'dart format (off|on)\b|coverage:ignore-|'
   'motion-check:)',
 );
 const String _ponytail = 'ponytail:';
 const int _maxChains = 16;
+
+class _PonytailRun {
+  bool? _doc;
+  int _line = -1;
+
+  bool absorb(SourceComment c, String body) {
+    if (body.startsWith(_ponytail)) {
+      _doc = c.isDoc;
+      _line = c.line;
+      return true;
+    }
+    if (_doc != c.isDoc || c.line != _line + 1) {
+      return false;
+    }
+    _line = c.line;
+    return true;
+  }
+
+  void reset() => _doc = null;
+}
 
 class _Filter {
   const _Filter(this.show, this.hide);
@@ -31,34 +57,28 @@ class _Filter {
 /// `smriti/comments`: hand-written Dart has no prose comments. Allowed are a
 /// `ponytail:` block (with its contiguous same-style continuation lines),
 /// analyzer and tool directives (`ignore`, `ignore_for_file`, `lint-allow`,
-/// `dart format off/on`, `coverage:ignore-*`, `motion-check:`), and `///` on a declaration a
+/// `quality-ignore`, `dart format off/on`, `coverage:ignore-*`, `motion-check:`), and `///` on a declaration a
 /// package exports through a public library: `lib/*.dart`, `lib/di/` or
 /// `lib/l10n/`, following `export … show/hide`.
 class CommentsRule extends LintRule {
+  CommentsRule()
+    : super(
+        id: 'smriti/comments',
+        guide: 'docs/guides/code_style.md#Comments',
+        covers: const <String>[
+          'smriti/comments',
+          'prose comment',
+          'trailing comment',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
   Map<String, List<List<_Filter>>>? _exportIndex;
 
   Map<String, List<List<_Filter>>> get _exports =>
       _exportIndex ??= _indexExports(_sources);
-
-  @override
-  String get id => 'smriti/comments';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Comments';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/comments',
-    'prose comment',
-    'trailing comment',
-  ];
-
-  @override
-  bool get needsUnit => true;
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _dart.hasMatch(path);
@@ -76,36 +96,45 @@ class CommentsRule extends LintRule {
   Map<String, List<List<_Filter>>> _indexExports(Map<String, String> sources) {
     final Map<String, List<List<_Filter>>> exports =
         <String, List<List<_Filter>>>{};
-    final List<(String, List<_Filter>)> queue = <(String, List<_Filter>)>[
-      for (final String path in sources.keys)
-        if (_libraryRoot.hasMatch(path)) (path, <_Filter>[]),
-    ];
+    final List<(String, List<_Filter>)> queue = _seeds(sources);
     final Map<String, List<(_Filter, List<String>)>> parsed =
         <String, List<(_Filter, List<String>)>>{};
     while (queue.isNotEmpty) {
       final (String path, List<_Filter> chain) = queue.removeLast();
       final List<List<_Filter>> chains = exports[path] ??= <List<_Filter>>[];
-      if (chains.length >= _maxChains ||
-          chains.any((List<_Filter> c) => c.isEmpty)) {
+      if (_isSaturated(chains)) {
         continue;
       }
       chains.add(chain);
-      final String? source = sources[path];
-      if (source == null || !source.contains('export')) {
-        continue;
-      }
-      final List<(_Filter, List<String>)> directives = parsed[path] ??=
-          _exportsOf(path, source);
-      for (final (_Filter filter, List<String> uris) in directives) {
-        for (final String uri in uris) {
-          final String? target = _resolve(path, uri);
-          if (target != null) {
-            queue.add((target, <_Filter>[...chain, filter]));
-          }
-        }
-      }
+      queue.addAll(_followExports(path, chain, sources, parsed));
     }
     return exports;
+  }
+
+  List<(String, List<_Filter>)> _seeds(Map<String, String> sources) =>
+      <(String, List<_Filter>)>[
+        for (final String path in sources.keys)
+          if (_libraryRoot.hasMatch(path)) (path, <_Filter>[]),
+      ];
+
+  List<(String, List<_Filter>)> _followExports(
+    String path,
+    List<_Filter> chain,
+    Map<String, String> sources,
+    Map<String, List<(_Filter, List<String>)>> parsed,
+  ) {
+    final String? source = sources[path];
+    if (source == null || !source.contains('export')) {
+      return const <(String, List<_Filter>)>[];
+    }
+    final List<(_Filter, List<String>)> directives = parsed[path] ??=
+        _exportsOf(path, source);
+    return <(String, List<_Filter>)>[
+      for (final (_Filter filter, List<String> uris) in directives)
+        for (final String uri in uris)
+          if (_resolve(path, uri) case final String target)
+            (target, <_Filter>[...chain, filter]),
+    ];
   }
 
   @override
@@ -114,7 +143,7 @@ class CommentsRule extends LintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (!source.contains('//') && !source.contains('/*')) {
+    if (!mayReport(path, source)) {
       return const <LintViolation>[];
     }
     final List<SourceComment> comments = sourceComments(unit!, source);
@@ -124,75 +153,55 @@ class CommentsRule extends LintRule {
     Set<int>? apiOffsets;
     Set<int> api() => apiOffsets ??= _apiDocOffsets(path, unit);
     final List<LintViolation> out = <LintViolation>[];
-    bool? ponytailDoc;
-    int ponytailLine = -1;
+    final _PonytailRun run = _PonytailRun();
     for (final SourceComment c in comments) {
-      if (c.isBlock) {
-        ponytailDoc = null;
-        out.add(violation(path, c.line, '`/* */` comment; ${_fix(c)}'));
-        continue;
+      final String? message = _messageFor(c, run, api);
+      if (message != null) {
+        out.add(violation(path, c.line, message));
       }
-      final String body = c.body.trim();
-      if (!c.isDoc && _directive.hasMatch(body)) {
-        continue;
-      }
-      if (c.trailing) {
-        ponytailDoc = null;
-        out.add(violation(path, c.line, 'trailing comment; ${_fix(c)}'));
-        continue;
-      }
-      if (body.startsWith(_ponytail)) {
-        ponytailDoc = c.isDoc;
-        ponytailLine = c.line;
-        continue;
-      }
-      if (ponytailDoc == c.isDoc && c.line == ponytailLine + 1) {
-        ponytailLine = c.line;
-        continue;
-      }
-      ponytailDoc = null;
-      if (c.isDoc && api().contains(c.offset)) {
-        continue;
-      }
-      out.add(
-        violation(
-          path,
-          c.line,
-          c.isDoc
-              ? '`///` on a declaration no public library exports; ${_fix(c)}'
-              : 'prose comment; ${_fix(c)}',
-        ),
-      );
     }
     return out;
   }
 
-  String _fix(SourceComment c) =>
-      'delete it and let names carry the meaning, or make a deliberate '
-      'limitation `${c.isDoc ? '///' : '//'} ponytail: …`';
-
-  String? _resolve(String from, String uri) {
-    if (uri.startsWith('dart:')) {
+  String? _messageFor(
+    SourceComment c,
+    _PonytailRun run,
+    Set<int> Function() api,
+  ) {
+    if (c.isBlock) {
+      run.reset();
+      return '`/* */` comment; ${_fix(c)}';
+    }
+    final String body = c.body.trim();
+    if (!c.isDoc && _directive.hasMatch(body)) {
       return null;
     }
-    if (uri.startsWith('package:')) {
-      final String rest = uri.substring('package:'.length);
-      final int slash = rest.indexOf('/');
-      if (slash < 0) {
-        return null;
-      }
-      final String name = rest.substring(0, slash);
-      final String? lib = _packageLib.firstMatch(from)?.group(1);
-      if (lib == null || p.posix.basename(p.posix.dirname(lib)) != name) {
-        return null;
-      }
-      return p.posix.join(lib, rest.substring(slash + 1));
+    if (c.trailing) {
+      run.reset();
+      return 'trailing comment; ${_fix(c)}';
     }
-    if (_isPlainRelative(uri)) {
-      final int slash = from.lastIndexOf('/');
-      return slash < 0 ? uri : '${from.substring(0, slash)}/$uri';
+    if (run.absorb(c, body)) {
+      return null;
     }
-    return p.posix.normalize(p.posix.join(p.posix.dirname(from), uri));
+    run.reset();
+    if (c.isDoc && api().contains(c.offset)) {
+      return null;
+    }
+    return c.isDoc
+        ? '`///` on a declaration no public library exports; ${_fix(c)}'
+        : 'prose comment; ${_fix(c)}';
+  }
+
+  String? _resolve(String from, String uri) =>
+      resolveUri(from, uri, packageDirs: _ownPackageDirs(from));
+
+  Map<String, String> _ownPackageDirs(String from) {
+    final String? lib = _packageLib.firstMatch(from)?.group(1);
+    if (lib == null) {
+      return const <String, String>{};
+    }
+    final String dir = p.posix.dirname(lib);
+    return <String, String>{p.posix.basename(dir): dir};
   }
 
   bool _exported(String library, String name) {
@@ -221,15 +230,6 @@ class CommentsRule extends LintRule {
     return v.offsets;
   }
 }
-
-bool _isPlainRelative(String uri) =>
-    uri.isNotEmpty &&
-    !uri.startsWith('/') &&
-    !uri.endsWith('/') &&
-    !uri.endsWith('.') &&
-    !uri.contains('//') &&
-    !uri.contains('./') &&
-    !uri.contains(r'\');
 
 List<(_Filter, List<String>)> _exportsOf(String path, String source) {
   final CompilationUnit unit = parseString(
@@ -292,29 +292,43 @@ class _ApiDocs extends GeneralizingAstVisitor<void> {
     if (own == null || !own.any(_public)) {
       return false;
     }
+    final AstNode? top = _publicTopLevel(node);
+    if (top == null) {
+      return false;
+    }
+    final List<String>? topNames = _names(top);
+    return topNames != null && topNames.any(exported);
+  }
+
+  AstNode? _publicTopLevel(AstNode node) {
     AstNode current = node;
     while (current.parent is! CompilationUnit) {
       final AstNode? parent = current.parent;
-      if (parent == null || parent is FunctionBody) {
-        return false;
-      }
-      if (parent is ClassMember ||
-          parent is CompilationUnitMember ||
-          parent is EnumConstantDeclaration) {
-        final List<String>? names = _names(parent);
-        if (names == null || !names.any(_public)) {
-          return false;
-        }
+      if (parent == null ||
+          parent is FunctionBody ||
+          !_isPublicContainer(parent)) {
+        return null;
       }
       current = parent;
     }
-    final List<String>? top = _names(current);
-    return top != null && top.any(exported);
+    return current;
+  }
+
+  bool _isPublicContainer(AstNode parent) {
+    if (parent is! ClassMember &&
+        parent is! CompilationUnitMember &&
+        parent is! EnumConstantDeclaration) {
+      return true;
+    }
+    final List<String>? names = _names(parent);
+    return names != null && names.any(_public);
   }
 
   bool _public(String name) => !name.startsWith('_');
 
-  List<String>? _names(AstNode node) => switch (node) {
+  List<String>? _names(AstNode node) => _typeNames(node) ?? _memberNames(node);
+
+  List<String>? _typeNames(AstNode node) => switch (node) {
     ClassDeclaration(:final ClassNamePart namePart) => <String>[
       namePart.typeName.lexeme,
     ],
@@ -326,18 +340,31 @@ class _ApiDocs extends GeneralizingAstVisitor<void> {
     ],
     MixinDeclaration(:final Token name) => <String>[name.lexeme],
     ExtensionDeclaration(:final Token? name) => <String>[name?.lexeme ?? ''],
-    FunctionDeclaration(:final Token name) => <String>[name.lexeme],
     TypeAlias(:final Token name) => <String>[name.lexeme],
+    _ => null,
+  };
+
+  List<String>? _memberNames(AstNode node) => switch (node) {
+    FunctionDeclaration(:final Token name) => <String>[name.lexeme],
     TopLevelVariableDeclaration(:final VariableDeclarationList variables) =>
-      <String>[
-        for (final VariableDeclaration v in variables.variables) v.name.lexeme,
-      ],
-    FieldDeclaration(:final VariableDeclarationList fields) => <String>[
-      for (final VariableDeclaration v in fields.variables) v.name.lexeme,
-    ],
+      _variableNames(variables),
+    FieldDeclaration(:final VariableDeclarationList fields) => _variableNames(
+      fields,
+    ),
     MethodDeclaration(:final Token name) => <String>[name.lexeme],
     ConstructorDeclaration(:final Token? name) => <String>[name?.lexeme ?? ''],
     EnumConstantDeclaration(:final Token name) => <String>[name.lexeme],
     _ => null,
   };
+
+  List<String> _variableNames(VariableDeclarationList list) => <String>[
+    for (final VariableDeclaration v in list.variables) v.name.lexeme,
+  ];
 }
+
+String _fix(SourceComment c) =>
+    'delete it and let names carry the meaning, or make a deliberate '
+    'limitation `${c.isDoc ? '///' : '//'} ponytail: …`';
+
+bool _isSaturated(List<List<_Filter>> chains) =>
+    chains.length >= _maxChains || chains.any((List<_Filter> c) => c.isEmpty);

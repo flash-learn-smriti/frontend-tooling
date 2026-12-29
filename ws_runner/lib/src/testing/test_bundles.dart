@@ -4,6 +4,8 @@ import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 final RegExp _bundleName = RegExp(r'^\.ws_bundle_\d+\.dart$');
 final RegExp _annotationName = RegExp(r'^@(\w+)');
@@ -65,61 +67,20 @@ BundlePlan planBundles(
   String packageDir, {
   required int parts,
   required bool flutter,
+  HostFiles files = const IoHostFiles(),
 }) {
-  final Directory testDir = Directory(p.join(packageDir, 'test'));
   final List<String> standalone = <String>[];
-  final Map<String, List<_Member>> byConfigDir = <String, List<_Member>>{};
-  for (final String rel in _testFiles(packageDir, testDir)) {
-    final File file = File(p.join(packageDir, rel));
-    final String content = file.readAsStringSync();
-    final _Verdict? verdict = _classify(content);
-    if (verdict == null) {
-      standalone.add(rel);
-      continue;
-    }
-    final _Member m = _Member(rel, file.lengthSync(), verdict.groupArgs);
-    final String dir = !flutter
-        ? 'test'
-        : _golden.hasMatch(content)
-        ? p.posix.dirname(rel)
-        : _configDir(packageDir, rel);
-    (byConfigDir[dir] ??= <_Member>[]).add(m);
-  }
+  final Map<String, List<_Member>> byConfigDir = _groupMembers(
+    packageDir,
+    flutter: flutter,
+    standalone: standalone,
+    files: files,
+  );
   final List<TestBundle> bundles = <TestBundle>[];
   for (final String dir in byConfigDir.keys.toList()..sort()) {
-    final List<_Member> files = byConfigDir[dir]!;
-    final int k = parts < 1 ? 1 : (parts < files.length ? parts : files.length);
-    final List<List<_Member>> buckets = <List<_Member>>[
-      for (int i = 0; i < k; i++) <_Member>[],
-    ];
-    final List<int> sizes = List<int>.filled(k, 0);
-    final List<_Member> bySize = <_Member>[...files]
-      ..sort((_Member a, _Member b) {
-        final int c = b.size.compareTo(a.size);
-        return c != 0 ? c : a.path.compareTo(b.path);
-      });
-    for (final _Member m in bySize) {
-      int target = 0;
-      for (int i = 1; i < k; i++) {
-        if (sizes[i] < sizes[target]) {
-          target = i;
-        }
-      }
-      buckets[target].add(m);
-      sizes[target] += m.size;
-    }
-    for (int i = 0; i < k; i++) {
-      final List<_Member> bucket = buckets[i]
-        ..sort((_Member a, _Member b) => a.path.compareTo(b.path));
-      final String path = '$dir/.ws_bundle_$i.dart';
-      bundles.add(
-        TestBundle(
-          path: path,
-          files: <String>[for (final _Member m in bucket) m.path],
-          source: _source(dir, bucket, flutter: flutter),
-        ),
-      );
-    }
+    bundles.addAll(
+      _bundlesFor(dir, byConfigDir[dir]!, parts: parts, flutter: flutter),
+    );
   }
   return BundlePlan(
     packageDir: packageDir,
@@ -128,15 +89,125 @@ BundlePlan planBundles(
   );
 }
 
-void writeBundles(BundlePlan plan) {
-  deleteBundles(plan.packageDir);
+Map<String, List<_Member>> _groupMembers(
+  String packageDir, {
+  required bool flutter,
+  required List<String> standalone,
+  required HostFiles files,
+}) {
+  final Directory testDir = files.directory(p.join(packageDir, 'test'));
+  final Map<String, List<_Member>> byConfigDir = <String, List<_Member>>{};
+  for (final String rel in _testFiles(packageDir, testDir)) {
+    final File file = files.file(p.join(packageDir, rel));
+    final String content = file.readAsStringSync();
+    final _Verdict? verdict = _classify(content);
+    if (verdict == null) {
+      standalone.add(rel);
+      continue;
+    }
+    final _Member m = _Member(rel, file.lengthSync(), verdict.groupArgs);
+    final String dir = _bundleDir(
+      packageDir,
+      rel,
+      content,
+      flutter: flutter,
+      files: files,
+    );
+    (byConfigDir[dir] ??= <_Member>[]).add(m);
+  }
+  return byConfigDir;
+}
+
+String _bundleDir(
+  String packageDir,
+  String rel,
+  String content, {
+  required bool flutter,
+  required HostFiles files,
+}) {
+  if (!flutter) {
+    return 'test';
+  }
+  if (_golden.hasMatch(content)) {
+    return p.posix.dirname(rel);
+  }
+  return _configDir(packageDir, rel, files);
+}
+
+List<TestBundle> _bundlesFor(
+  String dir,
+  List<_Member> files, {
+  required int parts,
+  required bool flutter,
+}) {
+  final int k = _bucketCount(parts, files.length);
+  final List<List<_Member>> buckets = _balance(files, k);
+  return <TestBundle>[
+    for (int i = 0; i < k; i++) _bundleOf(dir, i, buckets[i], flutter: flutter),
+  ];
+}
+
+int _bucketCount(int parts, int fileCount) {
+  if (parts < 1) {
+    return 1;
+  }
+  return parts < fileCount ? parts : fileCount;
+}
+
+List<List<_Member>> _balance(List<_Member> files, int k) {
+  final List<List<_Member>> buckets = <List<_Member>>[
+    for (int i = 0; i < k; i++) <_Member>[],
+  ];
+  final List<int> sizes = List<int>.filled(k, 0);
+  final List<_Member> bySize = <_Member>[...files]..sort(_largestFirst);
+  for (final _Member m in bySize) {
+    final int target = _lightest(sizes);
+    buckets[target].add(m);
+    sizes[target] += m.size;
+  }
+  return buckets;
+}
+
+int _lightest(List<int> sizes) {
+  int target = 0;
+  for (int i = 1; i < sizes.length; i++) {
+    if (sizes[i] < sizes[target]) {
+      target = i;
+    }
+  }
+  return target;
+}
+
+int _largestFirst(_Member a, _Member b) {
+  final int bySize = b.size.compareTo(a.size);
+  return bySize != 0 ? bySize : a.path.compareTo(b.path);
+}
+
+int _byPath(_Member a, _Member b) => a.path.compareTo(b.path);
+
+TestBundle _bundleOf(
+  String dir,
+  int index,
+  List<_Member> bucket, {
+  required bool flutter,
+}) {
+  bucket.sort(_byPath);
+  return TestBundle(
+    path: '$dir/.ws_bundle_$index.dart',
+    files: <String>[for (final _Member m in bucket) m.path],
+    source: _source(dir, bucket, flutter: flutter),
+  );
+}
+
+void writeBundles(BundlePlan plan, {HostFiles files = const IoHostFiles()}) {
+  deleteBundles(plan.packageDir, files: files);
   for (final TestBundle b in plan.bundles) {
-    File(p.join(plan.packageDir, b.path)).writeAsStringSync(b.source);
+    files.file(p.join(plan.packageDir, b.path)).writeAsStringSync(b.source);
   }
 }
 
-void deleteBundles(String packageDir) {
-  final Directory testDir = Directory(p.join(packageDir, 'test'));
+void deleteBundles(String packageDir, {HostFiles files = const IoHostFiles()}) {
+  final Directory testDir = files.directory(p.join(packageDir, 'test'));
   if (!testDir.existsSync()) {
     return;
   }
@@ -171,10 +242,11 @@ List<String> _testFiles(String packageDir, Directory testDir) {
   return out..sort();
 }
 
-String _configDir(String packageDir, String rel) {
+String _configDir(String packageDir, String rel, HostFiles files) {
   String dir = p.posix.dirname(rel);
   while (true) {
-    if (File(p.join(packageDir, dir, 'flutter_test_config.dart'))
+    if (files
+        .file(p.join(packageDir, dir, 'flutter_test_config.dart'))
         .existsSync()) {
       return dir;
     }
@@ -192,29 +264,37 @@ class _Verdict {
 }
 
 _Verdict? _classify(String content) {
-  final CompilationUnit unit;
+  final CompilationUnit? unit = _parse(content);
+  if (unit == null || _hasPartOf(unit) || !_hasBundleableMain(unit)) {
+    return null;
+  }
+  final List<String>? args = _libraryArgs(unit);
+  if (args == null) {
+    return null;
+  }
+  return _Verdict(args.map((String a) => ', $a').join());
+}
+
+CompilationUnit? _parse(String content) {
   try {
     final ParseStringResult parsed = parseString(
       content: content,
       throwIfDiagnostics: false,
     );
-    if (parsed.errors.isNotEmpty) {
-      return null;
-    }
-    unit = parsed.unit;
+    return parsed.errors.isEmpty ? parsed.unit : null;
   } on Object {
     return null;
   }
-  if (unit.directives.any((Directive d) => d is PartOfDirective)) {
-    return null;
-  }
-  if (!_hasBundleableMain(unit)) {
-    return null;
-  }
-  final List<String> args = <String>[];
+}
+
+bool _hasPartOf(CompilationUnit unit) =>
+    unit.directives.any((Directive d) => d is PartOfDirective);
+
+List<String>? _libraryArgs(CompilationUnit unit) {
   final LibraryDirective? library = unit.directives
       .whereType<LibraryDirective>()
       .firstOrNull;
+  final List<String> args = <String>[];
   for (final Annotation a in library?.metadata ?? const <Annotation>[]) {
     final String source = a.toSource();
     final String? name = _annotationName.firstMatch(source)?.group(1);
@@ -222,18 +302,23 @@ _Verdict? _classify(String content) {
       return null;
     }
     if (name == 'Tags') {
-      final String list = a.arguments?.arguments.firstOrNull?.toSource() ?? '';
-      if (_isolatedTag.hasMatch(list)) {
+      final String? tags = _tagsArg(a);
+      if (tags == null) {
         return null;
       }
-      if (list.isNotEmpty) {
-        args.add('tags: $list');
+      if (tags.isNotEmpty) {
+        args.add('tags: $tags');
       }
     } else if (name == 'Timeout') {
       args.add('timeout: ${source.substring(1)}');
     }
   }
-  return _Verdict(args.map((String a) => ', $a').join());
+  return args;
+}
+
+String? _tagsArg(Annotation a) {
+  final String list = a.arguments?.arguments.firstOrNull?.toSource() ?? '';
+  return _isolatedTag.hasMatch(list) ? null : list;
 }
 
 bool _hasBundleableMain(CompilationUnit unit) {
@@ -254,28 +339,23 @@ bool _hasBundleableMain(CompilationUnit unit) {
 }
 
 String _source(String dir, List<_Member> files, {required bool flutter}) {
-  final StringBuffer b = StringBuffer()
-    ..writeln('// ignore_for_file: type=lint')
-    ..writeln()
-    ..writeln(
-      flutter
-          ? "import 'package:flutter_test/flutter_test.dart';"
-          : "import 'package:test/test.dart';",
-    )
-    ..writeln();
-  for (int i = 0; i < files.length; i++) {
-    b.writeln("import '${_quoted(_importPath(dir, files[i].path))}' as t$i;");
-  }
-  b
-    ..writeln()
-    ..writeln('void main() {');
-  for (int i = 0; i < files.length; i++) {
-    b.writeln(
+  final List<String> lines = <String>[
+    '// ignore_for_file: type=lint',
+    '',
+    if (flutter)
+      "import 'package:flutter_test/flutter_test.dart';"
+    else
+      "import 'package:test/test.dart';",
+    '',
+    for (int i = 0; i < files.length; i++)
+      "import '${_quoted(_importPath(dir, files[i].path))}' as t$i;",
+    '',
+    'void main() {',
+    for (int i = 0; i < files.length; i++)
       "  group('${_quoted(files[i].path)}', t$i.main${files[i].group});",
-    );
-  }
-  b.writeln('}');
-  return b.toString();
+    '}',
+  ];
+  return '${lines.join('\n')}\n';
 }
 
 String _importPath(String dir, String file) =>

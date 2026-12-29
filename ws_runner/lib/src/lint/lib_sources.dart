@@ -2,13 +2,15 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 import 'package:ws_runner/src/workspace/load_workspace.dart';
 import 'package:ws_runner/src/workspace/workspace_member.dart';
 
 final RegExp _generatedSuffix = RegExp(
   r'\.(g|freezed|gr|config|module|mocks?|steps|pb|pbenum|pbjson|pbgrpc|pbserver)\.dart$',
 );
-final RegExp _l10nOutput = RegExp(r'/lib/l10n/[^/]+\.dart$');
+final RegExp _l10nOutput = RegExp(r'(^|/)lib/l10n/[^/]+\.dart$');
 final RegExp _wsBundle = RegExp(r'(^|/)\.ws_bundle_\d+\.dart$');
 final RegExp _driftSchemas = RegExp('/test/drift/.+/generated/');
 
@@ -45,22 +47,26 @@ bool isDartSource(String path) =>
     path.endsWith('.dart') && !isGeneratedDart(path);
 
 /// [path] relative to [root] with `/` separators, or `null` outside it.
-String? rootRelative(String root, String path) {
+String? rootRelative(
+  String root,
+  String path, {
+  HostFiles files = const IoHostFiles(),
+}) {
   final String abs = p.normalize(p.absolute(path));
   final String base = p.normalize(p.absolute(root));
   if (p.isWithin(base, abs)) {
     return p.relative(abs, from: base).replaceAll(r'\', '/');
   }
-  final String? physical = _physical(base);
+  final String? physical = _physical(base, files);
   if (physical != null && p.isWithin(physical, abs)) {
     return p.relative(abs, from: physical).replaceAll(r'\', '/');
   }
   return null;
 }
 
-String? _physical(String dir) {
+String? _physical(String dir, HostFiles files) {
   try {
-    return Directory(dir).resolveSymbolicLinksSync();
+    return files.directory(dir).resolveSymbolicLinksSync();
   } on FileSystemException {
     return null;
   }
@@ -68,59 +74,78 @@ String? _physical(String dir) {
 
 /// Every [isLintSource] file under [dir], keyed by path relative to [root].
 /// Skips `build/`, `.dart_tool/` and hidden directories.
-Map<String, String> readDartSources(String root, String dir) {
+Map<String, String> readDartSources(
+  String root,
+  String dir, {
+  HostFiles files = const IoHostFiles(),
+}) {
   final Map<String, String> out = <String, String>{};
-  final Directory start = Directory(dir);
+  final Directory start = files.directory(dir);
   final String? prefix = p.equals(p.absolute(root), p.absolute(dir))
       ? ''
-      : rootRelative(root, dir);
+      : rootRelative(root, dir, files: files);
   if (prefix == null || !start.existsSync()) {
     return out;
   }
-  void walk(String path, String rel) {
-    for (final FileSystemEntity e in Directory(
-      path,
-    ).listSync(followLinks: false)) {
-      final String full = e.path;
-      final String name = p.basename(full);
-      if (e is Directory) {
-        if (name == 'build' || name.startsWith('.')) {
-          continue;
-        }
-        walk(full, rel.isEmpty ? name : '$rel/$name');
-      } else if (e is File) {
-        final String entry = rel.isEmpty ? name : '$rel/$name';
-        if (isLintSource(entry)) {
-          out[entry] = e.readAsStringSync();
-        }
+  _collectSources(start.path, prefix, out, files);
+  return out;
+}
+
+bool _isSkippedDir(String name) => name == 'build' || name.startsWith('.');
+
+String _joinRel(String rel, String name) => rel.isEmpty ? name : '$rel/$name';
+
+void _collectSources(
+  String path,
+  String rel,
+  Map<String, String> out,
+  HostFiles files,
+) {
+  for (final FileSystemEntity e
+      in files.directory(path).listSync(followLinks: false)) {
+    final String name = p.basename(e.path);
+    if (e is Directory && !_isSkippedDir(name)) {
+      _collectSources(e.path, _joinRel(rel, name), out, files);
+    } else if (e is File) {
+      final String entry = _joinRel(rel, name);
+      if (isLintSource(entry)) {
+        out[entry] = e.readAsStringSync();
       }
     }
   }
-
-  walk(start.path, prefix);
-  return out;
 }
 
 /// [readDartSources] over every workspace member listed in [root]'s
 /// `pubspec.yaml`.
-Map<String, String> readLintSources(String root) => <String, String>{
-  for (final WorkspaceMember m in loadWorkspace(root))
-    ...readDartSources(root, p.join(root, m.dir)),
+Map<String, String> readLintSources(
+  String root, {
+  HostFiles files = const IoHostFiles(),
+}) => <String, String>{
+  for (final WorkspaceMember m in loadWorkspace(root, files: files))
+    ...readDartSources(root, p.join(root, m.dir), files: files),
 };
 
 /// [readLintSources] with each member read in its own isolate; the same keys,
 /// values and order.
-Future<Map<String, String>> readLintSourcesParallel(String root) async {
-  final List<String> dirs = <String>[
-    for (final WorkspaceMember m in loadWorkspace(root)) p.join(root, m.dir),
-  ];
+Future<Map<String, String>> readLintSourcesParallel(
+  String root, {
+  HostFiles files = const IoHostFiles(),
+}) async {
+  final List<String> dirs = _memberDirs(
+    root,
+    loadWorkspace(root, files: files),
+  );
   final List<Map<String, String>> parts = await Future.wait(
     <Future<Map<String, String>>>[
       for (final String dir in dirs)
-        Isolate.run(() => readDartSources(root, dir)),
+        Isolate.run(() => readDartSources(root, dir, files: files)),
     ],
   );
-  return <String, String>{
-    for (final Map<String, String> part in parts) ...part,
-  };
+  return _mergeParts(parts);
 }
+
+List<String> _memberDirs(String root, List<WorkspaceMember> members) =>
+    <String>[for (final WorkspaceMember m in members) p.join(root, m.dir)];
+
+Map<String, String> _mergeParts(List<Map<String, String>> parts) =>
+    <String, String>{for (final Map<String, String> part in parts) ...part};

@@ -6,6 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
+import 'package:agentctl/src/chain/presentation/phases/record_ruling.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
@@ -14,6 +15,8 @@ import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
 import 'package:injectable/injectable.dart';
+
+// quality-ignore: dependency-fan-out — GateDisputes wires the arbiter, amendment hand-off, records and ledger together
 
 @LazySingleton(scope: 'run')
 class GateDisputes with RunAccess {
@@ -76,18 +79,12 @@ class GateDisputes with RunAccess {
       phase: phase,
       gate: gate,
     );
-    ledger.record(
-      LedgerRow.ruling(step: s.id, verdict: '${verdict['verdict']}'),
+    final Map<String, Object?> saved = recordRuling(
+      ledger: ledger,
+      records: records,
+      disputes: disputes,
+      ruling: DisputeVerdict(step: s.id, dispute: dispute, verdict: verdict),
     );
-    final Map<String, Object?> saved = <String, Object?>{
-      'dispute': dispute,
-      'ruling': verdict,
-    };
-    disputes[s.id] = <dynamic>[
-      ...((disputes[s.id] as List<Object?>?) ?? const <dynamic>[]),
-      saved,
-    ];
-    records.saveDisputes(disputes);
     if (verdict['verdict'] == 'spec_wrong') {
       await specDisputes.amend(s, dispute, verdict, phase: phase);
       return null;

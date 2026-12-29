@@ -158,4 +158,23 @@ void main() {
       expect(oldExamples(lines.join('\n')), expected, reason: lines.join('\n'));
     }
   });
+
+  test('a bullet whose continuation runs to the end of the document ends '
+      'there (A1)', () {
+    expect(oldExamples('- **A1** — one\n  two'), const <OldEntry>[
+      OldEntry(id: 'A1', text: 'one\ntwo', start: 0, end: 2),
+    ]);
+  });
+
+  test('a bullet ends at a code fence that follows its text directly (A1)', () {
+    expect(oldExamples('- **A1** — one\n$_kFence'), const <OldEntry>[
+      OldEntry(id: 'A1', text: 'one', start: 0, end: 1),
+    ]);
+  });
+
+  test('a bullet with no dash after its id keeps the whole text (A1)', () {
+    expect(oldExamples('- **A1** Plain text ^a1'), const <OldEntry>[
+      OldEntry(id: 'A1', text: 'Plain text', start: 0, end: 1),
+    ]);
+  });
 }

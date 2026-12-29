@@ -12,7 +12,7 @@ void main() {
     final String long = 'a' * 60;
     expect(
       violationMessages(
-        TestNameRule(),
+        const TestNameRule(),
         "void main() { test('$long' '$long', () {}); }\n",
       ),
       <String>[
@@ -24,7 +24,7 @@ void main() {
   test('reports the first tag group of a name', () {
     expect(
       violationMessages(
-        TestNameRule(),
+        const TestNameRule(),
         "void main() { testWidgets('shows (A4) then hides (A4, A5)', (t) async {}); }\n",
       ),
       <String>['1 ${_cites('A4')}'],
@@ -34,7 +34,7 @@ void main() {
   test('flags a name built with replace or interpolating a constant', () {
     expect(
       violationLines(
-        TestNameRule(),
+        const TestNameRule(),
         "const String kCase = 'x';\n"
         'void main() {\n'
         "  test('a b'.replaceAll('a', ''), () {});\n"
@@ -50,7 +50,7 @@ void main() {
   test('allows a short literal, a loop variable and adjacent literals', () {
     expect(
       violationLines(
-        TestNameRule(),
+        const TestNameRule(),
         'void main() {\n'
         "  for (final c in cases) { test('runs \${c.name}', () {}); test(c.name, () {}); }\n"
         "  blocTest<A, B>('emits loaded' ' in order', build: () => a);\n"
@@ -63,7 +63,7 @@ void main() {
   test('splits tags on commas and whitespace', () {
     expect(
       violationMessages(
-        TestNameRule(),
+        const TestNameRule(),
         'void main() {\n'
         "  test('a (A1 B2,C3  A1)', () {});\n"
         "  test('b (A1) (B2,\\tB2)', () {});\n"
@@ -82,7 +82,7 @@ void main() {
     test('flags a single acceptance tag', () {
       expect(
         violationMessages(
-          TestNameRule(),
+          const TestNameRule(),
           "void main() {\n  test('loads the deck (A3)', () {});\n}\n",
         ),
         <String>['2 ${_cites('A3')}'],
@@ -92,7 +92,7 @@ void main() {
     test('flags a tag list', () {
       expect(
         violationMessages(
-          TestNameRule(),
+          const TestNameRule(),
           "void main() {\n  testWidgets('shows cards (A3, A4)', (t) async {});\n}\n",
         ),
         <String>['2 ${_cites('A3, A4')}'],
@@ -102,7 +102,7 @@ void main() {
     test('flags a decision tag in a blocTest', () {
       expect(
         violationMessages(
-          TestNameRule(),
+          const TestNameRule(),
           'void main() {\n'
           "  blocTest<B, S>('emits loaded (D2)', build: () => b);\n"
           '}\n',
@@ -114,14 +114,14 @@ void main() {
     test('passes a parenthesis that is not a tag', () {
       expect(
         violationMessages(
-          TestNameRule(),
+          const TestNameRule(),
           "void main() {\n  test('pads the page (A4 paper)', () {});\n}\n",
         ),
         isEmpty,
       );
       expect(
         violationMessages(
-          TestNameRule(),
+          const TestNameRule(),
           "void main() {\n  test('shows A4 paper size', () {});\n}\n",
         ),
         isEmpty,
@@ -131,7 +131,7 @@ void main() {
     test('reports one violation per name', () {
       expect(
         violationMessages(
-          TestNameRule(),
+          const TestNameRule(),
           "void main() {\n  test('a (A1) and (A2)', () {});\n}\n",
         ),
         <String>['2 ${_cites('A1')}'],

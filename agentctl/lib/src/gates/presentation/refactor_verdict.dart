@@ -76,6 +76,41 @@ String _packageName(Workspace ws, String dir) {
   return p.basename(dir);
 }
 
+Future<({Map<String, String> before, Map<String, String> tests})>
+_testSourcesOf(StepContext ctx, String base, String dir) async {
+  final Map<String, String> before = <String, String>{};
+  final Map<String, String> tests = <String, String>{};
+  for (final String sub in testDirs) {
+    before.addAll(await _sourcesAt(ctx.gitRepository, base, dir, sub));
+    tests.addAll(_sourcesNow(ctx.ws, dir, sub));
+  }
+  return (before: before, tests: tests);
+}
+
+Set<String> _changedLib(String dir, List<Change> changes) => <String>{
+  for (final Change c in changes)
+    if (c.path.startsWith('$dir/lib/') && c.path.endsWith('.dart'))
+      p.posix.relative(c.path, from: dir),
+};
+
+Set<String> _changedTests(String dir, List<Change> changes) => <String>{
+  for (final Change c in changes)
+    if (c.path.startsWith('$dir/test/')) p.posix.relative(c.path, from: dir),
+};
+
+List<String> _testsToRun(
+  StepContext ctx,
+  String dir,
+  Map<String, String> tests,
+  List<Change> changes,
+) => testsToRun(
+  testSources: tests,
+  libSources: _sourcesNow(ctx.ws, dir, 'lib'),
+  changedLib: _changedLib(dir, changes),
+  changedTests: _changedTests(dir, changes),
+  packageName: _packageName(ctx.ws, dir),
+).where((String f) => !isIntegrationTest(f)).toList();
+
 Future<RefactorVerdict> refactorVerdict(
   StepContext ctx,
   String base,
@@ -85,36 +120,15 @@ Future<RefactorVerdict> refactorVerdict(
   final List<String> weakened = <String>[];
   final List<String> failing = <String>[];
   for (final String dir in ctx.packageDirs) {
-    final Map<String, String> before = <String, String>{};
-    final Map<String, String> tests = <String, String>{};
-    for (final String sub in testDirs) {
-      before.addAll(await _sourcesAt(ctx.gitRepository, base, dir, sub));
-      tests.addAll(_sourcesNow(ctx.ws, dir, sub));
-    }
-    lost.addAll(lostCases(caseNames(before), caseNames(tests)));
-    final int was = assertionTotal(before);
-    final int now = assertionTotal(tests);
+    final ({Map<String, String> before, Map<String, String> tests}) src =
+        await _testSourcesOf(ctx, base, dir);
+    lost.addAll(lostCases(caseNames(src.before), caseNames(src.tests)));
+    final int was = assertionTotal(src.before);
+    final int now = assertionTotal(src.tests);
     if (now < was) {
       weakened.add('$dir: $was assertions before, $now now');
     }
-
-    String rel(String path) => p.posix.relative(path, from: dir);
-    final Set<String> changedLib = <String>{
-      for (final Change c in changes)
-        if (c.path.startsWith('$dir/lib/') && c.path.endsWith('.dart'))
-          rel(c.path),
-    };
-    final Set<String> changedTests = <String>{
-      for (final Change c in changes)
-        if (c.path.startsWith('$dir/test/')) rel(c.path),
-    };
-    final List<String> files = testsToRun(
-      testSources: tests,
-      libSources: _sourcesNow(ctx.ws, dir, 'lib'),
-      changedLib: changedLib,
-      changedTests: changedTests,
-      packageName: _packageName(ctx.ws, dir),
-    ).where((String f) => !isIntegrationTest(f)).toList();
+    final List<String> files = _testsToRun(ctx, dir, src.tests, changes);
     if (files.isEmpty) {
       continue;
     }

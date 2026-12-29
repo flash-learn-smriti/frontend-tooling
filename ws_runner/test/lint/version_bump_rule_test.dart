@@ -25,7 +25,7 @@ FileChange _bump({String path = 'packages/a/pubspec.yaml', String? text}) =>
     );
 
 List<LintViolation> _check(List<FileChange> files, {StepAllowances? step}) =>
-    VersionBumpRule().check(
+    const VersionBumpRule().check(
       ChangeSet(base: 'origin/dev', files: files, step: step),
     );
 
@@ -35,7 +35,7 @@ List<String> _paths(List<LintViolation> v) =>
 void main() {
   group('VersionBumpRule', () {
     test('has its id and guide', () {
-      final VersionBumpRule rule = VersionBumpRule();
+      const VersionBumpRule rule = VersionBumpRule();
       expect(rule.id, 'smriti/version-bump');
       expect(rule.guide, _kGuide);
     });

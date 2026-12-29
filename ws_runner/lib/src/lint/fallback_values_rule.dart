@@ -9,14 +9,14 @@ final RegExp _flutterMember = RegExp('^(apps|packages)/');
 /// `smriti/fallback-values`: `registerFallbackValue` is called only from a
 /// `flutter_test_config.dart`, once per suite.
 class FallbackValuesRule extends TestLintRule {
-  @override
-  String get id => 'smriti/fallback-values';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/fallback-values',
-    'registerFallbackValue',
-  ];
+  const FallbackValuesRule()
+    : super(
+        id: 'smriti/fallback-values',
+        covers: const <String>[
+          'smriti/fallback-values',
+          'registerFallbackValue',
+        ],
+      );
 
   @override
   bool appliesTo(String path) =>

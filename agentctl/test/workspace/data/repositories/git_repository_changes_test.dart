@@ -1,10 +1,10 @@
 import 'dart:io';
 
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -138,6 +138,21 @@ void main() {
     expect(lines, isNot(contains('keep')));
     expect(lines, isNot(contains('generated')));
     expect(lines, isNot(contains('untracked generated')));
+  });
+
+  test('addedLines keeps added lines that begin with "++" or "+++"', () async {
+    f
+      ..write('a.txt', 'keep\n')
+      ..write('b.txt', 'keep\n');
+    await commitAll('base');
+    f
+      ..write('a.txt', 'keep\n++i;\n++ x\n')
+      ..write('b.txt', 'keep\n+++ b/fake\nafter\n');
+
+    expect(
+      right(await git.addedLines('HEAD')),
+      orderedEquals(<dynamic>['++i;', '++ x', '+++ b/fake', 'after']),
+    );
   });
 
   test(

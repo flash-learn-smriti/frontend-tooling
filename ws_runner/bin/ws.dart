@@ -27,6 +27,16 @@ Future<void> main(List<String> arguments) async {
     )
     ..addCommand('env-defines', ArgParser()..addOption('env', mandatory: true))
     ..addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'))
+    ..addCommand(
+      'quality',
+      ArgParser()
+        ..addMultiOption('file')
+        ..addMultiOption('rules')
+        ..addOption('evidence')
+        ..addFlag('require-evidence', negatable: false)
+        ..addFlag('fatal-warnings', negatable: false)
+        ..addFlag('list', negatable: false),
+    )
     ..addCommand('boundary-report')
     ..addCommand(
       'analytics-sync',
@@ -55,7 +65,7 @@ Future<void> main(List<String> arguments) async {
     if (command == null) {
       throw const FormatException(
         'usage: ws [--root <dir>] <test|codegen|env-defines --env <name>|l10n|boundary-report|agents-sync|analytics-sync|'
-        'lint [--file <path|dir>]…> '
+        'lint [--file <path|dir>]…|quality [options]> '
         '[options]',
       );
     }
@@ -68,6 +78,26 @@ Future<void> main(List<String> arguments) async {
           (throw FormatException('--$name needs a number'));
     }
 
+    if (command.name == 'quality') {
+      if (command.rest.isNotEmpty) {
+        throw FormatException(
+          'unexpected quality argument(s): ${command.rest.join(' ')}',
+        );
+      }
+      exit(
+        await runQuality(
+          root,
+          out: stdout,
+          err: stderr,
+          files: command['file'] as List<String>,
+          rules: command['rules'] as List<String>,
+          evidence: command['evidence'] as String?,
+          requireEvidence: command['require-evidence'] as bool,
+          fatalWarnings: command['fatal-warnings'] as bool,
+          list: command['list'] as bool,
+        ),
+      );
+    }
     if (command.name == 'lint') {
       final List<String> files = command['file'] as List<String>;
       if (files.isNotEmpty) {

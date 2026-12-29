@@ -24,31 +24,35 @@ const List<String> sdkManifestEntries = <String>[
   'bin/cache/flutter_tools.snapshot',
 ];
 
-Map<String, String> sdkManifest(String sdk, {required FileStore files}) {
-  Iterable<String> filesOf(String rel) {
-    final String path = p.join(sdk, rel);
-    final EntryType type = files.type(path);
-    if (type == EntryType.file) {
-      return <String>[rel];
-    }
-    if (type != EntryType.directory) {
-      return const <String>[];
-    }
-    return <String>[
-      for (final FileEntry e in files.list(path, recursive: true).orThrow())
-        if (e.type == EntryType.file)
-          p.posix.joinAll(p.split(p.relative(e.path, from: sdk))),
-    ];
-  }
+Map<String, String> sdkManifest(String sdk, {required FileStore files}) =>
+    <String, String>{
+      for (final String name in _manifestNames(sdk, files))
+        name: _digestOf(sdk, name, files),
+    };
 
-  final List<String> names = sdkManifestEntries.expand(filesOf).toList()
-    ..sort();
-  return <String, String>{
-    for (final String name in names)
-      name: sha256
-          .convert(files.readBytes(p.join(sdk, name)).orThrow())
-          .toString(),
-  };
+List<String> _manifestNames(String sdk, FileStore files) =>
+    sdkManifestEntries
+        .expand((String rel) => _filesOf(sdk, rel, files))
+        .toList()
+      ..sort();
+
+String _digestOf(String sdk, String name, FileStore files) =>
+    sha256.convert(files.readBytes(p.join(sdk, name)).orThrow()).toString();
+
+Iterable<String> _filesOf(String sdk, String rel, FileStore files) {
+  final String path = p.join(sdk, rel);
+  final EntryType type = files.type(path);
+  if (type == EntryType.file) {
+    return <String>[rel];
+  }
+  if (type != EntryType.directory) {
+    return const <String>[];
+  }
+  return <String>[
+    for (final FileEntry e in files.list(path, recursive: true).orThrow())
+      if (e.type == EntryType.file)
+        p.posix.joinAll(p.split(p.relative(e.path, from: sdk))),
+  ];
 }
 
 String flutterVersionOf(String sdk, {required FileStore files}) {
@@ -92,15 +96,20 @@ Future<List<String>> verifySdk(
     );
     return <String>[];
   }
-  final Map<String, Object?> recorded = Map<String, Object?>.from(
-    (jsonDecode(files.read(file).orThrow()) as Map<String, Object?>)['files']!
-        as Map<String, Object?>,
-  );
-  return <String>[
-    for (final String rel in <String>{...recorded.keys, ...now.keys})
-      if (recorded[rel] != now[rel]) rel,
-  ]..sort();
+  return _changedFiles(_recordedFiles(files.read(file).orThrow()), now);
 }
+
+Map<String, Object?> _recordedFiles(String text) => Map<String, Object?>.from(
+  (jsonDecode(text) as Map<String, Object?>)['files']! as Map<String, Object?>,
+);
+
+List<String> _changedFiles(
+  Map<String, Object?> recorded,
+  Map<String, String> now,
+) => <String>[
+  for (final String rel in <String>{...recorded.keys, ...now.keys})
+    if (recorded[rel] != now[rel]) rel,
+]..sort();
 
 String sdkChangedDetails(
   String sdk,

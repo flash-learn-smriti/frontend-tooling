@@ -10,8 +10,8 @@ import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
@@ -24,10 +24,20 @@ import '../../support/chain_run_harness.dart' show chainFixture;
 import '../../support/fake_board.dart';
 import '../../support/fake_github.dart';
 
+class _CommentGitHub extends FakeGitHub {
+  final List<String> closeComments = <String>[];
+
+  @override
+  Future<Either<Failure, Unit>> closeIssue(int number, {String? comment}) {
+    closeComments.add(comment ?? '');
+    return super.closeIssue(number, comment: comment);
+  }
+}
+
 void main() {
   late Fixture f;
   late Directory origin;
-  late FakeGitHub gh;
+  late _CommentGitHub gh;
   late String sha01;
   late String sha02;
 
@@ -68,7 +78,7 @@ void main() {
 
   setUp(() async {
     (f, origin) = await chainFixture();
-    gh = FakeGitHub();
+    gh = _CommentGitHub();
     f.write(
       'docs/specs/topic/chains/02-second/02-01-c.md',
       stepFile(id: '02-01'),
@@ -198,7 +208,8 @@ void main() {
     expect(gh.events, isNot(contains('retarget 2 feat-topic')));
   });
 
-  test('a chain 01 PR closed without merging stops restack (A13)', () async {
+  test('a chain 01 PR closed without merging stops restack with the exact '
+      'error and touches no branch (A13)', () async {
     prs(lower: 'CLOSED');
     await expectLater(
       restackTopic(),
@@ -206,15 +217,22 @@ void main() {
         isA<GateError>().having(
           (GateError e) => e.message,
           'message',
-          contains('chain 01 was closed without merging'),
+          'chain 01 was closed without merging: https://pr/1',
         ),
       ),
     );
     expect(await remote('feat-topic--02'), sha02);
+    expect(await f.git(<String>['rev-parse', 'feat-topic--02']), sha02);
+    expect(
+      await f.git(<String>['rev-parse', '--abbrev-ref', 'HEAD']),
+      'feat-topic',
+    );
+    expect(gh.events, isEmpty);
   });
 
   test(
-    'chain 02 merged while chain 01 is unmerged stops restack (A17)',
+    'chain 02 merged while chain 01 is unmerged stops restack with the exact '
+    'error and touches no branch (A17)',
     () async {
       prs(upper: 'MERGED');
       await expectLater(
@@ -223,10 +241,44 @@ void main() {
           isA<GateError>().having(
             (GateError e) => e.message,
             'message',
-            contains('chain 02 was merged before chain 01'),
+            'chain 02 was merged before chain 01',
           ),
         ),
       );
+      expect(await remote('feat-topic--02'), sha02);
+      expect(
+        await f.git(<String>['rev-parse', '--abbrev-ref', 'HEAD']),
+        'feat-topic',
+      );
+      expect(gh.events, isEmpty);
+    },
+  );
+
+  test(
+    "a merged chain's open issue is closed with the accepted comment",
+    () async {
+      await mergeChain01();
+      prs(lower: 'MERGED');
+      gh.issuesByTitle['[topic] Chain 01'] = const Issue(11, 'u', 'OPEN');
+
+      await restackTopic();
+
+      expect(gh.closeComments, <String>['Accepted: https://pr/1 was merged.']);
+      expect(gh.events, contains('close 11'));
+    },
+  );
+
+  test(
+    'a merged chain whose issue is already closed is not closed again',
+    () async {
+      await mergeChain01();
+      prs(lower: 'MERGED');
+      gh.issuesByTitle['[topic] Chain 01'] = const Issue(11, 'u', 'CLOSED');
+
+      await restackTopic();
+
+      expect(gh.closeComments, isEmpty);
+      expect(gh.events, isNot(contains('close 11')));
     },
   );
 
@@ -240,29 +292,57 @@ void main() {
     );
   });
 
+  Future<void> makeConflictOnOne() async {
+    await f.git(<String>['switch', '-q', 'feat-topic--02']);
+    f.write('one.txt', 'chain 02 edit\n');
+    await f.git(<String>['add', '.']);
+    await f.git(<String>['commit', '-q', '-m', 'edit one']);
+    await f.git(<String>['push', '-q', 'origin', 'feat-topic--02']);
+    await f.git(<String>['switch', '-q', 'feat-topic']);
+    f.write('one.txt', 'feature edit\n');
+    await f.git(<String>['add', '.']);
+    await f.git(<String>['commit', '-q', '-m', 'edit one on feature']);
+    await f.git(<String>[
+      'merge',
+      '-q',
+      '--no-ff',
+      '-m',
+      'Merge chain 01',
+      'feat-topic--01',
+      '-X',
+      'ours',
+    ]);
+    await f.git(<String>['push', '-q', 'origin', 'feat-topic']);
+  }
+
+  test('a conflicting merge restores the branch restack started on', () async {
+    await makeConflictOnOne();
+    await f.git(<String>['switch', '-q', 'feat-topic--01']);
+    prs(lower: 'MERGED');
+
+    await expectLater(
+      restackTopic(),
+      throwsA(
+        isA<GateError>().having(
+          (GateError e) => e.message,
+          'message',
+          'restack: merging origin/feat-topic into feat-topic--02 '
+              'conflicts — resolve by hand with an Agent-Phase: human commit, '
+              'then re-run',
+        ),
+      ),
+    );
+    expect(
+      await f.git(<String>['rev-parse', '--abbrev-ref', 'HEAD']),
+      'feat-topic--01',
+    );
+    expect(await f.git(<String>['status', '--porcelain']), isEmpty);
+  });
+
   test(
     'a conflicting merge aborts, pushes nothing and stops restack',
     () async {
-      await f.git(<String>['switch', '-q', 'feat-topic--02']);
-      f.write('one.txt', 'chain 02 edit\n');
-      await f.git(<String>['add', '.']);
-      await f.git(<String>['commit', '-q', '-m', 'edit one']);
-      await f.git(<String>['push', '-q', 'origin', 'feat-topic--02']);
-      await f.git(<String>['switch', '-q', 'feat-topic']);
-      f.write('one.txt', 'feature edit\n');
-      await f.git(<String>['add', '.']);
-      await f.git(<String>['commit', '-q', '-m', 'edit one on feature']);
-      await f.git(<String>[
-        'merge',
-        '-q',
-        '--no-ff',
-        '-m',
-        'Merge chain 01',
-        'feat-topic--01',
-        '-X',
-        'ours',
-      ]);
-      await f.git(<String>['push', '-q', 'origin', 'feat-topic']);
+      await makeConflictOnOne();
       prs(lower: 'MERGED');
       final String before = await remote('feat-topic--02');
 

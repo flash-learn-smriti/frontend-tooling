@@ -18,6 +18,8 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — DepsPhase wires the dependency installer to infra and host lookups
+
 @LazySingleton(as: Phase, scope: 'run')
 class DepsPhase with RunAccess implements Phase {
   DepsPhase({

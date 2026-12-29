@@ -36,6 +36,7 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: dependency-fan-out — the review orchestrator sequences diffs, skeptic, poster, fixer and records, and each collaborator is one stage of that sequence
 @LazySingleton(scope: 'run')
 class ReviewPipeline with RunAccess {
   ReviewPipeline({
@@ -153,114 +154,162 @@ class ReviewPipeline with RunAccess {
     void Function(ReviewState) save,
   ) async {
     if (stage == 'spec') {
-      final List<Step> steps = chain.steps;
-      for (final Step s in steps) {
-        if (s.tdd == 'characterize' || book.state.reviewed.contains(s.id)) {
-          continue;
-        }
-        final Iterable<TrailerCommit> own = commits.where(
-          (TrailerCommit c) => c.chain == tag && c.step == s.id,
-        );
-        if (own.isNotEmpty) {
-          book.addFindings('S', await _reviewStep(s, steps, own), s.id);
-        }
-        book.markReviewed(s.id);
-        save(book.state);
-      }
+      await _reviewSpecSteps(book, save);
     } else {
-      final Role reviewer = role('quality-reviewer');
-      final String base = await committer.chainBase();
-      final List<List<String>> batches = await diffs.qualityBatches(base);
-      for (final (int i, List<String> files) in batches.indexed) {
-        final String id = 'B${i + 1}';
-        if (book.state.reviewed.contains(id)) {
-          continue;
-        }
-        Future<AgentOutcome> launch(
-          String key,
-          String what,
-          List<String> part, {
-          bool overrunOk = false,
-        }) async {
-          final Set<String> packages = <String>{
-            for (final String f in part)
-              Workspace.owningPackage(f) ?? p.posix.dirname(f),
-          };
-          return agents.runFixed(
-            key: 'review/$stage/$key',
-            role: reviewer,
-            overrunOk: overrunOk,
-            brief: sections(<(String, String)>[
-              (
-                '',
-                'You are the **${reviewer.name}** for chain $tag of '
-                    '**$topic**, $what ${i + 1} of ${batches.length}.',
-              ),
-              (
-                'What to review',
-                'This batch of the chain diff, below: ${packages.join(', ')}. '
-                    'Other batches go to other reviewers; open code outside it '
-                    'only where a hunk needs it. Steps: `${chain.dir}/`. '
-                    'Plan: `${plan.dir}/plan.md`.',
-              ),
-              ('The diff', await diffs.diffOf(base, part)),
-              ('Shipped rule ids', shippedRuleList()),
-              ('Ground rules', groundRules(worktree: ws.root, writes: false)),
-              ('Untested hunks', _untestedHunks()),
-              ('Lessons from earlier chains', lessons.forRole(reviewer)),
-            ]),
-          );
-        }
-
-        final (List<String> first, List<String> second) = halves(files);
-        final List<(String, List<String>)> parts = <(String, List<String>)>[
-          ('${id}a', first),
-          ('${id}b', second),
-        ];
-        final String marker = '$id-split';
-        final bool split =
-            book.state.reviewed.contains(marker) ||
-            parts.any(
-              ((String, List<String>) h) => book.state.reviewed.contains(h.$1),
-            );
-        if (!split) {
-          final AgentOutcome o = await launch(
-            id,
-            'batch',
-            files,
-            overrunOk: files.length > 1,
-          );
-          if (o.structured != null || files.length < 2) {
-            book
-              ..addFindings('Q', o, id)
-              ..markReviewed(id);
-            save(book.state);
-            continue;
-          }
-          book.markReviewed(marker);
-          save(book.state);
-        }
-        for (final (String half, List<String> part) in parts) {
-          if (book.state.reviewed.contains(half)) {
-            continue;
-          }
-          final String letter = half.substring(half.length - 1);
-          final AgentOutcome o = await launch(
-            half,
-            'half $letter of batch',
-            part,
-          );
-          book
-            ..addFindings('Q', o, half)
-            ..markReviewed(half);
-          save(book.state);
-        }
-        book.markReviewed(id);
-        save(book.state);
-      }
+      await _reviewQualityBatches(stage, book, save);
     }
     book.markComplete();
     save(book.state);
+  }
+
+  Future<void> _reviewSpecSteps(
+    ReviewBook book,
+    void Function(ReviewState) save,
+  ) async {
+    final List<Step> steps = chain.steps;
+    for (final Step s in _stepsToReview(steps, book)) {
+      final Iterable<TrailerCommit> own = _ownCommits(s.id);
+      if (own.isNotEmpty) {
+        book.addFindings('S', await _reviewStep(s, steps, own), s.id);
+      }
+      book.markReviewed(s.id);
+      save(book.state);
+    }
+  }
+
+  Iterable<Step> _stepsToReview(List<Step> steps, ReviewBook book) =>
+      steps.where(
+        (Step s) =>
+            s.tdd != 'characterize' && !book.state.reviewed.contains(s.id),
+      );
+
+  Iterable<TrailerCommit> _ownCommits(String stepId) =>
+      commits.where((TrailerCommit c) => c.chain == tag && c.step == stepId);
+
+  Future<void> _reviewQualityBatches(
+    String stage,
+    ReviewBook book,
+    void Function(ReviewState) save,
+  ) async {
+    final Role reviewer = role('quality-reviewer');
+    final String base = await committer.chainBase();
+    final List<List<String>> batches = await diffs.qualityBatches(base);
+    for (final (int i, List<String> files) in batches.indexed) {
+      final _QualityBatch batch = _QualityBatch(
+        stage: stage,
+        reviewer: reviewer,
+        base: base,
+        number: i + 1,
+        total: batches.length,
+      );
+      if (book.state.reviewed.contains(batch.id)) {
+        continue;
+      }
+      await _reviewBatch(batch, files, book, save);
+    }
+  }
+
+  Future<void> _reviewBatch(
+    _QualityBatch b,
+    List<String> files,
+    ReviewBook book,
+    void Function(ReviewState) save,
+  ) async {
+    final String id = b.id;
+    final (List<String> first, List<String> second) = halves(files);
+    final List<(String, List<String>)> parts = <(String, List<String>)>[
+      ('${id}a', first),
+      ('${id}b', second),
+    ];
+    final String marker = '$id-split';
+    final bool split =
+        book.state.reviewed.contains(marker) ||
+        parts.any(
+          ((String, List<String>) h) => book.state.reviewed.contains(h.$1),
+        );
+    if (!split && await _settleWholeBatch(b, files, book, save)) {
+      return;
+    }
+    for (final (String half, List<String> part) in parts) {
+      if (book.state.reviewed.contains(half)) {
+        continue;
+      }
+      final String letter = half.substring(half.length - 1);
+      final AgentOutcome o = await _launchQuality(
+        b,
+        half,
+        'half $letter of batch',
+        part,
+      );
+      book
+        ..addFindings('Q', o, half)
+        ..markReviewed(half);
+      save(book.state);
+    }
+    book.markReviewed(id);
+    save(book.state);
+  }
+
+  Future<bool> _settleWholeBatch(
+    _QualityBatch b,
+    List<String> files,
+    ReviewBook book,
+    void Function(ReviewState) save,
+  ) async {
+    final AgentOutcome o = await _launchQuality(
+      b,
+      b.id,
+      'batch',
+      files,
+      overrunOk: files.length > 1,
+    );
+    final bool settled = o.structured != null || files.length < 2;
+    if (settled) {
+      book
+        ..addFindings('Q', o, b.id)
+        ..markReviewed(b.id);
+    } else {
+      book.markReviewed('${b.id}-split');
+    }
+    save(book.state);
+    return settled;
+  }
+
+  Future<AgentOutcome> _launchQuality(
+    _QualityBatch b,
+    String key,
+    String what,
+    List<String> part, {
+    bool overrunOk = false,
+  }) async {
+    final Set<String> packages = <String>{
+      for (final String f in part)
+        Workspace.owningPackage(f) ?? p.posix.dirname(f),
+    };
+    return agents.runFixed(
+      key: 'review/${b.stage}/$key',
+      role: b.reviewer,
+      overrunOk: overrunOk,
+      brief: sections(<(String, String)>[
+        (
+          '',
+          'You are the **${b.reviewer.name}** for chain $tag of '
+              '**$topic**, $what ${b.number} of ${b.total}.',
+        ),
+        (
+          'What to review',
+          'This batch of the chain diff, below: ${packages.join(', ')}. '
+              'Other batches go to other reviewers; open code outside it '
+              'only where a hunk needs it. Steps: `${chain.dir}/`. '
+              'Plan: `${plan.dir}/plan.md`.',
+        ),
+        ('The diff', await diffs.diffOf(b.base, part)),
+        ('Shipped rule ids', shippedRuleList()),
+        ('Ground rules', groundRules(worktree: ws.root, writes: false)),
+        ('Untested hunks', _untestedHunks()),
+        ('Lessons from earlier chains', lessons.forRole(b.reviewer)),
+      ]),
+    );
   }
 
   String _untestedHunks() {
@@ -318,4 +367,22 @@ class ReviewPipeline with RunAccess {
       ]),
     );
   }
+}
+
+class _QualityBatch {
+  _QualityBatch({
+    required this.stage,
+    required this.reviewer,
+    required this.base,
+    required this.number,
+    required this.total,
+  });
+
+  final String stage;
+  final Role reviewer;
+  final String base;
+  final int number;
+  final int total;
+
+  String get id => 'B$number';
 }

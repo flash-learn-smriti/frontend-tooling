@@ -20,6 +20,7 @@ import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:yaml/yaml.dart';
 
 part 'red_checks.dart';
+part 'red_gate_cases.dart';
 
 final RegExp _diagnostic = RegExp(
   r'^\s*(?:error|warning|info) - (\S+?):(\d+):\d+ - .* - (\S+)\s*$',
@@ -62,14 +63,16 @@ List<String> analyzerFlags(List<String> verify) {
     final RegExpMatch? m = RegExp(r'\bdart analyze\b([^&|;]*)')
         .firstMatch(command);
     if (m != null) {
-      return <String>[
-        for (final String t in m[1]!.split(RegExp(r'\s+')))
-          if (t.startsWith('-')) t,
-      ];
+      return _flagTokens(m[1]!);
     }
   }
   return const <String>['--fatal-infos'];
 }
+
+List<String> _flagTokens(String args) => <String>[
+  for (final String t in args.split(RegExp(r'\s+')))
+    if (t.startsWith('-')) t,
+];
 
 List<String> analyzerFindings(String output) => <String>[
   for (final RegExpMatch m in _diagnostic.allMatches(output))
@@ -108,229 +111,129 @@ Future<GateResult> red(StepContext ctx, {bool fix = false}) async {
     return GateResult('red', ok: true, summary: 'tdd: none — no red phase');
   }
 
-  final List<String> problems = <String>[];
-  final List<String> missing = <String>[];
-  final List<String> failing = <String>[];
-  final List<String> passing = <String>[];
-  final List<String> plannedFailing = <String>[];
-  final List<Map<String, String>> wrongReason = <Map<String, String>>[];
-  final List<Map<String, String>> unclassified = <Map<String, String>>[];
-  final Map<String, Object?> details = <String, Object?>{};
-  final bool judgeReason = !fix && step.tdd != 'characterize';
-  final List<String> unexpected = <String>[];
-  final Set<String> subjects = subjectNames(ctx);
+  final _RedCases r = _RedCases(
+    ctx,
+    judgeReason: !fix && step.tdd != 'characterize',
+    subjects: subjectNames(ctx),
+  );
+  final GateResult? unavailable = await _runCases(r);
+  if (unavailable != null) {
+    return unavailable;
+  }
+  r.missing.addAll(_missingGoldens(ctx));
+  final ({int stubs, List<String> libChanges}) lib = await _libChanges(ctx);
+  final _RedStatic s = await _staticChecks(ctx, r, lib);
+  if (r.problems.isEmpty) {
+    r.problems.addAll(
+      redProblems(
+        tdd: step.tdd,
+        fix: fix,
+        evidence: RedEvidence(
+          missing: r.missing,
+          failing: r.unplannedFailing,
+          passing: r.unexpected,
+          wrongReason: r.wrongReason.length,
+          libChanges: lib.libChanges,
+          stubsDeclared: step.stubsThrow,
+          stubs: lib.stubs,
+        ),
+      ),
+    );
+  }
+  r.problems.addAll(s.goldenSetup);
+  return _redResult(r, s);
+}
 
-  for (final MapEntry<String, List<String>>(
-        key: String dir,
-        value: List<String> files,
-      )
-      in ctx.testsByPackage().entries) {
-    final TestRun run;
-    try {
-      run = await runFlutterTests(ctx.ws, dir, files);
-    } on DisplayUnavailable catch (e) {
-      return GateResult(
-        'red',
-        ok: false,
-        summary: 'display unavailable: ${e.reason}',
-        data: <String, Object?>{
-          'display_unavailable': <String>[e.reason],
-        },
-      );
-    }
-    if (!run.compiled) {
-      problems.add('$dir: tests do not compile');
-      details['$dir.load_errors'] = run.loadErrors;
-      details['$dir.output'] = run.rawTail;
-      continue;
-    }
-    details['$dir.tests'] = <Map<String, Object?>>[
-      for (final TestOutcome t in run.tests) t.toJson(),
-    ];
-    for (final TestSpec spec in step.tests.where(
-      (TestSpec t) => t.file.startsWith('$dir/'),
-    )) {
-      for (final String c in spec.cases) {
-        final Iterable<TestOutcome> hits = run.hits(spec.file, dir, c);
-        if (hits.isEmpty) {
-          missing.add('${spec.file}: "$c"');
-        } else if (hits.every((TestOutcome t) => t.passed)) {
-          passing.add('${spec.file}: "$c"');
-          if (judgeReason && !step.passesAtRed.contains(c)) {
-            unexpected.add('${spec.file}: "$c"');
-          }
-        } else {
-          failing.add('${spec.file}: "$c"');
-          if (step.tdd == 'characterize' && isIntegrationTest(spec.file)) {
-            plannedFailing.add('${spec.file}: "$c"');
-          }
-          if (judgeReason) {
-            _classify(
-              '${spec.file}: "$c"',
-              hits.where((TestOutcome t) => !t.passed),
-              wrongReason,
-              unclassified,
-              body: ctx.ws.exists(spec.file)
-                  ? caseBodyOf(ctx.ws.read(spec.file), c)
-                  : null,
-              subjects: subjects,
-            );
-          }
-        }
-      }
-    }
-  }
-
-  for (final String g in step.goldens) {
-    if (!ctx.ws.exists(g)) {
-      missing.add('$g (golden test missing)');
-    }
-  }
-  int stubs = 0;
-  final List<String> libChanges = <String>[];
-  for (final Change c in await ctx.changesSinceBase()) {
-    if (c.status == 'D' || c.isTest || !c.isDart || isGenerated(c.path)) {
-      continue;
-    }
-    libChanges.add(c.path);
-    stubs += stubCount(ctx.ws.read(c.path));
-  }
+Future<_RedStatic> _staticChecks(
+  StepContext ctx,
+  _RedCases r,
+  ({int stubs, List<String> libChanges}) lib,
+) async {
   final List<String> outsideTests = await outsideTestsVerdict(
     ctx,
     await ctx.agentChanges(),
   );
-  for (final String file in outsideTests) {
-    wrongReason.add(<String, String>{
-      'case': file,
-      'kind': 'outside_tests',
-      'error': "test file changed outside the step's tests:",
-      'hint': 'keep test edits to tests: files, or move a case only when moves: lists it',
-    });
-  }
-  problems.addAll(<String>[
-    for (final String file in outsideTests) '$file changed outside tests:',
-  ]);
+  _addOutsideTests(r, outsideTests);
   final List<String> analyzer = await _analyzeTests(ctx);
   final List<String> duplicates = await _duplicateDoubles(ctx);
-  problems
-    ..addAll(analyzerProblems(analyzer))
-    ..addAll(await _fallbackProblems(ctx));
+  r.problems.addAll(analyzerProblems(analyzer));
+  r.problems.addAll(await _fallbackProblems(ctx));
   final List<ExistingTestHit> deletedRefs = _deletedSymbolHits(ctx);
-  problems.addAll(deletedSymbolProblems(deletedRefs));
+  r.problems.addAll(deletedSymbolProblems(deletedRefs));
   final List<({String file, SubjectDouble hit})> doubles = subjectDoubleHits(
     ctx,
   );
-  problems.addAll(subjectDoubleProblems(doubles));
+  r.problems.addAll(subjectDoubleProblems(doubles));
   final List<String> casesMissing = casesMissingSubject(ctx);
-  problems
-    ..addAll(casesMissing)
-    ..addAll(duplicates);
-  if (problems.isEmpty) {
-    problems.addAll(
-      redProblems(
-        tdd: step.tdd,
-        fix: fix,
-        missing: missing,
-        failing: <String>[
-          for (final String f in failing)
-            if (!plannedFailing.contains(f)) f,
-        ],
-        passing: unexpected,
-        wrongReason: wrongReason.length,
-        libChanges: libChanges,
-        stubsDeclared: step.stubsThrow,
-        stubs: stubs,
-      ),
-    );
-  }
-
-  final List<String> goldenSetup = _goldenSetupProblems(ctx);
-  problems.addAll(goldenSetup);
-
-  return GateResult(
-    'red',
-    ok: problems.isEmpty,
-    summary: problems.isEmpty
-        ? '${failing.length} failing, ${passing.length} already passing — red is valid'
-        : problems.join('; '),
-    data: <String, Object?>{
-      'failing': failing.length,
-      'already_passing': judgeReason ? unexpected : passing,
-      'missing_cases': missing,
-      'wrong_reason': wrongReason,
-      'unclassified': unclassified,
-      'lib_changes': libChanges,
-      'analyzer': analyzer,
-      'subject_doubles': <String>[
-        for (final ({String file, SubjectDouble hit}) h in doubles)
-          '${h.file}:${h.hit.line} ${h.hit.type}',
-      ],
-      'cases_missing_subject': casesMissing,
-      'deleted_symbol_refs': <String>[
-        for (final ExistingTestHit h in deletedRefs)
-          '${h.file}:${h.line} ${h.symbol}',
-      ],
-      'stubs': stubs,
-      'golden_setup': goldenSetup,
-      'duplicate_doubles': duplicates,
-      if (step.tdd == 'characterize') ...<String, Object?>{
-        'characterize_failing': <String>[
-          for (final String f in failing)
-            if (!plannedFailing.contains(f)) f,
-        ],
-        'characterize_planned': plannedFailing,
-      },
-    },
-    details: details,
+  r.problems.addAll(casesMissing);
+  r.problems.addAll(duplicates);
+  return _RedStatic(
+    libChanges: lib.libChanges,
+    stubs: lib.stubs,
+    analyzer: analyzer,
+    duplicates: duplicates,
+    casesMissing: casesMissing,
+    deletedRefs: deletedRefs,
+    doubles: doubles,
+    goldenSetup: _goldenSetupProblems(ctx),
   );
+}
+
+void _addOutsideTests(_RedCases r, List<String> outsideTests) {
+  r.wrongReason.addAll(<Map<String, String>>[
+    for (final String file in outsideTests) _outsideTestReason(file),
+  ]);
+  r.problems.addAll(<String>[
+    for (final String file in outsideTests) '$file changed outside tests:',
+  ]);
+}
+
+final class RedEvidence {
+  const RedEvidence({
+    this.missing = const <String>[],
+    this.failing = const <String>[],
+    this.passing = const <String>[],
+    this.wrongReason = 0,
+    this.libChanges = const <String>[],
+    this.stubsDeclared = false,
+    this.stubs = 0,
+  });
+  final List<String> missing;
+  final List<String> failing;
+  final List<String> passing;
+  final int wrongReason;
+  final List<String> libChanges;
+  final bool stubsDeclared;
+  final int stubs;
 }
 
 List<String> redProblems({
   required String tdd,
   required bool fix,
-  required List<String> missing,
-  required List<String> failing,
-  required List<String> libChanges,
-  required bool stubsDeclared,
-  required int stubs,
-  List<String> passing = const <String>[],
-  int wrongReason = 0,
+  required RedEvidence evidence,
 }) {
-  final List<String> problems = <String>[];
-  if (missing.isNotEmpty) {
-    problems.add('${missing.length} planned case(s) not found');
-  }
+  final List<String> problems = <String>[
+    if (evidence.missing.isNotEmpty)
+      '${evidence.missing.length} planned case(s) not found',
+  ];
   if (tdd == 'characterize') {
-    if (failing.isNotEmpty) {
-      problems.add(
-        'characterize: ${failing.length} planned case(s) fail: '
-        '${failing.join(', ')}',
-      );
-    }
-    if (libChanges.isNotEmpty) {
-      problems.add(
-        'characterize: lib file(s) changed: ${libChanges.join(', ')}',
-      );
-    }
+    problems.addAll(
+      _characterizeProblems(evidence.failing, evidence.libChanges),
+    );
     return problems;
   }
-  if (!fix && passing.isNotEmpty) {
-    problems.add(
-      '${passing.length} planned case(s) pass before any implementation',
-    );
+  if (fix) {
+    return problems;
   }
-  if (!fix && wrongReason > 0) {
-    problems.add(
-      '$wrongReason case(s) fail on test setup, not on the behaviour',
-    );
-  }
-  if (!fix && missing.isEmpty && failing.isEmpty) {
-    problems.add('no planned case fails — nothing is pinned by these tests');
-  }
-  if (!fix && stubsDeclared && stubs == 0) {
-    problems.add(
+  problems.addAll(<String>[
+    if (evidence.passing.isNotEmpty)
+      '${evidence.passing.length} planned case(s) pass before any implementation',
+    if (evidence.wrongReason > 0)
+      '${evidence.wrongReason} case(s) fail on test setup, not on the behaviour',
+    if (evidence.missing.isEmpty && evidence.failing.isEmpty)
+      'no planned case fails — nothing is pinned by these tests',
+    if (evidence.stubsDeclared && evidence.stubs == 0)
       "step declares stubs but no UnimplementedError('$stubMarker') was found",
-    );
-  }
+  ]);
   return problems;
 }

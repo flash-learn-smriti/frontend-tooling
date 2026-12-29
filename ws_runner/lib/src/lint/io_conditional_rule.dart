@@ -14,30 +14,23 @@ RegExp get _packageLib => HostLayout.packagePattern(r'lib/.+\.dart$');
 /// the host's `native_only` packages.
 class IoConditionalRule extends StructureRule {
   IoConditionalRule({Set<String> nativeOnly = const <String>{}})
-    : _nativeOnlyNames = nativeOnly;
+    : _nativeOnlyNames = nativeOnly,
+      super(
+        id: 'smriti/io-conditional',
+        guide: 'docs/guides/architecture.md#Lint rules',
+        covers: const <String>[
+          'smriti/io-conditional',
+          'dart:io',
+          'dart.library.io',
+          '_io.dart',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
 
   final Set<String> _nativeOnlyNames;
   Map<String, String> _sources = const <String, String>{};
   Set<String>? _conditional;
-
-  @override
-  String get id => 'smriti/io-conditional';
-
-  @override
-  String get guide => 'docs/guides/architecture.md#Lint rules';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/io-conditional',
-    'dart:io',
-    'dart.library.io',
-    '_io.dart',
-  ];
-
-  @override
-  bool get needsUnit => true;
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _packageLib.hasMatch(path);
@@ -56,21 +49,27 @@ class IoConditionalRule extends StructureRule {
     final Set<String> targets = <String>{};
     for (final MapEntry<String, String>(key: String path, value: String src)
         in _sources.entries) {
-      if (!_dartLibrary.hasMatch(src)) {
-        continue;
+      if (_dartLibrary.hasMatch(src)) {
+        targets.addAll(_targetsIn(path, src, packages));
       }
-      for (final NamespaceDirective d in parseDart(
-        path,
-        src,
-      ).directives.whereType<NamespaceDirective>()) {
-        for (final Configuration c in d.configurations) {
-          final String? uri = c.uri.stringValue;
-          final String? target = uri == null
-              ? null
-              : resolveUri(path, uri, packageDirs: packages);
-          if (target != null) {
-            targets.add(target);
-          }
+    }
+    return targets;
+  }
+
+  List<String> _targetsIn(
+    String path,
+    String src,
+    Map<String, String> packages,
+  ) {
+    final List<String> targets = <String>[];
+    for (final NamespaceDirective d in parseDart(
+      path,
+      src,
+    ).directives.whereType<NamespaceDirective>()) {
+      for (final Configuration c in d.configurations) {
+        final String? target = _resolveConfiguration(path, c, packages);
+        if (target != null) {
+          targets.add(target);
         }
       }
     }
@@ -83,7 +82,8 @@ class IoConditionalRule extends StructureRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (!source.contains('dart:io') ||
+    if (!appliesTo(path) ||
+        !mayReport(path, source) ||
         _nativeOnlyNames.contains(
           p.posix.basename(_packageLib.firstMatch(path)!.group(1)!),
         )) {
@@ -109,4 +109,13 @@ class IoConditionalRule extends StructureRule {
             ),
     ];
   }
+}
+
+String? _resolveConfiguration(
+  String path,
+  Configuration c,
+  Map<String, String> packages,
+) {
+  final String? uri = c.uri.stringValue;
+  return uri == null ? null : resolveUri(path, uri, packageDirs: packages);
 }

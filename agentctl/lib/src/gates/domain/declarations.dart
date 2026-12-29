@@ -68,8 +68,17 @@ final RegExp _identChar = RegExp(r'[\w$]');
 
 final RegExp _operatorSpace = RegExp(r'^operator\s*(?=[^\w\s(])');
 
+const Set<String> _headerStops = <String>{'{', '}', ';', '='};
+
 List<Declaration> declarationsIn(String source) {
-  final String code = maskedCode(source);
+  final _Scanner scanner = _Scanner(maskedCode(source))..scan();
+  return scanner.out;
+}
+
+final class _Scanner {
+  _Scanner(this.code);
+
+  final String code;
   final List<Declaration> out = <Declaration>[];
   final List<_Body> bodies = <_Body>[];
   String? pendingType;
@@ -77,128 +86,192 @@ List<Declaration> declarationsIn(String source) {
   int pendingDepth = 0;
   int depth = 0;
   int annotation = -1;
+  int annotationDepth = 0;
   bool declaratorList = false;
-  int start = 0;
-  while (start < code.length) {
-    int end = code.indexOf('\n', start);
-    if (end < 0) {
-      end = code.length;
+
+  void scan() {
+    int start = 0;
+    while (start < code.length) {
+      final int end = _lineEnd(start);
+      _scanLine(start, end);
+      start = end + 1;
     }
-    int i = start;
-    while (i < end && (code[i] == ' ' || code[i] == '\t')) {
-      i++;
-    }
+  }
+
+  int _lineEnd(int start) {
+    final int end = code.indexOf('\n', start);
+    return end < 0 ? code.length : end;
+  }
+
+  void _scanLine(int start, int end) {
+    int i = _skipBlankRun(code, start, end);
     if (i < end && code[i] == '@') {
-      annotation = annotation < 0 ? i : annotation;
+      if (annotation < 0) {
+        annotation = i;
+        annotationDepth = depth;
+      }
       i = _afterAnnotations(code, i, end);
     }
     if (i < end) {
-      final int from = annotation < 0 ? i : annotation;
-      annotation = -1;
-      final bool continuing = declaratorList;
-      final String? owner = bodies.isEmpty ? null : bodies.last.name;
-      final bool member = bodies.isEmpty
-          ? depth == 0
-          : depth == bodies.last.depth;
-      if (member && pendingType == null) {
-        final bool unnamed = _unnamedExtension.matchAsPrefix(code, i) != null;
-        final Match? typeMatch = unnamed
-            ? null
-            : _typeDecl.matchAsPrefix(code, i);
-        final String? typeName = unnamed ? _header(code, i) : typeMatch?[2];
-        final String? typeKind = typeMatch?[1];
-        if (typeName != null) {
-          out.add(
-            Declaration(
-              owner: owner,
-              name: typeName,
-              header: _header(code, from),
-            ),
-          );
-          if (typeKind != 'typedef') {
-            pendingType = typeName;
-            pendingEnum = typeKind == 'enum';
-            pendingDepth = depth;
-          }
-        } else {
-          final Match? m = _member.matchAsPrefix(code, i);
-          final Match? constant = bodies.isNotEmpty && bodies.last.constants
-              ? _enumConstant.matchAsPrefix(code.substring(0, end), i)
-              : null;
-          if (constant != null) {
-            out.add(
-              Declaration(
-                owner: owner,
-                name: constant[1]!,
-                header: _header(code, from, commaEnds: true),
-              ),
-            );
-          } else if (m != null &&
-              (_isDeclaration(m) || (continuing && m[5] != '('))) {
-            out.add(
-              Declaration(
-                owner: owner,
-                name: _declaredName(m[4]!),
-                header: _header(code, from),
-              ),
-            );
-          }
-        }
-      }
+      _declareAt(i, end);
     }
+    _consumeChars(start, end);
+    _trackDeclaratorList(start, end);
+  }
+
+  int _currentDepth() => bodies.isEmpty ? 0 : bodies.last.depth;
+
+  bool _inEnumBody() => bodies.isNotEmpty && bodies.last.constants;
+
+  void _declareAt(int i, int end) {
+    if (annotation >= 0 && depth > annotationDepth) {
+      return;
+    }
+    final int from = annotation < 0 ? i : annotation;
+    annotation = -1;
+    final bool continuing = declaratorList;
+    final String? owner = bodies.isEmpty ? null : bodies.last.name;
+    if (pendingType != null || depth != _currentDepth()) {
+      return;
+    }
+    final bool unnamed = _unnamedExtension.matchAsPrefix(code, i) != null;
+    final Match? typeMatch = unnamed ? null : _typeDecl.matchAsPrefix(code, i);
+    final String? typeName = unnamed ? _header(code, i) : typeMatch?[2];
+    if (typeName != null) {
+      _recordType(owner, typeName, typeMatch?[1], from);
+    } else {
+      _recordMember(i, end, from, owner, continuing);
+    }
+  }
+
+  void _recordType(String? owner, String typeName, String? kind, int from) {
+    out.add(
+      Declaration(owner: owner, name: typeName, header: _header(code, from)),
+    );
+    if (kind == 'typedef') {
+      return;
+    }
+    pendingType = typeName;
+    pendingEnum = kind == 'enum';
+    pendingDepth = depth;
+  }
+
+  void _recordMember(int i, int end, int from, String? owner, bool continuing) {
+    final Match? m = _member.matchAsPrefix(code, i);
+    final Match? constant = _inEnumBody()
+        ? _enumConstant.matchAsPrefix(code.substring(0, end), i)
+        : null;
+    if (constant != null) {
+      out.add(
+        Declaration(
+          owner: owner,
+          name: constant[1]!,
+          header: _header(code, from, commaEnds: true),
+        ),
+      );
+      return;
+    }
+    if (m != null && (_isDeclaration(m) || (continuing && m[5] != '('))) {
+      out.add(
+        Declaration(
+          owner: owner,
+          name: _declaredName(m[4]!),
+          header: _header(code, from),
+        ),
+      );
+    }
+  }
+
+  void _consumeChars(int start, int end) {
     for (int k = start; k < end; k++) {
       final String c = code[k];
-      if (c == '(' || c == '[' || c == '{') {
-        final String? opened = pendingType;
-        if (c == '{' && opened != null && depth == pendingDepth) {
-          bodies.add(_Body(opened, depth + 1, constants: pendingEnum));
-          pendingType = null;
-        }
-        depth++;
-      } else if (c == ')' || c == ']' || c == '}') {
-        depth--;
-        while (bodies.isNotEmpty && depth < bodies.last.depth) {
-          bodies.removeLast();
-        }
+      if (_isOpener(c)) {
+        _open(c);
+      } else if (_isCloser(c)) {
+        _close();
       } else if (c == ';') {
-        pendingType = null;
-        if (bodies.isNotEmpty && depth == bodies.last.depth) {
-          bodies.last.constants = false;
-        }
+        _endStatement();
       }
     }
+  }
+
+  void _open(String c) {
+    final String? opened = pendingType;
+    if (c == '{' && opened != null && depth == pendingDepth) {
+      bodies.add(_Body(opened, depth + 1, constants: pendingEnum));
+      pendingType = null;
+    }
+    depth++;
+  }
+
+  void _close() {
+    depth--;
+    while (bodies.isNotEmpty && depth < bodies.last.depth) {
+      bodies.removeLast();
+    }
+  }
+
+  void _endStatement() {
+    pendingType = null;
+    if (bodies.isNotEmpty && depth == bodies.last.depth) {
+      bodies.last.constants = false;
+    }
+  }
+
+  void _trackDeclaratorList(int start, int end) {
     final String tail = code.substring(start, end).trimRight();
     if (tail.isNotEmpty) {
-      declaratorList =
-          tail.endsWith(',') &&
-          depth == (bodies.isEmpty ? 0 : bodies.last.depth);
+      declaratorList = tail.endsWith(',') && depth == _currentDepth();
     }
-    start = end + 1;
   }
-  return out;
 }
+
+bool _isOpener(String c) => c == '(' || c == '[' || c == '{';
+
+bool _isCloser(String c) => c == ')' || c == ']' || c == '}';
+
+bool _isOpenGroup(String c) => c == '(' || c == '[';
+
+bool _isCloseGroup(String c) => c == ')' || c == ']';
 
 int _afterAnnotations(String code, int at, int end) {
   int j = at;
   while (j < end && code[j] == '@') {
+    j = _skipAnnotationName(code, j + 1, end);
+    j = _skipBlankRun(code, j, end);
+  }
+  return j;
+}
+
+int _skipAnnotationName(String code, int from, int end) {
+  int j = from;
+  while (j < end && (_identChar.hasMatch(code[j]) || code[j] == '.')) {
     j++;
-    while (j < end && (_identChar.hasMatch(code[j]) || code[j] == '.')) {
-      j++;
+  }
+  if (j < end && code[j] == '(') {
+    return _skipArguments(code, j, end);
+  }
+  return j;
+}
+
+int _skipArguments(String code, int from, int end) {
+  int parens = 0;
+  int j = from;
+  do {
+    if (code[j] == '(') {
+      parens++;
+    } else if (code[j] == ')') {
+      parens--;
     }
-    if (j < end && code[j] == '(') {
-      int parens = 0;
-      do {
-        if (code[j] == '(') {
-          parens++;
-        } else if (code[j] == ')') {
-          parens--;
-        }
-        j++;
-      } while (parens > 0 && j < end);
-    }
-    while (j < end && (code[j] == ' ' || code[j] == '\t')) {
-      j++;
-    }
+    j++;
+  } while (parens > 0 && j < end);
+  return j;
+}
+
+int _skipBlankRun(String code, int from, int end) {
+  int j = from;
+  while (j < end && (code[j] == ' ' || code[j] == '\t')) {
+    j++;
   }
   return j;
 }
@@ -225,17 +298,19 @@ String _header(String code, int from, {bool commaEnds = false}) {
   int j = from;
   for (; j < code.length; j++) {
     final String c = code[j];
-    if (c == '(' || c == '[') {
+    if (_isOpenGroup(c)) {
       paren++;
-    } else if (c == ')' || c == ']') {
+    } else if (_isCloseGroup(c)) {
       paren--;
-    } else if (paren == 0 &&
-        (c == '{' || c == ';' || c == '=' || (commaEnds && c == ','))) {
+    } else if (paren == 0 && _endsHeader(c, commaEnds)) {
       break;
     }
   }
   return _normalize(code.substring(from, j));
 }
+
+bool _endsHeader(String c, bool commaEnds) =>
+    _headerStops.contains(c) || (commaEnds && c == ',');
 
 String _normalize(String raw) => raw
     .replaceAll(RegExp(r'\s+'), ' ')

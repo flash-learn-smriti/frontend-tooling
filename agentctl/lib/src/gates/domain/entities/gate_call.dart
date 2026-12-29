@@ -2,6 +2,8 @@ import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'gate_call.freezed.dart';
 
+// quality-ignore: cyclomatic-complexity — toArgs is one exhaustive switch that maps each call variant to its CLI words.
+
 @Freezed(fromJson: false, toJson: false)
 sealed class GateCall with _$GateCall {
   const GateCall._();

@@ -12,17 +12,12 @@ import 'package:ws_runner/src/lint/removed_cases.dart';
 /// earlier step of the chain listed may be edited while that step's cases stay
 /// intact ([keepsNamedCases]).
 class StepScopeRule extends ChangeRule {
-  @override
-  String get id => 'smriti/step-scope';
-
-  @override
-  String get guide => 'docs/guides/planning.md#Step files';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/step-scope',
-    "Files and Don't lists",
-  ];
+  const StepScopeRule()
+    : super(
+        id: 'smriti/step-scope',
+        guide: 'docs/guides/planning.md#Step files',
+        covers: const <String>['smriti/step-scope', "Files and Don't lists"],
+      );
 
   @override
   List<LintViolation> check(ChangeSet change) {
@@ -37,14 +32,7 @@ class StepScopeRule extends ChangeRule {
     };
     return <LintViolation>[
       for (final FileChange file in change.files) ...<LintViolation>[
-        if (!step.refactor &&
-            !file.created &&
-            !file.deleted &&
-            _isTest(file.path) &&
-            !listed.contains(file.path) &&
-            !isDoubleSwap(file) &&
-            !onlyRemovesListedTests(file, step.tests) &&
-            !_keepsChainCases(file, step))
+        if (_editsUnlistedTest(file, step, listed))
           violation(
             file.path,
             _firstLine(file),
@@ -61,6 +49,24 @@ class StepScopeRule extends ChangeRule {
     ];
   }
 
+  static bool _editsUnlistedTest(
+    FileChange file,
+    StepAllowances step,
+    Set<String> listed,
+  ) =>
+      !step.refactor &&
+      _isExistingTestEdit(file) &&
+      !listed.contains(file.path) &&
+      !_isExempt(file, step);
+
+  static bool _isExistingTestEdit(FileChange file) =>
+      !file.created && !file.deleted && _isTest(file.path);
+
+  static bool _isExempt(FileChange file, StepAllowances step) =>
+      isDoubleSwap(file) ||
+      onlyRemovesListedTests(file, step.tests) ||
+      _keepsChainCases(file, step);
+
   static bool _keepsChainCases(FileChange file, StepAllowances step) {
     final List<String>? cases = step.chainTests[file.path];
     return cases != null && keepsNamedCases(file, cases);
@@ -71,7 +77,10 @@ class StepScopeRule extends ChangeRule {
 
   static bool _isTest(String path) =>
       path.endsWith('_test.dart') &&
-      (path.contains('/test/') || path.contains('/integration_test/'));
+      (path.startsWith('test/') ||
+          path.startsWith('integration_test/') ||
+          path.contains('/test/') ||
+          path.contains('/integration_test/'));
 
   static int _firstLine(FileChange file) {
     if (file.added.isNotEmpty) {

@@ -9,10 +9,7 @@ String reproduceOnHosts(List<GateOutcome> failures, PlatformsConfig? cfg) {
     return '';
   }
   final Set<String> red = <String>{
-    for (final GateOutcome g in failures)
-      if (g.json['checks'] case final Map<Object?, Object?> checks)
-        for (final MapEntry<Object?, Object?> e in checks.entries)
-          if (e.value == false) '${e.key}',
+    for (final GateOutcome g in failures) ..._redChecks(g),
   };
   final List<String> lines = <String>[
     for (final String check in red)
@@ -23,6 +20,17 @@ String reproduceOnHosts(List<GateOutcome> failures, PlatformsConfig? cfg) {
       : 'These checks ran on another machine. Reproduce one there before you '
             'fix it: the fixer runs on Linux and may ssh to the host.\n'
             '${lines.join('\n')}';
+}
+
+Iterable<String> _redChecks(GateOutcome g) {
+  final Object? checks = g.json['checks'];
+  if (checks is! Map<Object?, Object?>) {
+    return const <String>[];
+  }
+  return <String>[
+    for (final MapEntry<Object?, Object?> e in checks.entries)
+      if (e.value == false) '${e.key}',
+  ];
 }
 
 String? _reproduction(String check, PlatformsConfig cfg) {

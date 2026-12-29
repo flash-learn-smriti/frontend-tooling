@@ -19,6 +19,8 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — RedPhase sequences ladder, committer, dispute and probe collaborators
+
 Halt? displayHalt(String where, String step, GateOutcome g) {
   final Object? missing = g.json['display_unavailable'];
   if (missing is! List || missing.isEmpty) {
@@ -164,20 +166,20 @@ class RedPhase with RunAccess implements Phase {
       s = chain.steps.firstWhere((Step x) => x.id == s.id, orElse: () => s);
     }
   }
+}
 
-  Halt? _characterizeHalt(Step s, GateOutcome g) {
-    final Object? failing = g.json['characterize_failing'];
-    if (failing is! List || failing.isEmpty) {
-      return null;
-    }
-    return Halt(
-      '${s.id}/red',
-      g.summary,
-      details: <String>[
-        fenced(g.feedback, 'json'),
-        if (g.report != null) 'Full report: `${g.report}`',
-      ].join('\n\n'),
-      step: s.id,
-    );
+Halt? _characterizeHalt(Step s, GateOutcome g) {
+  final Object? failing = g.json['characterize_failing'];
+  if (failing is! List || failing.isEmpty) {
+    return null;
   }
+  return Halt(
+    '${s.id}/red',
+    g.summary,
+    details: <String>[
+      fenced(g.feedback, 'json'),
+      if (g.report != null) 'Full report: `${g.report}`',
+    ].join('\n\n'),
+    step: s.id,
+  );
 }

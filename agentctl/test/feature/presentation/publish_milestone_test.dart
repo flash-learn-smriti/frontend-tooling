@@ -356,6 +356,137 @@ void main() {
     expect(board.events, isEmpty);
   });
 
+  test('a push rejected because origin dev moved says to pull first and keeps '
+      'the local commit', () async {
+    f.write(_kNotePath, _note(_kThreeFeatures));
+    await f.git(<String>['switch', '-q', '-c', 'side']);
+    f.write('side.txt', 'side\n');
+    await f.git(<String>['add', 'side.txt']);
+    await f.git(<String>['commit', '-q', '-m', 'side']);
+    await f.git(<String>['push', '-q', 'origin', 'side:dev']);
+    await f.git(<String>['switch', '-q', 'dev']);
+
+    await expectLater(
+      publish,
+      throwsA(
+        isA<GateError>().having(
+          (GateError e) => e.message,
+          'message',
+          allOf(
+            contains('rejected'),
+            endsWith('\nPull first: git pull --rebase, then re-run'),
+          ),
+        ),
+      ),
+    );
+
+    expect(await f.lastSubject(), 'docs(milestone): app_settings');
+    expect(gh.events, isEmpty);
+  });
+
+  test('a push that fails for another reason is passed on without the pull '
+      'hint', () async {
+    f.write(_kNotePath, _note(_kThreeFeatures));
+    await f.git(<String>[
+      'remote',
+      'set-url',
+      'origin',
+      '${origin.path}-missing',
+    ]);
+
+    await expectLater(
+      publish,
+      throwsA(
+        isA<GateError>().having(
+          (GateError e) => e.message,
+          'message',
+          allOf(
+            contains('does not appear to be a git repository'),
+            isNot(contains('Pull first')),
+          ),
+        ),
+      ),
+    );
+
+    expect(await f.lastSubject(), 'docs(milestone): app_settings');
+    expect(gh.events, isEmpty);
+  });
+
+  test('refuses to run off dev before reading the note', () async {
+    await f.git(<String>['switch', '-q', '-c', 'feat-x']);
+
+    await expectLater(
+      publish,
+      throwsA(
+        isA<GateError>().having(
+          (GateError e) => e.message,
+          'message',
+          'publish-milestone runs on dev in the main checkout; '
+              'switch with: git switch dev',
+        ),
+      ),
+    );
+    expect(gh.events, isEmpty);
+  });
+
+  test(
+    'refuses a missing milestone note and names the command that writes it',
+    () async {
+      await expectLater(
+        publish,
+        throwsA(
+          isA<GateError>().having(
+            (GateError e) => e.message,
+            'message',
+            '$_kNotePath not found — write it with /agentctl:plan-milestone',
+          ),
+        ),
+      );
+      expect(gh.events, isEmpty);
+    },
+  );
+
+  test(
+    'the first run reports the commit, the milestone and each issue verb',
+    () async {
+      f.write(_kNotePath, _note(_kThreeFeatures));
+
+      final GateResult r = await publish();
+
+      final List<String> lines = r.summary.split('\n');
+      expect(lines.first, '✔ committed and pushed $_kNotePath');
+      expect(
+        lines,
+        contains(startsWith('✔ created milestone "App settings" due ')),
+      );
+      expect(r.data['milestone'], 'App settings');
+      expect(r.data['issues'], <String, String>{
+        '#163': 'updated',
+        '#${issueNo('Title of b')}': 'created',
+        '#${issueNo('Title of c')}': 'created',
+      });
+      expect(r.data.containsKey('not_in_note'), isFalse);
+    },
+  );
+
+  test('a second run reports the milestone as up to date and every issue as '
+      'reused', () async {
+    f.write(_kNotePath, _note(_kThreeFeatures));
+    await publish();
+
+    final GateResult r = await publish();
+
+    expect(
+      r.summary.split('\n').first,
+      '• milestone "App settings" is up to date',
+    );
+    expect(r.data['issues'], <String, String>{
+      '#163': 'reused',
+      '#${issueNo('Title of b')}': 'reused',
+      '#${issueNo('Title of c')}': 'reused',
+    });
+  });
+
   test('featureIssueBody is the brief and the estimate line', () {
     final MilestoneNote note = MilestoneNote.parse(
       _kNotePath,

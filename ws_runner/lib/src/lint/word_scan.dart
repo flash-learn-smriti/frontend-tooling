@@ -1,16 +1,22 @@
-bool _isTrimSpace(int c) =>
-    (c >= 0x09 && c <= 0x0D) ||
-    c == 0x20 ||
-    c == 0x85 ||
-    c == 0xA0 ||
-    c == 0x1680 ||
-    (c >= 0x2000 && c <= 0x200A) ||
-    c == 0x2028 ||
-    c == 0x2029 ||
-    c == 0x202F ||
-    c == 0x205F ||
-    c == 0x3000 ||
-    c == 0xFEFF;
+bool _isTrimSpace(int c) {
+  if (c < 0x80) {
+    return c == 0x20 || (c >= 0x09 && c <= 0x0D);
+  }
+  return _isWideTrimSpace(c);
+}
+
+bool _isWideTrimSpace(int c) => switch (c) {
+  0x85 ||
+  0xA0 ||
+  0x1680 ||
+  0x2028 ||
+  0x2029 ||
+  0x202F ||
+  0x205F ||
+  0x3000 ||
+  0xFEFF => true,
+  _ => c >= 0x2000 && c <= 0x200A,
+};
 
 bool _isLetter(int c) =>
     (c >= 0x61 && c <= 0x7A) || (c >= 0x41 && c <= 0x5A) || c == 0x5F;
@@ -55,24 +61,22 @@ class _WordTable {
 
   void offer(String src, int start, int end, int h) {
     int slot = h & mask;
-    while (true) {
-      final int k = slotOf[slot];
-      if (k == -1) {
-        return;
-      }
-      if (hashes[k] == h) {
-        final String w = list[k];
-        if (w.length == end - start && src.startsWith(w, start)) {
-          if (!seen[k]) {
-            seen[k] = true;
-            found.add(w);
-            remaining--;
-          }
-          return;
-        }
+    int k = slotOf[slot];
+    while (k != -1) {
+      if (hashes[k] == h &&
+          list[k].length == end - start &&
+          src.startsWith(list[k], start)) {
+        break;
       }
       slot = (slot + 1) & mask;
+      k = slotOf[slot];
     }
+    if (k == -1 || seen[k]) {
+      return;
+    }
+    seen[k] = true;
+    found.add(list[k]);
+    remaining--;
   }
 }
 
@@ -82,30 +86,38 @@ Set<String> findMemberNames(Iterable<String> sources, Set<String> keys) {
     return table.found;
   }
   for (final String src in sources) {
-    final int n = src.length;
-    int dot = src.indexOf('.');
-    while (dot >= 0) {
-      int k = dot + 1;
-      int h = 0;
-      while (k < n) {
-        final int c = src.codeUnitAt(k);
-        if (_isLetter(c) || _isDigit(c)) {
-          h = (h * 31 + c) & 0x3fffffff;
-          k++;
-        } else {
-          break;
-        }
-      }
-      if (k > dot + 1) {
-        table.offer(src, dot + 1, k, h);
-      }
-      dot = src.indexOf('.', k);
-    }
+    _offerMembers(table, src);
     if (table.remaining == 0) {
       break;
     }
   }
   return table.found;
+}
+
+void _offerMembers(_WordTable table, String src) {
+  int dot = src.indexOf('.');
+  while (dot >= 0) {
+    dot = src.indexOf('.', _offerMemberAfter(table, src, dot));
+  }
+}
+
+int _offerMemberAfter(_WordTable table, String src, int dot) {
+  final int start = dot + 1;
+  final int n = src.length;
+  int h = 0;
+  int k = start;
+  while (k < n) {
+    final int c = src.codeUnitAt(k);
+    if (!(_isLetter(c) || _isDigit(c))) {
+      break;
+    }
+    h = (h * 31 + c) & 0x3fffffff;
+    k++;
+  }
+  if (k > start) {
+    table.offer(src, start, k, h);
+  }
+  return k;
 }
 
 Set<String> findWords(Iterable<String> sources, Set<String> words) {
@@ -114,53 +126,71 @@ Set<String> findWords(Iterable<String> sources, Set<String> words) {
     return table.found;
   }
   for (final String src in sources) {
-    final int n = src.length;
-    int i = 0;
-    while (i < n) {
-      int j = i;
-      while (j < n) {
-        final int c = src.codeUnitAt(j);
-        if (c == 0x0A || !_isTrimSpace(c)) {
-          break;
-        }
-        j++;
-      }
-      if (src.startsWith('//', j)) {
-        final int nl = src.indexOf('\n', j);
-        i = nl < 0 ? n : nl + 1;
-        continue;
-      }
-      int start = -1;
-      int h = 0;
-      int k = i;
-      for (; k < n; k++) {
-        final int c = src.codeUnitAt(k);
-        if (c == 0x0A) {
-          break;
-        }
-        if (_isLetter(c)) {
-          if (start < 0) {
-            start = k;
-            h = 0;
-          }
-          h = (h * 31 + c) & 0x3fffffff;
-        } else if (_isDigit(c)) {
-          if (start >= 0) {
-            h = (h * 31 + c) & 0x3fffffff;
-          }
-        } else if (start >= 0) {
-          table.offer(src, start, k, h);
-          start = -1;
-        }
-      }
-      if (start >= 0) {
-        table.offer(src, start, k, h);
-      }
-      if (table.remaining == 0) {
-        return table.found;
-      }
-      i = k + 1;
+    if (_scanLines(table, src)) {
+      break;
     }
   }
   return table.found;
+}
+
+bool _scanLines(_WordTable table, String src) {
+  final int n = src.length;
+  int i = 0;
+  while (i < n) {
+    final int j = _skipBlanks(src, i, n);
+    if (src.startsWith('//', j)) {
+      i = _nextLineStart(src, j, n);
+      continue;
+    }
+    final int lineEnd = _offerLine(table, src, i, n);
+    if (table.remaining == 0) {
+      return true;
+    }
+    i = lineEnd + 1;
+  }
+  return false;
+}
+
+int _skipBlanks(String src, int from, int n) {
+  int j = from;
+  while (j < n) {
+    final int c = src.codeUnitAt(j);
+    if (c == 0x0A || !_isTrimSpace(c)) {
+      break;
+    }
+    j++;
+  }
+  return j;
+}
+
+int _nextLineStart(String src, int from, int n) {
+  final int nl = src.indexOf('\n', from);
+  return nl < 0 ? n : nl + 1;
+}
+
+int _offerLine(_WordTable table, String src, int from, int n) {
+  int k = from;
+  while (k < n) {
+    final int c = src.codeUnitAt(k);
+    if (c == 0x0A) {
+      break;
+    }
+    k = _isLetter(c) ? _offerTokenAt(table, src, k, n) : k + 1;
+  }
+  return k;
+}
+
+int _offerTokenAt(_WordTable table, String src, int start, int n) {
+  int h = 0;
+  int end = start;
+  while (end < n) {
+    final int c = src.codeUnitAt(end);
+    if (!(_isLetter(c) || _isDigit(c))) {
+      break;
+    }
+    h = (h * 31 + c) & 0x3fffffff;
+    end++;
+  }
+  table.offer(src, start, end, h);
+  return end;
 }

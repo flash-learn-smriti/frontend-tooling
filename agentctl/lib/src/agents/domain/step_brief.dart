@@ -3,10 +3,9 @@ library;
 import 'package:agentctl/src/agents/domain/lessons_file.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/agents/domain/shared_support.dart';
+import 'package:agentctl/src/agents/domain/step_brief_existing_tests.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
-import 'package:agentctl/src/plan/domain/breaking_symbols.dart';
 import 'package:agentctl/src/plan/domain/entities/linked_note.dart';
-import 'package:agentctl/src/plan/domain/existing_tests.dart';
 import 'package:agentctl/src/plan/domain/note_text.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_notes.dart';
@@ -59,200 +58,235 @@ StepBrief stepContext(
   Role role, {
   required Budgets budgets,
 }) {
-  final String? harness = harnessEntry;
-  final String planDoc = ws.exists('${plan.dir}/plan.md')
-      ? ws.read('${plan.dir}/plan.md')
-      : '';
-  final String requirements = ws.exists(plan.requirements)
-      ? ws.read(plan.requirements)
-      : '';
-  final String stepText = ws.read(step.path);
+  final _BriefContext c = _BriefContext(
+    ws: ws,
+    plan: plan,
+    step: step,
+    role: role,
+    budgets: budgets,
+    harness: harnessEntry,
+    planDoc: _readIfExists(ws, '${plan.dir}/plan.md'),
+    requirements: _readIfExists(ws, plan.requirements),
+    stepText: ws.read(step.path),
+    specNoteList: plan.format >= 4 ? specNotes(ws, plan) : const <LinkedNote>[],
+  );
+  final List<String> inlined = _inlinedFiles(c);
+  final String text = sections(_sections(c));
+  return (text: text, inlined: inlined);
+}
+
+String _readIfExists(Workspace ws, String path) =>
+    ws.exists(path) ? ws.read(path) : '';
+
+class _BriefContext {
+  _BriefContext({
+    required this.ws,
+    required this.plan,
+    required this.step,
+    required this.role,
+    required this.budgets,
+    required this.harness,
+    required this.planDoc,
+    required this.requirements,
+    required this.stepText,
+    required this.specNoteList,
+  }) : cited = citedExamples(stepText);
+
+  final Workspace ws;
+  final Plan plan;
+  final Step step;
+  final Role role;
+  final Budgets budgets;
+  final String? harness;
+  final String planDoc;
+  final String requirements;
+  final String stepText;
+  final List<LinkedNote> specNoteList;
+  final Set<String> cited;
+
+  bool get isTestWriter => role.name == 'test-writer';
+
+  bool get isImplementer => role.name == 'implementer';
+
+  List<LinkedNote> get rendered => plan.format >= 4
+      ? <LinkedNote>[
+          ...notesWithIds(specNoteList, step.decisions.toSet()),
+          ...notesWithIds(specNoteList, cited),
+        ]
+      : const <LinkedNote>[];
+
+  bool isProtected(String path) =>
+      isProtectedPath(path, selfHosting: plan.selfHosting);
+}
+
+List<String> _inlinedFiles(_BriefContext c) {
   final List<String> inlined = <String>[];
-  void whole(String rel) {
-    final String path = ws.abs(rel);
+  for (final String rel in _wholeFileCandidates(c)) {
+    final String path = c.ws.abs(rel);
     if (!inlined.contains(path)) {
       inlined.add(path);
     }
   }
+  return inlined;
+}
 
-  if (isProtectedPath(step.path, selfHosting: plan.selfHosting)) {
-    whole(step.path);
-  }
-  final List<LinkedNote> specNoteList = plan.format >= 4
-      ? specNotes(ws, plan)
-      : const <LinkedNote>[];
-  final Set<String> cited = citedExamples(stepText);
-  final List<LinkedNote> rendered = <LinkedNote>[
-    if (plan.format >= 4) ...<LinkedNote>[
-      ...notesWithIds(specNoteList, step.decisions.toSet()),
-      ...notesWithIds(specNoteList, cited),
-    ],
-  ];
-  final List<String> notes = <String>[
-    for (final String name in linkedNotes(stepText, plan.topic))
-      '${plan.dir}/notes/$name.md',
-  ];
-  for (final String note in notes) {
-    if (ws.exists(note) &&
-        isProtectedPath(note, selfHosting: plan.selfHosting)) {
-      whole(note);
-    }
-  }
-  for (final LinkedNote note in rendered) {
-    if (isProtectedPath(note.path, selfHosting: plan.selfHosting)) {
-      whole(note.path);
-    }
-  }
-  for (final String entry in step.read) {
-    if (!entry.contains('#') &&
-        isProtectedPath(entry, selfHosting: plan.selfHosting) &&
-        readEntry(ws, entry) != null) {
-      whole(entry);
-    }
-  }
-  if (role.name == 'implementer') {
-    for (final TestSpec t in step.tests) {
-      if (ws.exists(t.file)) {
-        whole(t.file);
-      }
-    }
-  }
-  final String text = sections(<(String, String)>[
-    ('Step file `${step.path}`', fenced(stepText, 'markdown')),
-    if (plan.format >= 4) ...<(String, String)>[
+List<String> _wholeFileCandidates(_BriefContext c) => <String>[
+  if (c.isProtected(c.step.path)) c.step.path,
+  ..._protectedLinkedNotePaths(c),
+  for (final LinkedNote note in c.rendered)
+    if (c.isProtected(note.path)) note.path,
+  ..._protectedReadEntries(c),
+  ..._implementerTestFiles(c),
+];
+
+List<String> _protectedLinkedNotePaths(_BriefContext c) => <String>[
+  for (final String name in linkedNotes(c.stepText, c.plan.topic))
+    if (_isProtectedNote(c, '${c.plan.dir}/notes/$name.md'))
+      '${c.plan.dir}/notes/$name.md',
+];
+
+bool _isProtectedNote(_BriefContext c, String path) =>
+    c.ws.exists(path) && c.isProtected(path);
+
+List<String> _protectedReadEntries(_BriefContext c) => <String>[
+  for (final String entry in c.step.read)
+    if (_isProtectedReadEntry(c, entry)) entry,
+];
+
+bool _isProtectedReadEntry(_BriefContext c, String entry) =>
+    !entry.contains('#') &&
+    c.isProtected(entry) &&
+    readEntry(c.ws, entry) != null;
+
+List<String> _implementerTestFiles(_BriefContext c) => <String>[
+  if (c.isImplementer)
+    for (final TestSpec t in c.step.tests)
+      if (c.ws.exists(t.file)) t.file,
+];
+
+List<(String, String)> _sections(_BriefContext c) => <(String, String)>[
+  ('Step file `${c.step.path}`', fenced(c.stepText, 'markdown')),
+  ..._citedSections(c),
+  (
+    'Linked notes (${c.plan.dir}/notes/)',
+    linkedNotesSection(
+      c.ws,
+      c.plan,
+      c.stepText,
+      skip: <String>{for (final LinkedNote note in c.rendered) note.name},
+    ),
+  ),
+  ..._affectedTestSections(c),
+  (
+    "What `read:` names (inlined; don't open these again)",
+    _readEntriesSection(c),
+  ),
+  ('The files this step changes (`files:`)', _filesSection(c)),
+  ..._frozenTestSections(c),
+  ..._testWriterExtras(c),
+  (
+    'Lessons from earlier chains',
+    lessonsFor(
+      c.ws,
+      c.role,
+      tags: lessonTags(c.role, tdd: c.step.tdd),
+      max: c.budgets.lessonsMax,
+    ),
+  ),
+];
+
+List<(String, String)> _citedSections(_BriefContext c) {
+  if (c.plan.format >= 4) {
+    return <(String, String)>[
       (
         'Decisions this step cites (notes/)',
-        noteSections(notesWithIds(specNoteList, step.decisions.toSet())),
+        noteSections(notesWithIds(c.specNoteList, c.step.decisions.toSet())),
       ),
       (
         'Acceptance examples it cites (notes/)',
-        noteSections(notesWithIds(specNoteList, cited)),
+        noteSections(notesWithIds(c.specNoteList, c.cited)),
       ),
-    ] else ...<(String, String)>[
-      (
-        'Decisions this step cites (plan.md)',
-        decisionRows(planDoc, step.decisions),
-      ),
-      (
-        'Acceptance examples it cites (requirements.md)',
-        acceptanceLines(requirements, cited),
-      ),
-    ],
+    ];
+  }
+  return <(String, String)>[
     (
-      'Linked notes (${plan.dir}/notes/)',
-      linkedNotesSection(
-        ws,
-        plan,
-        stepText,
-        skip: <String>{for (final LinkedNote note in rendered) note.name},
-      ),
+      'Decisions this step cites (plan.md)',
+      decisionRows(c.planDoc, c.step.decisions),
     ),
-    if (role.name == 'test-writer')
-      ('Existing tests this step affects', existingTestsSection(ws, step)),
-    if (role.name == 'test-writer')
-      ('Import these, never redeclare', sharedSupportSection(ws, step)),
     (
-      "What `read:` names (inlined; don't open these again)",
+      'Acceptance examples it cites (requirements.md)',
+      acceptanceLines(c.requirements, c.cited),
+    ),
+  ];
+}
+
+List<(String, String)> _affectedTestSections(_BriefContext c) {
+  if (!c.isTestWriter) {
+    return const <(String, String)>[];
+  }
+  return <(String, String)>[
+    ('Existing tests this step affects', existingTestsSection(c.ws, c.step)),
+    ('Import these, never redeclare', sharedSupportSection(c.ws, c.step)),
+  ];
+}
+
+String _readEntriesSection(_BriefContext c) => <String>[
+  for (final String entry in c.step.read)
+    if (readEntry(c.ws, entry) case final String text?)
+      '### `$entry`\n\n${fenced(text, 'markdown')}',
+].join('\n\n');
+
+String _filesSection(_BriefContext c) => c.step.files
+    .map((String f) => '- `$f`${c.ws.exists(f) ? '' : ' (new)'}')
+    .join('\n');
+
+List<(String, String)> _frozenTestSections(_BriefContext c) {
+  if (!c.isImplementer) {
+    return const <(String, String)>[];
+  }
+  return <(String, String)>[
+    (
+      "The step's tests (frozen; inlined)",
       <String>[
-        for (final String entry in step.read)
-          if (readEntry(ws, entry) case final String text?)
-            '### `$entry`\n\n${fenced(text, 'markdown')}',
+        for (final TestSpec t in c.step.tests)
+          if (c.ws.exists(t.file))
+            '### `${t.file}`\n\n${fenced(c.ws.read(t.file), 'dart')}',
       ].join('\n\n'),
     ),
-    (
-      'The files this step changes (`files:`)',
-      step.files
-          .map((String f) => '- `$f`${ws.exists(f) ? '' : ' (new)'}')
-          .join('\n'),
-    ),
-    if (role.name == 'implementer')
-      (
-        "The step's tests (frozen; inlined)",
-        <String>[
-          for (final TestSpec t in step.tests)
-            if (ws.exists(t.file))
-              '### `${t.file}`\n\n${fenced(ws.read(t.file), 'dart')}',
-        ].join('\n\n'),
-      ),
-    if (role.name == 'test-writer' &&
-        step.exemplar.endsWith('_test.dart') &&
-        ws.exists(step.exemplar))
-      (
-        'Exemplar test (copy its harness, not its cases)',
-        '`${step.exemplar}`\n\n${fenced(ws.read(step.exemplar), 'dart')}',
-      ),
-    if (role.name == 'test-writer' && _hasHarness(step) && harness != null)
-      (
-        'Harness pitfalls (`${HostProfile.current.testingGuide}`)',
-        _withoutHeading(readEntry(ws, harness) ?? ''),
-      ),
-    (
-      'Lessons from earlier chains',
-      lessonsFor(
-        ws,
-        role,
-        tags: lessonTags(role, tdd: step.tdd),
-        max: budgets.lessonsMax,
-      ),
-    ),
-  ]);
-  return (text: text, inlined: inlined);
+  ];
 }
 
-final RegExp _growBullet = RegExp(
-  r'^- (?:Add|Register|Append|Insert|Push)\b.*?\b(?:to|in|into) `(\w+)`',
-);
+List<(String, String)> _testWriterExtras(_BriefContext c) => <(String, String)>[
+  ..._exemplarSection(c),
+  ..._harnessSection(c),
+];
 
-final RegExp _sizePin = RegExp(r'hasLength\(\d+\)');
-
-String existingTestsSection(Workspace ws, Step step) {
-  final List<String> symbols = <String>[
-    for (final BreakingSymbol s in breakingSymbols(step)) s.name,
-  ];
-  final List<String> dirs = stepTestScopeDirs(ws, step.packages);
-  final List<ExistingTestHit> hits = existingTestHits(ws, dirs, symbols);
-  final Set<String> grown = <String>{
-    for (final String line in (markdownSection(step.body, 'Do') ?? '').split(
-      '\n',
-    ))
-      if (_growBullet.firstMatch(line) case final RegExpMatch m?) m[1]!,
-  };
-  final List<String> pins = <String>[
-    for (final String file in testFilesIn(ws, dirs))
-      for (final (int, String) line in ws.read(file).split('\n').indexed)
-        if (_sizePin.stringMatch(line.$2) case final String pin?)
-          if (_grownBy(line.$2, grown) case final String collection?)
-            '- `$file:${line.$1 + 1}` — `$pin` on `$collection`',
-  ];
-  const String scope =
-      'Test code that names a symbol this step deletes, renames or re-signs '
-      '(from the Do list and `stubs:`), searched in `test/`, `integration_test/` '
-      "and `test/harness/` of the step's packages and of the packages that depend on them. "
-      'Each file below is edited to match the step, or its reason for staying as it is goes in `notes`.';
-  const String pinScope =
-      'Size pins on a collection the Do list grows (`hasLength(<n>)` in the files above): '
-      'update the count or explain it in `notes`.';
-  return <String>[
-    scope,
-    if (hits.isEmpty)
-      '- none found.'
-    else
-      for (final ExistingTestHit h in hits)
-        '- `${h.file}:${h.line}` — `${h.symbol}`',
-    if (grown.isNotEmpty) ...<String>[
-      pinScope,
-      if (pins.isEmpty) '- none found.' else pins.join('\n'),
-    ],
-  ].join('\n\n');
-}
-
-String? _grownBy(String line, Set<String> grown) {
-  for (final String name in grown) {
-    if (RegExp(r'\b' + RegExp.escape(name) + r'\b').hasMatch(line)) {
-      return name;
-    }
+List<(String, String)> _exemplarSection(_BriefContext c) {
+  final String exemplar = c.step.exemplar;
+  if (!c.isTestWriter ||
+      !exemplar.endsWith('_test.dart') ||
+      !c.ws.exists(exemplar)) {
+    return const <(String, String)>[];
   }
-  return null;
+  return <(String, String)>[
+    (
+      'Exemplar test (copy its harness, not its cases)',
+      '`$exemplar`\n\n${fenced(c.ws.read(exemplar), 'dart')}',
+    ),
+  ];
+}
+
+List<(String, String)> _harnessSection(_BriefContext c) {
+  final String? harness = c.harness;
+  if (!c.isTestWriter || !_hasHarness(c.step) || harness == null) {
+    return const <(String, String)>[];
+  }
+  return <(String, String)>[
+    (
+      'Harness pitfalls (`${HostProfile.current.testingGuide}`)',
+      _withoutHeading(readEntry(c.ws, harness) ?? ''),
+    ),
+  ];
 }
 
 bool _hasHarness(Step step) => step.tdd == 'strict' || step.tdd == 'behaviour';

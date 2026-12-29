@@ -7,7 +7,7 @@ void main() {
   test('flags unorderedEquals, containsAll and anyElement', () {
     expect(
       violationLines(
-        UnorderedMatchersRule(),
+        const UnorderedMatchersRule(),
         'void f() {\n'
         '  expect(a, unorderedEquals(<int>[1]));\n'
         '  expect(a, containsAll(<int>[1]));\n'
@@ -21,7 +21,7 @@ void main() {
   test('a lint-allow with a reason silences one use', () {
     expect(
       violationLines(
-        UnorderedMatchersRule(),
+        const UnorderedMatchersRule(),
         'void f() {\n'
         '  // lint-allow: smriti/unordered-matchers — a set has no order\n'
         '  expect(a, unorderedEquals(<int>[1]));\n'
@@ -34,7 +34,7 @@ void main() {
   test('allows ordered matchers', () {
     expect(
       violationLines(
-        UnorderedMatchersRule(),
+        const UnorderedMatchersRule(),
         'void f() { expect(a, orderedEquals(<int>[1])); }\n',
       ),
       isEmpty,

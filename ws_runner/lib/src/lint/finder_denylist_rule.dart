@@ -14,18 +14,17 @@ const Map<String, String> finderDenylist = <String, String>{
 /// `smriti/finder-denylist`: no `find.byType(T)` for a type on
 /// [finderDenylist].
 class FinderDenylistRule extends TestLintRule {
-  FinderDenylistRule([this.denylist = finderDenylist]);
+  FinderDenylistRule([this.denylist = finderDenylist])
+    : super(
+        id: 'smriti/finder-denylist',
+        covers: const <String>[
+          'smriti/finder-denylist',
+          'find.byType(Skeletonizer)',
+          'findSkeletonizer',
+        ],
+      );
 
   final Map<String, String> denylist;
-
-  @override
-  String get id => 'smriti/finder-denylist';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/finder-denylist',
-    'find.byType(Skeletonizer)',
-    'findSkeletonizer',
-  ];
 
   @override
   List<LintViolation> check(

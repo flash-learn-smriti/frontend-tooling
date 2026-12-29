@@ -30,6 +30,7 @@ import 'package:injectable/injectable.dart';
 export '../domain/chain_titles.dart';
 export '../domain/entities/review_state.dart';
 
+// quality-ignore: dependency-fan-out — the run orchestrator wires one collaborator per stage of the run loop, so its constructor is the wiring list itself
 @LazySingleton(scope: 'run')
 class ChainRun with RunAccess {
   ChainRun({
@@ -71,16 +72,9 @@ class ChainRun with RunAccess {
   final GitHubReporter reporter;
   final RunSupport support;
 
-  Future<void> reportHalt(Halt h) => haltReporter.reportHalt(h);
-
   void recordInterrupt() => haltReporter.recordInterrupt();
 
-  Future<void> syncGitHub(String status, {String narrative = ''}) =>
-      reporter.syncGitHub(status, narrative: narrative);
-
   Future<bool> preflight() => preflighter.preflight();
-
-  Future<void> resolveDependencies() => dependencies.resolveDependencies();
 
   static const int restartCode = chainRestartCode;
 
@@ -110,18 +104,7 @@ class ChainRun with RunAccess {
         return restartCode;
       }
       preflighted = true;
-      if (ws.files.exists(paths.needsSync)) {
-        await reporter.syncGitHub('running');
-      }
-      for (final Step s in chain.steps) {
-        await pipeline.run(s);
-      }
-      await chainGate.runChainGate();
-      await chainGate.runBench();
-      await review.runReview('spec');
-      await review.runReview('quality');
-      await wrap.wrapUp();
-      status.update(chain: tag, state: 'finished');
+      await _runChain();
       return 0;
     } on Halt catch (h) {
       await haltReporter.reportHalt(h);
@@ -130,25 +113,56 @@ class ChainRun with RunAccess {
       return 1;
     } on Interrupted {
       rethrow;
-    } on InfraFailure catch (e) {
-      if (_interrupted) {
-        rethrow;
-      }
-      await haltReporter.reportHalt(haltReporter.infraHalt(e));
-      return infraCode;
-    } on GateError catch (e) {
-      if (_interrupted || !preflighted) {
-        rethrow;
-      }
-      await haltReporter.reportHalt(Halt(where, e.message));
-      return 1;
+    } on InfraFailure catch (e, st) {
+      return _onInfraFailure(e, st);
+    } on GateError catch (e, st) {
+      return _onGateError(e, st, preflighted: preflighted);
     } on Object catch (e, st) {
-      if (_interrupted) {
-        rethrow;
-      }
-      await haltReporter.reportHalt(haltReporter.crashHalt(e, st));
-      return infraCode;
+      return _onCrash(e, st);
     }
+  }
+
+  Future<int> _onInfraFailure(InfraFailure e, StackTrace st) async {
+    if (_interrupted) {
+      Error.throwWithStackTrace(e, st);
+    }
+    await haltReporter.reportHalt(haltReporter.infraHalt(e));
+    return infraCode;
+  }
+
+  Future<int> _onGateError(
+    GateError e,
+    StackTrace st, {
+    required bool preflighted,
+  }) async {
+    if (_interrupted || !preflighted) {
+      Error.throwWithStackTrace(e, st);
+    }
+    await haltReporter.reportHalt(Halt(where, e.message));
+    return 1;
+  }
+
+  Future<int> _onCrash(Object e, StackTrace st) async {
+    if (_interrupted) {
+      Error.throwWithStackTrace(e, st);
+    }
+    await haltReporter.reportHalt(haltReporter.crashHalt(e, st));
+    return infraCode;
+  }
+
+  Future<void> _runChain() async {
+    if (ws.files.exists(paths.needsSync)) {
+      await reporter.syncGitHub('running');
+    }
+    for (final Step s in chain.steps) {
+      await pipeline.run(s);
+    }
+    await chainGate.runChainGate();
+    await chainGate.runBench();
+    await review.runReview('spec');
+    await review.runReview('quality');
+    await wrap.wrapUp();
+    status.update(chain: tag, state: 'finished');
   }
 
   bool get _interrupted => supervisor?.stopping ?? false;

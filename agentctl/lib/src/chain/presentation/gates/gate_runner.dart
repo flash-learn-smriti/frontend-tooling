@@ -21,6 +21,8 @@ import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — GateRunner only wires gate execution to ledger, status, clock and git
+
 @LazySingleton(scope: 'run')
 class GateRunner with RunAccess {
   GateRunner({
@@ -56,10 +58,7 @@ class GateRunner with RunAccess {
       git: git,
     );
     if (problems.isNotEmpty) {
-      throw dependencies.dependencyHalt(
-        key.isEmpty ? 'gate ${args.first}' : key,
-        problems,
-      );
+      throw dependencies.dependencyHalt(_whereOf(args, key), problems);
     }
     final GateOutcome? overridden = _spendOverride(args, key);
     if (overridden != null) {
@@ -67,27 +66,35 @@ class GateRunner with RunAccess {
     }
     if (dependenciesStale(ws)) {
       log('    (a pubspec changed: resolving dependencies before the gate)');
-      await dependencies.resolve(key.isEmpty ? 'gate ${args.first}' : key);
+      await dependencies.resolve(_whereOf(args, key));
     }
-    GateOutcome g = await _gateOnce(args, key);
+    final GateOutcome g = await _gateOnce(args, key);
+    if (g.ok || !offlineFailure(g)) {
+      return g;
+    }
+    return _retryOffline(args, key);
+  }
+
+  Future<GateOutcome> _retryOffline(List<String> args, String key) async {
+    log(
+      '    gate ${args.first} hit an infrastructure failure (pub.dev '
+      'unreachable); resolving dependencies and running it again',
+    );
+    await dependencies.resolve(_whereOf(args, key));
+    await support.sleep(const Duration(seconds: 30), key: key);
+    final GateOutcome g = await _gateOnce(args, key);
     if (!g.ok && offlineFailure(g)) {
-      log(
-        '    gate ${args.first} hit an infrastructure failure (pub.dev '
-        'unreachable); resolving dependencies and running it again',
+      throw Halt(
+        'gate ${args.first}',
+        'the gate reached for pub.dev twice; no agent can fix that',
+        details: fenced(g.feedback, 'json'),
       );
-      await dependencies.resolve(key.isEmpty ? 'gate ${args.first}' : key);
-      await support.sleep(const Duration(seconds: 30), key: key);
-      g = await _gateOnce(args, key);
-      if (!g.ok && offlineFailure(g)) {
-        throw Halt(
-          'gate ${args.first}',
-          'the gate reached for pub.dev twice; no agent can fix that',
-          details: fenced(g.feedback, 'json'),
-        );
-      }
     }
     return g;
   }
+
+  String _whereOf(List<String> args, String key) =>
+      key.isEmpty ? 'gate ${args.first}' : key;
 
   GateOutcome? _spendOverride(List<String> args, String key) {
     final GateOverride? o = pendingOverride;
@@ -127,46 +134,58 @@ class GateRunner with RunAccess {
     final DateTime started = clock.now();
     final String where = key.isEmpty ? 'gate ${args.first}' : key;
     GateOutcome g = await _launchGate(args, key, where);
-    if (g.timedOut || g.exitCode < 0 || g.exitCode == 137) {
-      log(
-        g.timedOut
-            ? '    gate ${args.first} timed out; running it again'
-            : '    gate ${args.first} was killed (exit ${g.exitCode}); running it again',
-      );
+    if (_wasLost(g)) {
+      log(_rerunNotice(args, g));
       g = await _launchGate(args, key, where);
       if (g.timedOut) {
-        throw Halt(
-          'gate ${args.first}',
-          'the gate timed out twice',
-          details:
-              'Past ${budgets.gateTimeout(args.first, device: _isDevice(key)).inMinutes} minutes both '
-              'times (`budgets:` in `${HostProfile.current.agentctlPath('config.yaml')}`). A hang is a '
-              'defect of the code under test or of the machine, not something '
-              'another agent attempt fixes.\n\n'
-              '${fenced(tail(g.raw, 30), 'text')}',
-          step: key.contains('/') ? key.split('/').first : '',
-        );
+        throw _timedOutTwice(args, key, g);
       }
     }
-    final Object? packagesRun = g.json['packages_run'];
-    final Object? cached = g.json['cached'];
-    ledger.record(
-      LedgerRow.gate(
-        gate: args.join(' '),
-        key: key,
-        ok: g.ok,
-        exit: g.exitCode,
-        summary: g.summary,
-        seconds: clock.now().difference(started).inSeconds,
-        packagesRun: packagesRun is int ? packagesRun : null,
-        packagesCached: cached is List ? cached.length : null,
-      ),
-    );
+    ledger.record(_gateRow(args, key, g, started));
     log('    gate ${args.first}: ${g.ok ? '✔' : '✘'} ${g.summary}');
     if (!g.ok) {
       g.evidence = _evidence(g);
     }
     return g;
+  }
+
+  static bool _wasLost(GateOutcome g) =>
+      g.timedOut || g.exitCode < 0 || g.exitCode == 137;
+
+  static String _rerunNotice(List<String> args, GateOutcome g) => g.timedOut
+      ? '    gate ${args.first} timed out; running it again'
+      : '    gate ${args.first} was killed (exit ${g.exitCode}); running it again';
+
+  Halt _timedOutTwice(List<String> args, String key, GateOutcome g) => Halt(
+    'gate ${args.first}',
+    'the gate timed out twice',
+    details:
+        'Past ${budgets.gateTimeout(args.first, device: _isDevice(key)).inMinutes} minutes both '
+        'times (`budgets:` in `${HostProfile.current.agentctlPath('config.yaml')}`). A hang is a '
+        'defect of the code under test or of the machine, not something '
+        'another agent attempt fixes.\n\n'
+        '${fenced(tail(g.raw, 30), 'text')}',
+    step: key.contains('/') ? key.split('/').first : '',
+  );
+
+  LedgerRow _gateRow(
+    List<String> args,
+    String key,
+    GateOutcome g,
+    DateTime started,
+  ) {
+    final Object? packagesRun = g.json['packages_run'];
+    final Object? cached = g.json['cached'];
+    return LedgerRow.gate(
+      gate: args.join(' '),
+      key: key,
+      ok: g.ok,
+      exit: g.exitCode,
+      summary: g.summary,
+      seconds: clock.now().difference(started).inSeconds,
+      packagesRun: packagesRun is int ? packagesRun : null,
+      packagesCached: cached is List ? cached.length : null,
+    );
   }
 
   List<String> _cacheFlag(List<String> args) {

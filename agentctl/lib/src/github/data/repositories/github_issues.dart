@@ -18,17 +18,10 @@ class GitHubIssues {
   final InfraRetry retry;
 
   Future<Either<Failure, String>> _gh(List<String> args, {String? input}) =>
-      ghCommand(
-        ws.shell,
-        ws.root,
-        args,
-        input: input,
-        retry: retry,
-        files: ws.files,
-      );
+      ghCommand(ws, args, input: input, retry: retry);
 
   Future<Either<Failure, String>> _once(List<String> args) =>
-      ghCommand(ws.shell, ws.root, args, files: ws.files);
+      ghCommand(ws, args);
 
   Future<Either<Failure, Unit>> _unit(
     List<String> args, {
@@ -94,22 +87,16 @@ class GitHubIssues {
         }
       }
       tried = true;
-      final Either<Failure, String> url = await ghCommand(
-        ws.shell,
-        ws.root,
-        <String>[
-          'issue',
-          'create',
-          '--title',
-          title,
-          '--body-file',
-          '@INPUT',
-          for (final String l in labels) ...<String>['--label', l],
-          if (assignMe) ...<String>['--assignee', '@me'],
-        ],
-        input: body,
-        files: ws.files,
-      );
+      final Either<Failure, String> url = await ghCommand(ws, <String>[
+        'issue',
+        'create',
+        '--title',
+        title,
+        '--body-file',
+        '@INPUT',
+        for (final String l in labels) ...<String>['--label', l],
+        if (assignMe) ...<String>['--assignee', '@me'],
+      ], input: body);
       return url.map(
         (String u) => Issue(int.parse(u.split('/').last), u, 'OPEN'),
       );

@@ -13,6 +13,8 @@ import 'package:agentctl/src/plan/domain/spec_text.dart';
 import 'package:agentctl/src/workspace/domain/templates.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: parameter-count — the GitHub port, repo factory and template reader are independent injected collaborators beside the issue's own data
+
 Future<Issue> createChainIssue(
   Workspace ws,
   Plan plan,

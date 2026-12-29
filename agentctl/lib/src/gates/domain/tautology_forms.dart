@@ -1,4 +1,5 @@
 import 'package:agentctl/src/core/dart_source.dart';
+import 'package:agentctl/src/gates/domain/close_paren.dart';
 import 'package:agentctl/src/workspace/domain/host_profile.dart';
 
 String get tautologyDocs =>
@@ -43,22 +44,7 @@ String? caseBodyOf(String testSource, String caseName) {
     return null;
   }
   final int open = head.start + head[0]!.indexOf('(');
-  return masked.substring(open, _closeParen(masked, open) + 1);
+  return masked.substring(open, closeParen(masked, open) + 1);
 }
 
 String _squash(String args) => args.replaceAll(RegExp(r'\s+'), '');
-
-int _closeParen(String s, int open) {
-  int depth = 0;
-  for (int i = open; i < s.length; i++) {
-    if (s[i] == '(') {
-      depth++;
-    } else if (s[i] == ')') {
-      depth--;
-      if (depth == 0) {
-        return i;
-      }
-    }
-  }
-  return s.length - 1;
-}

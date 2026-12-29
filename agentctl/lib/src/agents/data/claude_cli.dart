@@ -13,6 +13,9 @@ import 'package:agentctl/src/workspace/domain/process_group.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:fpdart/fpdart.dart';
 
+// quality-ignore: computational-isolation — run's stdout forEach calls sink.writeln (the write prefix) for each transcript line, and that write must precede the parser feed and limit checks for the same line, so it stays in the loop.
+// quality-ignore: dependency-fan-out — ClaudeCli needs the clock, process control, file store and supervisor to run a process, plus its per-run limits and callbacks.
+
 class ClaudeCli implements AgentRunner {
   ClaudeCli({
     required this.worktree,
@@ -61,20 +64,24 @@ class ClaudeCli implements AgentRunner {
         ..remove('DISABLE_AUTO_COMPACT')
         ..remove('DISABLE_COMPACT');
 
+  Future<Process> _spawn(AgentSpec spec, Map<String, String> env) {
+    final GroupedCommand command = groupedCommand(executable, spec.args());
+    return Process.start(
+      command.executable,
+      command.args,
+      workingDirectory: worktree,
+      environment: env,
+      includeParentEnvironment: false,
+    );
+  }
+
   @override
   Future<Either<Failure, AgentOutcome>> run(AgentSpec spec) async {
     supervisor?.guard();
     final Map<String, String> env = agentEnv(baseEnv, spec.env);
     final Process process;
     try {
-      final GroupedCommand command = groupedCommand(executable, spec.args());
-      process = await Process.start(
-        command.executable,
-        command.args,
-        workingDirectory: worktree,
-        environment: env,
-        includeParentEnvironment: false,
-      );
+      process = await _spawn(spec, env);
     } on ProcessException catch (e) {
       return Left<Failure, AgentOutcome>(
         Failure.process(executable, 127, e.message),
@@ -110,16 +117,17 @@ class ClaudeCli implements AgentRunner {
       if (killedFor != null) {
         return;
       }
-      final DateTime t = clock.now();
-      final Duration? idle = idleLimit;
-      final Duration? max = maxLimit;
-      if (idle != null && t.difference(lastLine) > idle) {
-        limitHit = 'idle';
-      } else if (max != null && t.difference(started) > max) {
-        limitHit = 'max';
-      } else {
+      final String? breach = _timeBreach(
+        clock.now(),
+        lastLine: lastLine,
+        started: started,
+        idle: idleLimit,
+        max: maxLimit,
+      );
+      if (breach == null) {
         return;
       }
+      limitHit = breach;
       kill('timeout');
     });
     final int? limit = spec.tokenLimit;
@@ -135,10 +143,9 @@ class ClaudeCli implements AgentRunner {
             if (killedFor != null) {
               return;
             }
-            if (parser.leakedTools.isNotEmpty) {
-              kill('tool_leak');
-            } else if (limit != null && parser.streamed.total > limit) {
-              kill('budget_exceeded');
+            final String? breach = _outputBreach(parser, limit);
+            if (breach != null) {
+              kill(breach);
             }
           });
       await errDone;
@@ -155,4 +162,30 @@ class ClaudeCli implements AgentRunner {
       supervisor?.unregister(process.pid);
     }
   }
+}
+
+String? _timeBreach(
+  DateTime now, {
+  required DateTime lastLine,
+  required DateTime started,
+  required Duration? idle,
+  required Duration? max,
+}) {
+  if (idle != null && now.difference(lastLine) > idle) {
+    return 'idle';
+  }
+  if (max != null && now.difference(started) > max) {
+    return 'max';
+  }
+  return null;
+}
+
+String? _outputBreach(StreamParser parser, int? limit) {
+  if (parser.leakedTools.isNotEmpty) {
+    return 'tool_leak';
+  }
+  if (limit != null && parser.streamed.total > limit) {
+    return 'budget_exceeded';
+  }
+  return null;
 }

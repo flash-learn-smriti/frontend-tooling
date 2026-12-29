@@ -239,5 +239,111 @@ void main() {
       );
       expect(issues, isEmpty);
     });
+
+    test(
+      'counts a dev dependency of the baseline as already depended on (A3)',
+      () {
+        final List<String> issues = depStateIssues(
+          _plan(<Step>[
+            _step(1, 1, 'demo', add: <String>['mockito:^5.0.0']),
+          ]),
+          <String, PackageBaseline>{
+            'demo': const PackageBaseline(
+              version: '0.1.0',
+              deps: <String>{},
+              devDeps: <String>{'mockito'},
+              flutter: false,
+            ),
+          },
+        );
+        expect(issues, <String>[
+          'docs/specs/topic/chains/01-a/01-01-a.md: deps: demo already depends on mockito; change its constraint with upgrade:',
+        ]);
+      },
+    );
+
+    test('accepts re-adding a baseline dependency that an earlier step removed (A3)', () {
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', remove: <String>['collection']),
+          _step(1, 2, 'demo', add: <String>['collection:^1.20.0']),
+        ]),
+        baselines,
+      );
+      expect(issues, isEmpty);
+    });
+
+    test('rejects removing a baseline dependency twice (A11)', () {
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'demo', remove: <String>['collection']),
+          _step(1, 2, 'demo', remove: <String>['collection']),
+        ]),
+        baselines,
+      );
+      expect(issues, <String>[
+        'docs/specs/topic/chains/01-a/01-02-a.md: deps: demo does not depend on collection',
+      ]);
+    });
+
+    test(
+      'reports a removal from a package missing from the baselines (A11)',
+      () {
+        final List<String> issues = depStateIssues(
+          _plan(<Step>[
+            _step(1, 1, 'ghost', remove: <String>['x']),
+          ]),
+          baselines,
+        );
+        expect(issues, <String>[
+          'docs/specs/topic/chains/01-a/01-01-a.md: deps: ghost does not depend on x',
+        ]);
+      },
+    );
+
+    test(
+      'skips a malformed add entry and an upgrade without a constraint (A3)',
+      () {
+        final List<String> issues = depStateIssues(
+          _plan(<Step>[
+            _step(
+              1,
+              1,
+              'demo',
+              add: <String>['{x}'],
+              upgrade: <String>['fpdart'],
+            ),
+          ]),
+          baselines,
+        );
+        expect(issues, isEmpty);
+      },
+    );
+
+    test('exempts fuzz_support itself and accepts a baseline fuzz_support dependency (A12)', () {
+      final Map<String, PackageBaseline> withFuzz = <String, PackageBaseline>{
+        ...baselines,
+        'fuzz_support': const PackageBaseline(
+          version: '0.1.0',
+          deps: <String>{},
+          devDeps: <String>{},
+          flutter: true,
+        ),
+        'app': const PackageBaseline(
+          version: '0.1.0',
+          deps: <String>{'fuzz_support'},
+          devDeps: <String>{},
+          flutter: true,
+        ),
+      };
+      final List<String> issues = depStateIssues(
+        _plan(<Step>[
+          _step(1, 1, 'fuzz_support', tdd: 'characterize'),
+          _step(1, 2, 'app', tdd: 'characterize'),
+        ]),
+        withFuzz,
+      );
+      expect(issues, isEmpty);
+    });
   });
 }

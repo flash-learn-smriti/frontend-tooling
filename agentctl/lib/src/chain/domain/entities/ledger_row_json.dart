@@ -1,5 +1,8 @@
 part of 'ledger_row.dart';
 
+// quality-ignore: cognitive-complexity — one arm per LedgerRow variant, each a literal map whose key order is the on-disk ledger format
+// quality-ignore: cyclomatic-complexity — the switch is exhaustive over the sealed LedgerRow variants, one arm per kind, so its branch count is the variant count
+
 extension LedgerRowJson on LedgerRow {
   Map<String, Object?> toJson() => switch (this) {
     RunStartRow() => <String, Object?>{'kind': 'run_start'},

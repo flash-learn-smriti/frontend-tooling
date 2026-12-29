@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 /// How one workspace member's tests reach it: through `test/boundary/`, by
 /// importing its own `src/` (inner), or neither (other).
@@ -123,29 +125,41 @@ String formatBoundaryRatios(List<BoundaryRatio> ratios) {
 Future<int> runBoundaryReport({
   required String root,
   required StringSink out,
+  HostFiles files = const IoHostFiles(),
 }) async {
+  final Map<String, String> sources = _readTestSources(root, files);
+  out.writeln(formatBoundaryRatios(boundaryRatios(sources)));
+  return 0;
+}
+
+Map<String, String> _readTestSources(String root, HostFiles files) {
   final Map<String, String> sources = <String, String>{};
   for (final String group in <String>['apps', 'packages']) {
-    final Directory groupDir = Directory(p.join(root, group));
+    final Directory groupDir = files.directory(p.join(root, group));
     if (!groupDir.existsSync()) {
       continue;
     }
     for (final FileSystemEntity member in groupDir.listSync()) {
-      final Directory testDir = Directory(p.join(member.path, 'test'));
-      if (member is! Directory || !testDir.existsSync()) {
-        continue;
-      }
-      for (final FileSystemEntity entity in testDir.listSync(recursive: true)) {
-        if (entity is! File || !entity.path.endsWith('_test.dart')) {
-          continue;
-        }
-        final String key = p
-            .split(p.relative(entity.path, from: root))
-            .join('/');
-        sources[key] = entity.readAsStringSync();
-      }
+      _readMemberTests(root, member, sources, files);
     }
   }
-  out.writeln(formatBoundaryRatios(boundaryRatios(sources)));
-  return 0;
+  return sources;
+}
+
+void _readMemberTests(
+  String root,
+  FileSystemEntity member,
+  Map<String, String> sources,
+  HostFiles files,
+) {
+  final Directory testDir = files.directory(p.join(member.path, 'test'));
+  if (member is! Directory || !testDir.existsSync()) {
+    return;
+  }
+  for (final FileSystemEntity entity in testDir.listSync(recursive: true)) {
+    if (entity is File && entity.path.endsWith('_test.dart')) {
+      final String key = p.split(p.relative(entity.path, from: root)).join('/');
+      sources[key] = entity.readAsStringSync();
+    }
+  }
 }

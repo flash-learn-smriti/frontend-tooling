@@ -8,18 +8,16 @@ final RegExp _appLib = RegExp(r'^(apps|packages)/[^/]+/lib/.+\.dart$');
 /// `smriti/clock`: no non-comment line in `apps/*/lib` or `packages/*/lib`
 /// reads the raw wall clock. Text-level.
 class ClockRule extends LintRule {
-  @override
-  String get id => 'smriti/clock';
-
-  @override
-  String get guide => 'docs/guides/dependency_injection.md#Adding a dependency';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/clock',
-    'DateTime.now()',
-    'DateTime.timestamp',
-  ];
+  const ClockRule()
+    : super(
+        id: 'smriti/clock',
+        guide: 'docs/guides/dependency_injection.md#Adding a dependency',
+        covers: const <String>[
+          'smriti/clock',
+          'DateTime.now()',
+          'DateTime.timestamp',
+        ],
+      );
 
   @override
   bool appliesTo(String path) => _appLib.hasMatch(path);

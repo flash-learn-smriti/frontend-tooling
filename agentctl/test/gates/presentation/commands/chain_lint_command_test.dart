@@ -1,9 +1,6 @@
 import 'dart:convert';
 
 import 'package:agentctl/src/gates/presentation/commands/chain_lint_command.dart';
-import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
-import 'package:agentctl/src/workspace/domain/workspace.dart';
-import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
 
 import '../../../_fixture.dart';
@@ -15,32 +12,27 @@ void main() {
   late GateWorkspace g;
   late String base;
 
+  ChainLintCommand command() => ChainLintCommand(
+    workspaceOf: provided(g.ws),
+    gitOf: provided(gitFor(g.ws)),
+  );
+
   setUp(() async {
     g = await GateWorkspace.create();
     base = await g.git(<String>['rev-parse', 'HEAD']);
-    await GetIt.instance.reset();
     harness = CommandHarness();
-    await GetIt.instance.unregister<Workspace>();
-    GetIt.instance.registerSingleton<Workspace>(g.ws);
-    GetIt.instance.registerSingleton<GitRepositoryInterface>(gitFor(g.ws));
   });
-  tearDown(() async {
-    await GetIt.instance.reset();
-    g.dispose();
-  });
+  tearDown(() => g.dispose());
 
   test("chain-lint without --base exits 2 with 'chain-lint: missing "
       "--base=<value>' (A18)", () async {
-    expect(
-      await harness.dispatch(ChainLintCommand(), <String>['topic', '1']),
-      2,
-    );
+    expect(await harness.dispatch(command(), <String>['topic', '1']), 2);
     expect(harness.firstErrorLine, 'chain-lint: missing --base=<value>');
   });
 
   test('chain-lint runs the static checks and reports them as the chain-lint '
       'gate, green on a clean workspace', () async {
-    final int code = await harness.dispatch(ChainLintCommand(), <String>[
+    final int code = await harness.dispatch(command(), <String>[
       'topic',
       '1',
       '--base=$base',

@@ -10,6 +10,7 @@ import 'package:agentctl/src/github/domain/repositories/git_hub_repository_inter
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the poster needs the templates, the GitHub client and run support to show the review and read back its comments
 @LazySingleton(scope: 'run')
 class ReviewPoster with RunAccess {
   ReviewPoster({
@@ -32,12 +33,28 @@ class ReviewPoster with RunAccess {
     if (pr == null) {
       return;
     }
+    final String body = _summaryBody(stage, book);
+    final List<Finding> confirmed = book.state.confirmed.toList();
+    await github.review(pr!.number, body, <ReviewComment>[
+      for (final Finding f in confirmed) _findingComment(f),
+    ]).orThrow();
+    final List<Finding> missing = await _missingInline(confirmed);
+    if (missing.isEmpty) {
+      return;
+    }
+    log(
+      '  ${missing.length} of ${confirmed.length} finding comments did not '
+      'show on the PR; posting them again',
+    );
+    await _repostMissing(missing);
+  }
+
+  String _summaryBody(String stage, ReviewBook book) {
     final String rows = <String>[
       for (final Finding f in book.state.findings)
         '| ${f.id} ${f.title} | ${f.category} | `${f.file}:${f.line}` | ${f.refuted ? 'refuted' : 'to fix'} |',
     ].join('\n');
-    final String
-    body = repo.templates.render('review-summary', <String, String>{
+    return repo.templates.render('review-summary', <String, String>{
       'stage': stage == 'spec' ? 'Spec-compliance' : 'Code-quality',
       'chain': tag,
       'summary': book.state.findings.isEmpty
@@ -52,25 +69,16 @@ class ReviewPoster with RunAccess {
           '${f.id} (${f.skeptic.split('\n').first})',
       ].join('; '),
     });
-    final List<Finding> confirmed = book.state.confirmed.toList();
-    await github.review(pr!.number, body, <ReviewComment>[
-      for (final Finding f in confirmed) _findingComment(f),
-    ]).orThrow();
-    List<Finding> missing = await _missingInline(confirmed);
-    if (missing.isEmpty) {
-      return;
-    }
-    log(
-      '  ${missing.length} of ${confirmed.length} finding comments did not '
-      'show on the PR; posting them again',
-    );
+  }
+
+  Future<void> _repostMissing(List<Finding> missing) async {
     await github.review(
       pr!.number,
       'Finding comments that did not show up in the review above.',
       <ReviewComment>[for (final Finding f in missing) _findingComment(f)],
     ).orThrow();
-    missing = await _missingInline(missing);
-    if (missing.isEmpty) {
+    final List<Finding> stillMissing = await _missingInline(missing);
+    if (stillMissing.isEmpty) {
       return;
     }
     await github
@@ -78,7 +86,7 @@ class ReviewPoster with RunAccess {
           pr!.number,
           <String>[
             'GitHub did not show these findings inline; they are listed here.',
-            for (final Finding f in missing)
+            for (final Finding f in stillMissing)
               '---\n**`${f.file}:${f.line}`**\n\n${_findingComment(f).body}',
           ].join('\n\n'),
           const <ReviewComment>[],

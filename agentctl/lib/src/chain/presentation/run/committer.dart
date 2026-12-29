@@ -15,6 +15,7 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the committer is the only gate in front of every commit, so it needs the repository, git, workspace, paths and sandbox launcher
 @LazySingleton(scope: 'run')
 class Committer with RunAccess {
   Committer({

@@ -4,8 +4,8 @@ import 'package:agentctl/src/agents/domain/roles.dart' as defs;
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
@@ -116,6 +116,15 @@ void main() {
     }
   });
 
+  test('an empty roles map fails as a non-empty map, while an absent roles '
+      'key stays empty (A11)', () {
+    expect(
+      _failure(parseRoles(_node('roles: {}', 'roles'), 5)),
+      const Failure.parse(_kP, 'roles must be a non-empty map'),
+    );
+    expect(_value(parseRoles(null, 5)), isEmpty);
+  });
+
   test('a rung outside 1..rungCount and a start beyond its max fail word for '
       'word (A11)', () {
     const Map<String, String> cases = <String, String>{
@@ -162,6 +171,69 @@ void main() {
     expect(config.maxRung('fixer'), 1);
     expect(config.startRung('implementer'), 1);
     expect(config.maxRung('implementer'), 2);
+  });
+
+  test('parseRoles accepts rung bounds at 1 and at the rung count, and both '
+      'fields on one role', () {
+    expect(
+      _value(
+        parseRoles(
+          _node('roles: {fixer: {start_rung: 1, max_rung: 3}}', 'roles'),
+          3,
+        ),
+      ),
+      <String, RoleRungs>{'fixer': const RoleRungs(start: 1, max: 3)},
+    );
+    expect(
+      _value(
+        parseRoles(
+          _node('roles: {fixer: {start_rung: 3, max_rung: 3}}', 'roles'),
+          3,
+        ),
+      ),
+      <String, RoleRungs>{'fixer': const RoleRungs(start: 3, max: 3)},
+    );
+  });
+
+  test('parseRoles names an unknown role as not a ladder role', () {
+    expect(
+      _failure(parseRoles(_node('roles: {nobody: {max_rung: 1}}', 'roles'), 5)),
+      Failure.parse(_kP, 'roles.nobody is not a ladder role ($_kLadderRoles)'),
+    );
+  });
+
+  test('parseRoles reports the start rung before the max rung when both are '
+      'bad', () {
+    expect(
+      _failure(
+        parseRoles(
+          _node('roles: {fixer: {start_rung: 0, max_rung: 9}}', 'roles'),
+          3,
+        ),
+      ),
+      const Failure.parse(
+        _kP,
+        'roles.fixer.start_rung must be a rung from 1 to 3',
+      ),
+    );
+  });
+
+  test('parseRoles keeps every valid role of the map', () {
+    expect(
+      _value(
+        parseRoles(
+          _node(
+            'roles: {fixer: {start_rung: 2}, lint-fixer: {max_rung: 2}}',
+            'roles',
+          ),
+          3,
+        ),
+      ),
+      <String, RoleRungs>{
+        'fixer': const RoleRungs(start: 2),
+        'lint-fixer': const RoleRungs(max: 2),
+      },
+    );
   });
 
   test('LadderConfig.load reads the worktree file through the shim (A11)', () {

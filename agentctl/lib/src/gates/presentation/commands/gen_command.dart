@@ -5,6 +5,8 @@ import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class GenCommand extends GateCommand {
+  GenCommand({required super.workspaceOf});
+
   @override
   String get name => 'gen';
 

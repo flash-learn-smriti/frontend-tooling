@@ -121,13 +121,15 @@ List<String> _toolDenies(String wt, String rel, FileStore files) {
       for (final FileEntry e in files.list(dir).orThrow())
         if (p.posix.join(rel, p.basename(e.path)) case final String child
             when child != own)
-          if (own.startsWith('$child/'))
-            ..._toolDenies(wt, child, files)
-          else
-            p.posix.join(wt, child),
+          ..._denyChild(wt, child, own, files),
     p.posix.join(wt, own, 'analysis_options.yaml'),
   ];
 }
+
+List<String> _denyChild(String wt, String child, String own, FileStore files) =>
+    own.startsWith('$child/')
+    ? _toolDenies(wt, child, files)
+    : <String>[p.posix.join(wt, child)];
 
 List<String> _toolingOutside(String wt) => <String>[
   for (final String dir in <String>[
@@ -137,6 +139,23 @@ List<String> _toolingOutside(String wt) => <String>[
     if (p.isAbsolute(dir) && !p.isWithin(wt, dir)) dir,
 ];
 
+List<String> _protectedAbs(
+  SandboxLayout l,
+  FileStore files, {
+  required bool selfHosting,
+}) {
+  final String wt = l.worktree;
+  return <String>[
+    for (final String rel in <String>[...protectedPaths, '.git'])
+      if (selfHosting &&
+          !p.isAbsolute(HostProfile.current.agentctlDir) &&
+          HostProfile.current.agentctlDir.startsWith('$rel/'))
+        ..._toolDenies(wt, rel, files)
+      else
+        p.posix.join(wt, rel),
+  ];
+}
+
 Map<String, Object?> agentSettings(
   SandboxLayout l,
   Role role, {
@@ -144,136 +163,157 @@ Map<String, Object?> agentSettings(
   required FileStore files,
   bool selfHosting = false,
 }) {
+  final List<String> protectedAbs = _protectedAbs(
+    l,
+    files,
+    selfHosting: selfHosting,
+  );
+  return <String, Object?>{
+    'sandbox': _sandbox(l, role, protectedAbs),
+    'permissions': _permissions(l, role, protectedAbs),
+    'enabledPlugins': <String, bool>{'dart-lsp@smriti': false},
+    'hooks': _hooks(role, tooling),
+  };
+}
+
+Map<String, Object> _sandbox(
+  SandboxLayout l,
+  Role role,
+  List<String> protectedAbs,
+) => <String, Object>{
+  'enabled': true,
+  'failIfUnavailable': true,
+  'allowUnsandboxedCommands': false,
+  'autoAllowBashIfSandboxed': true,
+  'filesystem': _filesystem(l, role, protectedAbs),
+  'network': <String, Object>{
+    'allowedDomains': <String>[],
+    'strictAllowlist': true,
+    'allowAllUnixSockets': l.allowAllUnixSockets,
+  },
+};
+
+Map<String, List<String>> _filesystem(
+  SandboxLayout l,
+  Role role,
+  List<String> protectedAbs,
+) {
   final String wt = l.worktree;
-  String abs(String rel) => p.posix.join(wt, rel);
-  final List<String> protectedAbs = <String>[
-    for (final String rel in <String>[...protectedPaths, '.git'])
-      if (selfHosting &&
-          !p.isAbsolute(HostProfile.current.agentctlDir) &&
-          HostProfile.current.agentctlDir.startsWith('$rel/'))
-        ..._toolDenies(wt, rel, files)
-      else
-        abs(rel),
-  ];
+  return <String, List<String>>{
+    'denyRead': <String>[
+      '~/',
+      ...l.hostSockets,
+      '$wt/**/.env.prod',
+      '$wt/**/.env.staging',
+    ],
+    'allowRead': <String>[
+      wt,
+      l.gitCommonDir,
+      ...l.readOnlyToolchain,
+      ..._toolingOutside(wt),
+    ],
+    'allowWrite': role.writes ? l.writableCaches : <String>[],
+    'denyWrite': <String>[
+      ...l.toolchainWriteDenies,
+      ...protectedAbs,
+      '$wt/**/analysis_options.yaml',
+      if (!role.writes) wt,
+    ],
+  };
+}
+
+Map<String, List<String>> _permissions(
+  SandboxLayout l,
+  Role role,
+  List<String> protectedAbs,
+) => <String, List<String>>{
+  'allow': _allowRules(l.worktree, role),
+  'deny': _denyRules(l.worktree, role, protectedAbs),
+};
+
+List<String> _allowRules(String wt, Role role) => <String>[
+  if (role.writes) ...<String>['Edit(/$wt/**)', 'Write(/$wt/**)'],
+  'Read(/$wt/**)',
+  'Glob',
+  'Grep',
+];
+
+List<String> _denyRules(String wt, Role role, List<String> protectedAbs) =>
+    <String>[
+      'Read(**/.env.prod)',
+      'Read(**/.env.staging)',
+      'Read(**/tls/**)',
+      'Bash(secretspec get:*)',
+      'Bash(secretspec export:*)',
+      'Bash(secretspec run:*)',
+      'Bash(secretspec import:*)',
+      'Bash(bw:*)',
+      'Bash(bws:*)',
+      'Bash(secret-tool:*)',
+      'Bash(security:*)',
+      if (role.writes) 'Read(/$wt/.agent/runs/**)',
+      for (final String path in protectedAbs) ...<String>[
+        'Edit(/$path)',
+        'Edit(/$path/**)',
+        'Write(/$path)',
+        'Write(/$path/**)',
+      ],
+      'Edit(/$wt/**/analysis_options.yaml)',
+      'Write(/$wt/**/analysis_options.yaml)',
+      'WebFetch',
+      'WebSearch',
+      'Agent',
+      'Task',
+    ];
+
+Map<String, List<Map<String, Object>>> _hooks(Role role, String tooling) {
   String hook(String name) => '"${p.posix.join(tooling, name)}"';
 
-  return <String, Object?>{
-    'sandbox': <String, Object>{
-      'enabled': true,
-      'failIfUnavailable': true,
-      'allowUnsandboxedCommands': false,
-      'autoAllowBashIfSandboxed': true,
-      'filesystem': <String, List<String>>{
-        'denyRead': <String>[
-          '~/',
-          ...l.hostSockets,
-          '$wt/**/.env.prod',
-          '$wt/**/.env.staging',
-        ],
-        'allowRead': <String>[
-          wt,
-          l.gitCommonDir,
-          ...l.readOnlyToolchain,
-          ..._toolingOutside(wt),
-        ],
-        'allowWrite': role.writes ? l.writableCaches : <String>[],
-        'denyWrite': <String>[
-          ...l.toolchainWriteDenies,
-          ...protectedAbs,
-          '$wt/**/analysis_options.yaml',
-          if (!role.writes) wt,
+  return <String, List<Map<String, Object>>>{
+    'SessionStart': <Map<String, List<Map<String, String>>>>[
+      <String, List<Map<String, String>>>{
+        'hooks': <Map<String, String>>[
+          <String, String>{
+            'type': 'command',
+            'command': hook('session_start.sh'),
+          },
         ],
       },
-      'network': <String, Object>{
-        'allowedDomains': <String>[],
-        'strictAllowlist': true,
-        'allowAllUnixSockets': l.allowAllUnixSockets,
-      },
-    },
-    'permissions': <String, List<String>>{
-      'allow': <String>[
-        if (role.writes) ...<String>['Edit(/$wt/**)', 'Write(/$wt/**)'],
-        'Read(/$wt/**)',
-        'Glob',
-        'Grep',
-      ],
-      'deny': <String>[
-        'Read(**/.env.prod)',
-        'Read(**/.env.staging)',
-        'Read(**/tls/**)',
-        'Bash(secretspec get:*)',
-        'Bash(secretspec export:*)',
-        'Bash(secretspec run:*)',
-        'Bash(secretspec import:*)',
-        'Bash(bw:*)',
-        'Bash(bws:*)',
-        'Bash(secret-tool:*)',
-        'Bash(security:*)',
-        if (role.writes) 'Read(/$wt/.agent/runs/**)',
-        for (final String path in protectedAbs) ...<String>[
-          'Edit(/$path)',
-          'Edit(/$path/**)',
-          'Write(/$path)',
-          'Write(/$path/**)',
+    ],
+    'PreToolUse': <Map<String, Object>>[
+      <String, Object>{
+        'matcher': 'Bash',
+        'hooks': <Map<String, String>>[
+          <String, String>{'type': 'command', 'command': hook('pre_bash.sh')},
         ],
-        'Edit(/$wt/**/analysis_options.yaml)',
-        'Write(/$wt/**/analysis_options.yaml)',
-        'WebFetch',
-        'WebSearch',
-        'Agent',
-        'Task',
-      ],
-    },
-    'enabledPlugins': <String, bool>{'dart-lsp@smriti': false},
-    'hooks': <String, List<Map<String, Object>>>{
-      'SessionStart': <Map<String, List<Map<String, String>>>>[
-        <String, List<Map<String, String>>>{
+      },
+      <String, Object>{
+        'matcher': 'Read',
+        'hooks': <Map<String, String>>[
+          <String, String>{'type': 'command', 'command': hook('pre_read.sh')},
+        ],
+      },
+      if (role.writes)
+        <String, Object>{
+          'matcher': 'Edit|Write|MultiEdit|NotebookEdit',
           'hooks': <Map<String, String>>[
-            <String, String>{
+            <String, String>{'type': 'command', 'command': hook('pre_edit.sh')},
+          ],
+        },
+    ],
+    if (role.writes) ...<String, List<Map<String, Object>>>{
+      'PostToolUse': <Map<String, Object>>[
+        <String, Object>{
+          'matcher': 'Edit|Write|MultiEdit',
+          'hooks': <Map<String, Object>>[
+            <String, Object>{
               'type': 'command',
-              'command': hook('session_start.sh'),
+              'command': hook('post_edit.sh'),
+              'timeout': 300,
             },
           ],
         },
       ],
-      'PreToolUse': <Map<String, Object>>[
-        <String, Object>{
-          'matcher': 'Bash',
-          'hooks': <Map<String, String>>[
-            <String, String>{'type': 'command', 'command': hook('pre_bash.sh')},
-          ],
-        },
-        <String, Object>{
-          'matcher': 'Read',
-          'hooks': <Map<String, String>>[
-            <String, String>{'type': 'command', 'command': hook('pre_read.sh')},
-          ],
-        },
-        if (role.writes)
-          <String, Object>{
-            'matcher': 'Edit|Write|MultiEdit|NotebookEdit',
-            'hooks': <Map<String, String>>[
-              <String, String>{
-                'type': 'command',
-                'command': hook('pre_edit.sh'),
-              },
-            ],
-          },
-      ],
-      if (role.writes) ...<String, List<Map<String, Object>>>{
-        'PostToolUse': <Map<String, Object>>[
-          <String, Object>{
-            'matcher': 'Edit|Write|MultiEdit',
-            'hooks': <Map<String, Object>>[
-              <String, Object>{
-                'type': 'command',
-                'command': hook('post_edit.sh'),
-                'timeout': 300,
-              },
-            ],
-          },
-        ],
-      },
     },
   };
 }

@@ -100,6 +100,19 @@ void main() {
       );
     });
 
+    test('an empty test_command is a FormatException that names the key', () {
+      expect(
+        () => _parse("hosts: {}\ntests: []\nbuilds: []\ntest_command: ''\n"),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.test_command is required',
+          ),
+        ),
+      );
+    });
+
     test('builds and the route walk keep their configured run verbatim, with '
         'no deps or codegen step added', () {
       final PlatformsConfig c = _parse('''
@@ -199,6 +212,155 @@ route_walk:
           'hosts: {mac: {ssh: mac, shell: bash, dir: d}}\ntests: []\nbuilds: []\n',
         ),
         throwsFormatException,
+      );
+    });
+
+    test('a host without dir is a FormatException that names the key', () {
+      expect(
+        () => _parse(
+          'hosts: {mac: {ssh: mac, shell: zsh}}\ntests: []\nbuilds: []\n',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.hosts.mac.dir is required',
+          ),
+        ),
+      );
+    });
+
+    test('a blank ssh destination counts as missing', () {
+      expect(
+        () => _parse(
+          'hosts: {mac: {ssh: " ", shell: zsh, dir: d}}\ntests: []\nbuilds: []\n',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.hosts.mac.ssh is required',
+          ),
+        ),
+      );
+    });
+
+    test('a bad host shell names the host and the value it was given', () {
+      expect(
+        () => _parse(
+          'hosts: {mac: {ssh: mac, shell: bash, dir: d}}\ntests: []\nbuilds: []\n',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.hosts.mac.shell must be zsh or pwsh, not "bash"',
+          ),
+        ),
+      );
+    });
+
+    test('a hosts value that is not a map is a FormatException', () {
+      expect(
+        () => _parse('hosts: 5\ntests: []\nbuilds: []\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'hosts must be a map',
+          ),
+        ),
+      );
+    });
+
+    test('a builds value that is not a list is a FormatException', () {
+      expect(
+        () => _parse('hosts: {}\ntests: []\nbuilds: {}\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'builds must be a list',
+          ),
+        ),
+      );
+    });
+
+    test('a build without name is rejected before its run is read', () {
+      expect(
+        () => _parse('hosts: {}\ntests: []\nbuilds:\n  - {run: just x}\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.builds.name is required',
+          ),
+        ),
+      );
+    });
+
+    test(
+      'the first undeclared tests entry is the one reported, in list order',
+      () {
+        expect(
+          () => _parse(
+            'hosts: {mac: {ssh: mac, shell: zsh, dir: d}}\n'
+            'tests: [mac, ghost, zzz]\nbuilds: []\n',
+          ),
+          throwsA(
+            isA<FormatException>().having(
+              (FormatException e) => e.message,
+              'message',
+              'platforms.tests names undeclared host "ghost"',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'a route walk with no host runs locally under the name route-walk',
+      () {
+        final PlatformsConfig c = _parse(
+          'hosts: {}\ntests: []\nbuilds: []\n'
+          'route_walk: {run: just route-walk}\n',
+        );
+
+        expect(c.routeWalks, hasLength(1));
+        expect(c.routeWalks.single.name, 'route-walk');
+        expect(c.routeWalks.single.run, 'just route-walk');
+        expect(c.routeWalks.single.host, isNull);
+      },
+    );
+
+    test('two local route walks are a FormatException naming local', () {
+      expect(
+        () => _parse(
+          'hosts: {}\ntests: []\nbuilds: []\n'
+          'route_walk:\n  - {run: just a}\n  - {run: just b}\n',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.route_walk runs twice on local',
+          ),
+        ),
+      );
+    });
+
+    test('a route_walk given as a bare scalar is rejected as not a map', () {
+      expect(
+        () => _parse(
+          'hosts: {}\ntests: []\nbuilds: []\nroute_walk: just route-walk\n',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'platforms.route_walk must be a map',
+          ),
+        ),
       );
     });
   });

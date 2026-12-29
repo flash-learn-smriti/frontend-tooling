@@ -4,6 +4,8 @@ import 'package:agentctl/src/workspace/domain/protected_paths.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/ws_runner.dart' show HostLayout;
 
+// quality-ignore: parameter-count — each argument feeds one AGENT_ variable and the three callers pass them straight from the run context
+
 Map<String, String> commonEnv({
   required String topic,
   required int chain,

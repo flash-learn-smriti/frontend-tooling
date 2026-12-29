@@ -5,6 +5,8 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 
+// quality-ignore: dependency-fan-out — 13 dependencies are node types of one visitor
+
 final RegExp _usecases = RegExp(
   r'^(apps|packages)/[^/]+/lib/src/(.+/)?domain/usecases/.+\.dart$',
 );
@@ -13,20 +15,13 @@ final RegExp _usecases = RegExp(
 /// is not one forwarded call to a collaborator, and it does not only add an
 /// analytics event to one; the bloc calls the repository directly instead.
 class UsecaseDepthRule extends StructureRule {
-  @override
-  String get id => 'smriti/usecase-depth';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/usecase-depth',
-    'pass-through use case',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  UsecaseDepthRule()
+    : super(
+        id: 'smriti/usecase-depth',
+        guide: architectureLintGuide,
+        covers: const <String>['smriti/usecase-depth', 'pass-through use case'],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _usecases.hasMatch(path);
@@ -98,22 +93,34 @@ String? _forwardMessage(
   }
   final Set<String> params = _paramNames(execute);
   for (final Argument a in e.argumentList.arguments) {
-    final Expression? v = a is NamedArgument
-        ? a.argumentExpression
-        : a as Expression?;
-    final bool passes =
-        v is Literal ||
-        (v is InstanceCreationExpression && v.isConst) ||
-        (v is SimpleIdentifier && params.contains(v.name)) ||
-        (v is MethodInvocation &&
-            v.argumentList.arguments.isEmpty &&
-            _fieldOf(v.target, fields) != null);
-    if (!passes) {
+    if (!_passesThrough(_argumentValue(a), params, fields)) {
       return null;
     }
   }
   return '$name.execute only forwards to $field.${e.methodName.name}; call '
       'it from the bloc or cubit and delete the use case';
+}
+
+Expression? _argumentValue(Argument a) =>
+    a is NamedArgument ? a.argumentExpression : a as Expression?;
+
+bool _passesThrough(
+  Expression? v,
+  Set<String> params,
+  Map<String, String?> fields,
+) {
+  if (v is Literal) {
+    return true;
+  }
+  if (v is InstanceCreationExpression) {
+    return v.isConst;
+  }
+  if (v is SimpleIdentifier) {
+    return params.contains(v.name);
+  }
+  return v is MethodInvocation &&
+      v.argumentList.arguments.isEmpty &&
+      _fieldOf(v.target, fields) != null;
 }
 
 String? _analyticsMessage(
@@ -133,7 +140,8 @@ String? _analyticsMessage(
     return null;
   }
   final String receiver = others.single;
-  final _BodyScan scan = _BodyScan(receiver, analytics)..scan(execute.body);
+  final _BodyScan scan = _BodyScan(receiver, analytics);
+  execute.body.accept(scan);
   if (scan.branches || scan.calls != 1) {
     return null;
   }
@@ -191,8 +199,6 @@ class _BodyScan extends RecursiveAstVisitor<void> {
   int calls = 0;
   String? method;
   int _closures = 0;
-
-  void scan(AstNode node) => node.accept(this);
 
   void _branch() {
     if (_closures == 0) {

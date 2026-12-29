@@ -8,6 +8,8 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
 
+// quality-ignore: parameter-count — withRunScope registers the workspace, retry factory, state paths and ledger into one scope, each required or optional on its own
+
 InfraRetry Function() lenientRetry(
   InfraRetry Function() strict, {
   required Clock clock,

@@ -4,6 +4,8 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 import 'package:ws_runner/src/lint/ui_rule.dart';
 
+// quality-ignore: cohesion — appliesTo matches app paths and mayReport looks for the words Intent and Action, without touching the workspace sources
+
 final RegExp _interactions = RegExp('/lib/(.+/)?interactions/');
 
 const String _gap = r'(?:\s|//[^\n]*|/\*[\s\S]*?\*/)';
@@ -19,24 +21,17 @@ typedef _Decl = ({String path, int line, String name});
 /// another package counts), and every public `Action` subclass is named
 /// `…Action` and lives under an `interactions/` directory.
 class IntentActionPairRule extends StructureRule {
+  IntentActionPairRule()
+    : super(
+        id: 'smriti/intent-action-pair',
+        guide: 'docs/guides/interactions.md#Writing one',
+        covers: const <String>['smriti/intent-action-pair', 'no Action binds'],
+        crossFile: true,
+      );
+
   Map<String, String> _sources = const <String, String>{};
   _Global? _global;
   bool _narrowed = false;
-
-  @override
-  String get id => 'smriti/intent-action-pair';
-
-  @override
-  String get guide => 'docs/guides/interactions.md#Writing one';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/intent-action-pair',
-    'no Action binds',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);
@@ -130,52 +125,84 @@ _Global _indexWorkspace(Map<String, String> sources, [RegExp? mentions]) {
 }
 
 _Facts _facts(String path, String source) {
+  if (!_extendsIntentOrAction.hasMatch(source)) {
+    return (
+      actionIssues: <(int, String)>[],
+      bound: <String>[],
+      intents: <_Decl>[],
+    );
+  }
+  final CompilationUnit unit = parseDart(path, source);
+  final _FactsBuilder builder = _FactsBuilder(path, unit);
+  for (final ClassDeclaration c
+      in unit.declarations.whereType<ClassDeclaration>()) {
+    builder.addClass(c);
+  }
+  return (
+    actionIssues: builder.actionIssues,
+    bound: builder.bound,
+    intents: builder.intents,
+  );
+}
+
+class _FactsBuilder {
+  _FactsBuilder(this._path, this._unit);
+
+  final String _path;
+  final CompilationUnit _unit;
   final List<(int, String)> actionIssues = <(int, String)>[];
   final List<String> bound = <String>[];
   final List<_Decl> intents = <_Decl>[];
-  if (!_extendsIntentOrAction.hasMatch(source)) {
-    return (actionIssues: actionIssues, bound: bound, intents: intents);
-  }
-  final CompilationUnit unit = parseDart(path, source);
-  for (final ClassDeclaration c
-      in unit.declarations.whereType<ClassDeclaration>()) {
-    final String name = c.namePart.typeName.lexeme;
+
+  void addClass(ClassDeclaration c) {
     final NamedType? parent = c.extendsClause?.superclass;
     if (parent == null) {
-      continue;
+      return;
     }
     final String parentName = parent.name.lexeme;
     if (parentName.endsWith('Action')) {
-      for (final TypeAnnotation t
-          in parent.typeArguments?.arguments ?? const <TypeAnnotation>[]) {
-        if (t is NamedType) {
-          bound.add(t.name.lexeme);
-        }
-      }
-      if (name.startsWith('_')) {
-        continue;
-      }
-      if (!name.endsWith('Action')) {
-        actionIssues.add((
-          lineOf(unit, c),
-          '$name is an Action; name it `…Action`',
-        ));
-      }
-      if (!_interactions.hasMatch(path)) {
-        actionIssues.add((
-          lineOf(unit, c),
-          '$name is an Action; move it under an `interactions/` directory',
-        ));
-      }
-    } else if (parentName.endsWith('Intent') &&
-        name.endsWith('Intent') &&
-        !name.startsWith('_') &&
-        c.abstractKeyword == null &&
-        c.sealedKeyword == null) {
-      intents.add((path: path, line: lineOf(unit, c), name: name));
+      _addAction(c, parent);
+    } else if (_isConcreteIntent(c, parentName)) {
+      intents.add((
+        path: _path,
+        line: lineOf(_unit, c),
+        name: c.namePart.typeName.lexeme,
+      ));
     }
   }
-  return (actionIssues: actionIssues, bound: bound, intents: intents);
+
+  void _addAction(ClassDeclaration c, NamedType parent) {
+    for (final TypeAnnotation t
+        in parent.typeArguments?.arguments ?? const <TypeAnnotation>[]) {
+      if (t is NamedType) {
+        bound.add(t.name.lexeme);
+      }
+    }
+    final String name = c.namePart.typeName.lexeme;
+    if (name.startsWith('_')) {
+      return;
+    }
+    if (!name.endsWith('Action')) {
+      actionIssues.add((
+        lineOf(_unit, c),
+        '$name is an Action; name it `…Action`',
+      ));
+    }
+    if (!_interactions.hasMatch(_path)) {
+      actionIssues.add((
+        lineOf(_unit, c),
+        '$name is an Action; move it under an `interactions/` directory',
+      ));
+    }
+  }
+
+  bool _isConcreteIntent(ClassDeclaration c, String parentName) {
+    final String name = c.namePart.typeName.lexeme;
+    final bool intentShaped =
+        parentName.endsWith('Intent') && name.endsWith('Intent');
+    final bool concrete = c.abstractKeyword == null && c.sealedKeyword == null;
+    return intentShaped && !name.startsWith('_') && concrete;
+  }
 }
 
 String _stem(String intent) =>

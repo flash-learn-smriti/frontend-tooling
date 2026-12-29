@@ -21,6 +21,9 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: parameter-count — featureStart is the command entry point and its repo factory, host, clock, GitHub and board ports are injected separately
+// quality-ignore: dependency-fan-out — _FeatureStart runs the requirements seeding and code preparation phases of one worktree, and both read the same workspace, repo and clock
+
 Future<GateResult> featureStart(
   Workspace ws,
   String topic,
@@ -52,44 +55,137 @@ Future<GateResult> featureStart(
     if (refusal != null) {
       return refusal;
     }
-    if (force) {
-      forcedPast = <int>[
-        for (final Issue b in await openBlockers(gh, issueNumber)) b.number,
-      ];
-      if (forcedPast.isNotEmpty) {
-        say('⚠ forced past ${forcedPast.map((int n) => '#$n').join(', ')}');
-      }
-    }
+    forcedPast = await _forcedBlockers(gh, issueNumber, force: force, say: say);
     await board?.ensureReady().orThrow();
   }
   final Repo repo = repoFor(ws);
   final String wt = worktreePathFor(ws.root, topic);
-  final String branch = featureBranch(topic);
   await repo.fetch();
 
-  if (!ws.files.exists(wt)) {
-    final bool remote = await repo.remoteBranchExists(branch);
-    final bool local = await repo.gitRepository.branchExists(branch).orThrow();
-    await repo.gitRepository.out(<String>[
-      'worktree',
-      'add',
-      if (!remote && !local) ...<String>[
-        '-b',
-        branch,
-        wt,
-        'origin/${HostProfile.current.baseBranch}',
-      ] else ...<String>[wt, branch],
-    ]).orThrow();
-    say('✔ worktree $wt on $branch');
-  } else {
+  if (ws.files.exists(wt)) {
     say('• worktree $wt already exists');
+  } else {
+    await _addWorktree(repo, wt, featureBranch(topic), say);
   }
   final Workspace wtWs = Workspace(wt, ws.shell, files: ws.files);
-  final Repo wtRepo = repoFor(wtWs);
+  final _FeatureStart start = _FeatureStart(
+    ws: ws,
+    wtWs: wtWs,
+    wtRepo: repoFor(wtWs),
+    wt: wt,
+    topic: topic,
+    issue: issue,
+    issueNumber: issueNumber,
+    forcedPast: forcedPast,
+    sdk: sdk,
+    say: say,
+    repoFor: repoFor,
+    host: host,
+    clock: clock,
+    gh: gh,
+    board: board,
+    selfHosting: selfHosting,
+  );
+  await start.seedRequirements();
+  await start.publish();
+  await start.prepareCode();
+  await start.recordCoverage();
+  await start.warnIfNotIgnored();
+  return GateResult(
+    'feature-start',
+    ok: true,
+    summary: 'worktree ready: $wt',
+    data: <String, Object?>{
+      'worktree': wt,
+      'branch': featureBranch(topic),
+      'next':
+          'cd $wt && claude, then /agentctl:plan-feature $topic, then just publish-plan TOPIC=$topic',
+    },
+  );
+}
 
-  final String spec = Plan.dirOf(topic);
-  if (!wtWs.exists('$spec/requirements.md')) {
-    if (ws.exists('$spec/requirements.md')) {
+Future<List<int>> _forcedBlockers(
+  GitHubRepositoryInterface gh,
+  int issueNumber, {
+  required bool force,
+  required Say say,
+}) async {
+  if (!force) {
+    return <int>[];
+  }
+  final List<int> forcedPast = <int>[
+    for (final Issue b in await openBlockers(gh, issueNumber)) b.number,
+  ];
+  if (forcedPast.isNotEmpty) {
+    say('⚠ forced past ${forcedPast.map((int n) => '#$n').join(', ')}');
+  }
+  return forcedPast;
+}
+
+Future<void> _addWorktree(Repo repo, String wt, String branch, Say say) async {
+  final bool remote = await repo.remoteBranchExists(branch);
+  final bool local = await repo.gitRepository.branchExists(branch).orThrow();
+  await repo.gitRepository.out(<String>[
+    'worktree',
+    'add',
+    if (!remote && !local) ...<String>[
+      '-b',
+      branch,
+      wt,
+      'origin/${HostProfile.current.baseBranch}',
+    ] else ...<String>[wt, branch],
+  ]).orThrow();
+  say('✔ worktree $wt on $branch');
+}
+
+class _FeatureStart {
+  _FeatureStart({
+    required this.ws,
+    required this.wtWs,
+    required this.wtRepo,
+    required this.wt,
+    required this.topic,
+    required this.issue,
+    required this.issueNumber,
+    required this.forcedPast,
+    required this.sdk,
+    required this.say,
+    required this.repoFor,
+    required this.host,
+    required this.clock,
+    required this.gh,
+    required this.board,
+    required this.selfHosting,
+  });
+
+  final Workspace ws;
+  final Workspace wtWs;
+  final Repo wtRepo;
+  final String wt;
+  final String topic;
+  final String? issue;
+  final int? issueNumber;
+  final List<int> forcedPast;
+  final String sdk;
+  final Say say;
+  final RepoFor repoFor;
+  final HostEnvironment host;
+  final Clock clock;
+  final GitHubRepositoryInterface? gh;
+  final BoardRepositoryInterface? board;
+  final bool selfHosting;
+
+  String get spec => Plan.dirOf(topic);
+
+  String get branch => featureBranch(topic);
+
+  String get requirements => '$spec/requirements.md';
+
+  Future<void> seedRequirements() async {
+    if (wtWs.exists(requirements)) {
+      return;
+    }
+    if (ws.exists(requirements)) {
       final bool moved = await moveSpec(ws, wtWs, spec, repoFor: repoFor);
       say(
         moved
@@ -97,35 +193,21 @@ Future<GateResult> featureStart(
             : '✔ copied $spec from ${ws.root} (it is tracked there, so it stays)',
       );
     } else {
-      final ProcResult r = await ws.run('dart', <String>[
-        'run',
-        HostProfile.current.agentctlPath('bin/agentctl.dart'),
-        'new-spec',
-        topic,
-        ?issue,
-      ], cwd: wt);
-      if (!r.ok) {
-        throw GateError('new-spec failed: ${r.output}');
-      }
-      say(
-        '✔ created $spec/requirements.md — fill it in before /agentctl:plan-feature',
-      );
+      await _newSpec();
     }
     if (issueNumber != null && gh != null) {
-      final String path = '$spec/requirements.md';
       wtWs.write(
-        path,
+        requirements,
         applyStartInfo(
-          wtWs.read(path),
-          await readStartInfo(gh, issueNumber, forcedPast: forcedPast),
+          wtWs.read(requirements),
+          await readStartInfo(gh!, issueNumber!, forcedPast: forcedPast),
         ),
       );
     }
     if (selfHosting) {
-      final String path = '$spec/requirements.md';
       wtWs.write(
-        path,
-        setFrontmatterValue(wtWs.read(path), 'self_hosting', 'true'),
+        requirements,
+        setFrontmatterValue(wtWs.read(requirements), 'self_hosting', 'true'),
       );
     }
     await wtRepo.commit(
@@ -134,47 +216,83 @@ Future<GateResult> featureStart(
       scope: CommitScope(allowed: (String path) => path.startsWith('$spec/')),
     );
   }
-  await wtRepo.push(branch);
-  if (issueNumber != null) {
-    await startOnBoard(board, issueNumber);
+
+  Future<void> _newSpec() async {
+    final ProcResult r = await ws.run('dart', <String>[
+      'run',
+      HostProfile.current.agentctlPath('bin/agentctl.dart'),
+      'new-spec',
+      topic,
+      ?issue,
+    ], cwd: wt);
+    if (!r.ok) {
+      throw GateError('new-spec failed: ${r.output}');
+    }
+    say(
+      '✔ created $spec/requirements.md — fill it in before /agentctl:plan-feature',
+    );
   }
 
-  for (final String line in copyLocalEnv(ws, wtWs)) {
-    say('✔ $line');
-  }
-  final Map<String, String> env = <String, String>{
-    'PATH': '$sdk/bin:${host['PATH']}',
-  };
-  final Recipes recipes = HostProfile.current.commands;
-  for (final (String cmd, List<String> args) in <(String, List<String>)>[
-    (recipes.deps.executable, recipes.deps.arguments),
-    if (recipes.codegen case final Recipe codegen?)
-      (codegen.executable, codegen.arguments),
-  ]) {
-    say('… $cmd ${args.join(' ')}');
-    final ProcResult r = await ws.shell.runWithEnv(
-      cmd,
-      args,
-      cwd: wt,
-      env: env,
-    );
-    if (!r.ok) {
-      throw GateError('$cmd ${args.join(' ')} failed:\n${tail(r.output, 30)}');
+  Future<void> publish() async {
+    await wtRepo.push(branch);
+    if (issueNumber != null) {
+      await startOnBoard(board, issueNumber!);
+    }
+    for (final String line in copyLocalEnv(ws, wtWs)) {
+      say('✔ $line');
     }
   }
-  markResolved(wtWs, clock: clock);
-  await seedNativeAssets(wtWs, wtRepo.gitRepository);
-  // ponytail: Runs the format recipe after codegen because codegen emits
-  // unformatted code over the committed, formatted files.
-  if (recipes.format case final Recipe format?) {
-    await ws.shell.runWithEnv(
-      format.executable,
-      format.arguments,
-      cwd: wt,
-      env: env,
-    );
+
+  Future<void> prepareCode() async {
+    final Map<String, String> env = <String, String>{
+      'PATH': '$sdk/bin:${host['PATH']}',
+    };
+    final Recipes recipes = HostProfile.current.commands;
+    await _runCodegen(recipes, env);
+    markResolved(wtWs, clock: clock);
+    await seedNativeAssets(wtWs, wtRepo.gitRepository);
+    await _format(recipes, env);
+    await _commitRegenerated();
   }
-  if ((await wtRepo.pending()).isNotEmpty) {
+
+  Future<void> _runCodegen(Recipes recipes, Map<String, String> env) async {
+    for (final (String cmd, List<String> args) in <(String, List<String>)>[
+      (recipes.deps.executable, recipes.deps.arguments),
+      if (recipes.codegen case final Recipe codegen?)
+        (codegen.executable, codegen.arguments),
+    ]) {
+      say('… $cmd ${args.join(' ')}');
+      final ProcResult r = await ws.shell.runWithEnv(
+        cmd,
+        args,
+        cwd: wt,
+        env: env,
+      );
+      if (!r.ok) {
+        throw GateError(
+          '$cmd ${args.join(' ')} failed:\n${tail(r.output, 30)}',
+        );
+      }
+    }
+  }
+
+  Future<void> _format(Recipes recipes, Map<String, String> env) async {
+    // ponytail: Runs the format recipe after codegen because codegen emits
+    // unformatted code over the committed, formatted files.
+    if (recipes.format case final Recipe format?) {
+      await ws.shell.runWithEnv(
+        format.executable,
+        format.arguments,
+        cwd: wt,
+        env: env,
+      );
+    }
+  }
+
+  Future<void> _commitRegenerated() async {
+    if ((await wtRepo.pending()).isEmpty) {
+      return;
+    }
     await wtRepo.commit(
       subject: 'chore($topic): regenerate code',
       body: 'Codegen output at feature start.',
@@ -190,9 +308,11 @@ Future<GateResult> featureStart(
     );
   }
 
-  final String requirements = '$spec/requirements.md';
-  if (selfHosting &&
-      frontmatterNumber(wtWs.read(requirements), 'coverage_floor') == null) {
+  Future<void> recordCoverage() async {
+    if (!selfHosting ||
+        frontmatterNumber(wtWs.read(requirements), 'coverage_floor') != null) {
+      return;
+    }
     final GateResult measured = await measureCoverage(
       wtWs,
       HostProfile.current.agentctlDir,
@@ -221,26 +341,17 @@ Future<GateResult> featureStart(
     );
   }
 
-  final String mono = p.dirname(ws.root);
-  final ProcResult ignored = await repoFor(
-    Workspace(mono, ws.shell, files: ws.files),
-  ).gitRepository.run(<String>['check-ignore', '-q', wt]).orThrow();
-  if (!ignored.ok) {
-    say(
-      '⚠ ${p.basename(wt)} is not git-ignored in $mono — add "*-wk-*/" to its .gitignore',
-    );
+  Future<void> warnIfNotIgnored() async {
+    final String mono = p.dirname(ws.root);
+    final ProcResult ignored = await repoFor(
+      Workspace(mono, ws.shell, files: ws.files),
+    ).gitRepository.run(<String>['check-ignore', '-q', wt]).orThrow();
+    if (!ignored.ok) {
+      say(
+        '⚠ ${p.basename(wt)} is not git-ignored in $mono — add "*-wk-*/" to its .gitignore',
+      );
+    }
   }
-  return GateResult(
-    'feature-start',
-    ok: true,
-    summary: 'worktree ready: $wt',
-    data: <String, Object?>{
-      'worktree': wt,
-      'branch': branch,
-      'next':
-          'cd $wt && claude, then /agentctl:plan-feature $topic, then just publish-plan TOPIC=$topic',
-    },
-  );
 }
 
 Future<bool> moveSpec(

@@ -32,28 +32,40 @@ Future<List<String>> _analyzeAndTest(
     if (!ws.exists('$dir/test')) {
       continue;
     }
-    // ponytail: a package without the Flutter SDK runs only the test files
-    // changed since `since`; its whole suite belongs to the chain gate.
-    final List<String> files = usesFlutter(ws, dir)
-        ? const <String>[]
-        : _changedTests(ws, dir, changes);
-    if (!usesFlutter(ws, dir) && files.isEmpty) {
-      continue;
-    }
-    final TestRun run = await runFlutterTests(ws, dir, files);
-    if (!run.allPassed) {
-      problems.add(
-        run.compiled
-            ? '$dir: ${run.failing.length} test(s) fail'
-            : '$dir: tests do not compile',
-      );
-      details['$dir.failing'] = <String>[
-        for (final TestOutcome t in run.failing.take(20)) t.name,
-      ];
-      details['$dir.output'] = run.rawTail;
+    final String? problem = await _dirTestProblem(ws, dir, changes, details);
+    if (problem != null) {
+      problems.add(problem);
     }
   }
   return problems;
+}
+
+Future<String?> _dirTestProblem(
+  Workspace ws,
+  String dir,
+  List<Change> changes,
+  Map<String, Object?> details,
+) async {
+  // ponytail: a package without the Flutter SDK runs only the test files
+  // changed since `since`; its whole suite belongs to the chain gate.
+  final bool flutter = usesFlutter(ws, dir);
+  final List<String> files = flutter
+      ? const <String>[]
+      : _changedTests(ws, dir, changes);
+  if (!flutter && files.isEmpty) {
+    return null;
+  }
+  final TestRun run = await runFlutterTests(ws, dir, files);
+  if (run.allPassed) {
+    return null;
+  }
+  details['$dir.failing'] = <String>[
+    for (final TestOutcome t in run.failing.take(20)) t.name,
+  ];
+  details['$dir.output'] = run.rawTail;
+  return run.compiled
+      ? '$dir: ${run.failing.length} test(s) fail'
+      : '$dir: tests do not compile';
 }
 
 List<String> _changedTests(Workspace ws, String dir, List<Change> changes) =>

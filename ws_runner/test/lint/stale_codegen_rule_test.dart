@@ -4,6 +4,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+final class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 const String _kFile = 'packages/a/lib/src/foo.dart';
 const String _kConfig = 'packages/a/lib/di/configure_dependencies.config.dart';
 const String _kOther = 'packages/a/lib/di/other.config.dart';
@@ -253,6 +269,22 @@ void main() {
       });
       expect(v.map((LintViolation x) => x.line), <int>[3]);
       expect(v.single.message, contains('does not register it'));
+    });
+
+    test('reads the config directory and files through the injected '
+        'HostFiles', () async {
+      write(_kConfig, _config(_registers('Foo')));
+      final _RecordingFiles files = _RecordingFiles();
+      final LintEngine engine = LintEngine(<LintRule>[
+        StaleCodegenRule(files: files),
+      ]);
+      final Map<String, String> targets = <String, String>{
+        _kFile: _annotated('@lazySingleton', 'Foo'),
+      };
+      await engine.resolve(root.path, targets);
+      expect(engine.run(targets), isEmpty);
+      expect(files.paths, contains(p.join(root.path, 'packages/a/lib')));
+      expect(files.paths, contains(p.join(root.path, _kConfig)));
     });
 
     test('a package with no config on disk is a violation', () async {

@@ -140,6 +140,113 @@ void main() {
         isEmpty,
       );
     });
+
+    test('matches a symbol with dots as literal text, not as a pattern', () {
+      final Workspace ws = _ws(<String, String>{
+        'packages/demo/test/a_test.dart':
+            'final a = OldXIntent();\nfinal b = Old.Intent();\n',
+      });
+      expect(
+        existingTestHits(ws, <String>['packages/demo'], <String>['Old.Intent']),
+        <ExistingTestHit>[
+          _hit('packages/demo/test/a_test.dart', 2, 'Old.Intent'),
+        ],
+      );
+    });
+
+    test('a repeated symbol yields one hit per occurrence line', () {
+      final Workspace ws = _ws(<String, String>{
+        'packages/demo/test/a_test.dart': 'OldIntent();\n',
+      });
+      expect(
+        existingTestHits(
+          ws,
+          <String>['packages/demo'],
+          <String>['OldIntent', 'OldIntent'],
+        ),
+        <ExistingTestHit>[
+          _hit('packages/demo/test/a_test.dart', 1, 'OldIntent'),
+        ],
+      );
+    });
+
+    test(
+      'orders hits by file path, then line, then the order of the symbols',
+      () {
+        final Workspace ws = _ws(<String, String>{
+          'packages/demo/test/b_test.dart': 'OldIntent();\n',
+          'packages/demo/test/a_test.dart': 'x;\nOldHelper(OldIntent);\n',
+        });
+        expect(
+          existingTestHits(
+            ws,
+            <String>['packages/demo'],
+            <String>['OldIntent', 'OldHelper'],
+          ),
+          <ExistingTestHit>[
+            _hit('packages/demo/test/a_test.dart', 2, 'OldIntent'),
+            _hit('packages/demo/test/a_test.dart', 2, 'OldHelper'),
+            _hit('packages/demo/test/b_test.dart', 1, 'OldIntent'),
+          ],
+        );
+      },
+    );
+
+    test('ignores non-Dart files under test/', () {
+      final Workspace ws = _ws(<String, String>{
+        'packages/demo/test/notes.txt': 'OldIntent\n',
+        'packages/demo/test/data.json': '{"OldIntent": 1}\n',
+      });
+      expect(
+        existingTestHits(ws, <String>['packages/demo'], <String>['OldIntent']),
+        isEmpty,
+      );
+    });
+  });
+
+  group('testFilesIn', () {
+    test('lists Dart files under test/ and integration_test/, sorted and relative to the root', () {
+      final Workspace ws = _ws(<String, String>{
+        'packages/demo/test/z_test.dart': '',
+        'packages/demo/integration_test/a_test.dart': '',
+        'packages/demo/test/harness/h.dart': '',
+      });
+      expect(testFilesIn(ws, <String>['packages/demo']), <String>[
+        'packages/demo/integration_test/a_test.dart',
+        'packages/demo/test/harness/h.dart',
+        'packages/demo/test/z_test.dart',
+      ]);
+    });
+
+    test(
+      'skips non-Dart files and directories, even one named like a Dart file',
+      () {
+        final Workspace ws = _ws(<String, String>{
+          'packages/demo/test/data.json': '{}',
+          'packages/demo/test/readme.md': '',
+        });
+        ws.files.createDir(ws.abs('packages/demo/test/fixtures.dart'));
+        expect(testFilesIn(ws, <String>['packages/demo']), isEmpty);
+      },
+    );
+
+    test('a repeated package dir is scanned once and only the given packages are scanned', () {
+      final Workspace ws = _ws(<String, String>{
+        'packages/demo/test/a_test.dart': '',
+        'packages/other/test/b_test.dart': '',
+      });
+      expect(
+        testFilesIn(ws, <String>['packages/demo', 'packages/demo']),
+        <String>['packages/demo/test/a_test.dart'],
+      );
+    });
+
+    test('a package with no test roots contributes nothing', () {
+      final Workspace ws = _ws(<String, String>{
+        'packages/demo/lib/src/a.dart': '',
+      });
+      expect(testFilesIn(ws, <String>['packages/demo']), isEmpty);
+    });
   });
 
   group('testScopeDirs', () {

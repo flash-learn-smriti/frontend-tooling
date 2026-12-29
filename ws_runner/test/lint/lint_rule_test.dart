@@ -16,14 +16,10 @@ class _OkRunner implements ProcessRunner {
 }
 
 class _Emit extends LintRule {
-  _Emit(this.id, this.severity);
+  _Emit(String id, this.severity)
+    : super(id: id, guide: 'docs/guides/testing.md#Lint rules');
 
-  @override
-  final String id;
   final LintSeverity severity;
-
-  @override
-  String get guide => 'docs/guides/testing.md#Lint rules';
 
   @override
   bool appliesTo(String path) => path.startsWith('packages/');

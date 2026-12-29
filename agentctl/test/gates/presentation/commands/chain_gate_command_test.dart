@@ -1,9 +1,10 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/core/provide.dart';
+import 'package:agentctl/src/gates/data/archive_base_tests.dart';
 import 'package:agentctl/src/gates/presentation/commands/chain_gate_command.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
-import 'package:get_it/get_it.dart';
 import 'package:test/test.dart';
 
 import '../../../_fixture.dart';
@@ -14,18 +15,27 @@ import '../../../support/mocks.dart';
 void main() {
   late CommandHarness harness;
 
+  ChainGateCommand command(
+    Provide<Workspace> ws,
+    Provide<GitRepositoryInterface> git,
+  ) => ChainGateCommand(
+    workspaceOf: ws,
+    gitOf: git,
+    host: harness.host,
+    baseTests: ArchiveBaseTests(),
+  );
+
   setUp(() {
     harness = CommandHarness();
-    GetIt.instance.registerSingleton<GitRepositoryInterface>(
-      MockGitRepositoryInterface(),
-    );
   });
-  tearDown(GetIt.instance.reset);
 
   test("chain-gate without --base exits 2 with 'chain-gate: missing "
       "--base=<value>' (A18)", () async {
     expect(
-      await harness.dispatch(ChainGateCommand(), <String>['topic', '1']),
+      await harness.dispatch(
+        command(harness.workspaceOf, provided(MockGitRepositoryInterface())),
+        <String>['topic', '1'],
+      ),
       2,
     );
     expect(harness.firstErrorLine, 'chain-gate: missing --base=<value>');
@@ -38,10 +48,6 @@ void main() {
     setUp(() async {
       g = await GateWorkspace.create();
       base = await g.git(<String>['rev-parse', 'HEAD']);
-      await GetIt.instance.unregister<Workspace>();
-      GetIt.instance.registerSingleton<Workspace>(g.ws);
-      await GetIt.instance.unregister<GitRepositoryInterface>();
-      GetIt.instance.registerSingleton<GitRepositoryInterface>(gitFor(g.ws));
     });
     tearDown(() => g.dispose());
 
@@ -51,12 +57,10 @@ void main() {
 
     test('chain-gate --skip-static runs no lint, format or docs and its checks '
         'have none of those keys', () async {
-      final int code = await harness.dispatch(ChainGateCommand(), <String>[
-        'topic',
-        '1',
-        '--base=$base',
-        '--skip-static',
-      ]);
+      final int code = await harness.dispatch(
+        command(provided(g.ws), provided(gitFor(g.ws))),
+        <String>['topic', '1', '--base=$base', '--skip-static'],
+      );
 
       expect(code, 0, reason: harness.out.toString());
       expect(lastLine()['gate'], 'chain-gate');
@@ -78,11 +82,10 @@ void main() {
     test(
       'without --skip-static chain-gate still runs the static checks',
       () async {
-        await harness.dispatch(ChainGateCommand(), <String>[
-          'topic',
-          '1',
-          '--base=$base',
-        ]);
+        await harness.dispatch(
+          command(provided(g.ws), provided(gitFor(g.ws))),
+          <String>['topic', '1', '--base=$base'],
+        );
 
         final Map<String, Object?> checks =
             lastLine()['checks']! as Map<String, Object?>;

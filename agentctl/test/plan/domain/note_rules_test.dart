@@ -102,5 +102,43 @@ void main() {
       ]);
       expect(issues, isEmpty);
     });
+
+    test('reports a note with no kind, and also an id it may not carry', () {
+      final List<String> issues = noteIssues(plan, <LinkedNote>[
+        noteOf(name: 'n', id: 'A1'),
+      ]);
+      expect(
+        issues,
+        equals(<String>[
+          '${_kDir}n.md: kind must be one of behaviour, component, decision, entity, rule, term',
+          '${_kDir}n.md: id: is only for a behaviour or a decision note',
+        ]),
+      );
+    });
+
+    test('reports a behaviour note whose id is a decision id (A5)', () {
+      final List<String> issues = noteIssues(plan, <LinkedNote>[
+        noteOf(name: 'b', kind: 'behaviour', id: 'D1'),
+      ]);
+      expect(
+        issues,
+        equals(<String>['${_kDir}b.md: kind: behaviour needs id: A<n>']),
+      );
+    });
+
+    test('names every path declaring a repeated id, sorted, with "and" before '
+        'the last (A6)', () {
+      final List<String> issues = noteIssues(plan, <LinkedNote>[
+        noteOf(name: 'c1', kind: 'behaviour', id: 'A1'),
+        noteOf(name: 'a1', kind: 'behaviour', id: 'A1'),
+        noteOf(name: 'b1', kind: 'behaviour', id: 'A1'),
+      ]);
+      expect(
+        issues,
+        equals(<String>[
+          'docs/specs/topic: id A1 is declared by ${_kDir}a1.md, ${_kDir}b1.md and ${_kDir}c1.md',
+        ]),
+      );
+    });
   });
 }

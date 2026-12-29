@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/analysis/session.dart';
@@ -11,7 +9,9 @@ import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/dart/element/type_provider.dart';
 import 'package:analyzer/dart/element/type_system.dart';
 import 'package:analyzer/source/line_info.dart';
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/analyzer_cache.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
 
 typedef MatcherFallbackType = (String, String, int);
 
@@ -28,12 +28,17 @@ const String _mocktailCallbackName = '_fallbackCallback';
 Future<List<MatcherFallbackType>> matcherFallbackTypes({
   required String packageRoot,
   required List<String> testFiles,
+  HostFiles files = const IoHostFiles(),
 }) async {
-  final AnalysisContextCollection collection = analysisCollection(packageRoot);
+  final AnalysisContextCollection collection = analysisCollection(
+    packageRoot,
+    files: files,
+  );
   try {
     final List<MatcherLookup> lookups = await matcherLookups(
       collection: collection,
       testFiles: testFiles,
+      files: files,
     );
     return <MatcherFallbackType>[
       for (final MatcherLookup m in lookups)
@@ -49,11 +54,12 @@ Future<List<MatcherFallbackType>> matcherFallbackTypes({
 Future<List<MatcherLookup>> matcherLookups({
   required AnalysisContextCollection collection,
   required List<String> testFiles,
+  HostFiles files = const IoHostFiles(),
 }) async {
   final List<MatcherLookup> found = <MatcherLookup>[];
   for (final String file in testFiles) {
     final String absolute = analyzerPath(file);
-    if (!File(absolute).existsSync()) {
+    if (!files.file(absolute).existsSync()) {
       continue;
     }
     final AnalysisSession session = collection

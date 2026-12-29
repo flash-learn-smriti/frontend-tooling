@@ -175,7 +175,7 @@ void main() {
       seconds: 95,
     );
     expect(_read(row), row);
-    expect(row.kind, 'mutation');
+    expect(row.toJson()['kind'], 'mutation');
     expect(row.toJson(), <String, Object?>{
       'kind': 'mutation',
       'key': '01-02/mutation',
@@ -330,9 +330,9 @@ void main() {
       expect(row.ts, _kTs);
       expect(row.toJson(), raw);
     }
-    expect(LedgerRow.fromJson(unknownKind).kind, 'brand_new');
-    expect(LedgerRow.fromJson(missingKind).kind, '');
-    expect(LedgerRow.fromJson(numericKind).kind, '7');
+    expect(LedgerRow.fromJson(unknownKind).toJson()['kind'], 'brand_new');
+    expect(LedgerRow.fromJson(missingKind).toJson()['kind'], isNull);
+    expect(LedgerRow.fromJson(numericKind).toJson()['kind'], 7);
   });
 
   test('a row missing fields reads defaults: empty strings, zero ints, false bools, '
@@ -436,4 +436,108 @@ void main() {
       );
     },
   );
+
+  test('a warning row round-trips with where and message', () {
+    final LedgerRow row = LedgerRow.warning(
+      ts: _kTs,
+      where: 'green',
+      message: 'slow gate',
+    );
+    expect(_read(row), row, reason: _line(row));
+    expect(
+      _read(row),
+      isA<WarningRow>().having(
+        (WarningRow r) => r.message,
+        'message',
+        'slow gate',
+      ),
+    );
+  });
+
+  test('a bare warning or amendment line reads empty strings', () {
+    expect(
+      LedgerRow.fromJson(<String, Object?>{'kind': 'warning'}),
+      const LedgerRow.warning(where: '', message: ''),
+    );
+    expect(
+      LedgerRow.fromJson(<String, Object?>{'kind': 'amendment'}),
+      const LedgerRow.amendment(step: '', sha: '', summary: ''),
+    );
+  });
+
+  test('a watchdog line with limit gate reads as a gate watchdog and any other '
+      'limit as a watchdog', () {
+    expect(
+      LedgerRow.fromJson(<String, Object?>{
+        'kind': 'watchdog',
+        'limit': 'gate',
+        'key': 'k',
+        'gate': 'test',
+        'seconds': 5,
+      }),
+      const LedgerRow.gateWatchdog(key: 'k', gate: 'test', seconds: 5),
+    );
+    expect(
+      LedgerRow.fromJson(<String, Object?>{
+        'kind': 'watchdog',
+        'limit': 'idle',
+        'key': 'k',
+        'role': 'r',
+        'session': 's',
+      }),
+      const LedgerRow.watchdog(
+        key: 'k',
+        role: 'r',
+        limit: 'idle',
+        session: 's',
+      ),
+    );
+  });
+
+  test('pass, halt and lesson_dropped lines without their optional keys read '
+      'the defaults', () {
+    expect(
+      LedgerRow.fromJson(<String, Object?>{
+        'kind': 'pass',
+        'key': 'k',
+        'rung': 2,
+      }),
+      const LedgerRow.pass(key: 'k', rung: 2),
+    );
+    expect(
+      LedgerRow.fromJson(<String, Object?>{'kind': 'halt'}),
+      const LedgerRow.halt(where: '', reason: '', step: ''),
+    );
+    expect(
+      LedgerRow.fromJson(<String, Object?>{'kind': 'lesson_dropped'}),
+      const LedgerRow.lessonDropped(reason: '', entry: <String, Object?>{}),
+    );
+  });
+
+  test('an agent line with malformed tools, context, usage, cost and denials '
+      'reads them as defaults, and no turns key makes it reconciled', () {
+    expect(
+      LedgerRow.fromJson(<String, Object?>{
+        'kind': 'agent',
+        'tools': <String, Object?>{'Read': 3, 'Edit': 'x'},
+        'context': 'bad',
+        'usage': <int>[1],
+        'cost_usd': 'x',
+        'denials': 'x',
+      }),
+      const LedgerRow.agent(
+        launch: '',
+        key: '',
+        role: '',
+        rung: 0,
+        attempt: 0,
+        model: '',
+        effort: '',
+        session: '',
+        subtype: '',
+        tools: <String, int>{'Read': 3},
+        reconciled: true,
+      ),
+    );
+  });
 }

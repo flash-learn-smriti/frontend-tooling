@@ -89,40 +89,72 @@ Future<DateTime?> featureStartedAt(Repo repo, String topic) async {
   return earliest;
 }
 
-GateResult estimates(Workspace ws, {required int configured}) {
+List<double> _finishedStepRates(Workspace ws) {
   final List<double> found = <double>[];
-  if (ws.exists(specsRoot)) {
-    final Iterable<FileEntry> dirs = ws.files
-        .list(ws.abs(specsRoot))
-        .orThrow()
-        .where((FileEntry e) => e.type == EntryType.directory);
-    for (final FileEntry dir in dirs) {
-      final String rel = '$specsRoot/${p.basename(dir.path)}/requirements.md';
-      if (!ws.exists(rel)) {
-        continue;
-      }
-      final double? v = frontmatterNumber(ws.read(rel), 'steps_per_day_actual');
-      if (v != null) {
-        found.add(v);
-      }
+  if (!ws.exists(specsRoot)) {
+    return found;
+  }
+  final Iterable<FileEntry> dirs = ws.files
+      .list(ws.abs(specsRoot))
+      .orThrow()
+      .where((FileEntry e) => e.type == EntryType.directory);
+  for (final FileEntry dir in dirs) {
+    final double? v = _stepRateOf(ws, dir);
+    if (v != null) {
+      found.add(v);
     }
   }
-  found.sort();
+  return found;
+}
+
+double? _stepRateOf(Workspace ws, FileEntry dir) {
+  final String rel = '$specsRoot/${p.basename(dir.path)}/requirements.md';
+  if (!ws.exists(rel)) {
+    return null;
+  }
+  return frontmatterNumber(ws.read(rel), 'steps_per_day_actual');
+}
+
+double? _median(List<double> sorted) {
+  final int n = sorted.length;
+  if (n == 0) {
+    return null;
+  }
+  return _tenth(
+    n.isOdd ? sorted[n ~/ 2] : (sorted[n ~/ 2 - 1] + sorted[n ~/ 2]) / 2,
+  );
+}
+
+String _estimateSummary({
+  required double? median,
+  required int finished,
+  required int configured,
+  required bool recommend,
+}) {
+  if (median == null) {
+    return 'no finished features yet — keep $configured';
+  }
+  final String noun = finished == 1 ? 'feature' : 'features';
+  final String advice = recommend
+      ? 'recommended ${median.toStringAsFixed(1)} (configured $configured)'
+      : 'keep $configured until 3 are finished';
+  return '$finished finished $noun, median ${_n(median)} steps/day — $advice';
+}
+
+GateResult estimates(Workspace ws, {required int configured}) {
+  final List<double> found = _finishedStepRates(ws)..sort();
   final int n = found.length;
-  final double? median = n == 0
-      ? null
-      : _tenth(
-          n.isOdd ? found[n ~/ 2] : (found[n ~/ 2 - 1] + found[n ~/ 2]) / 2,
-        );
+  final double? median = _median(found);
   final bool recommend = median != null && n >= 3;
-  final String noun = n == 1 ? 'feature' : 'features';
   return GateResult(
     'estimates',
     ok: true,
-    summary: median == null
-        ? 'no finished features yet — keep $configured'
-        : '$n finished $noun, median ${_n(median)} steps/day — '
-              '${recommend ? 'recommended ${median.toStringAsFixed(1)} (configured $configured)' : 'keep $configured until 3 are finished'}',
+    summary: _estimateSummary(
+      median: median,
+      finished: n,
+      configured: configured,
+      recommend: recommend,
+    ),
     data: <String, Object?>{
       'median': median,
       'finished': n,

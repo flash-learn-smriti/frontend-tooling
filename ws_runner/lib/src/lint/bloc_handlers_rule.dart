@@ -35,20 +35,16 @@ List<String> handlerNames(String bloc, String event) {
 /// a method named `_on<E>`, without the `Event` suffix and the bloc's
 /// prefix as `DeckFormBloc` does (`on<DeckFormInsertEvent>(_onInsert)`).
 class BlocHandlersRule extends StructureRule {
-  @override
-  String get id => 'smriti/bloc-handlers';
-
-  @override
-  String get guide => stateLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/bloc-handlers',
-    'registers an inline handler',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  BlocHandlersRule()
+    : super(
+        id: 'smriti/bloc-handlers',
+        guide: stateLintGuide,
+        covers: const <String>[
+          'smriti/bloc-handlers',
+          'registers an inline handler',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);
@@ -71,33 +67,55 @@ class BlocHandlersRule extends StructureRule {
       final String bloc = c.namePart.typeName.lexeme;
       for (final ConstructorDeclaration k
           in c.body.members.whereType<ConstructorDeclaration>()) {
-        final _Ons v = _Ons();
-        k.body.accept(v);
-        for (final MethodInvocation on in v.found) {
-          final TypeAnnotation event = on.typeArguments!.arguments.single;
-          final String e = event is NamedType ? event.name.lexeme : '$event';
-          final List<String> allowed = handlerNames(bloc, e);
-          final Expression? handler = positionalOf(on.argumentList).firstOrNull;
-          final String? got = handler is SimpleIdentifier ? handler.name : null;
-          if (got == null || !allowed.contains(got)) {
-            final String want = allowed.first;
-            out.add(
-              at(
-                path,
-                unit,
-                on,
-                got == null
-                    ? 'on<$e> registers an inline handler; register a '
-                          'method `$want`'
-                    : 'on<$e> registers `$got`; name it `$want`',
-              ),
-            );
-          }
-        }
+        out.addAll(_constructorViolations(path, unit, bloc, k));
       }
     }
     return out;
   }
+
+  List<LintViolation> _constructorViolations(
+    String path,
+    CompilationUnit unit,
+    String bloc,
+    ConstructorDeclaration k,
+  ) {
+    final _Ons v = _Ons();
+    k.body.accept(v);
+    final List<LintViolation> out = <LintViolation>[];
+    for (final MethodInvocation on in v.found) {
+      final String? message = _registrationMessage(bloc, on);
+      if (message != null) {
+        out.add(at(path, unit, on, message));
+      }
+    }
+    return out;
+  }
+
+  String? _registrationMessage(String bloc, MethodInvocation on) {
+    final TypeAnnotation event = on.typeArguments!.arguments.single;
+    final String e = event is NamedType ? event.name.lexeme : '$event';
+    final List<String> allowed = handlerNames(bloc, e);
+    final Expression? handler = positionalOf(on.argumentList).firstOrNull;
+    final String? got = _handlerName(handler);
+    if (got != null && allowed.contains(got)) {
+      return null;
+    }
+    final String want = allowed.first;
+    if (got == null) {
+      return 'on<$e> registers an inline handler; register a method `$want`';
+    }
+    return 'on<$e> registers `$got`; name it `$want`';
+  }
+}
+
+String? _handlerName(Expression? handler) {
+  if (handler is SimpleIdentifier) {
+    return handler.name;
+  }
+  if (handler is PropertyAccess && handler.target is ThisExpression) {
+    return handler.propertyName.name;
+  }
+  return null;
 }
 
 class _Ons extends RecursiveAstVisitor<void> {

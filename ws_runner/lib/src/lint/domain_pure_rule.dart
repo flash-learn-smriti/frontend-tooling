@@ -19,21 +19,17 @@ const List<String> _banned = <String>[
 /// `smriti/domain-pure`: a file under `lib/src/**/domain/` imports neither
 /// Flutter, `dart:io`, `dart:ui` nor a data-layer package.
 class DomainPureRule extends StructureRule {
-  @override
-  String get id => 'smriti/domain-pure';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/domain-pure',
-    'dart:io',
-    'package:drift/',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  DomainPureRule()
+    : super(
+        id: 'smriti/domain-pure',
+        guide: architectureLintGuide,
+        covers: const <String>[
+          'smriti/domain-pure',
+          'dart:io',
+          'package:drift/',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _domain.hasMatch(path);

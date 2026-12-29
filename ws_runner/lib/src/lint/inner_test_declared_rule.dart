@@ -7,14 +7,12 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 /// test, and its `tests:` entry must say why with an `inner:` reason. Without
 /// a step the rule reports nothing.
 class InnerTestDeclaredRule extends ChangeRule {
-  @override
-  String get id => 'smriti/inner-test-declared';
-
-  @override
-  String get guide => 'docs/guides/testing.md#Boundary and inner tests';
-
-  @override
-  List<String> get covers => const <String>['smriti/inner-test-declared'];
+  const InnerTestDeclaredRule()
+    : super(
+        id: 'smriti/inner-test-declared',
+        guide: 'docs/guides/testing.md#Boundary and inner tests',
+        covers: const <String>['smriti/inner-test-declared'],
+      );
 
   @override
   List<LintViolation> check(ChangeSet change) {

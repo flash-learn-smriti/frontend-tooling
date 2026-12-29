@@ -1,4 +1,4 @@
-import 'package:agentctl/src/workspace/domain/host_profile.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
@@ -9,4 +9,6 @@ typedef RepoFor = Repo Function(
   String Function(String rel)? read,
 });
 
-String get tlsDir => HostProfile.current.tlsDir ?? '';
+class RepoForProvider extends Provide<RepoFor> {
+  const RepoForProvider(super.look);
+}

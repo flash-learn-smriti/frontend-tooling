@@ -22,6 +22,8 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — PolishPhase wires the ladder, arbiter, gate runner and committer together
+
 @LazySingleton(as: Phase, scope: 'run')
 class PolishPhase with RunAccess implements Phase {
   PolishPhase({

@@ -5,6 +5,8 @@ import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class MotionCheckCommand extends GateCommand {
+  MotionCheckCommand({required super.workspaceOf});
+
   @override
   String get name => 'motion-check';
 

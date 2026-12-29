@@ -16,7 +16,7 @@ void main() {
   test('passes the barrel, di, l10n, other packages and relative helpers', () {
     expect(
       violationLines(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import 'package:feature_x/feature_x.dart';\n"
         "import 'package:feature_x/di/configure_dependencies.dart';\n"
         "import 'package:feature_x/l10n/x_localizations.dart';\n"
@@ -34,7 +34,7 @@ void main() {
   test('flags an import of the own package src', () {
     expect(
       violationMessages(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import 'package:feature_x/src/domain/a.dart';\n",
         path: kBoundaryPath,
       ),
@@ -45,7 +45,7 @@ void main() {
   test('flags an export of the own package src', () {
     expect(
       violationMessages(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "export 'package:feature_x/src/domain/a.dart';\n",
         path: kBoundaryPath,
       ),
@@ -56,7 +56,7 @@ void main() {
   test('flags a relative import that leaves test/boundary', () {
     expect(
       violationMessages(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import '../support/fakes.dart';\n",
         path: kBoundaryPath,
       ),
@@ -67,7 +67,7 @@ void main() {
   test('passes a relative import that stays inside test/boundary', () {
     expect(
       violationLines(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import '../support/fakes.dart';\n",
         path: 'packages/feature_x/test/boundary/deck/flow_test.dart',
       ),
@@ -78,7 +78,7 @@ void main() {
   test('flags a relative import from a nested file that leaves it', () {
     expect(
       violationMessages(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import '../../support/fakes.dart';\n",
         path: 'packages/feature_x/test/boundary/deck/flow_test.dart',
       ),
@@ -89,7 +89,7 @@ void main() {
   test('flags a relative import reaching into lib', () {
     expect(
       violationMessages(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import '../../lib/src/a.dart';\n",
         path: kBoundaryPath,
       ),
@@ -100,7 +100,7 @@ void main() {
   test('reports each violating directive on its line', () {
     expect(
       violationLines(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import 'package:feature_x/feature_x.dart';\n"
         "import 'package:feature_x/src/a.dart';\n"
         "import '../support/fakes.dart';\n",
@@ -113,7 +113,7 @@ void main() {
   test('checks apps the same way', () {
     expect(
       violationMessages(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import 'package:smriti/src/app.dart';\n",
         path: kAppPath,
       ),
@@ -126,7 +126,7 @@ void main() {
   test('ignores tests outside test/boundary', () {
     expect(
       violationLines(
-        BoundaryTestImportsRule(),
+        const BoundaryTestImportsRule(),
         "import 'package:feature_x/src/a.dart';\n",
         path: kOutsidePath,
       ),

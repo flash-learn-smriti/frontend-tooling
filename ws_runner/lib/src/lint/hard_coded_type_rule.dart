@@ -7,15 +7,15 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// passes no literal `fontSize:` or `FontWeight.<name>` `fontWeight:`; text
 /// comes from the `TextTheme`, adjusted with `copyWith`.
 class HardCodedTypeRule extends UiLintRule {
-  @override
-  String get id => 'smriti/hard-coded-type';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/hard-coded-type',
-    'TextStyle(',
-    'fontSize:',
-  ];
+  const HardCodedTypeRule()
+    : super(
+        id: 'smriti/hard-coded-type',
+        covers: const <String>[
+          'smriti/hard-coded-type',
+          'TextStyle(',
+          'fontSize:',
+        ],
+      );
 
   @override
   List<LintViolation> check(

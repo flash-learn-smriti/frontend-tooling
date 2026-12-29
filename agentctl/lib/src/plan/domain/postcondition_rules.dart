@@ -76,26 +76,28 @@ List<String> _movesIssues(
     return const <String>['moves: must map each from path to its to path'];
   }
   final Set<String> deleted = _resolvedDeletePaths(deletes, packageDirs);
-  final List<String> out = <String>[];
-  for (final MapEntry<dynamic, dynamic> e in raw.entries) {
-    final String from = '${e.key}';
-    final String to = '${e.value}';
-    if (!_isPath(from, packageDirs)) {
-      out.add(_outside('moves', from));
-    }
-    if (!_isPath(to, packageDirs)) {
-      out.add(_outside('moves', to));
-    }
-    final String? resolvedFrom = resolveStepPath(from, packageDirs);
-    final String? resolvedTo = resolveStepPath(to, packageDirs);
-    if (from == to || (resolvedFrom != null && resolvedFrom == resolvedTo)) {
-      out.add('moves: $from moves onto itself');
-    }
-    if (resolvedTo != null && deleted.contains(resolvedTo)) {
-      out.add('moves: $to is also in deletes:');
-    }
-  }
-  return out;
+  return <String>[
+    for (final MapEntry<dynamic, dynamic> e in raw.entries)
+      ..._moveEntryIssues('${e.key}', '${e.value}', deleted, packageDirs),
+  ];
+}
+
+List<String> _moveEntryIssues(
+  String from,
+  String to,
+  Set<String> deleted,
+  List<String> packageDirs,
+) {
+  final String? resolvedFrom = resolveStepPath(from, packageDirs);
+  final String? resolvedTo = resolveStepPath(to, packageDirs);
+  return <String>[
+    if (!_isPath(from, packageDirs)) _outside('moves', from),
+    if (!_isPath(to, packageDirs)) _outside('moves', to),
+    if (from == to || (resolvedFrom != null && resolvedFrom == resolvedTo))
+      'moves: $from moves onto itself',
+    if (resolvedTo != null && deleted.contains(resolvedTo))
+      'moves: $to is also in deletes:',
+  ];
 }
 
 Set<String> _resolvedDeletePaths(Object? deletes, List<String> packageDirs) {
@@ -113,38 +115,44 @@ List<String> _exportsIssues(Object? raw, List<String> packageDirs) {
   if (raw == null) {
     return const <String>[];
   }
-  if (raw is! Map ||
-      raw.values.any(
-        (Object? v) =>
-            v is! List ||
-            v.isEmpty ||
-            v.any((Object? s) => s is! String || s.isEmpty),
-      )) {
+  if (raw is! Map || raw.values.any(_isBadExportValue)) {
     return const <String>['exports: must map each barrel to a list of symbols'];
   }
-  final List<String> out = <String>[];
-  for (final MapEntry<dynamic, dynamic> e in raw.entries) {
-    final String barrel = '${e.key}';
-    if (!barrel.endsWith('.dart') || !_isPath(barrel, packageDirs)) {
-      out.add("exports: $barrel is not a barrel inside the step's packages");
-    }
-    final List<String> symbols = (e.value as List<dynamic>).cast<String>();
-    for (final String symbol in symbols) {
-      final String name = symbol.startsWith('-') ? symbol.substring(1) : symbol;
-      if (!isPlainSymbol(name)) {
-        out.add('exports: $symbol is not a symbol');
-      }
-    }
-    final Set<String> required = symbols
-        .where((String s) => !s.startsWith('-'))
-        .toSet();
-    final Set<String> forbidden = symbols
-        .where((String s) => s.startsWith('-'))
-        .map((String s) => s.substring(1))
-        .toSet();
-    for (final String name in required.intersection(forbidden)) {
-      out.add('exports: $barrel both requires and forbids $name');
-    }
-  }
-  return out;
+  return <String>[
+    for (final MapEntry<dynamic, dynamic> e in raw.entries)
+      ..._barrelIssues(
+        '${e.key}',
+        (e.value as List<dynamic>).cast<String>(),
+        packageDirs,
+      ),
+  ];
 }
+
+bool _isBadExportValue(Object? v) =>
+    v is! List || v.isEmpty || v.any((Object? s) => s is! String || s.isEmpty);
+
+List<String> _barrelIssues(
+  String barrel,
+  List<String> symbols,
+  List<String> packageDirs,
+) {
+  final Set<String> required = symbols
+      .where((String s) => !s.startsWith('-'))
+      .toSet();
+  final Set<String> forbidden = symbols
+      .where((String s) => s.startsWith('-'))
+      .map((String s) => s.substring(1))
+      .toSet();
+  return <String>[
+    if (!barrel.endsWith('.dart') || !_isPath(barrel, packageDirs))
+      "exports: $barrel is not a barrel inside the step's packages",
+    for (final String symbol in symbols)
+      if (!isPlainSymbol(_symbolName(symbol)))
+        'exports: $symbol is not a symbol',
+    for (final String name in required.intersection(forbidden))
+      'exports: $barrel both requires and forbids $name',
+  ];
+}
+
+String _symbolName(String symbol) =>
+    symbol.startsWith('-') ? symbol.substring(1) : symbol;

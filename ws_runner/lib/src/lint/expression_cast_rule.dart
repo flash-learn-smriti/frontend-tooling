@@ -10,14 +10,11 @@ const String _generatedSuffix = '${'.g'}.dart';
 /// `smriti/expression-cast`: no cast to `Expression<T>`; keep the declared
 /// type and read with `row.read<T>`.
 class ExpressionCastRule extends TestLintRule {
-  @override
-  String get id => 'smriti/expression-cast';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/expression-cast',
-    'as Expression<',
-  ];
+  const ExpressionCastRule()
+    : super(
+        id: 'smriti/expression-cast',
+        covers: const <String>['smriti/expression-cast', 'as Expression<'],
+      );
 
   @override
   bool appliesTo(String path) =>

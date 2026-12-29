@@ -22,11 +22,13 @@ bool isIntegrationTestSource(String path) => _integrationPath.hasMatch(path);
 
 /// A rule over the parsed test files of the workspace.
 abstract class TestLintRule extends LintRule {
-  @override
-  String get guide => testLintGuide;
-
-  @override
-  bool get needsUnit => true;
+  const TestLintRule({
+    required super.id,
+    super.guide = testLintGuide,
+    super.covers = const <String>[],
+    super.needsUnit = true,
+    super.crossFile = false,
+  });
 
   @override
   bool appliesTo(String path) => isTestSource(path);

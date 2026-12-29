@@ -8,6 +8,22 @@ import '../support/seeded_property.dart';
 
 Duration s(int n) => Duration(seconds: n);
 
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 // lint-allow: smriti/test-mirror — timing store and shards together
 void main() {
   group('TimingStore', () {
@@ -21,6 +37,15 @@ void main() {
       expect(TimingStore(bad.path).read(), isEmpty);
       bad.writeAsStringSync('[1, 2]');
       expect(TimingStore(bad.path).read(), isEmpty);
+    });
+
+    test('reads and writes its file through the injected HostFiles', () {
+      final _RecordingFiles files = _RecordingFiles();
+      final String path = '${dir.path}/sub/timings.json';
+      TimingStore(path, files: files)
+        ..merge(<String, Duration>{'a': s(3)})
+        ..read();
+      expect(files.paths, containsAll(<String>[path, '${dir.path}/sub']));
     });
 
     test('merge overwrites the finished packages and keeps the others', () {

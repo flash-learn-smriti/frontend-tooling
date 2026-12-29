@@ -7,6 +7,8 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:fpdart/fpdart.dart';
 
+// quality-ignore: parameter-count — retryInfra keeps its injected sleep, clock, transient test and hooks by name, because callers and fakes across the repo pass them that way.
+
 const List<String> transientPatterns = <String>[
   'Could not resolve host',
   'Connection reset',
@@ -68,19 +70,15 @@ Future<T> retryInfra<T>(
         onRetried?.call(attempt, elapsed());
       }
       return result;
-    } on Object catch (e) {
-      if (!transient(e)) {
-        rethrow;
-      }
-      final Duration remaining = budget - elapsed();
-      if (remaining <= Duration.zero ||
-          (maxAttempts != null && attempt >= maxAttempts)) {
-        throw InfraFailure(what, e);
-      }
-      Duration wait = infraDelay(attempt);
-      if (wait > remaining) {
-        wait = remaining;
-      }
+    } on Object catch (e, s) {
+      _rethrowUnlessTransient(e, s, transient);
+      final Duration wait = _retryWait(
+        what,
+        e,
+        attempt,
+        budget - elapsed(),
+        maxAttempts,
+      );
       log?.call(
         '  ↻ $what failed (attempt $attempt); retrying in ${wait.inSeconds}s',
       );
@@ -88,6 +86,31 @@ Future<T> retryInfra<T>(
       slept += wait;
     }
   }
+}
+
+void _rethrowUnlessTransient(
+  Object error,
+  StackTrace stack,
+  bool Function(Object error) transient,
+) {
+  if (!transient(error)) {
+    Error.throwWithStackTrace(error, stack);
+  }
+}
+
+Duration _retryWait(
+  String what,
+  Object error,
+  int attempt,
+  Duration remaining,
+  int? maxAttempts,
+) {
+  if (remaining <= Duration.zero ||
+      (maxAttempts != null && attempt >= maxAttempts)) {
+    throw InfraFailure(what, error);
+  }
+  final Duration wait = infraDelay(attempt);
+  return wait > remaining ? remaining : wait;
 }
 
 const Symbol _displayKey = #agentctlDisplayWrite;

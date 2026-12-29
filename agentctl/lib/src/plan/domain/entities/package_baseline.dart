@@ -5,6 +5,8 @@ import 'package:yaml/yaml.dart';
 
 part 'package_baseline.freezed.dart';
 
+// quality-ignore: computational-isolation — loadYaml only parses the manifest text passed in, so this method touches no file.
+
 @freezed
 abstract class PackageBaseline with _$PackageBaseline {
   const factory PackageBaseline({

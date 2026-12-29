@@ -180,4 +180,130 @@ test(
       "test: records 'x' as the owner (A9)",
     ]);
   });
+
+  test('maskedCode blanks comments and string literals, keeping offsets and '
+      'newlines', () {
+    expect(
+      maskedCode("final a = 'x y'; // tail\n/* c */ int b = 1;"),
+      'final a = ${' ' * 5}; ${' ' * 7}\n${' ' * 7} int b = 1;',
+    );
+  });
+
+  test('maskedCode reads an escaped quote in a string, and a raw string has no '
+      'escapes', () {
+    expect(
+      maskedCode(r"var s = 'it\'s'; var r = r'a\'; go();"),
+      'var s = ${' ' * 7}; var r = r${' ' * 4}; go();',
+    );
+  });
+
+  test('maskedCode ends an unterminated single-quoted string at its line', () {
+    expect(maskedCode("f(r'a\\'b'); x;\ny;"), 'f(r${' ' * 4}b${' ' * 6}\ny;');
+  });
+
+  test('maskedCode keeps the newlines inside a triple-quoted string', () {
+    expect(
+      maskedCode("final s = '''a\nb''' ;"),
+      'final s = ${' ' * 4}\n${' ' * 4} ;',
+    );
+  });
+
+  test('maskedCode runs an unterminated block comment to the end', () {
+    expect(maskedCode('a /* open\nb'), 'a ${' ' * 7}\n ');
+  });
+
+  test('maskedCode masks a line comment that has no newline after it', () {
+    expect(maskedCode('x // end'), 'x ${' ' * 6}');
+  });
+
+  test('maskedCode masks a nested block comment as one comment', () {
+    expect(maskedCode('/* a /* b */ c */ z'), '${' ' * 17} z');
+  });
+
+  test('maskedCode does not throw when the input ends with a backslash in a '
+      'single-quoted string', () {
+    expect(
+      maskedCode(
+        "x = 'a"
+        r'\',
+      ),
+      'x = ${' ' * 3}',
+    );
+  });
+
+  test('maskedCode does not throw when the input ends with a backslash in a '
+      'double-quoted string', () {
+    expect(
+      maskedCode(
+        'x = "a'
+        r'\',
+      ),
+      'x = ${' ' * 3}',
+    );
+  });
+
+  test('maskedCode does not throw when the input ends with a backslash in a '
+      'triple-quoted string', () {
+    expect(
+      maskedCode(
+        "x = '''a"
+        r'\',
+      ),
+      'x = ${' ' * 5}',
+    );
+  });
+
+  test(
+    'stubCount still counts code before a string that ends in a backslash',
+    () {
+      expect(
+        stubCount(
+          "int a() => throw UnimplementedError('tdd-stub');\nx = 'a"
+          r'\',
+        ),
+        1,
+      );
+    },
+  );
+
+  test('assertionCount counts every matcher and verify form', () {
+    expect(
+      assertionCount('''
+  check(a);
+  verifyNever(b);
+  verifyInOrder([c]);
+  verifyZeroInteractions(d);
+  expectLater(e, f);
+  errors: g;
+  verify: h;
+  expect: i;
+  verify;
+'''),
+      8,
+    );
+  });
+
+  test('testDeclarations skips a name that is not a literal or a longer '
+      'identifier, and keeps an empty or backslash name as written', () {
+    expect(
+      testDeclarations(r"""
+  test(name, () {});
+  mytest('x', () {});
+  test('', () {});
+  test('a\nb', () {});
+"""),
+      <String>['test: ', r'test: a\nb'],
+    );
+  });
+
+  test('stripComments keeps a // that follows a colon, as in a URL', () {
+    expect(stripComments('uri = http://a.b; // c'), 'uri = http://a.b; ');
+  });
+
+  test('isGenerated covers mocks, gr and module codegen', () {
+    expect(isGenerated('lib/src/a.mocks.dart'), isTrue);
+    expect(isGenerated('lib/src/a.gr.dart'), isTrue);
+    expect(isGenerated('lib/src/a.module.dart'), isTrue);
+    expect(isGenerated('lib/src/a.dart.bak'), isFalse);
+  });
 }

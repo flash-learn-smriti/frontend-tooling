@@ -60,6 +60,23 @@ void main() {
       }
     });
 
+    test('reports names, abstract flags and header text at line starts', () {
+      final List<RegExpMatch> ms = classHeaderMatches(
+        'abstract base class Foo extends Bar {}\n  final class Baz {}\n',
+      );
+      expect(ms.map((RegExpMatch m) => m.group(2)), <String>['Foo', 'Baz']);
+      expect(ms.map((RegExpMatch m) => m.group(1) != null), <bool>[
+        true,
+        false,
+      ]);
+      expect(ms.first.group(3), ' extends Bar ');
+    });
+
+    test('a header must start its line: inline or after a semicolon', () {
+      expect(classHeaderMatches('x class A {}\n'), isEmpty);
+      expect(classHeaderMatches('class A; class B {}\n'), isEmpty);
+    });
+
     test('agrees on every prefix and suffix of a tricky source', () {
       final String s = samples.join('\n');
       for (int i = 0; i < s.length; i += 3) {
@@ -166,6 +183,40 @@ class Y extends V {
 }
 '''),
       isEmpty,
+    );
+  });
+
+  group('name checks', () {
+    test('implements AnalyticsNamed without any analyticsName is reported', () {
+      expect(
+        run('class X extends Cubit<int> implements AnalyticsNamed {}\n'),
+        <String>['packages/a/lib/a.dart:1 X'],
+      );
+    });
+
+    test('a mention of analyticsName that is not a getter is reported', () {
+      expect(
+        run(
+          'class X extends Cubit<int> implements AnalyticsNamed {\n'
+          "  String analyticsName = 'X';\n}\n",
+        ),
+        <String>['packages/a/lib/a.dart:1 X'],
+      );
+    });
+
+    test(
+      'a double-quoted arrow getter and a braced multi-line getter pass',
+      () {
+        expect(
+          run(
+            'class X extends Cubit<int> implements AnalyticsNamed {\n'
+            '  String get analyticsName => "X";\n}\n'
+            'class Y extends Cubit<int> implements AnalyticsNamed {\n'
+            "  String get analyticsName {\n    return 'Y';\n  }\n}\n",
+          ),
+          isEmpty,
+        );
+      },
     );
   });
 

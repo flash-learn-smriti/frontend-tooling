@@ -7,7 +7,7 @@ import 'package:injectable/injectable.dart';
 /// at the same time and their verdicts are merged. It is not a single gate.
 @Injectable(as: AgentctlCommand)
 class ChainTestsCommand extends GateCommand {
-  ChainTestsCommand() {
+  ChainTestsCommand({required super.workspaceOf}) {
     argParser.addOption('base');
   }
 

@@ -9,6 +9,7 @@ import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — defect issues need the template repository, the GitHub client and reporter labels and blob links, each used by both issue kinds
 @LazySingleton(scope: 'run')
 class SpecIssues with RunAccess {
   SpecIssues({

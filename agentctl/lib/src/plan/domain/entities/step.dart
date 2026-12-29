@@ -79,7 +79,7 @@ abstract class Step with _$Step {
   }
 
   bool get isHuman => runner == 'human';
-  List<String> get packages => _strings('packages');
+  List<String> get packages => _strings('packages').toSet().toList();
   List<String> get decisions => _strings('decisions');
   List<String> get read => _strings('read');
   List<String> get verify => _strings('verify');
@@ -218,15 +218,12 @@ abstract class Step with _$Step {
     return <TestSpec>[
       for (final Object? t in raw)
         if (t is Map)
-          TestSpec(
-            file: '${t['file'] ?? ''}',
-            cases: <String>[
-              if (t['cases'] is List)
-                for (final Object? c in t['cases'] as List<Object?>) '$c',
-            ],
-          ),
+          TestSpec(file: '${t['file'] ?? ''}', cases: _casesOf(t['cases'])),
     ];
   }
+
+  static List<String> _casesOf(Object? raw) =>
+      raw is List ? <String>[for (final Object? c in raw) '$c'] : <String>[];
 
   String? get scope => RegExp(r'^\w+\(([^)]+)\)').firstMatch(commit)?.group(1);
 

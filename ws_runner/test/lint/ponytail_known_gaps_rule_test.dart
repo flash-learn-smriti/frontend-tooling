@@ -78,6 +78,20 @@ void main() {
       );
     });
 
+    test('a bullet continued on unindented lines still names the file', () {
+      expect(
+        _violations(
+          _pkg(
+            '## Known gaps\n\n'
+            '- Offset paging can shift a page\n'
+            '(`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
     test('backticks, punctuation and extra spaces are ignored', () {
       expect(
         _violations(
@@ -245,6 +259,20 @@ void main() {
       );
     });
 
+    test('a paragraph after a blank line does not extend the bullet', () {
+      expect(
+        _lines(
+          _pkg(
+            '## Known gaps\n\n'
+            '- Offset paging can shift a page\n\n'
+            'See (`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        <int>[1, 3],
+      );
+    });
+
     test('a bullet naming only a test site matches no site', () {
       expect(
         _lines(<String, String>{
@@ -252,6 +280,126 @@ void main() {
           'packages/a/test/a_test.dart': '// ponytail: Test only gap\n',
         }),
         <int>[3],
+      );
+    });
+  });
+
+  group('parsing', () {
+    test(
+      'an unlisted site gets the exact message, phrase cut at four words',
+      () {
+        expect(
+          _violations(
+            _pkg(
+              '# A\n\n## Known gaps\n\nNone.\n',
+              site: 'class X {}\n// ponytail: Offset paging can shift a page\n',
+            ),
+          ).map((LintViolation v) => v.message),
+          <String>[
+            'ponytail: lib/src/x.dart "Offset paging can shift" is not listed under Known gaps',
+          ],
+        );
+      },
+    );
+
+    test('an unmatched gap gets the exact message', () {
+      final List<LintViolation> v = _violations(
+        _pkg('## Known gaps\n\n- Cache may go stale (`x.dart`).\n'),
+      );
+      expect(v.single.line, 3);
+      expect(
+        v.single.message,
+        "Known gaps entry matches no ponytail: in this package's lib/",
+      );
+    });
+
+    test('a later known gaps section lists the site', () {
+      expect(
+        _violations(
+          _pkg(
+            '## Known gaps\n\nNone.\n\n## Other\n\n'
+            '## Known gaps\n\n'
+            '- Offset paging can shift a page (`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('the heading of the first known gaps section is reported', () {
+      expect(
+        _lines(
+          _pkg(
+            '## Known gaps\n\nNone.\n\n## Known gaps\n\nNone.\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        <int>[1],
+      );
+    });
+
+    test('a star bullet names its file like a dash bullet', () {
+      expect(
+        _violations(
+          _pkg(
+            '## Known gaps\n\n'
+            '* Offset paging can shift a page (`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('the four phrase words must appear in order', () {
+      expect(
+        _lines(
+          _pkg(
+            '## Known gaps\n\n'
+            '- paging offset can shift a page (`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset paging can shift\n',
+          ),
+        ),
+        <int>[1, 3],
+      );
+    });
+
+    test('a /// line after a // site ends its phrase', () {
+      expect(
+        _violations(
+          _pkg(
+            '## Known gaps\n\n'
+            '- paging can shift a page (`x.dart`).\n',
+            site: 'class X {}\n// ponytail: Offset\n/// paging can shift\n',
+          ),
+        ).map((LintViolation v) => v.message),
+        <String>[
+          'ponytail: lib/src/x.dart "Offset" is not listed under Known gaps',
+          "Known gaps entry matches no ponytail: in this package's lib/",
+        ],
+      );
+    });
+
+    test('a marker inside a string literal is not a site', () {
+      expect(
+        _violations(
+          _pkg(
+            '## Known gaps\n\nNone.\n',
+            site: "final String s = 'ponytail: x';\n",
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a non-readme path is not checked', () {
+      expect(
+        PonytailKnownGapsRule().check(
+          'packages/a/lib/x.dart',
+          '## Known gaps\n',
+        ),
+        isEmpty,
       );
     });
   });

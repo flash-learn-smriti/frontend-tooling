@@ -29,13 +29,10 @@ class ScratchHunkReverter implements HunkReverter {
     if (top.isLeft()) {
       return left(top.getLeft().toNullable()!);
     }
-    final List<String> rels = <String>[
-      for (final FileEntry e in top.getRight().toNullable()!)
-        if (!_skipped.contains(p.basename(e.path)))
-          p.posix.join(package, p.basename(e.path)),
-      if (files.exists(p.join(source, _workspaceRef)))
-        p.posix.join(package, _workspaceRef),
-    ];
+    final List<String> rels = _packageRels(
+      top.getRight().toNullable()!,
+      files.exists(p.join(source, _workspaceRef)),
+    );
     final Either<Failure, String> made = files.createTemp('mutation_');
     if (made.isLeft()) {
       return left(made.getLeft().toNullable()!);
@@ -52,9 +49,31 @@ class ScratchHunkReverter implements HunkReverter {
     return built;
   }
 
+  List<String> _packageRels(List<FileEntry> top, bool hasWorkspaceRef) =>
+      <String>[
+        for (final FileEntry e in top)
+          if (!_skipped.contains(p.basename(e.path)))
+            p.posix.join(package, p.basename(e.path)),
+        if (hasWorkspaceRef) p.posix.join(package, _workspaceRef),
+      ];
+
   Either<Failure, Unit> _linkWorkspace(String container) {
     final List<String> parts = p.split(package);
     final String group = parts.first;
+    final Either<Failure, Unit> linkedRoot = _linkRootEntries(container, group);
+    if (linkedRoot.isLeft()) {
+      return linkedRoot;
+    }
+    final Either<Failure, Unit> made = files.createDir(
+      p.join(container, group),
+    );
+    if (made.isLeft()) {
+      return made;
+    }
+    return _linkSiblings(container, group, parts);
+  }
+
+  Either<Failure, Unit> _linkRootEntries(String container, String group) {
     final Either<Failure, List<FileEntry>> entries = files.list(root);
     if (entries.isLeft()) {
       return left(entries.getLeft().toNullable()!);
@@ -72,12 +91,14 @@ class ScratchHunkReverter implements HunkReverter {
         return linked;
       }
     }
-    final Either<Failure, Unit> made = files.createDir(
-      p.join(container, group),
-    );
-    if (made.isLeft()) {
-      return made;
-    }
+    return right(unit);
+  }
+
+  Either<Failure, Unit> _linkSiblings(
+    String container,
+    String group,
+    List<String> parts,
+  ) {
     final Either<Failure, List<FileEntry>> siblings = files.list(
       p.join(root, group),
     );
@@ -110,16 +131,8 @@ class ScratchHunkReverter implements HunkReverter {
       return left(copied.getLeft().toNullable()!);
     }
     final String tree = p.join(container, package);
-    final String target = p.join(root, hunk.file);
-    final String inCopy = p.join(
-      tree,
-      p.relative(target, from: p.join(root, package)),
-    );
-    final Either<Failure, Unit> applied = files
-        .read(inCopy)
-        .flatMap((String text) => _revert(hunk, text, inCopy))
-        .flatMap((String text) => files.write(inCopy, text).map((_) => text))
-        .map((_) => unit);
+    final String inCopy = _copyOf(hunk, tree);
+    final Either<Failure, Unit> applied = _applyRevert(hunk, inCopy);
     if (applied.isLeft()) {
       return left(applied.getLeft().toNullable()!);
     }
@@ -132,6 +145,17 @@ class ScratchHunkReverter implements HunkReverter {
       ),
     );
   }
+
+  String _copyOf(MutationHunk hunk, String tree) => p.join(
+    tree,
+    p.relative(p.join(root, hunk.file), from: p.join(root, package)),
+  );
+
+  Either<Failure, Unit> _applyRevert(MutationHunk hunk, String inCopy) => files
+      .read(inCopy)
+      .flatMap((String text) => _revert(hunk, text, inCopy))
+      .flatMap((String text) => files.write(inCopy, text).map((_) => text))
+      .map((_) => unit);
 
   Future<Either<Failure, Unit>> _copyRels(List<String> rels, String to) async {
     if (await copier.available()) {

@@ -17,14 +17,19 @@ final RegExp _aroundPunctuation = RegExp(r'\s*([^\w\s])\s*');
 
 typedef _Stub = ({String key, String answer, bool anyArgs});
 
+typedef _Index = ({
+  Map<String, Set<String>> setUpAnswers,
+  List<(MethodInvocation, _Stub)> literals,
+});
+
 /// `smriti/shadowed-stub`: a literal-argument stub in a case that returns what
 /// a `setUp` `any()` stub of the same call already returns.
 class ShadowedStubRule extends TestLintRule {
-  @override
-  String get id => 'smriti/shadowed-stub';
-
-  @override
-  List<String> get covers => const <String>['smriti/shadowed-stub'];
+  const ShadowedStubRule()
+    : super(
+        id: 'smriti/shadowed-stub',
+        covers: const <String>['smriti/shadowed-stub'],
+      );
 
   @override
   List<LintViolation> check(
@@ -32,38 +37,54 @@ class ShadowedStubRule extends TestLintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (!source.contains(_setUp) ||
-        (!source.contains('any(') && !source.contains('captureAny('))) {
+    if (!_mayStub(source)) {
       return const <LintViolation>[];
     }
     final CompilationUnit u = unit!;
-    final Map<String, Set<String>> setUpAnswers = <String, Set<String>>{};
-    final List<(MethodInvocation, _Stub)> literals =
-        <(MethodInvocation, _Stub)>[];
-    for (final MethodInvocation stubCall in topLevelCalls(u, const <String>{
-      'when',
-    })) {
-      final _Stub? stub = _stub(stubCall);
-      if (stub == null) {
-        continue;
-      }
-      final String? scope = _scope(stubCall);
-      if (stub.anyArgs) {
-        if (scope == _setUp) {
-          setUpAnswers.putIfAbsent(stub.key, () => <String>{}).add(stub.answer);
-        }
-      } else if (scope != null && _bodies.contains(scope)) {
-        literals.add((stubCall, stub));
-      }
-    }
-    if (setUpAnswers.isEmpty) {
+    final _Index index = _indexStubs(u);
+    if (index.setUpAnswers.isEmpty) {
       return const <LintViolation>[];
     }
     return <LintViolation>[
-      for (final (MethodInvocation stubCall, _Stub stub) in literals)
-        if (setUpAnswers[stub.key]?.contains(stub.answer) ?? false)
+      for (final (MethodInvocation stubCall, _Stub stub) in index.literals)
+        if (index.setUpAnswers[stub.key]?.contains(stub.answer) ?? false)
           at(path, u, stubCall, _message),
     ];
+  }
+}
+
+bool _mayStub(String source) =>
+    source.contains(_setUp) &&
+    (source.contains('any(') || source.contains('captureAny('));
+
+_Index _indexStubs(CompilationUnit u) {
+  final Map<String, Set<String>> setUpAnswers = <String, Set<String>>{};
+  final List<(MethodInvocation, _Stub)> literals =
+      <(MethodInvocation, _Stub)>[];
+  for (final MethodInvocation stubCall in topLevelCalls(u, const <String>{
+    'when',
+  })) {
+    final _Stub? stub = _stub(stubCall);
+    if (stub != null) {
+      _sortStub(stubCall, stub, setUpAnswers, literals);
+    }
+  }
+  return (setUpAnswers: setUpAnswers, literals: literals);
+}
+
+void _sortStub(
+  MethodInvocation stubCall,
+  _Stub stub,
+  Map<String, Set<String>> setUpAnswers,
+  List<(MethodInvocation, _Stub)> literals,
+) {
+  final String? scope = _scope(stubCall);
+  if (stub.anyArgs) {
+    if (scope == _setUp) {
+      setUpAnswers.putIfAbsent(stub.key, () => <String>{}).add(stub.answer);
+    }
+  } else if (scope != null && _bodies.contains(scope)) {
+    literals.add((stubCall, stub));
   }
 }
 

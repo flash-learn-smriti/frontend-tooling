@@ -11,6 +11,10 @@ import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: computational-isolation — milestone sync interleaves each GitHub write with the read that follows it so issue numbers and board fields line up with the note order
+// quality-ignore: dependency-fan-out — _MilestonePublish runs the milestone, issue, board and blocker syncs in sequence over one shared issue number map
+// quality-ignore: parameter-count — publishMilestone is the command entry point and its GitHub port, board, config, repo and say hook are separate injected inputs
+
 String featureIssueBody(ScheduledFeature scheduled) =>
     '${scheduled.feature.brief.trim()}\n\n'
     '<!-- agentctl:estimate steps=${scheduled.feature.maxSteps} '
@@ -58,6 +62,77 @@ Future<GateResult> publishMilestone(
     say?.call(line);
   }
 
+  final List<Change> pending = await _checkRunnable(ws, repo, notePath);
+  final String content = ws.read(notePath);
+  final (MilestoneNote note, List<ScheduledFeature> scheduled) = _scheduleNote(
+    notePath,
+    content,
+    config.stepsPerDay,
+  );
+  await board?.ensureReady().orThrow();
+
+  if (pending.isNotEmpty) {
+    await _commitNote(repo, slug, notePath, report);
+  }
+
+  final _MilestonePublish run = _MilestonePublish(
+    gh: gh,
+    board: board,
+    report: report,
+    title: note.title,
+  );
+  final Milestone milestone = await run.syncMilestone(
+    _milestoneDescription(content, notePath),
+    scheduled.last.target,
+  );
+  final List<Issue> inMilestone = await gh
+      .milestoneIssues(note.title)
+      .orThrow();
+  for (final ScheduledFeature s in scheduled) {
+    await run.syncFeature(s, milestone, inMilestone);
+  }
+  await run.linkBlockers(note.features);
+
+  final List<int> extras = run.extrasIn(inMilestone);
+  for (final int n in extras) {
+    report('#$n is in the milestone but not in the note');
+  }
+  return _publishResult(note.title, lines, run.data, extras);
+}
+
+String _milestoneDescription(String content, String notePath) =>
+    '${_goal(content)}\n\n$notePath';
+
+GateResult _publishResult(
+  String title,
+  List<String> lines,
+  Map<String, Object?> issues,
+  List<int> extras,
+) => GateResult(
+  'publish-milestone',
+  ok: true,
+  summary: lines.join('\n'),
+  data: <String, Object?>{
+    'milestone': title,
+    'issues': issues,
+    if (extras.isNotEmpty) 'not_in_note': extras,
+  },
+);
+
+(MilestoneNote, List<ScheduledFeature>) _scheduleNote(
+  String notePath,
+  String content,
+  int stepsPerDay,
+) {
+  final MilestoneNote note = MilestoneNote.parse(notePath, content);
+  return (note, schedule(note, stepsPerDay: stepsPerDay));
+}
+
+Future<List<Change>> _checkRunnable(
+  Workspace ws,
+  Repo repo,
+  String notePath,
+) async {
   if (await repo.gitRepository.branch().orThrow() !=
       HostProfile.current.baseBranch) {
     throw GateError(
@@ -71,6 +146,11 @@ Future<GateResult> publishMilestone(
     );
   }
   final List<Change> pending = await repo.pending();
+  _rejectOtherChanges(pending, notePath);
+  return pending;
+}
+
+void _rejectOtherChanges(List<Change> pending, String notePath) {
   final List<String> others = <String>[
     for (final Change c in pending)
       if (c.path != notePath) c.path,
@@ -81,81 +161,86 @@ Future<GateResult> publishMilestone(
       '${others.take(10).join(', ')}',
     );
   }
+}
 
-  final String content = ws.read(notePath);
-  final MilestoneNote note = MilestoneNote.parse(notePath, content);
-  final List<ScheduledFeature> scheduled = schedule(
-    note,
-    stepsPerDay: config.stepsPerDay,
+Future<void> _commitNote(
+  Repo repo,
+  String slug,
+  String notePath,
+  void Function(String line) report,
+) async {
+  await repo.commit(
+    subject: 'docs(milestone): $slug',
+    trailers: <String, String>{'Topic': slug, 'Phase': 'milestone'},
+    scope: CommitScope(allowed: (String path) => path == notePath),
   );
-  await board?.ensureReady().orThrow();
-
-  if (pending.isNotEmpty) {
-    await repo.commit(
-      subject: 'docs(milestone): $slug',
-      trailers: <String, String>{'Topic': slug, 'Phase': 'milestone'},
-      scope: CommitScope(allowed: (String path) => path == notePath),
-    );
-    try {
-      await repo.push(HostProfile.current.baseBranch);
-    } on GateError catch (e) {
-      if (e.message.contains('rejected')) {
-        throw GateError(
-          '${e.message}\nPull first: git pull --rebase, then re-run',
-        );
-      }
-      rethrow;
+  try {
+    await repo.push(HostProfile.current.baseBranch);
+  } on GateError catch (e) {
+    if (e.message.contains('rejected')) {
+      throw GateError(
+        '${e.message}\nPull first: git pull --rebase, then re-run',
+      );
     }
-    report('✔ committed and pushed $notePath');
+    rethrow;
   }
+  report('✔ committed and pushed $notePath');
+}
 
-  final DateTime dueOn = scheduled.last.target;
-  final String description = '${_goal(content)}\n\n$notePath';
-  Milestone? milestone = await gh.findMilestone(note.title).orThrow();
-  if (milestone == null) {
-    milestone = await gh
-        .createMilestone(note.title, description: description, dueOn: dueOn)
-        .orThrow();
-    report('✔ created milestone "${note.title}" due ${_date(dueOn)}');
-  } else if (milestone.description != description ||
-      !_sameDay(milestone.dueOn, dueOn)) {
-    await gh
-        .updateMilestone(
-          milestone.number,
-          description: description,
-          dueOn: dueOn,
-        )
-        .orThrow();
-    report('✔ updated milestone "${note.title}" due ${_date(dueOn)}');
-  } else {
-    report('• milestone "${note.title}" is up to date');
-  }
+final class _MilestonePublish {
+  _MilestonePublish({
+    required this.gh,
+    required this.board,
+    required this.report,
+    required this.title,
+  });
 
-  final List<Issue> inMilestone = await gh
-      .milestoneIssues(note.title)
-      .orThrow();
+  final GitHubRepositoryInterface gh;
+  final BoardRepositoryInterface? board;
+  final void Function(String line) report;
+  final String title;
   final Map<String, int> numbers = <String, int>{};
   final Map<String, Object?> data = <String, Object?>{};
-  for (final ScheduledFeature s in scheduled) {
-    final MilestoneFeature f = s.feature;
-    Issue? issue;
-    String verb = 'reused';
-    if (f.issue != null) {
-      issue = await gh.issue(f.issue!).orThrow();
-    } else {
-      for (final Issue i in inMilestone) {
-        if (i.title == f.title) {
-          issue = i;
-        }
-      }
-    }
-    if (issue == null) {
-      issue = await gh
-          .createIssue(title: f.title, body: featureIssueBody(s))
+
+  Future<Milestone> syncMilestone(String description, DateTime dueOn) async {
+    final Milestone? existing = await gh.findMilestone(title).orThrow();
+    if (existing == null) {
+      final Milestone created = await gh
+          .createMilestone(title, description: description, dueOn: dueOn)
           .orThrow();
-      verb = 'created';
+      report('✔ created milestone "$title" due ${_date(dueOn)}');
+      return created;
     }
-    if (issue.milestone != note.title) {
+    if (existing.description != description ||
+        !_sameDay(existing.dueOn, dueOn)) {
+      await gh
+          .updateMilestone(
+            existing.number,
+            description: description,
+            dueOn: dueOn,
+          )
+          .orThrow();
+      report('✔ updated milestone "$title" due ${_date(dueOn)}');
+    } else {
+      report('• milestone "$title" is up to date');
+    }
+    return existing;
+  }
+
+  Future<void> syncFeature(
+    ScheduledFeature s,
+    Milestone milestone,
+    List<Issue> inMilestone,
+  ) async {
+    final MilestoneFeature f = s.feature;
+    final Issue? found = await _findFeatureIssue(f, inMilestone);
+    String verb = found == null ? 'created' : 'reused';
+    final Issue issue =
+        found ??
+        await gh
+            .createIssue(title: f.title, body: featureIssueBody(s))
+            .orThrow();
+    if (issue.milestone != title) {
       await gh.setMilestone(issue.number, milestone.number).orThrow();
       if (verb == 'reused') {
         verb = 'updated';
@@ -164,59 +249,69 @@ Future<GateResult> publishMilestone(
     numbers[f.topic] = issue.number;
     data['#${issue.number}'] = verb;
     report('${verb == 'reused' ? '•' : '✔'} $verb #${issue.number} ${f.title}');
+    await _syncBoard(issue.number, s);
+  }
 
-    if (board != null) {
-      if (await board.status(issue.number).orThrow() == null) {
-        await board.setStatus(issue.number, BoardStatus.backlog).orThrow();
+  Future<Issue?> _findFeatureIssue(
+    MilestoneFeature f,
+    List<Issue> inMilestone,
+  ) async {
+    if (f.issue != null) {
+      return gh.issue(f.issue!).orThrow();
+    }
+    Issue? found;
+    for (final Issue i in inMilestone) {
+      if (i.title == f.title) {
+        found = i;
       }
-      await board
-          .setFields(
-            issue.number,
-            priority: f.priority,
-            size: s.size,
-            estimate: s.days,
-            start: s.start,
-            target: s.target,
-          )
-          .orThrow();
+    }
+    return found;
+  }
+
+  Future<void> _syncBoard(int number, ScheduledFeature s) async {
+    final BoardRepositoryInterface? b = board;
+    if (b == null) {
+      return;
+    }
+    if (await b.status(number).orThrow() == null) {
+      await b.setStatus(number, BoardStatus.backlog).orThrow();
+    }
+    await b
+        .setFields(
+          number,
+          priority: s.feature.priority,
+          size: s.size,
+          estimate: s.days,
+          start: s.start,
+          target: s.target,
+        )
+        .orThrow();
+  }
+
+  Future<void> linkBlockers(List<MilestoneFeature> features) async {
+    for (final MilestoneFeature f in features) {
+      final int feature = numbers[f.topic]!;
+      final Set<int> have = <int>{
+        for (final Issue i in await gh.blockedBy(feature).orThrow()) i.number,
+      };
+      for (final String d in f.dependsOn) {
+        final int blocker = _blockerNumber(d);
+        if (have.contains(blocker)) {
+          continue;
+        }
+        await gh.addBlockedBy(feature, blocker).orThrow();
+        report('✔ #$feature is blocked by #$blocker');
+      }
     }
   }
 
-  for (final MilestoneFeature f in note.features) {
-    final int feature = numbers[f.topic]!;
-    final Set<int> have = <int>{
-      for (final Issue i in await gh.blockedBy(feature).orThrow()) i.number,
-    };
-    for (final String d in f.dependsOn) {
-      final int blocker = d.startsWith('#')
-          ? int.parse(d.substring(1))
-          : numbers[d]!;
-      if (have.contains(blocker)) {
-        continue;
-      }
-      await gh.addBlockedBy(feature, blocker).orThrow();
-      report('✔ #$feature is blocked by #$blocker');
-    }
-  }
+  int _blockerNumber(String d) =>
+      d.startsWith('#') ? int.parse(d.substring(1)) : numbers[d]!;
 
-  final List<int> extras = <int>[
+  List<int> extrasIn(List<Issue> inMilestone) => <int>[
     for (final Issue i in inMilestone)
       if (!numbers.values.contains(i.number)) i.number,
   ];
-  for (final int n in extras) {
-    report('#$n is in the milestone but not in the note');
-  }
-
-  return GateResult(
-    'publish-milestone',
-    ok: true,
-    summary: lines.join('\n'),
-    data: <String, Object?>{
-      'milestone': note.title,
-      'issues': data,
-      if (extras.isNotEmpty) 'not_in_note': extras,
-    },
-  );
 }
 
 String _date(DateTime d) =>

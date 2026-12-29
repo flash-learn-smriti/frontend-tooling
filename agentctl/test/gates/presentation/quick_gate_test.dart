@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/quick_gate.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
@@ -264,6 +264,154 @@ void main() {
         '--timeout',
         '60s',
       ]);
+    });
+
+    test('a changed package is green by name and runs only its changed test '
+        'files, sorted', () async {
+      await setUpPackage(flutter: false);
+      final String base = await f.git(<String>['rev-parse', 'HEAD']);
+      f
+        ..write('tool/agentctl/lib/a.dart', 'int a() => 2;\n')
+        ..write('tool/agentctl/test/zeta_test.dart', '// zeta\n')
+        ..write('tool/agentctl/test/alpha_test.dart', '// alpha\n')
+        ..write('tool/agentctl/test/helper.dart', '// helper\n');
+      await f.git(<String>['add', '.']);
+
+      final GateResult r = await quick(ws, gitFor(ws), base);
+
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(r.summary, 'quick: tool/agentctl green');
+      final List<String> run = runs('dart').single;
+      expect(run.sublist(run.indexOf('60s') + 1), <String>[
+        'test/alpha_test.dart',
+        'test/zeta_test.dart',
+      ]);
+    });
+
+    test(
+      'a package without a test directory is analyzed and runs no tests',
+      () async {
+        await setUpPackage(flutter: false);
+        final String base = await f.git(<String>['rev-parse', 'HEAD']);
+        f
+          ..write(
+            'packages/other/pubspec.yaml',
+            'name: other\nversion: 0.1.0\n',
+          )
+          ..write('packages/other/lib/b.dart', 'int b() => 1;\n');
+        await f.git(<String>['add', '.']);
+
+        final GateResult r = await quick(ws, gitFor(ws), base);
+
+        expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+        expect(r.summary, 'quick: packages/other green');
+        expect(runs('dart'), isEmpty);
+      },
+    );
+
+    test('a failing test fails quick by package, and its name is kept in the '
+        'data', () async {
+      await setUpPackage(flutter: false);
+      final String base = await f.git(<String>['rev-parse', 'HEAD']);
+      f.write('tool/agentctl/test/touched_test.dart', '// touched, changed\n');
+      shell.on(
+        (String e, List<String> a) => e == 'dart' && a.first == 'test',
+        ProcResult(
+          1,
+          <String>[
+            '{"type":"suite","suite":{"id":0,"path":"test/touched_test.dart"}}',
+            '{"type":"testStart","test":{"id":1,"name":"adds","suiteID":0}}',
+            '{"type":"testDone","testID":1,"result":"failure"}',
+          ].join('\n'),
+          '',
+        ),
+      );
+
+      final GateResult r = await quick(ws, gitFor(ws), base);
+
+      expect(r.ok, isFalse);
+      expect(r.summary, 'tool/agentctl: 1 test(s) fail');
+      expect(r.data['tool/agentctl.failing'], <String>['adds']);
+    });
+
+    test(
+      'a test file that does not load is reported as not compiling',
+      () async {
+        await setUpPackage(flutter: false);
+        final String base = await f.git(<String>['rev-parse', 'HEAD']);
+        f.write(
+          'tool/agentctl/test/touched_test.dart',
+          '// touched, changed\n',
+        );
+        shell.on(
+          (String e, List<String> a) => e == 'dart' && a.first == 'test',
+          const ProcResult(
+            1,
+            '{"type":"testStart","test":{"id":1,"name":"loading test/touched_test.dart","suiteID":0}}\n'
+                '{"type":"testDone","testID":1,"result":"error"}',
+            '',
+          ),
+        );
+
+        final GateResult r = await quick(ws, gitFor(ws), base);
+
+        expect(r.ok, isFalse);
+        expect(r.summary, 'tool/agentctl: tests do not compile');
+      },
+    );
+
+    test(
+      'analyzer diagnostics come before a failing test in the summary',
+      () async {
+        await setUpPackage(flutter: false);
+        final String base = await f.git(<String>['rev-parse', 'HEAD']);
+        f.write(
+          'tool/agentctl/test/touched_test.dart',
+          '// touched, changed\n',
+        );
+        shell
+          ..on(
+            (String e, List<String> a) => e == 'dart' && a.first == 'analyze',
+            ProcResult(
+              0,
+              'INFO|LINT|PREFER_FINAL_LOCALS|${f.dir.path}/tool/agentctl/lib/'
+                  'a.dart|4|12|3|Local variables should be final.',
+              '',
+            ),
+          )
+          ..on(
+            (String e, List<String> a) => e == 'dart' && a.first == 'test',
+            const ProcResult(
+              1,
+              '{"type":"testStart","test":{"id":1,"name":"adds","suiteID":0}}\n'
+                  '{"type":"testDone","testID":1,"result":"failure"}',
+              '',
+            ),
+          );
+
+        final GateResult r = await quick(ws, gitFor(ws), base);
+
+        expect(r.ok, isFalse);
+        expect(
+          r.summary,
+          '1 analyzer diagnostic(s); tool/agentctl: 1 test(s) fail',
+        );
+        expect(r.data['diagnostics'], <String>[
+          'info prefer_final_locals tool/agentctl/lib/a.dart:4 Local variables should be final.',
+        ]);
+      },
+    );
+  });
+
+  group('quick summary', () {
+    test('nothing changed since the base is green with no packages', () async {
+      final String head = await f.git(<String>['rev-parse', 'HEAD']);
+      final GateResult r = await quick(ws, gitFor(ws), head);
+
+      expect(r.ok, isTrue);
+      expect(r.summary, 'quick: nothing changed green');
+      expect(r.data['packages'], <String>[]);
+      expect(r.data['test_drift'], <String>[]);
     });
   });
 

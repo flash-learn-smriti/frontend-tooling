@@ -4,20 +4,22 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/test_rule.dart';
 
+// quality-ignore: dependency-fan-out — visitor dependencies are the AST node types overridden
+
 const Set<String> _draws = <String>{'nextInt', 'nextDouble', 'nextBool'};
 
 /// `smriti/random-bound`: no random draw inside a loop condition (it is
 /// redrawn each iteration), and no unseeded `Random()` in a test.
 class RandomBoundRule extends TestLintRule {
-  @override
-  String get id => 'smriti/random-bound';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/random-bound',
-    'Random()',
-    'Random.secure',
-  ];
+  const RandomBoundRule()
+    : super(
+        id: 'smriti/random-bound',
+        covers: const <String>[
+          'smriti/random-bound',
+          'Random()',
+          'Random.secure',
+        ],
+      );
 
   @override
   List<LintViolation> check(

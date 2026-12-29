@@ -7,6 +7,22 @@ import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 class EnvRunner implements ProcessRunner {
   EnvRunner({
     this.exitCode = 0,
@@ -274,5 +290,70 @@ void main() {
     final String text = '${r.stdout}${r.stderr}';
     expect(r.exitCode, 1, reason: text);
     expect(text, contains('tooling.yaml has no secrets section'));
+  });
+
+  test(
+    'each bad export names its own failure on stderr and writes nothing',
+    () async {
+      final Map<String, String> expected = <String, String>{
+        'not json': 'secretspec export did not print JSON\n',
+        '["a"]': 'secretspec export did not print a JSON object\n',
+        '{"A":1}': 'secretspec export value for A is not a string\n',
+      };
+      for (final MapEntry<String, String> bad in expected.entries) {
+        final (int code, _, _, String err) = await go(
+          runner: EnvRunner(output: bad.key),
+        );
+        expect(code, 1, reason: bad.key);
+        expect(err, bad.value, reason: bad.key);
+        expect(File(target('dev')).existsSync(), isFalse, reason: bad.key);
+      }
+    },
+  );
+
+  test('an export of an empty object writes {} and prints its path', () async {
+    final (int code, _, String out, String err) = await go(
+      runner: EnvRunner(output: '{}'),
+    );
+    expect(code, 0);
+    expect(err, isEmpty);
+    expect(File(target('dev')).readAsStringSync(), '{}');
+    expect(out, '${p.normalize(p.absolute(target('dev')))}\n');
+  }, skip: Platform.isWindows ? 'POSIX file modes only' : false);
+
+  test(
+    'a failing export prints its output then the exact env-check hint',
+    () async {
+      final (int code, _, _, String err) = await go(
+        runner: EnvRunner(exitCode: 1, output: 'error: X\n'),
+      );
+      expect(code, 1);
+      expect(
+        err,
+        'error: X\n'
+        'secretspec export failed (exit 1); fix the keys it names, then run '
+        '`just env-check` to see what is missing\n',
+      );
+    },
+  );
+
+  test('writes the output file through the injected HostFiles', () async {
+    final _RecordingHostFiles recorder = _RecordingHostFiles();
+    final int code = await runEnvDefines(
+      EnvDefinesOptions(root: root, host: kFixtureHost, env: 'dev'),
+      runner: EnvRunner(),
+      out: StringBuffer(),
+      err: StringBuffer(),
+      files: recorder,
+    );
+    expect(code, 0);
+    expect(recorder.paths, contains(target('dev')));
+    expect(File(target('dev')).existsSync(), isTrue);
+  }, skip: Platform.isWindows ? 'POSIX file modes only' : false);
+
+  test('the secretspec reason names the ENV exactly', () async {
+    final EnvRunner r = EnvRunner();
+    await go(runner: r);
+    expect(r.calls.single.$2.last, 'ws env-defines: dart-defines for ENV=dev');
   });
 }

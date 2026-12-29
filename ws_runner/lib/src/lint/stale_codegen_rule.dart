@@ -2,8 +2,12 @@ import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/workspace/host_files.dart';
+
+// quality-ignore: cohesion — the path and annotation-marker hooks hold no state, and only prepare and check use the registry
 
 final RegExp _libDart = RegExp(r'^((?:apps|packages)/[^/]+/lib)/.+\.dart$');
 final RegExp _annotation = RegExp(
@@ -34,26 +38,23 @@ class _Registry {
 /// over several lines is not followed to its class, and an annotation inside a
 /// block comment or a string literal is still matched by its line.
 class StaleCodegenRule extends LintRule {
+  StaleCodegenRule({this.files = const IoHostFiles()})
+    : super(
+        id: 'smriti/stale-codegen',
+        guide: 'docs/guides/dependency_injection.md#Annotations',
+        covers: const <String>[
+          'smriti/stale-codegen',
+          'regenerate the package',
+          '*.config.dart',
+          '*.module.dart',
+        ],
+        crossFile: true,
+      );
+
+  final HostFiles files;
   Map<String, String> _sources = const <String, String>{};
   String? _root;
   final Map<String, _Registry> _registries = <String, _Registry>{};
-
-  @override
-  String get id => 'smriti/stale-codegen';
-
-  @override
-  String get guide => 'docs/guides/dependency_injection.md#Annotations';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/stale-codegen',
-    'regenerate the package',
-    '*.config.dart',
-    '*.module.dart',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _libDart.hasMatch(path);
@@ -101,7 +102,7 @@ class StaleCodegenRule extends LintRule {
       if (name == null) {
         continue;
       }
-      registry ??= _registries[lib] ??= _load(lib);
+      registry ??= _registries[lib] ??= _load(lib, files);
       if (registry.words.contains(name)) {
         continue;
       }
@@ -134,7 +135,7 @@ class StaleCodegenRule extends LintRule {
     return null;
   }
 
-  _Registry _load(String lib) {
+  _Registry _load(String lib, HostFiles files) {
     final Map<String, String> texts = <String, String>{
       for (final MapEntry<String, String> e in _sources.entries)
         if (e.key.startsWith('$lib/') && _diRegistry.hasMatch(e.key))
@@ -142,10 +143,10 @@ class StaleCodegenRule extends LintRule {
     };
     final String? root = _root;
     if (root != null) {
-      for (final String path in _configsOnDisk(root, lib)) {
+      for (final String path in _configsOnDisk(root, lib, files)) {
         texts.putIfAbsent(
           path,
-          () => File(p.join(root, path)).readAsStringSync(),
+          () => files.file(p.join(root, path)).readAsStringSync(),
         );
       }
     }
@@ -157,14 +158,18 @@ class StaleCodegenRule extends LintRule {
     return _Registry(paths, words);
   }
 
-  static Iterable<String> _configsOnDisk(String root, String lib) sync* {
-    final Directory dir = Directory(p.join(root, lib));
+  static Iterable<String> _configsOnDisk(
+    String root,
+    String lib,
+    HostFiles files,
+  ) sync* {
+    final Directory dir = files.directory(p.join(root, lib));
     if (!dir.existsSync()) {
       return;
     }
     for (final FileSystemEntity e in dir.listSync(recursive: true)) {
       if (e is File && _diRegistry.hasMatch(e.path)) {
-        if (rootRelative(root, e.path) case final String rel) {
+        if (rootRelative(root, e.path, files: files) case final String rel) {
           yield rel;
         }
       }

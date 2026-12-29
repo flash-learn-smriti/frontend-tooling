@@ -8,7 +8,7 @@ void main() {
 
   List<String> clockViolations(Map<String, String> sources) => <String>[
     for (final LintViolation v in LintEngine(<LintRule>[
-      ClockRule(),
+      const ClockRule(),
     ]).run(sources))
       '$v',
   ];
@@ -50,7 +50,7 @@ void main() {
   });
 
   test('applies to apps/*/lib and packages/*/lib only, not test, integration_test or tool (A11)', () {
-    final ClockRule r = ClockRule();
+    const ClockRule r = ClockRule();
     expect(r.id, 'smriti/clock');
     expect(r.appliesTo('apps/smriti/lib/main.dart'), isTrue);
     expect(r.appliesTo('packages/foo/lib/src/deep.dart'), isTrue);

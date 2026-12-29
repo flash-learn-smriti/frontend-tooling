@@ -19,14 +19,11 @@ final RegExp _kName = RegExp('^_?k[A-Z0-9]');
 /// (adjacent literals and interpolated loop values are fine) of at most
 /// [maxTestNameLength] characters, citing no spec tag.
 class TestNameRule extends TestLintRule {
-  @override
-  String get id => 'smriti/test-name';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/test-name',
-    'cites a spec tag',
-  ];
+  const TestNameRule()
+    : super(
+        id: 'smriti/test-name',
+        covers: const <String>['smriti/test-name', 'cites a spec tag'],
+      );
 
   @override
   List<LintViolation> check(

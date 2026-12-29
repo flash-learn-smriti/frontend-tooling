@@ -51,17 +51,12 @@ Future<int> runInterruptible({
 }) async {
   final Iterable<Stream<ProcessSignal>> streams = signals ?? _signalStreams();
   Future<void>? stopping;
-  final List<StreamSubscription<ProcessSignal>> subscriptions =
-      <StreamSubscription<ProcessSignal>>[
-        for (final Stream<ProcessSignal> stream in streams)
-          stream.listen((_) {
-            stopping ??= () async {
-              await supervisor.stop();
-              onInterrupt();
-              exitProcess(interruptedExit);
-            }();
-          }),
-      ];
+  final List<StreamSubscription<ProcessSignal>> subscriptions = _subscribe(
+    streams,
+    () {
+      stopping ??= _stopAndExit(supervisor, onInterrupt, exitProcess);
+    },
+  );
   try {
     final int code = await body();
     final Future<void>? handling = stopping;
@@ -86,6 +81,24 @@ Future<int> runInterruptible({
       await s.cancel();
     }
   }
+}
+
+List<StreamSubscription<ProcessSignal>> _subscribe(
+  Iterable<Stream<ProcessSignal>> streams,
+  void Function() onSignal,
+) => <StreamSubscription<ProcessSignal>>[
+  for (final Stream<ProcessSignal> stream in streams)
+    stream.listen((_) => onSignal()),
+];
+
+Future<void> _stopAndExit(
+  Supervisor supervisor,
+  void Function() onInterrupt,
+  void Function(int code) exitProcess,
+) async {
+  await supervisor.stop();
+  onInterrupt();
+  exitProcess(interruptedExit);
 }
 
 List<Stream<ProcessSignal>> _signalStreams() {

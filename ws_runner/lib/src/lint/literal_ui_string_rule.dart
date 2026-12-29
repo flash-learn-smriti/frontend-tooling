@@ -18,19 +18,17 @@ const Set<String> _labels = <String>{
 /// `hintText:`, `labelText:`, `helperText:`, `errorText:`, `tooltip:` or
 /// `semanticLabel:`; user-visible text comes from `context.l10n`.
 class LiteralUiStringRule extends UiLintRule {
-  @override
-  String get id => 'smriti/literal-ui-string';
-
-  @override
-  String get guide => 'docs/guides/localization.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/literal-ui-string',
-    'hintText:',
-    'labelText:',
-    'semanticLabel:',
-  ];
+  const LiteralUiStringRule()
+    : super(
+        id: 'smriti/literal-ui-string',
+        guide: 'docs/guides/localization.md#Lint rules',
+        covers: const <String>[
+          'smriti/literal-ui-string',
+          'hintText:',
+          'labelText:',
+          'semanticLabel:',
+        ],
+      );
 
   @override
   List<LintViolation> check(

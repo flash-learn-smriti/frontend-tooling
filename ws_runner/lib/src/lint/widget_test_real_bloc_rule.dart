@@ -15,19 +15,19 @@ const Set<String> _plainTests = <String>{'test', 'blocTest'};
 /// mocktail mock or `MockBloc`. Exempt: files under a member's `test/boundary/`
 /// directory, which exercise real blocs on purpose.
 class WidgetTestRealBlocRule extends TestLintRule {
-  @override
-  String get id => 'smriti/widget-test-real-bloc';
+  const WidgetTestRealBlocRule()
+    : super(
+        id: 'smriti/widget-test-real-bloc',
+        covers: const <String>[
+          'smriti/widget-test-real-bloc',
+          'real bloc',
+          'real cubit',
+        ],
+      );
 
   @override
   bool appliesTo(String path) =>
       isTestSource(path) && !_boundary.hasMatch(path);
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/widget-test-real-bloc',
-    'real bloc',
-    'real cubit',
-  ];
 
   @override
   List<LintViolation> check(

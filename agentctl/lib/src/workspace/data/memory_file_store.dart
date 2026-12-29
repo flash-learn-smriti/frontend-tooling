@@ -5,58 +5,61 @@ import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
 
-class MemoryFileStore implements FileStore {
-  MemoryFileStore({Map<String, String> files = const <String, String>{}}) {
-    files.forEach(
-      (String path, String text) => _put(_n(path), utf8.encode(text)),
-    );
+class _MemoryTree {
+  final Map<String, List<int>> files = <String, List<int>>{};
+  final Set<String> dirs = <String>{};
+  final Map<String, DateTime> modified = <String, DateTime>{};
+  DateTime clock = DateTime.utc(2026);
+
+  String key(String path) => p.posix.normalize(path);
+
+  void put(String path, List<int> bytes) {
+    files[path] = bytes;
+    modified[path] = clock;
+    clock = clock.add(const Duration(seconds: 1));
   }
 
-  final Map<String, List<int>> _files = <String, List<int>>{};
-  final Set<String> _dirs = <String>{};
-  final Map<String, DateTime> _modified = <String, DateTime>{};
-  DateTime _clock = DateTime.utc(2026);
-  int _tempCounter = 0;
-
-  static final p.Context _ctx = p.posix;
-
-  static String _n(String path) => _ctx.normalize(path);
-
-  static Left<Failure, T> _fail<T>(String path, String reason) =>
-      Left<Failure, T>(Failure.fileSystem(path, reason));
-
-  static const String _missing = 'No such file or directory';
-
-  void _put(String path, List<int> bytes) {
-    _files[path] = bytes;
-    _modified[path] = _clock;
-    _clock = _clock.add(const Duration(seconds: 1));
-  }
-
-  bool _isDir(String path) {
-    if (path == '/' || _dirs.contains(path)) {
+  bool isDir(String path) {
+    if (path == '/' || dirs.contains(path)) {
       return true;
     }
     final String prefix = '$path/';
-    return _files.keys.any((String f) => f.startsWith(prefix)) ||
-        _dirs.any((String d) => d.startsWith(prefix));
+    return files.keys.any((String f) => f.startsWith(prefix)) ||
+        dirs.any((String d) => d.startsWith(prefix));
   }
 
-  Iterable<String> _below(String dir) {
+  Iterable<String> below(String dir) {
     final String prefix = dir == '/' ? '/' : '$dir/';
     final Set<String> out = <String>{};
-    for (final String entry in <String>[..._files.keys, ..._dirs]) {
+    for (final String entry in <String>[...files.keys, ...dirs]) {
       if (!entry.startsWith(prefix) || entry == dir) {
         continue;
       }
       String cur = entry;
       while (cur != dir && cur != '/') {
         out.add(cur);
-        cur = _ctx.dirname(cur);
+        cur = p.posix.dirname(cur);
       }
     }
     return out;
   }
+}
+
+class MemoryFileStore implements FileStore {
+  MemoryFileStore({Map<String, String> files = const <String, String>{}}) {
+    files.forEach(
+      (String path, String text) =>
+          _tree.put(_tree.key(path), utf8.encode(text)),
+    );
+  }
+
+  final _MemoryTree _tree = _MemoryTree();
+  int _tempCounter = 0;
+
+  static Left<Failure, T> _fail<T>(String path, String reason) =>
+      Left<Failure, T>(Failure.fileSystem(path, reason));
+
+  static const String _missing = 'No such file or directory';
 
   @override
   Either<Failure, String> read(String path) =>
@@ -70,12 +73,12 @@ class MemoryFileStore implements FileStore {
 
   @override
   Either<Failure, List<int>> readBytes(String path) {
-    final String f = _n(path);
-    final List<int>? bytes = _files[f];
+    final String f = _tree.key(path);
+    final List<int>? bytes = _tree.files[f];
     if (bytes != null) {
       return Right<Failure, List<int>>(List<int>.of(bytes));
     }
-    return _fail(path, _isDir(f) ? 'Is a directory' : _missing);
+    return _fail(path, _tree.isDir(f) ? 'Is a directory' : _missing);
   }
 
   @override
@@ -83,11 +86,11 @@ class MemoryFileStore implements FileStore {
 
   @override
   Either<Failure, Unit> write(String path, String text) {
-    final String f = _n(path);
-    if (_isDir(f)) {
+    final String f = _tree.key(path);
+    if (_tree.isDir(f)) {
       return _fail(path, 'Is a directory');
     }
-    _put(f, utf8.encode(text));
+    _tree.put(f, utf8.encode(text));
     return const Right<Failure, Unit>(unit);
   }
 
@@ -97,54 +100,54 @@ class MemoryFileStore implements FileStore {
 
   @override
   Either<Failure, Unit> append(String path, String line) {
-    final String f = _n(path);
-    if (_isDir(f)) {
+    final String f = _tree.key(path);
+    if (_tree.isDir(f)) {
       return _fail(path, 'Is a directory');
     }
-    _put(f, <int>[...?_files[f], ...utf8.encode('$line\n')]);
+    _tree.put(f, <int>[...?_tree.files[f], ...utf8.encode('$line\n')]);
     return const Right<Failure, Unit>(unit);
   }
 
   @override
   Either<Failure, Unit> delete(String path, {bool recursive = false}) {
-    final String f = _n(path);
-    if (_files.remove(f) != null) {
-      _modified.remove(f);
+    final String f = _tree.key(path);
+    if (_tree.files.remove(f) != null) {
+      _tree.modified.remove(f);
       return const Right<Failure, Unit>(unit);
     }
-    if (!_isDir(f)) {
+    if (!_tree.isDir(f)) {
       return const Right<Failure, Unit>(unit);
     }
-    final List<String> below = _below(f).toList();
+    final List<String> below = _tree.below(f).toList();
     if (below.isNotEmpty && !recursive) {
       return _fail(path, 'Directory not empty');
     }
     for (final String e in below) {
-      _files.remove(e);
-      _dirs.remove(e);
-      _modified.remove(e);
+      _tree.files.remove(e);
+      _tree.dirs.remove(e);
+      _tree.modified.remove(e);
     }
-    _dirs.remove(f);
+    _tree.dirs.remove(f);
     return const Right<Failure, Unit>(unit);
   }
 
   @override
   Either<Failure, Unit> createDir(String path) {
-    final String f = _n(path);
-    if (_files.containsKey(f)) {
+    final String f = _tree.key(path);
+    if (_tree.files.containsKey(f)) {
       return _fail(path, 'File exists');
     }
-    _dirs.add(f);
+    _tree.dirs.add(f);
     return const Right<Failure, Unit>(unit);
   }
 
   @override
   EntryType type(String path, {bool followLinks = true}) {
-    final String f = _n(path);
-    if (_files.containsKey(f)) {
+    final String f = _tree.key(path);
+    if (_tree.files.containsKey(f)) {
       return EntryType.file;
     }
-    return _isDir(f) ? EntryType.directory : EntryType.notFound;
+    return _tree.isDir(f) ? EntryType.directory : EntryType.notFound;
   }
 
   @override
@@ -153,13 +156,19 @@ class MemoryFileStore implements FileStore {
     bool recursive = false,
     bool followLinks = true,
   }) {
-    final String d = _n(dir);
-    if (!_isDir(d)) {
-      return _fail(dir, _files.containsKey(d) ? 'Not a directory' : _missing);
+    final String d = _tree.key(dir);
+    if (!_tree.isDir(d)) {
+      return _fail(
+        dir,
+        _tree.files.containsKey(d) ? 'Not a directory' : _missing,
+      );
     }
-    final List<String> paths = _below(
-      d,
-    ).where((String e) => recursive || _ctx.dirname(e) == d).toList()..sort();
+    final List<String> paths =
+        _tree
+            .below(d)
+            .where((String e) => recursive || p.posix.dirname(e) == d)
+            .toList()
+          ..sort();
     return Right<Failure, List<FileEntry>>(<FileEntry>[
       for (final String e in paths) (path: e, type: type(e)),
     ]);
@@ -167,55 +176,55 @@ class MemoryFileStore implements FileStore {
 
   @override
   EntryStat stat(String path) {
-    final String f = _n(path);
+    final String f = _tree.key(path);
     final EntryType t = type(f);
     return (
       type: t,
-      modified: _modified[f] ?? DateTime.utc(2026),
-      size: t == EntryType.notFound ? -1 : (_files[f]?.length ?? 0),
+      modified: _tree.modified[f] ?? DateTime.utc(2026),
+      size: t == EntryType.notFound ? -1 : (_tree.files[f]?.length ?? 0),
     );
   }
 
   @override
   Either<Failure, Unit> setModified(String path, DateTime time) {
-    final String f = _n(path);
+    final String f = _tree.key(path);
     if (!exists(f)) {
       return _fail(path, _missing);
     }
-    _modified[f] = time;
+    _tree.modified[f] = time;
     return const Right<Failure, Unit>(unit);
   }
 
   @override
   Either<Failure, Unit> rename(String from, String to) {
-    final String src = _n(from);
-    final String dst = _n(to);
-    final List<int>? bytes = _files.remove(src);
+    final String src = _tree.key(from);
+    final String dst = _tree.key(to);
+    final List<int>? bytes = _tree.files.remove(src);
     if (bytes != null) {
-      final DateTime? when = _modified.remove(src);
-      _files[dst] = bytes;
-      _modified[dst] = when ?? _clock;
+      final DateTime? when = _tree.modified.remove(src);
+      _tree.files[dst] = bytes;
+      _tree.modified[dst] = when ?? _tree.clock;
       return const Right<Failure, Unit>(unit);
     }
-    if (!_isDir(src)) {
+    if (!_tree.isDir(src)) {
       return _fail(from, _missing);
     }
     final String prefix = '$src/';
-    for (final String e in _files.keys.toList()) {
+    for (final String e in _tree.files.keys.toList()) {
       if (!e.startsWith(prefix)) {
         continue;
       }
       final String moved = '$dst/${e.substring(prefix.length)}';
-      _files[moved] = _files.remove(e)!;
-      _modified[moved] = _modified.remove(e) ?? _clock;
+      _tree.files[moved] = _tree.files.remove(e)!;
+      _tree.modified[moved] = _tree.modified.remove(e) ?? _tree.clock;
     }
-    for (final String d in _dirs.toList()) {
+    for (final String d in _tree.dirs.toList()) {
       if (d == src) {
-        _dirs
+        _tree.dirs
           ..remove(d)
           ..add(dst);
       } else if (d.startsWith(prefix)) {
-        _dirs
+        _tree.dirs
           ..remove(d)
           ..add('$dst/${d.substring(prefix.length)}');
       }
@@ -225,39 +234,42 @@ class MemoryFileStore implements FileStore {
 
   @override
   Either<Failure, Unit> copy(String from, String to) {
-    final List<int>? bytes = _files[_n(from)];
+    final List<int>? bytes = _tree.files[_tree.key(from)];
     if (bytes == null) {
-      return _fail(from, _isDir(_n(from)) ? 'Is a directory' : _missing);
+      return _fail(
+        from,
+        _tree.isDir(_tree.key(from)) ? 'Is a directory' : _missing,
+      );
     }
-    _put(_n(to), List<int>.of(bytes));
+    _tree.put(_tree.key(to), List<int>.of(bytes));
     return const Right<Failure, Unit>(unit);
   }
 
   @override
   Either<Failure, Unit> link(String target, String path) {
-    _dirs.add(_n(path));
+    _tree.dirs.add(_tree.key(path));
     return const Right<Failure, Unit>(unit);
   }
 
   @override
   Either<Failure, String> resolveLinks(String path) =>
-      Right<Failure, String>(_n(path));
+      Right<Failure, String>(_tree.key(path));
 
   @override
   Either<Failure, String> createTemp(String prefix) {
     final String path = '/tmp/$prefix${_tempCounter++}';
-    _dirs.add(path);
+    _tree.dirs.add(path);
     return Right<Failure, String>(path);
   }
 
   @override
   Either<Failure, LineSink> openAppend(String path) {
-    final String f = _n(path);
-    if (_isDir(f)) {
+    final String f = _tree.key(path);
+    if (_tree.isDir(f)) {
       return _fail(path, 'Is a directory');
     }
-    if (!_files.containsKey(f)) {
-      _put(f, const <int>[]);
+    if (!_tree.files.containsKey(f)) {
+      _tree.put(f, const <int>[]);
     }
     return Right<Failure, LineSink>(_MemorySink(this, f));
   }

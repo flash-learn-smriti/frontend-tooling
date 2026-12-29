@@ -88,9 +88,54 @@ void main() {
         <String>['$path:1 ${_message(path)}'],
       );
     });
+
+    test('each unlisted prompt in change order', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kPrompt, added: <ChangedLine>[_line(2, 'tdd-stub')]),
+          FileChange(
+            path: 'tool/agentctl/prompts/b.md',
+            added: <ChangedLine>[_line(1, 'tdd-stub')],
+          ),
+        ], step: const StepAllowances()),
+        <String>[
+          '$kPrompt:2 ${_message(kPrompt)}',
+          'tool/agentctl/prompts/b.md:1 ${_message('tool/agentctl/prompts/b.md')}',
+        ],
+      );
+    });
+
+    test('a step listing another prompt does not exempt this one', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kPrompt, added: <ChangedLine>[_line(1, 'tdd-stub')]),
+        ], step: const StepAllowances(files: <String>['tool/agentctl/x.md'])),
+        <String>['$kPrompt:1 ${_message(kPrompt)}'],
+      );
+    });
   });
 
   group('PromptStubRule passes', () {
+    test('without a promptDir', () {
+      expect(
+        PromptStubRule()
+            .check(
+              ChangeSet(
+                base: 'origin/dev',
+                files: <FileChange>[
+                  FileChange(
+                    path: kPrompt,
+                    added: <ChangedLine>[_line(1, 'tdd-stub')],
+                  ),
+                ],
+                step: const StepAllowances(),
+              ),
+            )
+            .map((LintViolation v) => v.path),
+        isEmpty,
+      );
+    });
+
     test('without a step', () {
       expect(
         _check(<FileChange>[

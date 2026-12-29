@@ -42,13 +42,31 @@ T? readJson<T>(
     return null;
   }
   final String? text = files.read(path).fold((_) => null, (String t) => t);
+  final ({T value})? parsed = text == null ? null : _tryParse(text, parse);
+  if (parsed != null) {
+    return parsed.value;
+  }
+  _moveDamagedAside(path, files: files, clock: clock, log: log);
+  return null;
+}
+
+({T value})? _tryParse<T>(String text, T Function(Map<String, Object?>) parse) {
   try {
-    if (text != null) {
-      return parse(jsonDecode(text) as Map<String, Object?>);
-    }
+    return (value: parse(jsonDecode(text) as Map<String, Object?>));
   } on FormatException {
+    return null;
     // ignore: avoid_catching_errors
-  } on TypeError catch (_) {}
+  } on TypeError catch (_) {
+    return null;
+  }
+}
+
+void _moveDamagedAside(
+  String path, {
+  required FileStore files,
+  required Clock clock,
+  void Function(String line)? log,
+}) {
   final int stamp = clock.now().microsecondsSinceEpoch;
   String moved = '$path.corrupt-$stamp';
   for (int n = 2; files.exists(moved); n++) {
@@ -56,7 +74,6 @@ T? readJson<T>(
   }
   files.rename(path, moved).orThrow();
   log?.call('  (state file $path was damaged; moved to $moved)');
-  return null;
 }
 
 String sha256Of(Iterable<List<int>> parts) {

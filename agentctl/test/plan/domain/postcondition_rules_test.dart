@@ -362,4 +362,139 @@ void main() {
       );
     });
   });
+
+  group('moves and exports branches', () {
+    test(
+      'a moves target that is empty or null is reported as the wrong shape',
+      () {
+        expect(
+          _issues('moves:\n  lib/a.dart: ""\n'),
+          equals(<String>['moves: must map each from path to its to path']),
+        );
+        expect(
+          _issues('moves:\n  lib/a.dart:\n'),
+          equals(<String>['moves: must map each from path to its to path']),
+        );
+      },
+    );
+
+    test(
+      'a moves target that is not a string is reported as the wrong shape',
+      () {
+        expect(
+          _issues('moves:\n  lib/a.dart: 5\n'),
+          equals(<String>['moves: must map each from path to its to path']),
+        );
+      },
+    );
+
+    test(
+      'a moves target is not checked against a deletes that is not a list',
+      () {
+        expect(
+          _issues('deletes: lib/b.dart\nmoves:\n  lib/a.dart: lib/b.dart\n'),
+          equals(<String>['deletes: must be a list of paths and symbols']),
+        );
+      },
+    );
+
+    test('a symbol in deletes never collides with a moves target', () {
+      expect(
+        _issues('deletes:\n  - Foo\nmoves:\n  lib/a.dart: lib/b.dart\n'),
+        isEmpty,
+      );
+    });
+
+    test('an outside from and to that are equal report both paths and the '
+        'move onto itself, in that order', () {
+      expect(
+        _issues('moves:\n  ../a.dart: ../a.dart\n'),
+        equals(<String>[
+          "moves: ../a.dart is not a path inside the step's packages",
+          "moves: ../a.dart is not a path inside the step's packages",
+          'moves: ../a.dart moves onto itself',
+        ]),
+      );
+    });
+
+    test('an exports barrel that is an empty list is reported as the wrong '
+        'shape', () {
+      expect(
+        _issues('exports:\n  lib/demo.dart: []\n'),
+        equals(<String>['exports: must map each barrel to a list of symbols']),
+      );
+    });
+
+    test('an exports symbol that is not a string or is empty is reported as '
+        'the wrong shape', () {
+      expect(
+        _issues('exports:\n  lib/demo.dart:\n    - 3\n'),
+        equals(<String>['exports: must map each barrel to a list of symbols']),
+      );
+      expect(
+        _issues('exports:\n  lib/demo.dart:\n    - ""\n'),
+        equals(<String>['exports: must map each barrel to a list of symbols']),
+      );
+    });
+
+    test('a lone dash is reported as a symbol that is not a symbol', () {
+      expect(
+        _issues('exports:\n  lib/demo.dart:\n    - "-"\n'),
+        equals(<String>['exports: - is not a symbol']),
+      );
+    });
+
+    test('an exports barrel outside the packages is reported', () {
+      expect(
+        _issues('exports:\n  ../demo.dart:\n    - Foo\n'),
+        equals(<String>[
+          "exports: ../demo.dart is not a barrel inside the step's packages",
+        ]),
+      );
+    });
+
+    test('a forbidden symbol alone gives no issue', () {
+      expect(_issues('exports:\n  lib/demo.dart:\n    - "-Foo"\n'), isEmpty);
+    });
+
+    test(
+      'a forbidden symbol that is not an identifier is reported with its dash',
+      () {
+        expect(
+          _issues('exports:\n  lib/demo.dart:\n    - "-Foo Bar"\n'),
+          equals(<String>['exports: -Foo Bar is not a symbol']),
+        );
+      },
+    );
+
+    test('a bad barrel is reported before a barrel that both requires and '
+        'forbids a symbol', () {
+      expect(
+        _issues(
+          'exports:\n'
+          '  lib/demo.txt:\n'
+          '    - Foo\n'
+          '  lib/demo.dart:\n'
+          '    - Foo\n'
+          '    - "-Foo"\n',
+        ),
+        equals(<String>[
+          "exports: lib/demo.txt is not a barrel inside the step's packages",
+          'exports: lib/demo.dart both requires and forbids Foo',
+        ]),
+      );
+    });
+
+    test('two bad symbols in one barrel are reported in list order', () {
+      expect(
+        _issues(
+          'exports:\n  lib/demo.dart:\n    - "Foo Bar"\n    - "-Baz Q"\n',
+        ),
+        equals(<String>[
+          'exports: Foo Bar is not a symbol',
+          'exports: -Baz Q is not a symbol',
+        ]),
+      );
+    });
+  });
 }

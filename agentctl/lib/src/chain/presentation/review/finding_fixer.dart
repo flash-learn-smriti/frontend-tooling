@@ -29,6 +29,7 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — one fix attempt drives the escalation ladder, committer, ledger, reporter and lessons in turn
 @LazySingleton(scope: 'run')
 class FindingFixer with RunAccess {
   FindingFixer({
@@ -73,53 +74,28 @@ class FindingFixer with RunAccess {
     void Function(ReviewState) save,
   ) async {
     final List<String> ids = <String>[for (final Finding f in findings) f.id];
-    final String idList = ids.join(', ');
     for (final Finding f in findings) {
       log('  finding ${f.id}: ${f.title}');
     }
-    final String findingText = findings
-        .map(
-          (Finding f) => findings.length == 1
-              ? fenced(
-                  const JsonEncoder.withIndent('  ').convert(f.data),
-                  'json',
-                )
-              : '### ${f.id}: ${f.title}\n\n${fenced(const JsonEncoder.withIndent('  ').convert(f.data), 'json')}',
-        )
-        .join('\n\n');
-    String? testDir;
-    for (final Finding f in findings) {
-      final String pkg = f.package.isNotEmpty
-          ? f.package
-          : (Workspace.owningPackage(f.file) ?? '');
-      final String? dir = pkg.isEmpty ? null : ws.packageDir(pkg);
-      if (f.isCorrectness && f.inLib && dir != null) {
-        testDir ??= dir;
-      }
-    }
-    final bool needsTest = testDir != null;
+    final String findingText = _findingText(findings);
+    final String? testDir = _testDirFor(findings);
     final List<String> removable = <String>[
       for (final Finding f in findings) ...f.removeTests,
     ];
     final String head = await git.head().orThrow();
-    final String? allowFile = removable.isEmpty
-        ? null
-        : paths.allowRemoved(tag, ids.first);
-    if (allowFile != null) {
-      writeAtomic(allowFile, jsonEncode(removable), files: ws.files);
-    }
+    final String? allowFile = _writeAllowList(ids.first, removable);
     final QuickCall check = QuickCall(
       topic,
       since: head,
       requireNewTest: testDir,
     );
-    final String selfCheck = check.toArgs().join(' ');
-    final String subject = findings.length == 1
-        ? 'fix($topic): review finding ${ids.first}'
-        : 'fix($topic): review findings $idList';
-    final String title = findings.length == 1
-        ? findings.first.title
-        : findings.map((Finding f) => '${f.id}: ${f.title}').join('\n');
+    final _FixJob job = _FixJob(
+      findings: findings,
+      removable: removable,
+      needsTest: testDir != null,
+      findingText: findingText,
+      selfCheck: check.toArgs().join(' '),
+    );
     final LadderResult r;
     try {
       r = await ladder.climb(
@@ -130,42 +106,8 @@ class FindingFixer with RunAccess {
         step: 'review/$stage/${ids.first}',
         maxRung: budgets.reviewMaxRung,
         diagnoseLast: false,
-        brief: (int rung, List<GateOutcome> failures, String? notes) => sections(<
-          (String, String)
-        >[
-          (
-            '',
-            findings.length == 1
-                ? 'You are the **fixer** for review finding ${ids.first} of '
-                      'chain $tag of **$topic**.'
-                : 'You are the **fixer** for review findings $idList of '
-                      'chain $tag of **$topic**.',
-          ),
-          (
-            'Your task',
-            <String>[
-              "Fix exactly ${findings.length == 1 ? 'this finding' : 'these findings, together'}, in the repository's conventions. You may add tests or strengthen assertions; never delete or weaken one",
-              if (removable.isEmpty) '.' else ', except the ones named below.',
-              if (needsTest) '\n\nAdd or strengthen a test that fails without your fix and passes with it: the gate fails a fix that adds no test.',
-            ].join(),
-          ),
-          if (removable.isNotEmpty)
-            (
-              'Tests to remove or rename',
-              'The gate allows removing exactly these tests: '
-                  '${removable.map((String t) => '`$t`').join(', ')}. Your own `quick` '
-                  'run cannot see that list and reports them as removed; that '
-                  'is expected, nothing else may go.',
-            ),
-          (findings.length == 1 ? 'The finding' : 'The findings', findingText),
-          (
-            'Ground rules',
-            groundRules(worktree: ws.root, writes: true, selfCheck: selfCheck),
-          ),
-          ('Previous attempts', failuresSection(failures)),
-          ('Lessons from earlier chains', lessons.forRole(role('fixer'))),
-          ('Diagnosis of earlier failures', notes ?? ''),
-        ]),
+        brief: (int rung, List<GateOutcome> failures, String? notes) =>
+            _fixBrief(job, failures, notes),
       );
     } on Halt catch (h) {
       if (!h.deferrable) {
@@ -174,14 +116,82 @@ class FindingFixer with RunAccess {
       await _defer(stage, findings, h, book, save);
       return;
     }
+    await _commitFix(stage, job, r.rung);
+  }
+
+  String? _writeAllowList(String firstId, List<String> removable) {
+    if (removable.isEmpty) {
+      return null;
+    }
+    final String file = paths.allowRemoved(tag, firstId);
+    writeAtomic(file, jsonEncode(removable), files: ws.files);
+    return file;
+  }
+
+  String? _testDirFor(List<Finding> findings) {
+    String? testDir;
+    for (final Finding f in findings) {
+      final String pkg = f.package.isNotEmpty
+          ? f.package
+          : (Workspace.owningPackage(f.file) ?? '');
+      final String? dir = pkg.isEmpty ? null : ws.packageDir(pkg);
+      if (f.isCorrectness && f.inLib && dir != null) {
+        testDir ??= dir;
+      }
+    }
+    return testDir;
+  }
+
+  String _fixBrief(_FixJob job, List<GateOutcome> failures, String? notes) =>
+      sections(<(String, String)>[
+        (
+          '',
+          job.single
+              ? 'You are the **fixer** for review finding ${job.ids.first} of '
+                    'chain $tag of **$topic**.'
+              : 'You are the **fixer** for review findings ${job.idList} of '
+                    'chain $tag of **$topic**.',
+        ),
+        ('Your task', _fixTask(job)),
+        if (job.removable.isNotEmpty)
+          ('Tests to remove or rename', _removalNote(job.removable)),
+        (job.single ? 'The finding' : 'The findings', job.findingText),
+        (
+          'Ground rules',
+          groundRules(
+            worktree: ws.root,
+            writes: true,
+            selfCheck: job.selfCheck,
+          ),
+        ),
+        ('Previous attempts', failuresSection(failures)),
+        ('Lessons from earlier chains', lessons.forRole(role('fixer'))),
+        ('Diagnosis of earlier failures', notes ?? ''),
+      ]);
+
+  String _fixTask(_FixJob job) => <String>[
+    "Fix exactly ${job.single ? 'this finding' : 'these findings, together'}, in the repository's conventions. You may add tests or strengthen assertions; never delete or weaken one",
+    if (job.removable.isEmpty) '.' else ', except the ones named below.',
+    if (job.needsTest) '\n\nAdd or strengthen a test that fails without your fix and passes with it: the gate fails a fix that adds no test.',
+  ].join();
+
+  String _removalNote(List<String> removable) =>
+      'The gate allows removing exactly these tests: '
+      '${removable.map((String t) => '`$t`').join(', ')}. Your own `quick` '
+      'run cannot see that list and reports them as removed; that '
+      'is expected, nothing else may go.';
+
+  Future<void> _commitFix(String stage, _FixJob job, int rung) async {
     await committer.commitPhase(
-      subject: subject,
-      body: title,
+      subject: job.single
+          ? 'fix($topic): review finding ${job.ids.first}'
+          : 'fix($topic): review findings ${job.idList}',
+      body: job.title,
       trailers: trailersFor(
         'review-fix',
         review: stage,
-        finding: idList,
-        rung: r.rung,
+        finding: job.idList,
+        rung: rung,
       ),
       scope: CommitScope(allowed: inRunPackages),
     );
@@ -194,29 +204,36 @@ class FindingFixer with RunAccess {
     ReviewBook book,
     void Function(ReviewState) save,
   ) async {
-    final String idList = findings.map((Finding f) => f.id).join(', ');
+    final String idList = _idList(findings);
     for (final Finding f in findings) {
       log('  finding ${f.id}: deferred to the reviewer — ${h.reason}');
     }
     await _discardAttempt();
     await committer.commitPhase(
-      subject: findings.length == 1
-          ? 'chore($topic): defer review finding ${findings.first.id}'
-          : 'chore($topic): defer review findings $idList',
-      body:
-          '${findings.map((Finding f) => findings.length == 1 ? f.title : '${f.id}: ${f.title}').join('\n')}\n\n${h.reason}',
+      subject: _deferSubject(topic, findings, idList),
+      body: _deferBody(findings, h.reason),
       trailers: trailersFor('review-defer', review: stage, finding: idList),
       scope: CommitScope(allowed: inRunPackages),
     );
-    for (Finding f in findings) {
-      ledger.record(
-        LedgerRow.deferred(stage: stage, id: f.id, reason: h.reason),
-      );
-      f = book.put(f.copyWith(deferred: true, deferReason: h.reason));
-      save(book.state);
-      await reporter.ensureLabel('agent:deferred');
-      await replyDeferred(f, book, save);
+    for (final Finding f in findings) {
+      await _recordDeferral(stage, f, h.reason, book, save);
     }
+  }
+
+  Future<void> _recordDeferral(
+    String stage,
+    Finding f,
+    String reason,
+    ReviewBook book,
+    void Function(ReviewState) save,
+  ) async {
+    ledger.record(LedgerRow.deferred(stage: stage, id: f.id, reason: reason));
+    final Finding deferred = book.put(
+      f.copyWith(deferred: true, deferReason: reason),
+    );
+    save(book.state);
+    await reporter.ensureLabel('agent:deferred');
+    await replyDeferred(deferred, book, save);
   }
 
   Future<void> _discardAttempt() async {
@@ -269,4 +286,54 @@ class FindingFixer with RunAccess {
     book.put(f.copyWith(replied: true));
     save(book.state);
   }
+}
+
+String _idList(List<Finding> findings) =>
+    findings.map((Finding f) => f.id).join(', ');
+
+String _deferSubject(String topic, List<Finding> findings, String idList) =>
+    findings.length == 1
+    ? 'chore($topic): defer review finding ${findings.first.id}'
+    : 'chore($topic): defer review findings $idList';
+
+String _deferBody(List<Finding> findings, String reason) {
+  final bool single = findings.length == 1;
+  final String titles = findings
+      .map((Finding f) => single ? f.title : '${f.id}: ${f.title}')
+      .join('\n');
+  return '$titles\n\n$reason';
+}
+
+String _findingText(List<Finding> findings) {
+  final bool single = findings.length == 1;
+  return findings
+      .map(
+        (Finding f) => single
+            ? fenced(const JsonEncoder.withIndent('  ').convert(f.data), 'json')
+            : '### ${f.id}: ${f.title}\n\n${fenced(const JsonEncoder.withIndent('  ').convert(f.data), 'json')}',
+      )
+      .join('\n\n');
+}
+
+class _FixJob {
+  const _FixJob({
+    required this.findings,
+    required this.removable,
+    required this.needsTest,
+    required this.findingText,
+    required this.selfCheck,
+  });
+
+  final List<Finding> findings;
+  final List<String> removable;
+  final bool needsTest;
+  final String findingText;
+  final String selfCheck;
+
+  bool get single => findings.length == 1;
+  List<String> get ids => <String>[for (final Finding f in findings) f.id];
+  String get idList => ids.join(', ');
+  String get title => single
+      ? findings.first.title
+      : findings.map((Finding f) => '${f.id}: ${f.title}').join('\n');
 }

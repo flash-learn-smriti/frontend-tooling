@@ -7,7 +7,7 @@ void main() {
   test('flags an import and an export of another package src/ library', () {
     expect(
       violationMessages(
-        TestSrcImportsRule(),
+        const TestSrcImportsRule(),
         "import 'package:storage/src/a.dart';\n"
         "export 'package:dio/src/b.dart';\n",
       ),
@@ -23,7 +23,7 @@ void main() {
     () {
       expect(
         violationLines(
-          TestSrcImportsRule(),
+          const TestSrcImportsRule(),
           "import 'package:foo/src/a.dart';\n"
           "import 'package:storage/storage.dart';\n"
           "import '../src/b.dart';\n",
@@ -36,7 +36,7 @@ void main() {
   test('reads the own package from an apps/ or tool/ path', () {
     expect(
       violationLines(
-        TestSrcImportsRule(),
+        const TestSrcImportsRule(),
         "import 'package:smriti/src/a.dart';\n",
         path: 'apps/smriti/test/a_test.dart',
       ),
@@ -44,7 +44,7 @@ void main() {
     );
     expect(
       violationLines(
-        TestSrcImportsRule(),
+        const TestSrcImportsRule(),
         "import 'package:smriti/src/a.dart';\n",
         path: 'tool/agentctl/test/a_test.dart',
       ),

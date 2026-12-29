@@ -18,29 +18,21 @@ const String _testMarker = 'visibleForTesting';
 /// package.
 class UiConfigLocalRule extends LintRule {
   UiConfigLocalRule({UiConfigSettings? config})
-    : _className = config?.className;
+    : _className = config?.className,
+      super(
+        id: 'smriti/ui-config-local',
+        guide: 'docs/guides/design_system.md#Non-negotiables',
+        covers: const <String>[
+          'smriti/ui-config-local',
+          'package UiConfig member used by one library',
+        ],
+        needsUnit: true,
+        crossFile: true,
+      );
 
   final String? _className;
   Map<String, String> _sources = const <String, String>{};
   _Index? _index;
-
-  @override
-  String get id => 'smriti/ui-config-local';
-
-  @override
-  String get guide => 'docs/guides/design_system.md#Non-negotiables';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/ui-config-local',
-    'package UiConfig member used by one library',
-  ];
-
-  @override
-  bool get crossFile => true;
-
-  @override
-  bool get needsUnit => true;
 
   @override
   bool appliesTo(String path) =>
@@ -70,25 +62,44 @@ class UiConfigLocalRule extends LintRule {
     }
     final _Index index = _index ??= _Index.build(_sources, _className!);
     final String pkg = _source.firstMatch(path)!.group(1)!;
-    int line(int offset) => unit.lineInfo.getLocation(offset).lineNumber;
     return <LintViolation>[
       if (HostLayout.memberConfigDir.hasMatch(path))
-        for (final String cls in _packageClasses(unit, _className!))
-          for (final (String name, int offset) in staticMembersOf(unit, cls))
-            if (index.memberProblem(pkg, '$cls.$name')
-                case final String message)
-              violation(path, line(offset), '$cls.$name $message'),
-      for (final (String name, int offset) in _testConsts(unit))
-        if (!index.testNames(pkg).contains(name))
-          violation(
-            path,
-            line(offset),
-            '$name is @visibleForTesting, but no test of '
-            '${p.posix.basename(pkg)} uses it: make it private',
-          ),
+        ..._memberViolations(path, unit, index, pkg),
+      ..._testConstViolations(path, unit, index, pkg),
     ];
   }
+
+  List<LintViolation> _memberViolations(
+    String path,
+    CompilationUnit unit,
+    _Index index,
+    String pkg,
+  ) => <LintViolation>[
+    for (final String cls in _packageClasses(unit, _className!))
+      for (final (String name, int offset) in staticMembersOf(unit, cls))
+        if (index.memberProblem(pkg, '$cls.$name') case final String message)
+          violation(path, _lineOf(unit, offset), '$cls.$name $message'),
+  ];
+
+  List<LintViolation> _testConstViolations(
+    String path,
+    CompilationUnit unit,
+    _Index index,
+    String pkg,
+  ) => <LintViolation>[
+    for (final (String name, int offset) in _testConsts(unit))
+      if (!index.testNames(pkg).contains(name))
+        violation(
+          path,
+          _lineOf(unit, offset),
+          '$name is @visibleForTesting, but no test of '
+          '${p.posix.basename(pkg)} uses it: make it private',
+        ),
+  ];
 }
+
+int _lineOf(CompilationUnit unit, int offset) =>
+    unit.lineInfo.getLocation(offset).lineNumber;
 
 Iterable<String> _packageClasses(CompilationUnit unit, String core) => <String>[
   for (final CompilationUnitMember d in unit.declarations)
@@ -101,13 +112,20 @@ bool _isPackageClass(String name, String core) =>
     name.endsWith(core) && name != core;
 
 List<(String, int)> _testConsts(CompilationUnit unit) => <(String, int)>[
-  for (final CompilationUnitMember d in unit.declarations)
-    if (d is TopLevelVariableDeclaration &&
-        d.variables.isConst &&
-        d.metadata.any((Annotation a) => a.name.name == _testMarker))
-      for (final VariableDeclaration v in d.variables.variables)
-        if (!v.name.lexeme.startsWith('_')) (v.name.lexeme, v.name.offset),
+  for (final TopLevelVariableDeclaration d
+      in unit.declarations.whereType<TopLevelVariableDeclaration>())
+    if (_isTestConst(d)) ..._publicNames(d.variables),
 ];
+
+bool _isTestConst(TopLevelVariableDeclaration d) =>
+    d.variables.isConst &&
+    d.metadata.any((Annotation a) => a.name.name == _testMarker);
+
+List<(String, int)> _publicNames(VariableDeclarationList list) =>
+    <(String, int)>[
+      for (final VariableDeclaration v in list.variables)
+        if (!v.name.lexeme.startsWith('_')) (v.name.lexeme, v.name.offset),
+    ];
 
 class _Uses {
   final Set<String> libraries = <String>{};

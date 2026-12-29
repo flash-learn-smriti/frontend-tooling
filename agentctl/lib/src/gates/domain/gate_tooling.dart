@@ -55,42 +55,52 @@ Future<void> snapshotTooling(
   ws.files.delete(dir, recursive: true).orThrow();
   ws.files.createDir(dir).orThrow();
   final List<String> written = <String>[];
-  final HostProfile host = HostProfile.current;
-  for (final String rel in <String>[
-    host.agentctlPath('sandbox/run.sh'),
-    for (final String h in trustedHooks) host.agentctlPath('hooks/$h'),
-  ]) {
-    final String text;
-    if (trusted) {
-      text = root.read(rel);
-    } else if (p.isAbsolute(rel)) {
-      text = ws.files.read(rel).orThrow();
-    } else {
-      final ProcResult r = await ws.git(<String>['show', 'HEAD:$rel']);
-      if (!r.ok) {
-        throw GateError('git show HEAD:$rel failed: ${r.stderr}');
-      }
-      text = r.stdout;
-    }
-    final String path = p.join(dir, p.basename(rel));
+  for (final String rel in _toolingRels(HostProfile.current)) {
+    final String text = trusted
+        ? root.read(rel)
+        : await _committedToolingText(ws, rel);
+    final String path = _snapshotPath(dir, rel);
     writeAtomic(path, text, files: ws.files);
     written.add(path);
   }
-  if (!Platform.isWindows) {
-    final ProcResult r = await ws.shell.run('chmod', <String>[
-      '0755',
-      ...written,
-    ]);
-    if (!r.ok) {
-      throw GateError('chmod of the tooling snapshot failed: ${r.stderr}');
-    }
-  }
+  await _chmodTooling(ws, written);
   if (trusted) {
     writeAtomic(
       p.join(paths.binDir, 'config.yaml'),
-      root.read(host.agentctlPath('config.yaml')),
+      root.read(HostProfile.current.agentctlPath('config.yaml')),
       files: ws.files,
     );
+  }
+}
+
+List<String> _toolingRels(HostProfile host) => <String>[
+  host.agentctlPath('sandbox/run.sh'),
+  for (final String h in trustedHooks) host.agentctlPath('hooks/$h'),
+];
+
+String _snapshotPath(String dir, String rel) => p.join(dir, p.basename(rel));
+
+Future<String> _committedToolingText(Workspace ws, String rel) async {
+  if (p.isAbsolute(rel)) {
+    return ws.files.read(rel).orThrow();
+  }
+  final ProcResult r = await ws.git(<String>['show', 'HEAD:$rel']);
+  if (!r.ok) {
+    throw GateError('git show HEAD:$rel failed: ${r.stderr}');
+  }
+  return r.stdout;
+}
+
+Future<void> _chmodTooling(Workspace ws, List<String> written) async {
+  if (Platform.isWindows) {
+    return;
+  }
+  final ProcResult r = await ws.shell.run('chmod', <String>[
+    '0755',
+    ...written,
+  ]);
+  if (!r.ok) {
+    throw GateError('chmod of the tooling snapshot failed: ${r.stderr}');
   }
 }
 
@@ -104,28 +114,9 @@ Future<void> compileAgentctl(
     await _compileTrusted(ws, paths, root, ref);
     return;
   }
-  final List<String> sources = <String>[
-    for (final FileEntry e
-        in ws.files
-            .list(
-              ws.abs(HostProfile.current.agentctlPath('lib')),
-              recursive: true,
-            )
-            .orThrow())
-      if (e.type == EntryType.file && e.path.endsWith('.dart')) e.path,
-    ws.abs(HostProfile.current.agentctlPath('bin/agentctl.dart')),
-  ]..sort();
-  int h = 0x811c9dc5;
-  for (final String f in sources) {
-    for (final int b in ws.files.readBytes(f).orThrow()) {
-      h = ((h ^ b) * 0x01000193) & 0xffffffff;
-    }
-  }
-  final String hash = h.toRadixString(16);
+  final String hash = _sourcesHash(ws);
   final String stamp = '${paths.agentctlBin}.stamp';
-  if (ws.files.exists(paths.agentctlBin) &&
-      ws.files.exists(stamp) &&
-      ws.files.read(stamp).getOrElse((_) => '') == hash) {
+  if (_stampMatches(ws.files, paths.agentctlBin, stamp, hash)) {
     return;
   }
   stdout.writeln('… compiling agentctl for the gate sandbox');
@@ -142,6 +133,39 @@ Future<void> compileAgentctl(
   writeAtomic(stamp, hash, files: ws.files);
 }
 
+String _sourcesHash(Workspace ws) =>
+    _fnv1a(_sourcePaths(ws).map((String f) => ws.files.readBytes(f).orThrow()));
+
+List<String> _sourcePaths(Workspace ws) {
+  final List<FileEntry> entries = ws.files
+      .list(ws.abs(HostProfile.current.agentctlPath('lib')), recursive: true)
+      .orThrow();
+  return <String>[
+    ..._dartFiles(entries),
+    ws.abs(HostProfile.current.agentctlPath('bin/agentctl.dart')),
+  ]..sort();
+}
+
+List<String> _dartFiles(List<FileEntry> entries) => <String>[
+  for (final FileEntry e in entries)
+    if (e.type == EntryType.file && e.path.endsWith('.dart')) e.path,
+];
+
+String _fnv1a(Iterable<List<int>> contents) {
+  int h = 0x811c9dc5;
+  for (final List<int> bytes in contents) {
+    for (final int b in bytes) {
+      h = ((h ^ b) * 0x01000193) & 0xffffffff;
+    }
+  }
+  return h.toRadixString(16);
+}
+
+bool _stampMatches(FileStore files, String bin, String stamp, String mark) =>
+    files.exists(bin) &&
+    files.exists(stamp) &&
+    files.read(stamp).getOrElse((_) => '') == mark;
+
 Future<void> _compileTrusted(
   Workspace ws,
   StatePaths paths,
@@ -151,9 +175,7 @@ Future<void> _compileTrusted(
   final String stamp = '${paths.agentctlBin}.stamp';
   final String mark = 'trusted:$ref';
   final FileStore files = ws.files;
-  if (files.exists(paths.agentctlBin) &&
-      files.exists(stamp) &&
-      files.read(stamp).getOrElse((_) => '') == mark) {
+  if (_stampMatches(files, paths.agentctlBin, stamp, mark)) {
     return;
   }
   final String launcherSha = '${paths.trustedBin}.sha';

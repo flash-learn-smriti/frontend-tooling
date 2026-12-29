@@ -1,21 +1,23 @@
 import 'package:agentctl/src/chain/domain/entities/agentctl_config.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
-import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
 import 'package:agentctl/src/feature/domain/tracking.dart';
-import 'package:agentctl/src/github/domain/repositories/board_for.dart';
-import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
-import 'package:agentctl/src/workspace/domain/clock.dart';
-import 'package:agentctl/src/workspace/domain/host_tools.dart';
-import 'package:agentctl/src/workspace/domain/repositories/config_repository_interface.dart';
-import 'package:agentctl/src/workspace/domain/trusted_root.dart';
+import 'package:agentctl/src/feature/presentation/commands/topic_publish_command.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
-class GhSyncCommand extends GateCommand {
+class GhSyncCommand extends TopicPublishCommand {
+  GhSyncCommand({
+    required super.workspaceOf,
+    required super.configOf,
+    required super.gitHubOf,
+    required super.boardForOf,
+    required super.trustedRootOf,
+    required super.repoForOf,
+    required super.clock,
+  });
+
   @override
   String get name => 'gh-sync';
 
@@ -24,22 +26,15 @@ class GhSyncCommand extends GateCommand {
       're-apply issue/PR links, board cards and fields, milestones, checklists';
 
   @override
-  Future<GateResult> gate() async {
-    final Workspace ws = workspace;
-    await requireTools(ws);
-    final AgentctlConfig? c = GetIt.instance<ConfigRepositoryInterface>()
-        .board()
-        .orThrow();
-    return ghSync(
-      ws,
-      arg(0, 'topic'),
-      GetIt.instance<GitHubRepositoryInterface>(),
-      say,
-      board: c == null ? null : GetIt.instance<BoardFor>()(c.board),
-      config: c,
-      read: GetIt.instance<TrustedRoot>().read,
-      repoFor: GetIt.instance<RepoFor>(),
-      clock: GetIt.instance<Clock>(),
-    );
-  }
+  Future<GateResult> publish(Workspace ws, AgentctlConfig? config) => ghSync(
+    ws,
+    arg(0, 'topic'),
+    gitHubOf(),
+    say,
+    board: boardFor(config),
+    config: config,
+    read: trustedRootOf().read,
+    repoFor: repoForOf(),
+    clock: clock,
+  );
 }
