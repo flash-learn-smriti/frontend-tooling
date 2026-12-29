@@ -37,14 +37,7 @@ void checkCohesion(QualityContext context) {
         final String name = declaration.namePart.typeName.lexeme;
         final String? superclass =
             declaration.extendsClause?.superclass.name.lexeme;
-        if (declaration.metadata.any(
-              (Annotation annotation) => annotation.name.name == 'freezed',
-            ) ||
-            name.toLowerCase().endsWith('dto') ||
-            superclass == 'StatelessWidget' ||
-            superclass == 'StatefulWidget' ||
-            superclass == 'Widget' ||
-            superclass == 'State') {
+        if (_isExcludedClass(declaration, name, superclass)) {
           continue;
         }
         final List<_Method> methods = <_Method>[];
@@ -133,6 +126,21 @@ void checkCohesion(QualityContext context) {
     }
   }
 }
+
+bool _isExcludedClass(
+  ClassDeclaration declaration,
+  String name,
+  String? superclass,
+) =>
+    declaration.metadata.any(
+      (Annotation annotation) =>
+          annotation.name.name.toLowerCase() == 'freezed',
+    ) ||
+    name.toLowerCase().endsWith('dto') ||
+    superclass == 'StatelessWidget' ||
+    superclass == 'StatefulWidget' ||
+    superclass == 'Widget' ||
+    superclass == 'State';
 
 Set<String> _identifiers(AstNode body) {
   final _IdentifierVisitor visitor = _IdentifierVisitor();

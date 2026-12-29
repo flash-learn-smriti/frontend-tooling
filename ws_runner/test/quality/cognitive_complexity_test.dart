@@ -62,6 +62,34 @@ void main() {
       expect(context.findings.single.message, contains('> 15'));
     });
 
+    test('scores collection else-if elements linearly', () {
+      const String source = '''void elements(bool a, bool b, bool c) {
+  final values = [if (a) 1 else if (b) 2 else if (c) 3 else 4];
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/elements.dart': source,
+      });
+      expect(
+        cognitiveComplexity(context.functions('lib/elements.dart').single),
+        4,
+      );
+    });
+
+    test('counts collection if elements', () {
+      const String source = '''void elements(bool value) {
+  final values = [if (value) 1, if (value) 2];
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/elements.dart': source,
+      });
+      expect(
+        cognitiveComplexity(context.functions('lib/elements.dart').single),
+        2,
+      );
+    });
+
     test('scores six nested ternary pairs as 18', () {
       const String source =
           '''int score(bool a, bool b, bool c, bool d, bool e, bool f) {
@@ -135,6 +163,15 @@ void outer() {
       checkCognitiveComplexity(context);
 
       expect(context.findings, isEmpty);
+    });
+
+    test('counts logical operators in if-case guards', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart':
+            'void f(Object x, bool a, bool b) { ${'if (x case int _ when a && b) {} ' * 8} }',
+      });
+      checkCognitiveComplexity(context);
+      expect(context.findings.single.message, contains('complexity 16'));
     });
   });
 }

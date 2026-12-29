@@ -1,7 +1,49 @@
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/source/line_info.dart';
 import 'package:ws_runner/src/quality/context.dart';
 import 'package:ws_runner/src/quality/cyclomatic_complexity.dart';
+
+List<List<int>> _childRanges(List<AstNode> functions, LineInfo lineInfo) {
+  final List<List<int>> ranges = List<List<int>>.generate(
+    functions.length,
+    (_) => <int>[],
+  );
+  final List<int> stack = <int>[];
+  for (int index = 0; index < functions.length; index++) {
+    final AstNode function = functions[index];
+    while (stack.isNotEmpty && functions[stack.last].end <= function.offset) {
+      stack.removeLast();
+    }
+    if (stack.isNotEmpty) {
+      ranges[stack.last]
+        ..add(lineInfo.getLocation(function.offset).lineNumber)
+        ..add(lineInfo.getLocation(function.end - 1).lineNumber);
+    }
+    stack.add(index);
+  }
+  return ranges;
+}
+
+Iterable<int> _linesSharedWithClosures(
+  AstNode function,
+  List<AstNode> functions,
+  LineInfo lineInfo,
+) sync* {
+  for (final AstNode closure in functions.whereType<FunctionExpression>()) {
+    if (closure.offset <= function.offset || closure.end > function.end) {
+      continue;
+    }
+    final Token? before = closure.beginToken.previous;
+    if (before == null || before.offset < function.offset) {
+      continue;
+    }
+    final int line = lineInfo.getLocation(closure.offset).lineNumber;
+    if (lineInfo.getLocation(before.offset).lineNumber == line) {
+      yield line;
+    }
+  }
+}
 
 void checkCrap(QualityContext context) {
   final Object? lineEvidence = context.evidence['lines'];
@@ -48,26 +90,7 @@ void checkCrap(QualityContext context) {
     }
     final List<AstNode> functions = context.functions(path).toList();
     final LineInfo lineInfo = context.unit(path).lineInfo;
-    final List<List<int>> childRanges = List<List<int>>.generate(
-      functions.length,
-      (_) => <int>[],
-    );
-    final List<int> stack = <int>[];
-    for (int index = 0; index < functions.length; index++) {
-      final AstNode function = functions[index];
-      while (stack.isNotEmpty && functions[stack.last].end <= function.offset) {
-        stack.removeLast();
-      }
-      if (stack.isNotEmpty) {
-        childRanges[stack.last].add(
-          lineInfo.getLocation(function.offset).lineNumber,
-        );
-        childRanges[stack.last].add(
-          lineInfo.getLocation(function.end - 1).lineNumber,
-        );
-      }
-      stack.add(index);
-    }
+    final List<List<int>> childRanges = _childRanges(functions, lineInfo);
     final Map<int, int> hitsByLine = <int, int>{
       for (final MapEntry<String, int> entry in lines.entries)
         int.parse(entry.key): entry.value,
@@ -98,6 +121,15 @@ void checkCrap(QualityContext context) {
           instrumented.add(line);
         }
         line++;
+      }
+      if (instrumented.isEmpty) {
+        instrumented.addAll(
+          _linesSharedWithClosures(
+            function,
+            functions,
+            lineInfo,
+          ).where(hitsByLine.containsKey).toSet(),
+        );
       }
       if (instrumented.isEmpty) {
         context.unavailable(

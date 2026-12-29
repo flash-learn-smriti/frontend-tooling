@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -23,8 +24,9 @@ import 'package:ws_runner/src/quality/nesting_depth.dart';
 import 'package:ws_runner/src/quality/parameter_count.dart';
 import 'package:ws_runner/src/quality/weighted_methods.dart';
 import 'package:ws_runner/src/quality/widget_complexity.dart';
+import 'package:yaml/yaml.dart';
 
-int runQuality(
+Future<int> runQuality(
   String root, {
   required StringSink out,
   required StringSink err,
@@ -34,9 +36,9 @@ int runQuality(
   bool requireEvidence = false,
   bool fatalWarnings = false,
   bool list = false,
-}) {
-  final Map<String, void Function(QualityContext)> all =
-      <String, void Function(QualityContext)>{
+}) async {
+  final Map<String, FutureOr<void> Function(QualityContext)> all =
+      <String, FutureOr<void> Function(QualityContext)>{
         'benchmark-coverage': checkBenchmarkCoverage,
         'boolean-complexity': checkBooleanComplexity,
         'branch-coverage': checkBranchCoverage,
@@ -45,7 +47,14 @@ int runQuality(
         'computational-isolation': checkComputationalIsolation,
         'crap': checkCrap,
         'cyclomatic-complexity': checkCyclomaticComplexity,
-        'dead-code': checkDeadCode,
+        'dead-code': (QualityContext context) => checkDeadCode(
+          context,
+          root: root,
+          inputs: <String, bool>{
+            for (final String path in _dartFiles(root, allSources: true))
+              path: !_inLib(path) || _excludedCollectionPath(path),
+          },
+        ),
         'dependency-cycles': checkDependencyCycles,
         'dependency-fan-out': checkDependencyFanOut,
         'duplication': checkDuplication,
@@ -75,58 +84,10 @@ int runQuality(
   }
   final Map<String, String> sources = <String, String>{};
   try {
-    final Set<String> targets = <String>{};
-    bool includesRoot = files.isEmpty;
-    final List<(String, String)> scopes = <(String, String)>[];
-    for (final String scope in files) {
-      final String absolute = p.normalize(
-        p.isAbsolute(scope) ? scope : p.join(root, scope),
-      );
-      final String? relative = rootRelative(root, absolute);
-      final bool atRoot = p.equals(absolute, p.normalize(p.absolute(root)));
-      if (relative == null && !atRoot) {
-        throw FormatException('path outside root: $scope');
-      }
-      if (FileSystemEntity.typeSync(absolute) ==
-          FileSystemEntityType.notFound) {
-        throw FormatException('scope does not exist: $scope');
-      }
-      if (atRoot || relative!.isEmpty) {
-        includesRoot = true;
-        continue;
-      }
-      if (relative
-          .split('/')
-          .any((String segment) => segment.startsWith('.'))) {
-        throw FormatException(
-          'hidden paths are not valid quality scopes: $scope',
-        );
-      }
-      if (!FileSystemEntity.isDirectorySync(absolute) &&
-          (!isDartSource(relative) || !_inLib(relative))) {
-        throw FormatException('not a handwritten Dart source: $scope');
-      }
-      scopes.add((scope, relative));
-    }
-    final List<String>? wholeRoot = includesRoot
-        ? _dartFiles(root).toList()
-        : null;
-    if (wholeRoot != null) {
-      targets.addAll(wholeRoot);
-    } else {
-      for (final (String scope, String relative) in scopes) {
-        final String absolute = p.join(root, relative);
-        if (FileSystemEntity.isDirectorySync(absolute)) {
-          targets.addAll(_dartFiles(absolute, prefix: relative));
-        } else if (File(absolute).existsSync() &&
-            isDartSource(relative) &&
-            _inLib(relative)) {
-          targets.add(relative);
-        } else {
-          throw FormatException('not a handwritten Dart source: $scope');
-        }
-      }
-    }
+    final (Set<String> targets, List<String>? wholeRoot) = _selectTargets(
+      root,
+      files,
+    );
     final bool needsWorkspace = selected.any(_crossFile.contains);
     for (final String path
         in needsWorkspace
@@ -148,6 +109,8 @@ int runQuality(
     final QualityContext context = QualityContext(
       sources,
       targets: targets,
+      packageName: (String dir) => _packageName(root, dir),
+      isSource: (String path) => _isScannedSource(root, path),
       evidence: evidenceData,
     );
     if (targets.difference(sources.keys.toSet()).isNotEmpty) {
@@ -156,15 +119,15 @@ int runQuality(
     for (final String path in targets) {
       context.unit(path);
     }
+    final List<String> incomplete = <String>[];
     for (final String id in selected) {
-      all[id]!(context);
+      try {
+        await all[id]!(context);
+      } on FormatException catch (error) {
+        incomplete.add(error.message);
+      }
     }
-    context.findings.sort(
-      (QualityFinding a, QualityFinding b) =>
-          '${a.rule}\u0000${a.path}\u0000${a.line}\u0000${a.message}'.compareTo(
-            '${b.rule}\u0000${b.path}\u0000${b.line}\u0000${b.message}',
-          ),
-    );
+    context.findings.sort(_compareFindings);
     for (final QualityFinding finding in context.findings) {
       out.writeln(
         '${finding.rule}: ${finding.path}:${finding.line}: ${finding.message}',
@@ -173,14 +136,17 @@ int runQuality(
     for (final String id in context.missing.keys.toList()..sort()) {
       out.writeln('$id: missing evidence: ${context.missing[id]}');
     }
-    return context.findings.isNotEmpty &&
-                (fatalWarnings ||
-                    context.findings.any(
-                      (QualityFinding f) => _hard.contains(f.rule),
-                    )) ||
-            requireEvidence && context.missing.isNotEmpty
-        ? 1
-        : 0;
+    if (incomplete.isNotEmpty) {
+      incomplete.forEach(err.writeln);
+      return 2;
+    }
+    final bool hasFatalFinding =
+        context.findings.isNotEmpty &&
+        (fatalWarnings ||
+            context.findings.any((QualityFinding f) => _hard.contains(f.rule)));
+    final bool hasRequiredMissingEvidence =
+        requireEvidence && context.missing.isNotEmpty;
+    return hasFatalFinding || hasRequiredMissingEvidence ? 1 : 0;
   } on FormatException catch (error) {
     err.writeln(error.message);
     return 2;
@@ -190,10 +156,110 @@ int runQuality(
   }
 }
 
+int _compareFindings(QualityFinding a, QualityFinding b) {
+  for (final int order in <int>[
+    a.rule.compareTo(b.rule),
+    a.path.compareTo(b.path),
+    a.line.compareTo(b.line),
+  ]) {
+    if (order != 0) {
+      return order;
+    }
+  }
+  return a.message.compareTo(b.message);
+}
+
+String? _packageName(String root, String directory) {
+  final File file = File(p.join(root, directory, 'pubspec.yaml'));
+  if (!file.existsSync()) {
+    return null;
+  }
+  try {
+    final Object? spec = loadYaml(file.readAsStringSync());
+    final Object? name = spec is YamlMap ? spec['name'] : null;
+    return name is String ? name : null;
+  } on YamlException catch (error) {
+    throw FormatException('Invalid ${file.path}: ${error.message}');
+  }
+}
+
+(Set<String>, List<String>?) _selectTargets(String root, List<String> files) {
+  final Set<String> targets = <String>{};
+  bool includesRoot = files.isEmpty;
+  final List<(String, String)> scopes = <(String, String)>[];
+  for (final String scope in files) {
+    final (String, String?) validated = _validateScope(root, scope);
+    if (validated.$2 == null) {
+      includesRoot = true;
+    } else {
+      scopes.add((scope, validated.$2!));
+    }
+  }
+  final List<String>? wholeRoot = includesRoot
+      ? _dartFiles(root).toList()
+      : null;
+  if (wholeRoot != null) {
+    targets.addAll(wholeRoot);
+  } else {
+    for (final (String scope, String relative) in scopes) {
+      targets.addAll(_targetsForScope(root, scope, relative));
+    }
+  }
+  return (targets, wholeRoot);
+}
+
+(String, String?) _validateScope(String root, String scope) {
+  final String absolute = p.normalize(
+    p.isAbsolute(scope) ? scope : p.join(root, scope),
+  );
+  final String? relative = rootRelative(root, absolute);
+  final bool atRoot = p.equals(absolute, p.normalize(p.absolute(root)));
+  if (relative == null && !atRoot) {
+    throw FormatException('path outside root: $scope');
+  }
+  if (FileSystemEntity.typeSync(absolute) == FileSystemEntityType.notFound) {
+    throw FormatException('scope does not exist: $scope');
+  }
+  if (atRoot || relative!.isEmpty) {
+    return (absolute, null);
+  }
+  if (!p.isWithin(
+    Directory(root).resolveSymbolicLinksSync(),
+    File(absolute).resolveSymbolicLinksSync(),
+  )) {
+    throw FormatException('path outside root: $scope');
+  }
+  if (relative.split('/').any((String segment) => segment.startsWith('.'))) {
+    throw FormatException('hidden paths are not valid quality scopes: $scope');
+  }
+  if (!FileSystemEntity.isDirectorySync(absolute) &&
+      (!isDartSource(relative) ||
+          !_inLib(relative) ||
+          _excludedCollectionPath(relative))) {
+    throw FormatException('not a handwritten Dart source: $scope');
+  }
+  return (absolute, relative);
+}
+
+Set<String> _targetsForScope(String root, String scope, String relative) {
+  final String absolute = p.join(root, relative);
+  if (FileSystemEntity.isDirectorySync(absolute)) {
+    return _excludedCollectionPath(relative)
+        ? <String>{}
+        : _dartFiles(absolute, prefix: relative).toSet();
+  }
+  if (File(absolute).existsSync() &&
+      isDartSource(relative) &&
+      _inLib(relative) &&
+      !_excludedCollectionPath(relative)) {
+    return <String>{relative};
+  }
+  throw FormatException('not a handwritten Dart source: $scope');
+}
+
 const Set<String> _crossFile = <String>{
   'dependency-cycles',
   'duplication',
-  'dead-code',
   'weighted-methods',
   'cohesion',
   'dependency-fan-out',
@@ -206,6 +272,7 @@ const Set<String> _hard = <String>{
   'cognitive-complexity',
   'nesting-depth',
   'boolean-complexity',
+  'dead-code',
   'dependency-cycles',
   'duplication',
   'hidden-dependencies',
@@ -215,30 +282,65 @@ const Set<String> _hard = <String>{
   'benchmark-coverage',
 };
 
-Iterable<String> _dartFiles(String root, {String prefix = ''}) sync* {
+Iterable<String> _dartFiles(
+  String root, {
+  String prefix = '',
+  bool allSources = false,
+}) sync* {
   final Directory dir = Directory(root);
   if (!dir.existsSync()) {
-    return;
+    throw FormatException('quality directory does not exist: $root');
   }
   for (final FileSystemEntity entity in dir.listSync(followLinks: false)) {
     final String name = p.basename(entity.path);
+    if (name.startsWith('.')) {
+      continue;
+    }
     if (entity is Directory) {
       final String relativeDirectory = p.posix.join(prefix, name);
-      if (name.startsWith('.') ||
-          !_inLib(relativeDirectory) && (name == 'build' || name == 'test')) {
+      if (_skipDirectory(name, relativeDirectory, allSources)) {
         continue;
       }
-      yield* _dartFiles(entity.path, prefix: relativeDirectory);
+      yield* _dartFiles(
+        entity.path,
+        prefix: relativeDirectory,
+        allSources: allSources,
+      );
       continue;
     }
     if (entity is! File) {
       continue;
     }
     final String path = p.posix.join(prefix, name);
-    if (isDartSource(path) && _inLib(path)) {
+    if (_includeFile(path, allSources)) {
       yield path;
     }
   }
 }
 
+bool _skipDirectory(String name, String path, bool allSources) => allSources
+    ? name == 'build' && !_inLib(path)
+    : _excludedCollectionPath(path);
+
+bool _includeFile(String path, bool allSources) =>
+    allSources ? path.endsWith('.dart') : isDartSource(path) && _inLib(path);
+
+bool _isScannedSource(String root, String path) =>
+    p.posix.isRelative(path) &&
+    p.posix.normalize(path) == path &&
+    !path.split('/').any((String segment) => segment.startsWith('.')) &&
+    !_excludedCollectionPath(path) &&
+    _includeFile(path, false) &&
+    File(p.join(root, path)).existsSync();
+
 bool _inLib(String path) => path.split('/').contains('lib');
+
+bool _excludedCollectionPath(String path) {
+  final List<String> segments = path.split('/');
+  final int libIndex = segments.indexOf('lib');
+  return segments.asMap().entries.any(
+    (MapEntry<int, String> entry) =>
+        (entry.value == 'build' || entry.value == 'test') &&
+        (libIndex == -1 || entry.key < libIndex),
+  );
+}

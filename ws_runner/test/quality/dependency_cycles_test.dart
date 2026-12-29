@@ -19,6 +19,22 @@ void main() {
       );
     });
 
+    test('reports the cycle edge instead of an unrelated earlier import', () {
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/a.dart': "import 'unrelated.dart';\nimport 'b.dart';\n",
+          'lib/b.dart': "import 'a.dart';\n",
+          'lib/unrelated.dart': '',
+        },
+        targets: <String>{'lib/a.dart'},
+      );
+
+      checkDependencyCycles(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.line, 2);
+    });
+
     test('reports package URI cycles', () {
       final QualityContext context = QualityContext(<String, String>{
         'lib/src/a.dart': "import 'package:sample/src/b.dart';\n",

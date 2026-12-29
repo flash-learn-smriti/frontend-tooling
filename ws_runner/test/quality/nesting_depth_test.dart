@@ -40,6 +40,26 @@ void main() {
     expect(context.findings, isEmpty);
   });
 
+  test('counts nested collection if elements', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool value) {
+  final values = [
+    if (value) [
+      if (value) [
+        if (value) [
+          if (value) 1,
+        ],
+      ],
+    ],
+  ];
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.message, contains('4'));
+  });
+
   test('counts ternaries and switch/catch control nesting', () {
     final QualityContext context = QualityContext(<String, String>{
       'a.dart': '''void f(bool a, bool b) {
@@ -175,5 +195,13 @@ void flat(bool a, bool b, bool c, bool d, bool e) {
       context.findings.map((QualityFinding finding) => finding.path),
       <String>['b.dart'],
     );
+  });
+
+  test('counts controls inside if-case guards', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'lib/a.dart': 'void f(Object x, bool a) { if (a) { if (a) { if (x case int _ when (a ? a : a)) {} } } }',
+    });
+    checkNestingDepth(context);
+    expect(context.findings.single.message, contains('depth 4'));
   });
 }

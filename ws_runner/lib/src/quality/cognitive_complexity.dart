@@ -35,120 +35,156 @@ String _name(AstNode node) {
 }
 
 int cognitiveComplexity(AstNode function) {
+  return (_ComplexityCounter()..visit(_functionBody(function))).score;
+}
+
+AstNode _functionBody(AstNode function) => switch (function) {
+  FunctionDeclaration() => function.functionExpression.body,
+  MethodDeclaration() => function.body,
+  ConstructorDeclaration() => function.body,
+  FunctionExpression() => function.body,
+  _ => function,
+};
+
+class _ComplexityCounter {
   int score = 0;
   int nesting = 0;
 
   void visit(AstNode node) {
-    if (node is FunctionDeclaration ||
-        node is FunctionExpression ||
-        node is MethodDeclaration ||
-        node is ConstructorDeclaration) {
+    if (_isNestedFunction(node)) {
       return;
     }
-
-    if (node is IfStatement) {
-      score += 1 + nesting;
-      visit(node.expression);
-      nesting++;
-      visit(node.thenStatement);
-      nesting--;
-      final Statement? elseStatement = node.elseStatement;
-      if (elseStatement != null) {
-        if (elseStatement is IfStatement) {
-          visit(elseStatement);
-        } else {
-          score++;
-          nesting++;
-          visit(elseStatement);
-          nesting--;
-        }
-      }
+    if (_visitConditionalBranch(node)) {
       return;
     }
-
-    if (node is ForStatement ||
-        node is ForElement ||
-        node is WhileStatement ||
-        node is DoStatement) {
-      score += 1 + nesting;
-      nesting++;
-      for (final AstNode child in node.childEntities.whereType<AstNode>()) {
-        visit(child);
-      }
-      nesting--;
+    if (_isLoop(node) || node is SwitchStatement || node is SwitchExpression) {
+      _visitNestedChildren(node);
       return;
     }
-
-    if (node is SwitchStatement || node is SwitchExpression) {
-      score += 1 + nesting;
-      nesting++;
-      for (final AstNode child in node.childEntities.whereType<AstNode>()) {
-        visit(child);
-      }
-      nesting--;
-      return;
-    }
-
     if (node is CatchClause) {
       score += 1 + nesting;
-      nesting++;
-      visit(node.body);
-      nesting--;
+      _addNested(() => visit(node.body));
       return;
     }
     if (node is ConditionalExpression) {
       score += 1 + nesting;
       visit(node.condition);
-      nesting++;
-      visit(node.thenExpression);
-      visit(node.elseExpression);
-      nesting--;
+      _addNested(() {
+        visit(node.thenExpression);
+        visit(node.elseExpression);
+      });
       return;
     }
-    if (node is BinaryExpression &&
-        (node.operator.lexeme == '&&' || node.operator.lexeme == '||')) {
-      final AstNode? parent = node.parent;
-      if (parent is! BinaryExpression ||
-          (parent.operator.lexeme != '&&' && parent.operator.lexeme != '||')) {
-        final List<String> operators = <String>[];
-        void collect(AstNode expression) {
-          if (expression is BinaryExpression &&
-              (expression.operator.lexeme == '&&' ||
-                  expression.operator.lexeme == '||')) {
-            collect(expression.leftOperand);
-            operators.add(expression.operator.lexeme);
-            collect(expression.rightOperand);
-          } else {
-            visit(expression);
-          }
-        }
+    if (_isLogical(node)) {
+      _visitLogicalExpression(node as BinaryExpression);
+      return;
+    }
+    _visitChildren(node);
+  }
 
-        collect(node);
-        String? previous;
-        for (final String operator in operators) {
-          if (operator != previous) {
-            score++;
-          }
-          previous = operator;
-        }
-        return;
+  bool _isNestedFunction(AstNode node) =>
+      node is FunctionDeclaration ||
+      node is FunctionExpression ||
+      node is MethodDeclaration ||
+      node is ConstructorDeclaration;
+
+  bool _visitConditionalBranch(AstNode node) {
+    late final Expression expression;
+    late final CaseClause? caseClause;
+    late final AstNode thenBranch;
+    late final AstNode? elseBranch;
+    switch (node) {
+      case IfStatement(
+        expression: final Expression test,
+        caseClause: final CaseClause? clause,
+        thenStatement: final Statement thenNode,
+        elseStatement: final Statement? elseNode,
+      ):
+        expression = test;
+        caseClause = clause;
+        thenBranch = thenNode;
+        elseBranch = elseNode;
+      case IfElement(
+        expression: final Expression test,
+        caseClause: final CaseClause? clause,
+        thenElement: final CollectionElement thenNode,
+        elseElement: final CollectionElement? elseNode,
+      ):
+        expression = test;
+        caseClause = clause;
+        thenBranch = thenNode;
+        elseBranch = elseNode;
+      default:
+        return false;
+    }
+    score += 1 + nesting;
+    visit(expression);
+    if (caseClause != null) {
+      visit(caseClause);
+    }
+    _addNested(() => visit(thenBranch));
+    if (elseBranch != null) {
+      if (elseBranch is IfStatement || elseBranch is IfElement) {
+        visit(elseBranch);
+      } else {
+        score++;
+        final AstNode branch = elseBranch;
+        _addNested(() => visit(branch));
       }
-      return;
     }
+    return true;
+  }
 
+  bool _isLoop(AstNode node) =>
+      node is ForStatement ||
+      node is ForElement ||
+      node is WhileStatement ||
+      node is DoStatement;
+
+  bool _isLogical(AstNode node) =>
+      node is BinaryExpression &&
+      (node.operator.lexeme == '&&' || node.operator.lexeme == '||');
+
+  void _visitNestedChildren(AstNode node) {
+    score += 1 + nesting;
+    _addNested(() => _visitChildren(node));
+  }
+
+  void _visitChildren(AstNode node) {
     for (final AstNode child in node.childEntities.whereType<AstNode>()) {
       visit(child);
     }
   }
 
-  if (function is FunctionDeclaration) {
-    visit(function.functionExpression.body);
-  } else if (function is MethodDeclaration) {
-    visit(function.body);
-  } else if (function is ConstructorDeclaration) {
-    visit(function.body);
-  } else if (function is FunctionExpression) {
-    visit(function.body);
+  void _addNested(void Function() action) {
+    nesting++;
+    action();
+    nesting--;
   }
-  return score;
+
+  void _visitLogicalExpression(BinaryExpression node) {
+    final AstNode? parent = node.parent;
+    if (parent is BinaryExpression && _isLogical(parent)) {
+      return;
+    }
+    final List<String> operators = <String>[];
+    void collect(AstNode expression) {
+      if (expression is BinaryExpression && _isLogical(expression)) {
+        collect(expression.leftOperand);
+        operators.add(expression.operator.lexeme);
+        collect(expression.rightOperand);
+      } else {
+        visit(expression);
+      }
+    }
+
+    collect(node);
+    String? previous;
+    for (final String operator in operators) {
+      if (operator != previous) {
+        score++;
+      }
+      previous = operator;
+    }
+  }
 }

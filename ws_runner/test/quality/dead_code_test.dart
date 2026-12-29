@@ -1,144 +1,209 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
-import 'package:ws_runner/src/quality/context.dart';
-import 'package:ws_runner/src/quality/dead_code.dart';
+import 'package:ws_runner/src/commands/quality_command.dart';
 
 void main() {
-  group('dead code reachability', () {
-    test(
-      'reports unused declaration groups, including mutually unused cycles',
-      () {
-        final QualityContext context = QualityContext(<String, String>{
-          'pkg/lib/src/a.dart': '''
-class Live { void used() {} }
-void main() { Live().used(); }
-void unusedOne() { unusedTwo(); }
-void unusedTwo() { unusedOne(); }
-class UnusedClass { void member() {} }
-''',
-        });
+  late Directory root;
 
-        checkDeadCode(context);
+  setUp(() => root = Directory.systemTemp.createTempSync('ws-dead-code-'));
+  tearDown(() => root.deleteSync(recursive: true));
 
-        final Iterable<String> messages = context.findings.map(
-          (QualityFinding finding) => finding.message,
-        );
-        for (final String name in <String>[
-          'unusedOne',
-          'unusedTwo',
-          'UnusedClass',
-          'member',
-        ]) {
-          expect(messages, contains(contains(name)));
-        }
-        expect(
-          context.findings.map((QualityFinding finding) => finding.message),
-          isNot(contains(contains('declaration used'))),
-        );
-      },
+  Future<(int, String, String)> scan(
+    Map<String, String> files, {
+    List<String> targets = const <String>[],
+  }) async {
+    for (final MapEntry<String, String> entry in files.entries) {
+      File('${root.path}/${entry.key}')
+        ..createSync(recursive: true)
+        ..writeAsStringSync(entry.value);
+    }
+    final StringBuffer out = StringBuffer();
+    final StringBuffer err = StringBuffer();
+    final int status = await runQuality(
+      root.path,
+      out: out,
+      err: err,
+      rules: <String>['dead-code'],
+      files: targets,
     );
+    return (status, out.toString(), err.toString());
+  }
 
-    test(
-      'keeps public barrel API and traverses reachable cross-file references',
-      () {
-        final QualityContext context = QualityContext(<String, String>{
-          'pkg/lib/pkg.dart': "export 'src/api.dart';\n",
-          'pkg/lib/src/api.dart':
-              "import 'helper.dart';\nvoid publicApi() { helper(); }\n",
-          'pkg/lib/src/helper.dart': 'void helper() {}\nvoid orphan() {}\n',
-        });
-
-        checkDeadCode(context);
-
-        expect(
-          context.findings.map((QualityFinding finding) => finding.message),
-          contains(contains('orphan')),
-        );
-        expect(
-          context.findings.map((QualityFinding finding) => finding.message),
-          isNot(contains(contains('publicApi'))),
-        );
-        expect(
-          context.findings.map((QualityFinding finding) => finding.message),
-          isNot(contains(contains('helper'))),
-        );
-      },
-    );
-
-    test(
-      'honors selected targets and does not report untargeted declarations',
-      () {
-        final QualityContext context = QualityContext(
-          <String, String>{
-            'pkg/lib/main.dart': 'void main() { print(1); }\n',
-            'pkg/lib/a.dart': 'void selectedUnused() {}\n',
-            'pkg/lib/b.dart': 'void otherUnused() {}\n',
-          },
-          targets: <String>{'pkg/lib/a.dart'},
-        );
-
-        checkDeadCode(context);
-
-        expect(
-          context.findings.map((QualityFinding finding) => finding.path),
-          everyElement('pkg/lib/a.dart'),
-        );
-        expect(
-          context.findings.map((QualityFinding finding) => finding.message),
-          contains(contains('selectedUnused')),
-        );
-      },
-    );
-
-    test('exempts entrypoints, framework callbacks, registrations, generated and overrides', () {
-      final QualityContext context = QualityContext(<String, String>{
-        'pkg/lib/main.dart': '''
-import 'package:flutter/widgets.dart';
-@pragma('vm:entry-point') void entryPoint() {}
-class Base { void overridden() {} }
-class Child extends Base {
-  @override void overridden() {}
+  test(
+    'resolves typed receivers, shadowing, private edges and dead cycles',
+    () async {
+      final (int status, String out, String err) = await scan(<String, String>{
+        'lib/main.dart': '''
+class First { void run() { _helper(); } }
+class Second { void run() { orphan(); } }
+void _helper() { used(); }
+void used() {}
+void orphan() {}
+void shadowed() {}
+void cycleA() { cycleB(); }
+void cycleB() { cycleA(); }
+void main() {
+  final First first = First();
+  first.run();
+  Second();
+  void shadowed() {}
+  shadowed();
 }
-class Root extends StatelessWidget {
-  @override Widget build(BuildContext context) => const SizedBox();
-}
-void main() { Child().overridden(); }
-''',
-      }, evidence: <String, Object?>{});
-
-      checkDeadCode(context);
-
-      expect(context.findings, isEmpty);
-    });
-
-    test('does not flood a rootless package beside an active package', () {
-      final QualityContext context = QualityContext(<String, String>{
-        'rootless/lib/src/a.dart': '''
-class Unreachable { void member() {} }
-void first() {}
-void second() {}
-''',
-        'active/lib/main.dart': '''
-import 'package:flutter/widgets.dart';
-void main() { active(); }
-void active() {}
-void unused() {}
 ''',
       });
+      expect(status, 1, reason: err);
+      expect(
+        out
+            .trim()
+            .split('\n')
+            .map((String line) => line.split('Unused declaration ').last),
+        <String>['Second.run', 'orphan', 'shadowed', 'cycleA', 'cycleB'],
+      );
+    },
+  );
 
-      checkDeadCode(context);
+  test(
+    'uses real re-exports, aliases, parts and constructor tearoffs',
+    () async {
+      final (int status, String out, String err) = await scan(
+        <String, String>{
+          'lib/main.dart': '''
+import 'barrel.dart' as barrel;
+import 'other.dart' as other;
+void main() { print(barrel.Factory.new); other.run(); }
+''',
+          'lib/barrel.dart': "export 'api.dart' show Factory;",
+          'lib/api.dart': '''
+part 'factory.dart';
+int provideConfig() => 1;
+int orphan() => 2;
+''',
+          'lib/factory.dart': '''
+part of 'api.dart';
+final int _config = provideConfig();
+class _FactoryBase {
+  int get value => _config;
+}
+class Factory extends _FactoryBase {}
+''',
+          'lib/other.dart': 'void run() {}',
+        },
+        targets: <String>['lib/api.dart'],
+      );
+      expect(status, 1, reason: err);
+      expect(
+        out.trim(),
+        'dead-code: lib/api.dart:3: Unused declaration orphan',
+      );
+    },
+  );
 
+  test(
+    'retains interface dispatch, dynamic calls, entry points and operators',
+    () async {
+      final (int status, String out, String err) = await scan(<String, String>{
+        'lib/main.dart': '''
+abstract class Port { void send(); }
+class Base { void send() { deliver(); } }
+class Impl extends Base implements Port {}
+class Service {
+  int operator [](int key) => lookup();
+  void notify() {}
+}
+int lookup() => 0;
+void deliver() {}
+const String _nativeEntry = 'vm:entry-point';
+@pragma(_nativeEntry) void initialize() {}
+void dispatch(Port port, dynamic value) {
+  port.send();
+  value.notify();
+}
+void main() {
+  dispatch(Impl(), Service());
+  print(Service()[0]);
+}
+''',
+      });
+      expect(status, 0, reason: '$err$out');
+      expect(out, isEmpty);
+    },
+  );
+
+  test(
+    'reports rootless libraries rather than silently skipping them',
+    () async {
+      final (int status, String out, String err) = await scan(<String, String>{
+        'pkg/lib/api.dart': 'void unused() {}',
+      });
+      expect(status, 1, reason: err);
       expect(
-        context.findings.map((QualityFinding finding) => finding.path),
-        everyElement('active/lib/main.dart'),
+        out.trim(),
+        'dead-code: pkg/lib/api.dart:1: Unused declaration unused',
       );
+    },
+  );
+
+  test('resolution errors in untargeted callers make the scan fail', () async {
+    final (int status, String out, String err) = await scan(
+      <String, String>{
+        'lib/api.dart': 'void unused() {}',
+        'tool/use.dart':
+            "import 'package:missing/api.dart'; void main() { unused(); }",
+      },
+      targets: <String>['lib/api.dart'],
+    );
+    expect(status, 2);
+    expect(out, isEmpty);
+    expect(err, contains('dead-code: tool/use.dart:1:'));
+  });
+
+  test(
+    'keeps every conditional branch and still finds other dead code',
+    () async {
+      final (int status, String out, String err) = await scan(<String, String>{
+        'lib/main.dart': '''
+import 'stub.dart' if (dart.library.io) 'native.dart' if (dart.library.js_interop) 'web.dart' show run, Runner;
+void main() { run(); }
+void orphan() {}
+''',
+        'lib/stub.dart': 'void run() {} class Runner { void go() {} }',
+        'lib/native.dart': "export 'native_impl.dart';",
+        'lib/native_impl.dart': 'void run() {} class Runner { void go() {} }',
+        'lib/web.dart': 'void run() => helper(); void helper() {} class Runner { void go() {} } void hidden() {}',
+      });
+      expect(status, 1, reason: err);
       expect(
-        context.findings.map((QualityFinding finding) => finding.message),
-        contains(contains('unused')),
+        out
+            .trim()
+            .split('\n')
+            .map((String line) => line.split('Unused declaration ').last),
+        <String>['orphan', 'hidden'],
       );
-      expect(
-        context.findings.map((QualityFinding finding) => finding.path),
-        isNot(contains(startsWith('rootless/'))),
-      );
+    },
+  );
+
+  test('a missing conditional branch makes the scan fail', () async {
+    final (int status, String out, String err) = await scan(<String, String>{
+      'lib/main.dart': '''
+import 'stub.dart' if (dart.library.js_interop) 'missing.dart';
+void main() { run(); }
+''',
+      'lib/stub.dart': 'void run() {}',
     });
+    expect(status, 2);
+    expect(out, isEmpty);
+    expect(err, contains('dead-code: lib/main.dart'));
+  });
+
+  test('retains toJson, which jsonEncode calls implicitly', () async {
+    final (int status, String out, String err) = await scan(<String, String>{
+      'lib/main.dart': '''
+import 'dart:convert';
+class Model { Map<String, Object?> toJson() => <String, Object?>{}; }
+void main() { print(jsonEncode(Model())); }
+''',
+    });
+    expect(status, 0, reason: '$err$out');
   });
 }

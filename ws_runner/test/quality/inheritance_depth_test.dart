@@ -38,6 +38,56 @@ class View extends StatelessWidget {}
       expect(context.findings, isEmpty);
     });
 
+    test('ignores imported classes hidden by import combinators', () {
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/hidden.dart': '''
+class E {}
+class D extends E {}
+class C extends D {}
+class B extends C {}
+class A extends B {}
+''',
+          'lib/visible.dart': 'class A {}',
+          'lib/app.dart': '''
+import 'hidden.dart' hide A;
+import 'visible.dart';
+class Target extends A {}
+''',
+        },
+        targets: <String>{'lib/app.dart'},
+      );
+
+      checkInheritanceDepth(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('does not resolve unprefixed parents through prefixed imports', () {
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/prefixed.dart': '''
+class E {}
+class D extends E {}
+class C extends D {}
+class B extends C {}
+class A extends B {}
+''',
+          'lib/unprefixed.dart': 'class A {}',
+          'lib/app.dart': '''
+import 'prefixed.dart' as prefixed;
+import 'unprefixed.dart';
+class Target extends A {}
+''',
+        },
+        targets: <String>{'lib/app.dart'},
+      );
+
+      checkInheritanceDepth(context);
+
+      expect(context.findings, isEmpty);
+    });
+
     test('resolves imported parents across packages', () {
       final QualityContext context = QualityContext(<String, String>{
         'packages/base/lib/base.dart': '''class A {}
@@ -74,6 +124,27 @@ class E extends D {}
       expect(context.findings.single.path, 'lib/model_part.dart');
     });
 
+    test('does not relocate an untargeted class to an unrelated part', () {
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/model.dart': '''
+part 'other.dart';
+class A {}
+class B extends A {}
+class C extends B {}
+class D extends C {}
+class E extends D {}
+''',
+          'lib/other.dart': "part of 'model.dart'; class Other {}",
+        },
+        targets: <String>{'lib/other.dart'},
+      );
+
+      checkInheritanceDepth(context);
+
+      expect(context.findings, isEmpty);
+    });
+
     test('does not recurse forever on cyclic class declarations', () {
       final QualityContext context = QualityContext(<String, String>{
         'lib/cycle.dart': '''
@@ -107,6 +178,29 @@ class E extends D with M implements M {}
 
       expect(context.findings, hasLength(1));
       expect(context.findings.single.message, contains('E'));
+    });
+
+    test('resolves parents through re-exporting barrels', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'class A {} class B extends A {} class C extends B {} class D extends C {}',
+        'lib/inner.dart': "export 'a.dart'; export 'barrel.dart';",
+        'lib/barrel.dart': "export 'inner.dart';",
+        'lib/e.dart': "import 'barrel.dart'; class E extends D {}",
+      });
+      checkInheritanceDepth(context);
+      expect(
+        context.findings.single.message,
+        contains('E has inheritance depth 4'),
+      );
+    });
+    test('does not resolve parents hidden by an export', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'class A {} class B extends A {} class C extends B {} class D extends C {}',
+        'lib/barrel.dart': "export 'a.dart' hide D;",
+        'lib/e.dart': "import 'barrel.dart'; class E extends D {}",
+      });
+      checkInheritanceDepth(context);
+      expect(context.findings, isEmpty);
     });
   });
 }

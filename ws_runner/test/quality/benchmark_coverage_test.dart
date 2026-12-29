@@ -57,6 +57,26 @@ void main() {
       expect(context.missing, isEmpty);
     });
 
+    test('marks a non-positive critical source line unavailable', () {
+      final QualityContext context = contextWith(<String, Object?>{
+        'critical': <String, Object?>{
+          path: <Map<String, Object?>>[
+            <String, Object?>{
+              'name': 'criticalOperation',
+              'line': 0,
+              'scales': false,
+            },
+          ],
+        },
+        ...benchmark(sizes: <int>[10]),
+      });
+
+      checkBenchmarkCoverage(context);
+
+      expect(context.findings, isEmpty);
+      expect(context.missing, contains('benchmark-coverage'));
+    });
+
     test('reports critical operation with no matching benchmark', () {
       final QualityContext context = contextWith(<String, Object?>{
         ...inventory(),
@@ -75,6 +95,18 @@ void main() {
       });
       checkBenchmarkCoverage(context);
       expect(context.findings, hasLength(1));
+    });
+
+    test('marks negative benchmark sizes unavailable', () {
+      final QualityContext context = contextWith(<String, Object?>{
+        ...inventory(),
+        ...benchmark(sizes: <int>[-1, 10]),
+      });
+
+      checkBenchmarkCoverage(context);
+
+      expect(context.findings, isEmpty);
+      expect(context.missing, contains('benchmark-coverage'));
     });
 
     test('one size is sufficient when operation does not scale', () {
@@ -122,6 +154,29 @@ void main() {
         expect(context.findings, isEmpty);
         expect(context.missing, isNotEmpty);
       }
+    });
+
+    test('malformed nested benchmark fields make evidence unavailable', () {
+      final QualityContext context = contextWith(<String, Object?>{
+        ...inventory(),
+        'benchmarks': <String, Object?>{
+          path: <Map<String, Object?>>[
+            <String, Object?>{
+              'operation': 'criticalOperation',
+              'name': 'critical-operation-benchmark',
+              'sizes': <Object?>[10, 'bad'],
+              'deterministic': true,
+              'isolatedSetup': true,
+              'verified': true,
+            },
+          ],
+        },
+      });
+
+      checkBenchmarkCoverage(context);
+
+      expect(context.findings, isEmpty);
+      expect(context.missing, contains('benchmark-coverage'));
     });
 
     test('explicitly empty inventory is accepted', () {

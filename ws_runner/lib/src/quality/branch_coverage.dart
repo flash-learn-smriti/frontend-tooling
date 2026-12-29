@@ -90,11 +90,12 @@ void checkBranchCoverage(QualityContext context) {
             0,
             (int sum, String sourceLine) => sum + sourceLine.length + 1,
           );
+      final int percent = covered * 100 ~/ total;
       context.report(
         rule,
         path,
         offset,
-        'Branch coverage ${(covered / total * 100).toStringAsFixed(0)}% is below 90%.',
+        'Branch coverage $percent% is below 90%.',
       );
     }
   }

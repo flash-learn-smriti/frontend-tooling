@@ -2,49 +2,20 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:ws_runner/src/quality/context.dart';
 
 void checkDependencyCycles(QualityContext context) {
-  final Map<String, String> owners = <String, String>{};
-  for (final MapEntry<String, List<String>> entry
-      in context.libraries.entries) {
-    for (final String path in entry.value) {
-      owners[path] = entry.key;
-    }
-  }
-
-  final Map<String, Set<String>> graph = <String, Set<String>>{};
-  final Map<String, int> offsets = <String, int>{};
-  for (final MapEntry<String, List<String>> entry
-      in context.libraries.entries) {
-    final String owner = entry.key;
-    graph[owner] = <String>{};
-    for (final String path in entry.value) {
-      for (final Directive directive in context.unit(path).directives) {
-        if (directive is ImportDirective || directive is ExportDirective) {
-          final Set<String> uris = <String>{};
-          if (directive is ImportDirective) {
-            uris
-              ..add(directive.uri.stringValue ?? '')
-              ..addAll(
-                directive.configurations.map(
-                  (Configuration config) => config.uri.stringValue ?? '',
-                ),
-              );
-          } else if (directive is ExportDirective) {
-            uris
-              ..add(directive.uri.stringValue ?? '')
-              ..addAll(
-                directive.configurations.map(
-                  (Configuration config) => config.uri.stringValue ?? '',
-                ),
-              );
-          }
-          for (final String uri in uris) {
-            final String? resolved = context.resolve(path, uri);
-            final String? target = resolved == null ? null : owners[resolved];
-            if (target != null) {
-              graph[owner]!.add(target);
-              offsets.putIfAbsent(owner, () => directive.offset);
-            }
-          }
+  final Map<String, String> owners = <String, String>{
+    for (final MapEntry<String, List<String>> entry
+        in context.libraries.entries)
+      for (final String path in entry.value) path: entry.key,
+  };
+  final Map<String, Map<String, int>> graph = <String, Map<String, int>>{};
+  for (final String owner in context.libraries.keys) {
+    final Map<String, int> edges = graph[owner] = <String, int>{};
+    for (final NamespaceDirective directive
+        in context.unit(owner).directives.whereType<NamespaceDirective>()) {
+      for (final String path in context.resolveDirective(owner, directive)) {
+        final String? target = owners[path];
+        if (target != null && target != owner) {
+          edges.putIfAbsent(target, () => directive.offset);
         }
       }
     }
@@ -55,35 +26,43 @@ void checkDependencyCycles(QualityContext context) {
   final Map<String, int> low = <String, int>{};
   final List<String> stack = <String>[];
   final Set<String> onStack = <String>{};
-  final Set<String> cyclic = <String>{};
   void visit(String node) {
     indices[node] = index;
     low[node] = index++;
     stack.add(node);
     onStack.add(node);
-    for (final String next in graph[node]!) {
+    for (final String next in graph[node]!.keys) {
       if (!indices.containsKey(next)) {
         visit(next);
         if (low[next]! < low[node]!) {
           low[node] = low[next]!;
         }
-      } else if (onStack.contains(next)) {
-        if (indices[next]! < low[node]!) {
-          low[node] = indices[next]!;
-        }
+      } else if (onStack.contains(next) && indices[next]! < low[node]!) {
+        low[node] = indices[next]!;
       }
     }
-    if (low[node] == indices[node]) {
-      final List<String> component = <String>[];
-      String member;
-      do {
-        member = stack.removeLast();
-        onStack.remove(member);
-        component.add(member);
-      } while (member != node);
-      if (component.length >= 2) {
-        cyclic.addAll(component);
-      }
+    if (low[node] != indices[node]) {
+      return;
+    }
+    final Set<String> component = <String>{};
+    String member;
+    do {
+      member = stack.removeLast();
+      onStack.remove(member);
+      component.add(member);
+    } while (member != node);
+    if (component.length < 2) {
+      return;
+    }
+    for (final String owner in component) {
+      final Map<String, int> edges = graph[owner]!;
+      final String target = edges.keys.firstWhere(component.contains);
+      context.report(
+        'dependency-cycles',
+        owner,
+        edges[target]!,
+        'Library participates in an import/export cycle',
+      );
     }
   }
 
@@ -91,16 +70,5 @@ void checkDependencyCycles(QualityContext context) {
     if (!indices.containsKey(node)) {
       visit(node);
     }
-  }
-  for (final String owner in cyclic) {
-    if (!context.targets.contains(owner)) {
-      continue;
-    }
-    context.report(
-      'dependency-cycles',
-      owner,
-      offsets[owner] ?? 0,
-      'Library participates in an import/export cycle',
-    );
   }
 }

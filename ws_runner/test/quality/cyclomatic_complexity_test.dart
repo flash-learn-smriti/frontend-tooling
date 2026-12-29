@@ -65,6 +65,22 @@ int paths(int x, bool a, bool b) {
       },
     );
 
+    test('counts collection control-flow elements', () {
+      const String source = '''
+void elements(bool value) {
+  final values = [if (value) 1, if (value) 2, if (value) 3, if (value) 4,
+    if (value) 5, if (value) 6, if (value) 7, if (value) 8, if (value) 9,
+    if (value) 10];
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/elements.dart': source,
+      });
+      checkCyclomaticComplexity(context);
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.message, contains('elements'));
+    });
+
     test('does not count simple exhaustive enum value mappings', () {
       const String source = '''
 enum Mode { first, second, third }
@@ -204,6 +220,36 @@ void tooComplex(int x) {
       final QualityContext context = QualityContext(<String, String>{
         'lib/a.dart': source,
       }, targets: <String>{});
+      checkCyclomaticComplexity(context);
+      expect(context.findings, isEmpty);
+    });
+
+    test('names unnamed constructors', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'class A { A(int x) { ${'if (x > 0) {} ' * 10} } }',
+      });
+      checkCyclomaticComplexity(context);
+      expect(
+        context.findings.single.message,
+        contains('<constructor> has cyclomatic complexity 11'),
+      );
+    });
+    test('counts if-case guards', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart':
+            'void f(Object x, bool a) { ${'if (x case int _ when a) {} ' * 5} }',
+      });
+      checkCyclomaticComplexity(context);
+      expect(context.findings.single.message, contains('complexity 11'));
+    });
+    test('scores wildcard arms like default branches', () {
+      final String arms = List<String>.generate(
+        9,
+        (int i) => '$i => f()',
+      ).join(', ');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'int g(int x) => switch (x) { $arms, _ => f() };',
+      });
       checkCyclomaticComplexity(context);
       expect(context.findings, isEmpty);
     });

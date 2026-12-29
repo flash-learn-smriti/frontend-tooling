@@ -9,26 +9,10 @@ const int _base = 0x100000001b3;
 void checkDuplication(QualityContext context) {
   final Map<int, List<_Occurrence>> occurrences = <int, List<_Occurrence>>{};
   final Object? changedEvidence = context.evidence['changedLines'];
-  Map<String, Set<int>>? changedByPath;
-  if (changedEvidence is Map) {
-    changedByPath = <String, Set<int>>{};
-    for (final MapEntry<dynamic, dynamic> entry in changedEvidence.entries) {
-      if (entry.value is! List ||
-          (entry.value as List<Object?>).any(
-            (Object? line) => line is! int || line < 1,
-          ) ||
-          !context.sources.containsKey(entry.key)) {
-        context.unavailable(
-          'duplication',
-          'changedLines contains invalid entries',
-        );
-        return;
-      }
-      changedByPath[entry.key as String] = (entry.value as List<Object?>)
-          .cast<int>()
-          .toSet();
-    }
-  }
+  final Map<String, Set<int>>? changedByPath = _changedLines(
+    context,
+    changedEvidence,
+  );
   final Map<int, List<_Occurrence>> changedOccurrences =
       <int, List<_Occurrence>>{};
   final Map<String, List<_Token>> tokensByPath = <String, List<_Token>>{};
@@ -69,7 +53,50 @@ void checkDuplication(QualityContext context) {
     );
     return;
   }
-  final Map<String, Set<int>> duplicatedOffsets = <String, Set<int>>{};
+  if (changedByPath == null) {
+    return;
+  }
+  final Map<String, Set<int>> duplicatedOffsets = _changedDuplicateOffsets(
+    changedOccurrences,
+    changedByPath,
+  );
+  _reportChangedDuplicates(
+    context,
+    tokensByPath,
+    changedByPath,
+    duplicatedOffsets,
+  );
+}
+
+Map<String, Set<int>>? _changedLines(QualityContext context, Object? evidence) {
+  if (evidence is! Map) {
+    return null;
+  }
+  final Map<String, Set<int>> result = <String, Set<int>>{};
+  for (final MapEntry<dynamic, dynamic> entry in evidence.entries) {
+    if (entry.key is! String ||
+        entry.value is! List ||
+        (entry.value as List<Object?>).any(
+          (Object? line) => line is! int || line < 1,
+        )) {
+      context.unavailable(
+        'duplication',
+        'changedLines contains invalid entries',
+      );
+      return null;
+    }
+    result[entry.key as String] = (entry.value as List<Object?>)
+        .cast<int>()
+        .toSet();
+  }
+  return result;
+}
+
+Map<String, Set<int>> _changedDuplicateOffsets(
+  Map<int, List<_Occurrence>> changedOccurrences,
+  Map<String, Set<int>> changedByPath,
+) {
+  final Map<String, Set<int>> result = <String, Set<int>>{};
   for (final List<_Occurrence> matches in changedOccurrences.values) {
     final List<_Occurrence> exact = matches
         .where(
@@ -79,22 +106,26 @@ void checkDuplication(QualityContext context) {
     if (exact.length < 2 || !_hasDistinct(exact)) {
       continue;
     }
-    matches
-      ..clear()
-      ..addAll(exact);
-    for (final _Occurrence occurrence in matches) {
-      final Set<int> lines = changedByPath![occurrence.path] ?? <int>{};
+    for (final _Occurrence occurrence in exact) {
+      final Set<int> lines = changedByPath[occurrence.path] ?? <int>{};
       for (final _Token token in occurrence.window) {
         if (lines.contains(token.line)) {
-          duplicatedOffsets
-              .putIfAbsent(occurrence.path, () => <int>{})
-              .add(token.offset);
+          result.putIfAbsent(occurrence.path, () => <int>{}).add(token.offset);
         }
       }
     }
   }
+  return result;
+}
+
+void _reportChangedDuplicates(
+  QualityContext context,
+  Map<String, List<_Token>> tokensByPath,
+  Map<String, Set<int>> changedByPath,
+  Map<String, Set<int>> duplicatedOffsets,
+) {
   for (final MapEntry<String, List<_Token>> entry in tokensByPath.entries) {
-    final Set<int> changedLines = changedByPath![entry.key] ?? <int>{};
+    final Set<int> changedLines = changedByPath[entry.key] ?? <int>{};
     if (changedLines.isEmpty) {
       continue;
     }
@@ -113,14 +144,14 @@ void checkDuplication(QualityContext context) {
       }
     }
     if (tokensByLine.isNotEmpty &&
-        duplicatedLines.length / tokensByLine.length > 0.03) {
+        duplicatedLines.length / changedLines.length > 0.03) {
       context.report(
         'duplication',
         entry.key,
         entry.value
             .firstWhere((_Token token) => duplicatedLines.contains(token.line))
             .offset,
-        'Duplicate changed code: ${duplicatedLines.length}/${tokensByLine.length} changed lines (>3%)',
+        'Duplicate changed code: ${duplicatedLines.length}/${changedLines.length} changed lines (>3%)',
       );
     }
   }

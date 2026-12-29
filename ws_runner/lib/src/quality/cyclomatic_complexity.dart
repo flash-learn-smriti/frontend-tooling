@@ -36,7 +36,8 @@ int cyclomaticComplexity(AstNode node) {
 String _functionName(AstNode node) => switch (node) {
   FunctionDeclaration declaration => declaration.name.lexeme,
   MethodDeclaration declaration => declaration.name.lexeme,
-  ConstructorDeclaration declaration => declaration.name.toString(),
+  ConstructorDeclaration declaration =>
+    declaration.name?.lexeme ?? '<constructor>',
   FunctionExpression() => '<closure>',
   _ => '<function>',
 };
@@ -66,6 +67,18 @@ class _ComplexityVisitor extends RecursiveAstVisitor<void> {
   void visitForStatement(ForStatement node) {
     decisions++;
     super.visitForStatement(node);
+  }
+
+  @override
+  void visitForElement(ForElement node) {
+    decisions++;
+    super.visitForElement(node);
+  }
+
+  @override
+  void visitIfElement(IfElement node) {
+    decisions++;
+    super.visitIfElement(node);
   }
 
   @override
@@ -101,12 +114,17 @@ class _ComplexityVisitor extends RecursiveAstVisitor<void> {
   }
 
   @override
+  void visitWhenClause(WhenClause node) {
+    decisions++;
+    super.visitWhenClause(node);
+  }
+
+  @override
   void visitSwitchStatement(SwitchStatement node) {
-    decisions += node.members.whereType<SwitchPatternCase>().length;
     decisions += node.members
         .whereType<SwitchPatternCase>()
         .where(
-          (SwitchPatternCase item) => item.guardedPattern.whenClause != null,
+          (SwitchPatternCase item) => !_isDefaultPattern(item.guardedPattern),
         )
         .length;
     super.visitSwitchStatement(node);
@@ -116,15 +134,21 @@ class _ComplexityVisitor extends RecursiveAstVisitor<void> {
   void visitSwitchExpression(SwitchExpression node) {
     final NodeList<SwitchExpressionCase> arms = node.cases;
     if (!_simpleEnumMapping(arms)) {
-      decisions += arms.length;
+      decisions += arms
+          .where(
+            (SwitchExpressionCase item) =>
+                !_isDefaultPattern(item.guardedPattern),
+          )
+          .length;
     }
-    decisions += arms
-        .where(
-          (SwitchExpressionCase item) => item.guardedPattern.whenClause != null,
-        )
-        .length;
     super.visitSwitchExpression(node);
   }
+
+  bool _isDefaultPattern(GuardedPattern guarded) =>
+      guarded.whenClause == null && _isUntypedWildcard(guarded.pattern);
+
+  bool _isUntypedWildcard(DartPattern pattern) =>
+      pattern is WildcardPattern && pattern.type == null;
 
   bool _simpleEnumMapping(List<SwitchExpressionCase> cases) {
     if (cases.length < 2) {

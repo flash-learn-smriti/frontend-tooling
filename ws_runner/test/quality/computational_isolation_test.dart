@@ -34,6 +34,23 @@ class Controller {
       },
     );
 
+    test('does not double count a single for-in loop as substantial', () {
+      const String source = '''
+void update(List<int> values, Store store) {
+  for (final value in values) {
+    store.save(value);
+  }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/loader.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, isEmpty);
+    });
+
     test('reports collection computation mixed with a network call', () {
       const String source = '''
 Future<void> load(List<String> values, Client client) async {
@@ -50,6 +67,121 @@ Future<void> load(List<String> values, Client client) async {
 
       expect(context.findings, hasLength(1));
       expect(context.findings.single.message, contains('load'));
+    });
+
+    test('does not flag local Map.putIfAbsent as an external effect', () {
+      const String source = '''
+Map<int, int> transform(List<int> values) {
+  final result = <int, int>{};
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      result.putIfAbsent(value, () => value * i);
+    }
+  }
+  return result;
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/map.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test(
+      'does not treat a disjoint same-name map as the receiver local map',
+      () {
+        const String source = '''
+void update(List<int> values, Store external) {
+  {
+    final cache = <int, int>{};
+    cache[0] = 0;
+  }
+  final cache = external;
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      cache.putIfAbsent(value, () => value * i);
+    }
+  }
+}
+''';
+        final QualityContext context = QualityContext(<String, String>{
+          'lib/map.dart': source,
+        });
+
+        checkComputationalIsolation(context);
+
+        expect(context.findings, hasLength(1));
+        expect(context.findings.single.message, contains('update'));
+      },
+    );
+
+    test('does not treat a shadowed external receiver as a local map', () {
+      const String source = '''
+void update(List<int> values, Store external) {
+  final cache = <int, int>{};
+  {
+    final cache = external;
+    for (final value in values) {
+      for (var i = 0; i < value; i++) {
+        cache.putIfAbsent(value, () => value * i);
+      }
+    }
+  }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/map.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.message, contains('update'));
+    });
+
+    test('does not treat a classic for-loop shadow as a local map', () {
+      const String source = '''
+void update(List<int> values, Store external) {
+  final cache = <int, int>{};
+  for (Store cache = external; values.isNotEmpty; values = <int>[]) {
+    for (var i = 0; i < values.length; i++) {
+      cache.putIfAbsent(i, () => i * i);
+    }
+  }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/map.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.message, contains('update'));
+    });
+
+    test('does not flag empty inferred local map putIfAbsent', () {
+      const String source = '''
+Map<dynamic, dynamic> transform(List<int> values) {
+  final result = {};
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      result.putIfAbsent(value, () => value * i);
+    }
+  }
+  return result;
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/map.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, isEmpty);
     });
 
     test('does not flag pure computation', () {

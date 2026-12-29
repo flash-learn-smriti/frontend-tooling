@@ -351,6 +351,71 @@ void clone(int value) {
       expect(context.findings, isEmpty);
     });
 
+    test('counts changed comment lines in the changed-line ratio', () {
+      const String repeated = '''
+void stable(int value) {
+  var result = value;
+  result += 1; result += 2; result += 3;
+  result += 4; result += 5; result += 6;
+}
+''';
+      final List<String> lines = repeated.split('\n');
+      final String target = <String>[
+        ...lines.take(2),
+        ...List<String>.filled(10, '  // changed comment'),
+        ...lines.skip(2),
+      ].join('\n');
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/source.dart': repeated,
+          'lib/target.dart': target.replaceFirst('stable', 'changed'),
+        },
+        targets: <String>{'lib/target.dart'},
+        evidence: <String, Object?>{
+          'changedLines': <String, List<int>>{
+            'lib/target.dart': List<int>.generate(12, (int i) => i + 2),
+          },
+        },
+      );
+
+      checkDuplication(context);
+
+      expect(context.findings, isNotEmpty);
+      expect(context.findings.single.message, contains('/12 changed lines'));
+    });
+
+    test('does not report when changed comment lines lower the ratio', () {
+      const String repeated = '''
+void stable(int value) {
+  var result = value;
+  result += 1; result += 2; result += 3;
+  result += 4; result += 5; result += 6;
+}
+''';
+      final List<String> lines = repeated.split('\n');
+      final String target = <String>[
+        ...lines.take(2),
+        ...List<String>.filled(200, '  // changed comment'),
+        ...lines.skip(2),
+      ].join('\n');
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/source.dart': repeated,
+          'lib/target.dart': target.replaceFirst('stable', 'changed'),
+        },
+        targets: <String>{'lib/target.dart'},
+        evidence: <String, Object?>{
+          'changedLines': <String, List<int>>{
+            'lib/target.dart': List<int>.generate(202, (int i) => i + 2),
+          },
+        },
+      );
+
+      checkDuplication(context);
+
+      expect(context.findings, isEmpty);
+    });
+
     test('finds a changed duplicate against unchanged source', () {
       const String repeated = '''
 void stable(int value) {
@@ -396,6 +461,31 @@ void documented() {}
       expect(() => checkDuplication(context), returnsNormally);
     });
 
+    test('runs the standard scan when changedLines evidence is invalid', () {
+      final String body = <String>[
+        'void clone(int value) {',
+        '  var result = value;',
+        ...List<String>.generate(40, (int i) => '  result += ${i + 1};'),
+        '}',
+      ].join('\n');
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/one.dart': body,
+          'lib/two.dart': body.replaceFirst('clone', 'copy'),
+        },
+        evidence: <String, Object?>{
+          'changedLines': <String, Object?>{
+            'lib/one.dart': <Object?>['bad'],
+          },
+        },
+      );
+
+      checkDuplication(context);
+
+      expect(context.missing.keys, contains('duplication'));
+      expect(context.findings, isNotEmpty);
+    });
+
     test('handles malformed changedLines evidence as unavailable, not an exception', () {
       final QualityContext context = QualityContext(
         <String, String>{},
@@ -404,6 +494,20 @@ void documented() {}
 
       expect(() => checkDuplication(context), returnsNormally);
       expect(context.missing.keys, contains('duplication'));
+    });
+
+    test('ignores changed lines of files outside the scanned sources', () {
+      final QualityContext context = QualityContext(
+        <String, String>{'lib/a.dart': 'void f() {}'},
+        evidence: <String, Object?>{
+          'changedLines': <String, Object?>{
+            'test/a_test.dart': <int>[1],
+            'lib/a.dart': <int>[1],
+          },
+        },
+      );
+      checkDuplication(context);
+      expect(context.missing, isEmpty);
     });
   });
 }

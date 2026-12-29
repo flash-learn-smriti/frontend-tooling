@@ -42,8 +42,25 @@ void checkNestingDepth(QualityContext context) {
           }
           return;
         }
+        if (node is IfElement) {
+          visit(node.expression, nextDepth);
+          final CaseClause? caseClause = node.caseClause;
+          if (caseClause != null) {
+            visit(caseClause, nextDepth);
+          }
+          visit(node.thenElement, nextDepth);
+          final CollectionElement? otherwise = node.elseElement;
+          if (otherwise != null) {
+            visit(otherwise, otherwise is IfElement ? depth : nextDepth);
+          }
+          return;
+        }
         if (node is IfStatement) {
           visit(node.expression, nextDepth);
+          final CaseClause? caseClause = node.caseClause;
+          if (caseClause != null) {
+            visit(caseClause, nextDepth);
+          }
           visit(node.thenStatement, nextDepth);
           final Statement? otherwise = node.elseStatement;
           if (otherwise != null) {
@@ -72,6 +89,7 @@ void checkNestingDepth(QualityContext context) {
 
 bool _isControl(AstNode node) =>
     node is IfStatement ||
+    node is IfElement ||
     node is ForStatement ||
     node is ForElement ||
     node is WhileStatement ||

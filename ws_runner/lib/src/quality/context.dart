@@ -7,13 +7,18 @@ class QualityContext {
   QualityContext(
     Map<String, String> sources, {
     Set<String>? targets,
+    this.packageName,
+    bool Function(String path)? isSource,
     Map<String, Object?> evidence = const <String, Object?>{},
   }) : sources = Map<String, String>.unmodifiable(sources),
+       isSource = isSource ?? sources.containsKey,
        targets = Set<String>.unmodifiable(targets ?? sources.keys),
        evidence = Map<String, Object?>.unmodifiable(evidence);
 
   final Map<String, String> sources;
   final Set<String> targets;
+  final String? Function(String directory)? packageName;
+  final bool Function(String path) isSource;
   final Map<String, Object?> evidence;
   final List<QualityFinding> findings = <QualityFinding>[];
   final Map<String, String> missing = <String, String>{};
@@ -48,6 +53,30 @@ class QualityContext {
 
   Map<String, List<String>> get libraries => _libraries ??= _buildLibraries();
 
+  Iterable<LibraryImport> imports(String path, CompilationUnit unit) sync* {
+    for (final ImportDirective directive
+        in unit.directives.whereType<ImportDirective>()) {
+      for (final String resolved in resolveDirective(path, directive)) {
+        yield LibraryImport(resolved, directive);
+      }
+    }
+  }
+
+  Iterable<String> resolveDirective(
+    String path,
+    NamespaceDirective directive,
+  ) sync* {
+    for (final StringLiteral uri in <StringLiteral>[
+      directive.uri,
+      for (final Configuration config in directive.configurations) config.uri,
+    ]) {
+      final String? resolved = resolve(path, uri.stringValue ?? '');
+      if (resolved != null) {
+        yield resolved;
+      }
+    }
+  }
+
   String? resolve(String from, String uri) {
     if (uri.startsWith('dart:')) {
       return null;
@@ -63,7 +92,7 @@ class QualityContext {
       final String package = packageUri.removeAt(0);
       final String suffix = packageUri.join('/');
       final String? packageRoot = _packagePaths[package];
-      candidate = packageRoot == null ? '' : '$packageRoot/lib/$suffix';
+      candidate = packageRoot == null ? '' : '${packageRoot}lib/$suffix';
       if (packageRoot == null &&
           _packagePaths.isEmpty &&
           sources.containsKey('lib/$suffix')) {
@@ -111,13 +140,20 @@ class QualityContext {
 
   Map<String, String> _buildPackagePaths() {
     final Map<String, String> paths = <String, String>{};
+    final Set<String> seen = <String>{};
     for (final String path in sources.keys) {
-      final int index = path.indexOf('/lib/');
-      if (index > 0) {
-        paths.putIfAbsent(
-          path.substring(0, index).split('/').last,
-          () => path.substring(0, index),
-        );
+      final int index = path.startsWith('lib/') ? 0 : path.indexOf('/lib/');
+      if (index < 0) {
+        continue;
+      }
+      final String directory = path.substring(0, index);
+      if (!seen.add(directory)) {
+        continue;
+      }
+      final String name =
+          packageName?.call(directory) ?? directory.split('/').last;
+      if (name.isNotEmpty) {
+        paths.putIfAbsent(name, () => directory.isEmpty ? '' : '$directory/');
       }
     }
     return Map<String, String>.unmodifiable(paths);
@@ -147,6 +183,39 @@ class QualityContext {
       }
     }
     return Map<String, List<String>>.unmodifiable(result);
+  }
+}
+
+class LibraryImport {
+  const LibraryImport(this.path, this.directive);
+
+  final String path;
+  final ImportDirective directive;
+  String get prefix => directive.prefix?.name ?? '';
+
+  bool exposes(String name) => directive.exposes(name);
+}
+
+extension NamespaceVisibility on NamespaceDirective {
+  bool exposes(String name) {
+    if (name.startsWith('_')) {
+      return false;
+    }
+    for (final Combinator combinator in combinators) {
+      if (combinator is ShowCombinator &&
+          !combinator.shownNames.any(
+            (SimpleIdentifier item) => item.name == name,
+          )) {
+        return false;
+      }
+      if (combinator is HideCombinator &&
+          combinator.hiddenNames.any(
+            (SimpleIdentifier item) => item.name == name,
+          )) {
+        return false;
+      }
+    }
+    return true;
   }
 }
 

@@ -5,7 +5,8 @@ const String _rule = 'benchmark-coverage';
 void checkBenchmarkCoverage(QualityContext context) {
   final Object? rawCritical = context.evidence['critical'];
   final Object? rawBenchmarks = context.evidence['benchmarks'];
-  if (rawCritical is! Map || rawBenchmarks is! Map) {
+  if (rawCritical is! Map<Object?, Object?> ||
+      rawBenchmarks is! Map<Object?, Object?>) {
     context.unavailable(
       _rule,
       'critical inventory and benchmarks evidence are required',
@@ -13,69 +14,27 @@ void checkBenchmarkCoverage(QualityContext context) {
     return;
   }
 
-  final Map<String, List<_Critical>> critical = <String, List<_Critical>>{};
-  final Map<String, List<_Benchmark>> benchmarks = <String, List<_Benchmark>>{};
+  late final Map<String, List<_Critical>> critical;
+  late final Map<String, List<_Benchmark>> benchmarks;
   try {
-    for (final MapEntry<Object?, Object?> entry in rawCritical.entries) {
-      if (entry.key is! String || entry.value is! List) {
-        throw const FormatException();
-      }
-      final List<_Critical> records = <_Critical>[];
-      for (final Object? item in (entry.value! as List<Object?>)) {
-        if (item is! Map ||
-            item['name'] is! String ||
-            item['line'] is! int ||
-            item['scales'] is! bool) {
-          throw const FormatException();
-        }
-        records.add(
-          _Critical(
-            item['name']! as String,
-            item['line']! as int,
-            scales: item['scales']! as bool,
-          ),
-        );
-      }
-      critical[entry.key! as String] = records;
-    }
-    for (final MapEntry<Object?, Object?> entry in rawBenchmarks.entries) {
-      if (entry.key is! String || entry.value is! List) {
-        throw const FormatException();
-      }
-      final List<_Benchmark> records = <_Benchmark>[];
-      for (final Object? item in (entry.value! as List<Object?>)) {
-        if (item is! Map ||
-            item['operation'] is! String ||
-            item['name'] is! String ||
-            item['sizes'] is! List ||
-            item['deterministic'] is! bool ||
-            item['isolatedSetup'] is! bool ||
-            item['verified'] is! bool) {
-          throw const FormatException();
-        }
-        final List<Object?> sizes = item['sizes']! as List<Object?>;
-        if (sizes.any((Object? size) => size is! int)) {
-          throw const FormatException();
-        }
-        records.add(
-          _Benchmark(
-            operation: item['operation']! as String,
-            name: item['name']! as String,
-            sizes: sizes.cast<int>().toSet(),
-            deterministic: item['deterministic']! as bool,
-            isolatedSetup: item['isolatedSetup']! as bool,
-            verified: item['verified']! as bool,
-          ),
-        );
-      }
-      benchmarks[entry.key! as String] = records;
-    }
+    critical = _decodeJobs(rawCritical, _decodeCritical);
+    benchmarks = _decodeJobs(rawBenchmarks, _decodeBenchmark);
   } on FormatException {
     context.unavailable(
       _rule,
       'critical inventory or benchmarks evidence is invalid',
     );
     return;
+  }
+
+  final List<String> stale = critical.keys
+      .where((String path) => !context.isSource(path))
+      .toList();
+  if (stale.isNotEmpty) {
+    context.unavailable(
+      _rule,
+      'critical inventory names unknown sources: ${stale.join(', ')}',
+    );
   }
 
   for (final MapEntry<String, List<_Critical>> entry in critical.entries) {
@@ -107,6 +66,61 @@ void checkBenchmarkCoverage(QualityContext context) {
       }
     }
   }
+}
+
+Map<String, List<T>> _decodeJobs<T>(
+  Map<Object?, Object?> jobs,
+  T Function(Object?) decodeRecord,
+) {
+  final Map<String, List<T>> decoded = <String, List<T>>{};
+  for (final MapEntry<Object?, Object?> entry in jobs.entries) {
+    if (entry.key is! String || entry.value is! List<Object?>) {
+      throw const FormatException();
+    }
+    decoded[entry.key! as String] = (entry.value! as List<Object?>)
+        .map(decodeRecord)
+        .toList();
+  }
+  return decoded;
+}
+
+_Critical _decodeCritical(Object? raw) {
+  if (raw
+      case {
+        'name': final String name,
+        'line': final int line,
+        'scales': final bool scales,
+      }
+      when line > 0) {
+    return _Critical(name, line, scales: scales);
+  }
+  throw const FormatException();
+}
+
+bool _hasBenchmarkFields(Map<Object?, Object?> raw) =>
+    raw['operation'] is String &&
+    raw['name'] is String &&
+    raw['sizes'] is List<Object?> &&
+    raw['deterministic'] is bool &&
+    raw['isolatedSetup'] is bool &&
+    raw['verified'] is bool;
+
+_Benchmark _decodeBenchmark(Object? raw) {
+  if (raw is! Map<Object?, Object?> || !_hasBenchmarkFields(raw)) {
+    throw const FormatException();
+  }
+  final List<Object?> sizes = raw['sizes']! as List<Object?>;
+  if (sizes.any((Object? size) => size is! int || size < 0)) {
+    throw const FormatException();
+  }
+  return _Benchmark(
+    operation: raw['operation']! as String,
+    name: raw['name']! as String,
+    sizes: sizes.cast<int>().toSet(),
+    deterministic: raw['deterministic']! as bool,
+    isolatedSetup: raw['isolatedSetup']! as bool,
+    verified: raw['verified']! as bool,
+  );
 }
 
 int _lineOffset(String? source, int line) {

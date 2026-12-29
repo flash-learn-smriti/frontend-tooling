@@ -24,9 +24,11 @@ recipes, and registers the marketplace from `../tooling/claude-marketplace`.
 
 Run the quality command from tooling against a host checkout with `ws_runner/ws.sh --root <host> quality`.
 Paths are relative to the host root (or absolute), and must stay inside it. With no scope, it checks
-handwritten Dart sources under `lib/`; `test/`, build outputs, hidden directories, and generated
-sources are excluded. A directory scope recursively selects its handwritten `lib/` Dart sources.
+handwritten Dart sources under `lib/`. Tests are not targets. Build outputs, hidden directories,
+and generated sources are excluded. A directory scope recursively selects its handwritten `lib/` Dart sources.
 Cross-file rules may inspect the whole workspace, but findings remain limited to selected targets.
+Package imports use the `name` from each package's `pubspec.yaml` when available, so a package
+can live in a differently named directory.
 
 ```sh
 ws_runner/ws.sh --root ../frontend quality
@@ -84,14 +86,44 @@ integers; branch hit arrays list each branch's execution count. The four externa
 from that map. `mutation-score` needs `mutations` per target file and requires at least 80% of
 `killed / (killed + survived)`; `equivalent` and `invalid` are optional. `crap` needs `lines` per
 target with line-string keys and hit counts; CRAP over 30 is reported. `benchmark-coverage` needs
-`critical` entries (`name`, `line`, `scales`) and benchmark records with `operation`, `name`, integer
+`critical` entries (`name`, `line`, `scales`) and benchmark records with `operation`, `name`, nonnegative integer
 `sizes`, and true `deterministic`, `isolatedSetup`, and `verified`; each operation needs one valid
-named benchmark, with at least two distinct sizes when `scales` is true. `changedLines` also enables duplication checks for matching blocks with over 3% changed lines; it is a
-path-to-positive-line-list map (the standard 80-token duplication scan still runs). Invalid evidence is
+named benchmark, with at least two distinct sizes when `scales` is true. A `critical` path that is not
+a scanned source, such as a renamed file, is reported as missing evidence. `changedLines` maps paths
+to lists of positive line numbers; files outside the scanned sources (tests, deletions) are ignored. Duplication flags a file when more than 3% of its distinct changed
+lines have both their first and last tokens in matches of at least 20 normalized tokens.
+The standard 80-token scan runs even if
+`changedLines` is absent or invalid. Invalid evidence is
 reported as missing/unavailable; `--require-evidence` makes that fatal.
 
-Quality rules that infer properties from source are heuristic checks, not proofs; review their
-findings in context.
+### Which check owns a finding?
+
+Run analysis, workspace lint, and quality together. `quality` does not run the other two.
+
+| Owner | Responsibility |
+| --- | --- |
+| Dart analyzer | Unreachable statements (`dead_code`), unused private declarations, imports, and locals. |
+| `ws lint` | Architecture and source conventions, including domain and IO imports, raw clocks in `apps/*/lib` and `packages/*/lib`, function length, and duplicate tests. |
+| `ws quality` | Public declaration reachability, production clones, complexity, dependency structure, and ambient dependencies. `hidden-dependencies` checks `DateTime.now()` and `DateTime.timestamp()` only outside `smriti/clock` paths. |
+| CI and evidence producers | Run tests, mutation checks, and benchmarks. Quality evaluates the supplied evidence against its thresholds. |
+
+`quality --rules dead-code` uses Dart analyzer bindings and fails with exit 1 when it finds a
+public function, class, method, or accessor unreachable from its workspace roots. Run the host's
+`pub get` and generate its Dart sources first. Even with `--file`, it resolves the visible
+workspace, including generated code and callers outside `lib/`. Only selected handwritten
+`lib/` files receive findings. Roots include `main`, explicit exports and their public members,
+entry-point annotations, and callers outside `lib/`. Private declarations are followed but are
+not reported by this rule.
+
+Every branch of a conditional import or export counts as reachable, limited to the names its `show`
+and `hide` let through, so unused public declarations there are not reported.
+
+Analyzer errors, conditional branches whose file is missing, and direct imports of
+`dart:mirrors` make this scan exit 2 rather than claim it completed; findings of the other selected
+rules are still printed. Dynamic calls conservatively
+keep possible targets, and the rule cannot see consumers outside the checkout. A passing scan
+means no unreachable declarations were found within this model, not that every declaration
+executes at runtime or that every finding can be deleted in isolation.
 
 ## Develop
 

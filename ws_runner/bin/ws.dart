@@ -85,7 +85,7 @@ Future<void> main(List<String> arguments) async {
         );
       }
       exit(
-        runQuality(
+        await runQuality(
           root,
           out: stdout,
           err: stderr,

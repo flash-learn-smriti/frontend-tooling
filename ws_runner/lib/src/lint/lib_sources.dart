@@ -8,7 +8,7 @@ import 'package:ws_runner/src/workspace/workspace_member.dart';
 final RegExp _generatedSuffix = RegExp(
   r'\.(g|freezed|gr|config|module|mocks?|steps|pb|pbenum|pbjson|pbgrpc|pbserver)\.dart$',
 );
-final RegExp _l10nOutput = RegExp(r'/lib/l10n/[^/]+\.dart$');
+final RegExp _l10nOutput = RegExp(r'(^|/)lib/l10n/[^/]+\.dart$');
 final RegExp _wsBundle = RegExp(r'(^|/)\.ws_bundle_\d+\.dart$');
 final RegExp _driftSchemas = RegExp('/test/drift/.+/generated/');
 

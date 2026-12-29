@@ -211,5 +211,17 @@ extension _ServiceModelHelpers on ServiceModel { $methods }
       expect(context.findings, hasLength(1));
       expect(context.findings.single.path, 'lib/service_part.dart');
     });
+
+    test('counts unnamed extensions as library-private', () {
+      final String methods = List<String>.generate(
+        13,
+        (int i) => 'void m$i(bool a) { if (a) {} if (a) {} if (a) {} }',
+      ).join();
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'class A {} extension on A { $methods }',
+      });
+      checkWeightedMethods(context);
+      expect(context.findings.single.message, contains('complexity 52'));
+    });
   });
 }

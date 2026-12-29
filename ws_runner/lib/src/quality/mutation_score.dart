@@ -1,5 +1,15 @@
 import 'package:ws_runner/src/quality/context.dart';
 
+bool _hasValidOptionalMutationCounts(
+  Map<Object?, Object?> entry,
+  Object? equivalentValue,
+  Object? invalidValue,
+) =>
+    (!entry.containsKey('equivalent') ||
+        (equivalentValue is int && equivalentValue >= 0)) &&
+    (!entry.containsKey('invalid') ||
+        (invalidValue is int && invalidValue >= 0));
+
 void checkMutationScore(QualityContext context) {
   final Object? raw = context.evidence['mutations'];
   if (raw is! Map<Object?, Object?>) {
@@ -21,11 +31,15 @@ void checkMutationScore(QualityContext context) {
     if (killedValue is! int ||
         survivedValue is! int ||
         killedValue < 0 ||
-        survivedValue < 0 ||
-        (entry.containsKey('equivalent') &&
-            (equivalentValue is! int || equivalentValue < 0)) ||
-        (entry.containsKey('invalid') &&
-            (invalidValue is! int || invalidValue < 0))) {
+        survivedValue < 0) {
+      unavailable = true;
+      continue;
+    }
+    if (!_hasValidOptionalMutationCounts(
+      entry,
+      equivalentValue,
+      invalidValue,
+    )) {
       unavailable = true;
       continue;
     }

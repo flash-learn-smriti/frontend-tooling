@@ -84,6 +84,47 @@ class Repo {
       expect(context.findings.single.path, 'lib/src/repo_impl.dart');
     });
 
+    test(
+      'does not count nullable and non-nullable forms as distinct types',
+      () {
+        final QualityContext context = QualityContext(<String, String>{
+          'lib/src/service.dart': '''
+class Service {
+  Service(this.a, this.sameNullable);
+  final Alpha a;
+  final Alpha? sameNullable;
+  final Beta b;
+  final Gamma c;
+  final Delta d;
+  final Epsilon e;
+  final Zeta f;
+}
+''',
+        });
+        checkDependencyFanOut(context);
+        expect(context.findings, isEmpty);
+      },
+    );
+
+    test('counts generic collaborator variants as one dependency type', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/src/service.dart': '''
+class Service {
+  Service(this.alpha, this.beta, this.gamma, this.delta, this.epsilon, this.zeta, this.eta);
+  final Collaborator<Alpha> alpha;
+  final Collaborator<Beta> beta;
+  final Gamma gamma;
+  final Delta delta;
+  final Epsilon epsilon;
+  final Zeta zeta;
+  final Eta eta;
+}
+''',
+      });
+      checkDependencyFanOut(context);
+      expect(context.findings, isEmpty);
+    });
+
     test('does not report six distinct collaborators', () {
       final QualityContext context = QualityContext(<String, String>{
         'lib/src/controller.dart': '''
@@ -306,6 +347,14 @@ extension _ServiceBehavior on Service {
       checkDependencyFanOut(context);
       expect(context.findings, hasLength(1));
       expect(context.findings.single.path, extensionPath);
+    });
+
+    test('counts unnamed extensions as library-private', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'class S {} extension on S { void m(A a, B b, C c, D d, E e, F f, G g) {} }',
+      });
+      checkDependencyFanOut(context);
+      expect(context.findings.single.message, contains('S has 7'));
     });
   });
 }

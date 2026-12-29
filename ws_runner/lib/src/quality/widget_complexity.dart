@@ -33,8 +33,11 @@ void _check(QualityContext context, String path, AstNode node, String name) {
 
 bool _isBuilder(FunctionExpression node) {
   final AstNode parent = node.parent!;
-  return parent is NamedArgument && parent.name.lexeme == 'builder';
+  return parent is NamedArgument &&
+      parent.name.lexeme.toLowerCase().endsWith('builder');
 }
+
+final RegExp _typeName = RegExp(r'^[_$]*[A-Z]');
 
 class _WidgetCounts extends RecursiveAstVisitor<void> {
   _WidgetCounts(this.root);
@@ -52,12 +55,13 @@ class _WidgetCounts extends RecursiveAstVisitor<void> {
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final String name = node.methodName.name;
-    final bool constructor =
-        name.isNotEmpty && name[0].toUpperCase() == name[0] ||
-        node.target is SimpleIdentifier &&
-            (node.target! as SimpleIdentifier).name.isNotEmpty &&
-            (node.target! as SimpleIdentifier).name[0].toUpperCase() ==
-                (node.target! as SimpleIdentifier).name[0];
+    final Expression? target = node.target;
+    final bool namedConstructor =
+        target is SimpleIdentifier &&
+        _typeName.hasMatch(target.name) &&
+        name != 'of' &&
+        name != 'now';
+    final bool constructor = _typeName.hasMatch(name) || namedConstructor;
     if (constructor) {
       _visitConstruction(node, () => super.visitMethodInvocation(node));
     } else {

@@ -69,9 +69,30 @@ void main() {
 
         expect(context.findings, hasLength(1));
         expect(context.findings.single.line, 3);
-        expect(context.findings.single.message, contains('89%'));
+        expect(context.findings.single.message, contains('88%'));
       },
     );
+
+    test('does not round below-threshold coverage up to 90 percent', () {
+      final QualityContext context = QualityContext(
+        <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+        evidence: <String, Object?>{
+          'branches': <String, Object?>{
+            'pkg/lib/src/a.dart': <String, Object?>{
+              '1': <int>[
+                ...List<int>.filled(899, 1),
+                ...List<int>.filled(101, 0),
+              ],
+            },
+          },
+        },
+      );
+
+      checkBranchCoverage(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.message, contains('89%'));
+    });
 
     test('does not report branches at or above the threshold', () {
       final QualityContext context = QualityContext(

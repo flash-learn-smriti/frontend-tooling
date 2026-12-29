@@ -401,5 +401,13 @@ class GeneratedData {
 
       expect(context.findings, isEmpty);
     });
+
+    test('excludes classes annotated with the Freezed constructor', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': '@Freezed() class A { int a = 0; int b = 0; void m1() { a++; } void m2() { a++; } void m3() { b++; } void m4() { b++; } void m5() { b++; } }',
+      });
+      checkCohesion(context);
+      expect(context.findings, isEmpty);
+    });
   });
 }

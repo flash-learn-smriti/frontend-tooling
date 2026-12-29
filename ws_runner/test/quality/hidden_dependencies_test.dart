@@ -28,6 +28,27 @@ class Repository {
       },
     );
 
+    test('keeps raw clock fallback outside smriti/clock paths only', () {
+      const String source =
+          'void load() { DateTime.now(); DateTime.timestamp(); }';
+      final QualityContext context = QualityContext(<String, String>{
+        'apps/smriti/lib/load.dart': source,
+        'packages/core/lib/load.dart': source,
+        'lib/load.dart': source,
+      });
+
+      checkHiddenDependencies(context);
+
+      expect(
+        context.findings.map((QualityFinding f) => f.path),
+        everyElement('lib/load.dart'),
+      );
+      expect(context.findings.map((QualityFinding f) => f.message), <String>[
+        'Ambient DateTime.now',
+        'Ambient DateTime.timestamp',
+      ]);
+    });
+
     test('reports service locator access and ambient mutable state', () {
       const String source = '''
 void load() {
@@ -91,6 +112,36 @@ class AppComposition {
         expect(context.findings, isEmpty);
       },
     );
+
+    test('reports shorthand locator calls, prefixed IO construction, and global reads', () {
+      const String source = '''
+int mutableGlobal = 0;
+void load() {
+  final local = mutableGlobal;
+  final service = sl<Repository>();
+  final file = io.File('data');
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/src/load.dart': source,
+      });
+
+      checkHiddenDependencies(context);
+
+      expect(context.findings, hasLength(3));
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        contains(contains('Mutable global read mutableGlobal')),
+      );
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        contains(contains('Service locator lookup')),
+      );
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        contains(contains('Direct construction of File')),
+      );
+    });
 
     test('reports generic GetIt singleton and get lookups', () {
       const String source = '''
@@ -171,6 +222,7 @@ void load() {
         final QualityContext context = QualityContext(<String, String>{
           'lib/src/presentation/pages/home_page.dart': locator,
           'lib/src/presentation/widgets/foo.dart': locator,
+          'lib/src/presentation/widgets/sl.dart': 'Foo load() => sl<Foo>();',
           'lib/app/app_bloc_widget.dart': locator,
           'lib/src/data/http_data_source.dart': locator,
           'lib/src/presentation/bloc/home_bloc.dart': locator,
@@ -314,6 +366,32 @@ class BootstrapModule { final client = HttpClient(); }
           'lib/services/metadata_source.dart',
         ]),
       );
+    });
+
+    test('reports getIt lookups and asynchronous lookups', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'void f() { getIt<A>(); getIt.get<A>(); getIt.getAsync<A>(); sl.get<A>(); GetIt.I.getAsync<A>(); }',
+      });
+      checkHiddenDependencies(context);
+      expect(context.findings, hasLength(5));
+    });
+    test('reports mutable globals used as receivers and across parts', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': "part 'b.dart'; List<int> cache = <int>[]; void f() => cache.clear();",
+        'lib/b.dart': "part of 'a.dart'; int g() => cache.length;",
+      });
+      checkHiddenDependencies(context);
+      expect(context.findings.map((QualityFinding f) => f.path), <String>[
+        'lib/a.dart',
+        'lib/b.dart',
+      ]);
+    });
+    test('ignores members and shadowing bindings named like a global', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'int cache = 0; void f(Box box) { box.cache; box.cache(); } void g(int cache) { print(cache); } void h() { final int cache = 1; print(cache); }',
+      });
+      checkHiddenDependencies(context);
+      expect(context.findings, isEmpty);
     });
   });
 }

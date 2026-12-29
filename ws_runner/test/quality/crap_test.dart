@@ -331,5 +331,22 @@ void risky(int value) {
       expect(context.findings, isEmpty);
       expect(context.missing, isEmpty);
     });
+
+    test('scores a one-line callable sharing its line with a closure', () {
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/a.dart':
+              'int f(List<int> xs) => xs.where((int x) => x > 0).length;',
+        },
+        evidence: <String, Object?>{
+          'lines': <String, Map<String, int>>{
+            'lib/a.dart': <String, int>{'1': 1},
+          },
+        },
+      );
+      checkCrap(context);
+      expect(context.findings, isEmpty);
+      expect(context.missing, isEmpty);
+    });
   });
 }
