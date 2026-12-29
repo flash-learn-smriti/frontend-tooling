@@ -79,7 +79,7 @@ abstract class Step with _$Step {
   }
 
   bool get isHuman => runner == 'human';
-  List<String> get packages => _strings('packages');
+  List<String> get packages => _strings('packages').toSet().toList();
   List<String> get decisions => _strings('decisions');
   List<String> get read => _strings('read');
   List<String> get verify => _strings('verify');
@@ -97,6 +97,33 @@ abstract class Step with _$Step {
   List<String> get goldens => _strings('goldens');
 
   List<String> get bench => _strings('bench');
+
+  Map<String, List<String>> get covers {
+    final Object? v = fields['covers'];
+    if (v is! Map) {
+      return const <String, List<String>>{};
+    }
+    return <String, List<String>>{
+      for (final MapEntry<dynamic, dynamic> e in v.entries)
+        '${e.key}': e.value is List
+            ? <String>[for (final Object? s in e.value! as List<Object?>) '$s']
+            : <String>['${e.value}'],
+    };
+  }
+
+  Map<String, String> get innerTests {
+    final Object? raw = fields['tests'];
+    if (raw is! List) {
+      return const <String, String>{};
+    }
+    return <String, String>{
+      for (final Object? t in raw)
+        if (t is Map &&
+            t['file'] != null &&
+            '${t['inner'] ?? ''}'.trim().isNotEmpty)
+          '${t['file']}': '${t['inner']}'.trim(),
+    };
+  }
 
   List<String> get removesTests => _removes('tests');
 
@@ -191,15 +218,12 @@ abstract class Step with _$Step {
     return <TestSpec>[
       for (final Object? t in raw)
         if (t is Map)
-          TestSpec(
-            file: '${t['file'] ?? ''}',
-            cases: <String>[
-              if (t['cases'] is List)
-                for (final Object? c in t['cases'] as List<Object?>) '$c',
-            ],
-          ),
+          TestSpec(file: '${t['file'] ?? ''}', cases: _casesOf(t['cases'])),
     ];
   }
+
+  static List<String> _casesOf(Object? raw) =>
+      raw is List ? <String>[for (final Object? c in raw) '$c'] : <String>[];
 
   String? get scope => RegExp(r'^\w+\(([^)]+)\)').firstMatch(commit)?.group(1);
 

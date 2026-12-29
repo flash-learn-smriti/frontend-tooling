@@ -7,7 +7,7 @@ void main() {
   test('flags a non-zero Future.delayed and sleep', () {
     expect(
       violationLines(
-        WallClockWaitRule(),
+        const WallClockWaitRule(),
         'Future<void> f() async {\n'
         '  await Future.delayed(const Duration(milliseconds: 5));\n'
         '  await Future<void>.delayed(d);\n'
@@ -21,7 +21,7 @@ void main() {
   test('allows a zero delay', () {
     expect(
       violationLines(
-        WallClockWaitRule(),
+        const WallClockWaitRule(),
         'Future<void> f() async {\n'
         '  await Future.delayed(Duration.zero);\n'
         '  await Future<void>.delayed(const Duration());\n'
@@ -34,7 +34,9 @@ void main() {
 
   test('does not apply to integration_test/', () {
     expect(
-      WallClockWaitRule().appliesTo('apps/smriti/integration_test/f.dart'),
+      const WallClockWaitRule().appliesTo(
+        'apps/smriti/integration_test/f.dart',
+      ),
       isFalse,
     );
   });

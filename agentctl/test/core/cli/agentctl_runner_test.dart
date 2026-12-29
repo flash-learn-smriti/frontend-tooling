@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/cli/agentctl_runner.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
@@ -44,12 +45,10 @@ class _Fake extends AgentctlCommand {
 }
 
 class _Gatey extends GateCommand {
-  _Gatey(this.ok, this.workspace);
+  _Gatey(this.ok, Provide<Workspace> workspaceOf)
+    : super(workspaceOf: workspaceOf);
 
   final bool ok;
-
-  @override
-  final Workspace workspace;
 
   @override
   String get name => 'gatey';
@@ -77,7 +76,10 @@ void main() {
 
   AgentctlRunner runner({bool ok = true}) => AgentctlRunner(<AgentctlCommand>[
     _Fake(),
-    _Gatey(ok, Workspace('/w', _NoShell(), files: files)),
+    _Gatey(
+      ok,
+      Provide<Workspace>(() => Workspace('/w', _NoShell(), files: files)),
+    ),
   ], out: out);
 
   Map<String, Object?> errorLine() =>

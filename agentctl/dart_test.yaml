@@ -2,3 +2,9 @@
 # queue, so more suites at once is slower; matches ws_runner on 12 cores.
 concurrency: 2
 timeout: 2x
+
+on_os:
+  windows:
+    # ponytail: A chain e2e run spawns some 350 git processes, about 130 ms
+    # each on Windows against a few ms on Linux, so it needs twice the time.
+    timeout: 2x

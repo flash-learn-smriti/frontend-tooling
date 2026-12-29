@@ -6,6 +6,8 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+// quality-ignore: parameter-count — progress takes the git port and two optional filters, which are independent options of one command entry point.
+
 String get templatePath => HostProfile.current.specTemplate;
 
 String isoDate(DateTime d) =>
@@ -215,65 +217,141 @@ Future<GateResult> progress(
   }
   final Plan plan = Plan.load(ws, topic);
   final String doc = ws.read(plan.requirements);
-  final Map<String, (String, String)> previous = previousRows(doc);
   final String date = isoDate(now);
+  final _ProgressContext cx = _ProgressContext(
+    git,
+    RegExp.escape(topic),
+    date,
+    chain,
+    status,
+    previousRows(doc),
+  );
 
   final List<ChainProgress> rows = <ChainProgress>[];
   for (final Chain c in plan.chains) {
-    final String topicRe = RegExp.escape(topic);
-    final String? wrapup = await git.findTrailerCommit(<String, String>{
+    rows.add(await _chainRow(cx, c));
+  }
+  final String overall = _overallStatus(rows);
+  final String? pr = await _prUrl(ws, topic);
+
+  ws.write(
+    plan.requirements,
+    applyProgress(doc, renderProgress(rows), overall, date, pr: pr),
+  );
+  return _progressResult(plan, overall, rows);
+}
+
+GateResult _progressResult(
+  Plan plan,
+  String overall,
+  List<ChainProgress> rows,
+) => GateResult(
+  'progress',
+  ok: true,
+  summary: '${plan.requirements}: $overall',
+  data: <String, Object?>{
+    'status': overall,
+    'chains': <String, String>{
+      for (final ChainProgress r in rows) r.tag: r.status,
+    },
+  },
+);
+
+class _ProgressContext {
+  _ProgressContext(
+    this.git,
+    this.topicRe,
+    this.date,
+    this.chain,
+    this.status,
+    this.previous,
+  );
+
+  final GitRepositoryInterface git;
+  final String topicRe;
+  final String date;
+  final int? chain;
+  final String? status;
+  final Map<String, (String, String)> previous;
+}
+
+Future<ChainProgress> _chainRow(_ProgressContext cx, Chain c) async {
+  final String? wrapup = await cx.git.findTrailerCommit(<String, String>{
+    'Topic': cx.topicRe,
+    'Chain': c.tag,
+    'Phase': 'wrapup',
+  }).orThrow();
+  final int steps = await _countDoneSteps(cx.git, cx.topicRe, c);
+  final (String, String)? before = cx.previous[c.tag];
+  final String label = _rowLabel(
+    wrapup,
+    steps,
+    _forcedLabel(cx, c),
+    before?.$1,
+  );
+  final bool touched =
+      cx.chain == c.number || label != (before?.$1 ?? 'Pending');
+  return ChainProgress(
+    c.tag,
+    titleOf(c.name.substring(3)),
+    label,
+    _commitsCell(wrapup, steps, c.steps.length),
+    touched ? cx.date : (before?.$2 ?? '—'),
+  );
+}
+
+Future<int> _countDoneSteps(
+  GitRepositoryInterface git,
+  String topicRe,
+  Chain c,
+) async {
+  int steps = 0;
+  for (final Step s in c.steps) {
+    final String? done = await git.findTrailerCommit(<String, String>{
       'Topic': topicRe,
-      'Chain': c.tag,
-      'Phase': 'wrapup',
+      'Step': RegExp.escape(s.id),
+      'Phase': 'done',
     }).orThrow();
-    int steps = 0;
-    for (final Step s in c.steps) {
-      final String? done = await git.findTrailerCommit(<String, String>{
-        'Topic': topicRe,
-        'Step': RegExp.escape(s.id),
-        'Phase': 'done',
-      }).orThrow();
-      if (done != null) {
-        steps++;
-      }
+    if (done != null) {
+      steps++;
     }
-    final String label;
-    if (wrapup != null) {
-      label = 'Done';
-    } else if (chain == c.number && status != null) {
-      label = _label(status);
-    } else if (previous[c.tag]?.$1 case final String prev?
-        when prev != 'Pending') {
-      label = prev;
-    } else {
-      label = steps > 0 ? 'In progress' : 'Pending';
-    }
-    final String commits = wrapup != null
-        ? '$steps/${c.steps.length} steps · wrap-up `${wrapup.substring(0, 8)}`'
-        : '$steps/${c.steps.length} steps';
-    final (String, String)? before = previous[c.tag];
-    final bool touched =
-        chain == c.number || label != (before?.$1 ?? 'Pending');
-    rows.add(
-      ChainProgress(
-        c.tag,
-        titleOf(c.name.substring(3)),
-        label,
-        commits,
-        touched ? date : (before?.$2 ?? '—'),
-      ),
-    );
   }
+  return steps;
+}
 
-  final String overall;
+String? _forcedLabel(_ProgressContext cx, Chain c) {
+  final String? status = cx.status;
+  return cx.chain == c.number && status != null ? _label(status) : null;
+}
+
+String _rowLabel(String? wrapup, int steps, String? forced, String? prev) {
+  if (wrapup != null) {
+    return 'Done';
+  }
+  if (forced != null) {
+    return forced;
+  }
+  if (prev != null && prev != 'Pending') {
+    return prev;
+  }
+  return steps > 0 ? 'In progress' : 'Pending';
+}
+
+String _commitsCell(String? wrapup, int steps, int total) => wrapup != null
+    ? '$steps/$total steps · wrap-up `${wrapup.substring(0, 8)}`'
+    : '$steps/$total steps';
+
+String _overallStatus(List<ChainProgress> rows) {
   if (rows.isNotEmpty && rows.every((ChainProgress r) => r.status == 'Done')) {
-    overall = 'Done';
-  } else if (rows.any((ChainProgress r) => r.status != 'Pending')) {
-    overall = 'In progress';
-  } else {
-    overall = 'Planned';
+    return 'Done';
   }
+  if (rows.any((ChainProgress r) => r.status != 'Pending')) {
+    return 'In progress';
+  }
+  return 'Planned';
+}
 
+Future<String?> _prUrl(Workspace ws, String topic) async {
   final ProcResult prResult = await ws.run('gh', <String>[
     'pr',
     'view',
@@ -283,23 +361,7 @@ Future<GateResult> progress(
     '--jq',
     '.url',
   ]);
-  final String? pr = prResult.ok && prResult.stdout.trim().startsWith('http')
+  return prResult.ok && prResult.stdout.trim().startsWith('http')
       ? prResult.stdout.trim()
       : null;
-
-  ws.write(
-    plan.requirements,
-    applyProgress(doc, renderProgress(rows), overall, date, pr: pr),
-  );
-  return GateResult(
-    'progress',
-    ok: true,
-    summary: '${plan.requirements}: $overall',
-    data: <String, Object?>{
-      'status': overall,
-      'chains': <String, String>{
-        for (final ChainProgress r in rows) r.tag: r.status,
-      },
-    },
-  );
 }

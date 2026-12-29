@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/usr/bin/env zsh
 # Launcher for ws_runner's bin/ws.dart: runs a hash-keyed AOT exe when one matches the sources, else `dart run`.
 # The host repo ws runs against is --root, else $WS_ROOT, else the nearest ancestor of the cwd holding .git, else the cwd; ws_runner itself may live anywhere.
 # The exe cache lives in the host's .dart_tool/ws_runner and is keyed on ws_runner's own sources and lock, never on the host's.
@@ -38,7 +38,7 @@ lock_root() {
   while [ ! -f "$d/pubspec.lock" ] && [ "$d" != / ]; do
     d="$(dirname "$d")"
   done
-  echo "$d"
+  print -r -- "$d"
 }
 
 ROOT="$(host_root "$@")"
@@ -70,7 +70,7 @@ MEMO="$ROOT/.dart_tool/ws_runner/key-memo"
 stat_fingerprint() {
   local dart_bin d v found=
   dart_bin="$(command -v dart)" || return 1
-  dart_bin="$(realpath "$dart_bin" 2>/dev/null || readlink -f "$dart_bin" 2>/dev/null)" || return 1
+  dart_bin="${dart_bin:A}"
   [ -n "$dart_bin" ] || return 1
   d="$(dirname "$dart_bin")"
   local versions=()
@@ -82,8 +82,12 @@ stat_fingerprint() {
   for v in "$d/cache/dart-sdk/bin/dart" "$d/../cache/dart-sdk/bin/dart"; do
     [ -f "$v" ] && sdk_bins+=("$v")
   done
-  echo "$dart_bin $OSTYPE $MACHTYPE"
-  find "$R/bin" "$R/lib" "$R/pubspec.yaml" "$W/pubspec.lock" "$W/.dart_tool/package_config.json" "${versions[@]}" "${sdk_bins[@]}" -printf '%C@ %T@ %s %i %y %p\n' 2>/dev/null
+  print -r -- "$dart_bin $OSTYPE $MACHTYPE"
+  zmodload -F zsh/stat b:zstat
+  local f st
+  for f in ${(f)"$(find "$R/bin" "$R/lib" -print 2>/dev/null)"} "$R/pubspec.yaml" "$W/pubspec.lock" "$W/.dart_tool/package_config.json" "${versions[@]}" "${sdk_bins[@]}"; do
+    zstat -F '%s.%N' -A st -- "$f" 2>/dev/null && print -r -- "${st[11]} ${st[10]} ${st[8]} ${st[2]} $f"
+  done
 }
 
 cached_key() {
@@ -94,7 +98,7 @@ cached_key() {
     local line
     read -r line <"$MEMO"
     if [ "${line%% *}" = "$stamp" ] && [ -n "${line#* }" ] && [ "${line#* }" != "$line" ]; then
-      echo "${line#* }"
+      print -r -- "${line#* }"
       return
     fi
   fi
@@ -105,14 +109,14 @@ cached_key() {
     printf '%s %s\n' "$stamp" "$key" >"$MEMO.tmp.$$" 2>/dev/null && mv -f "$MEMO.tmp.$$" "$MEMO" 2>/dev/null
     rm -f "$MEMO.tmp.$$"
   fi
-  echo "$key"
+  print -r -- "$key"
 }
 
 build() {
   local tmp="$EXE.tmp.$$"
   if (cd "$R" && dart compile exe "$R/bin/ws.dart" -o "$tmp") >/dev/null 2>&1 && [ "$(compute_key)" = "$KEY" ] && mv -f "$tmp" "$EXE"; then
     local old
-    for old in "$D"/ws-*; do
+    for old in "$D"/ws-*(N); do
       [ "$old" = "$EXE" ] || rm -f "$old"
     done
   fi
@@ -154,11 +158,11 @@ if [ "$MODE" != 0 ] && mkdir -p "$D" 2>/dev/null && [ -w "$D" ]; then
       run_exe "$@"
     else
       if command -v setsid >/dev/null 2>&1; then
-        (WS_BUILD_CHILD="$KEY" setsid bash "$0" </dev/null >/dev/null 2>&1 &)
+        (WS_BUILD_CHILD="$KEY" setsid zsh "$0" </dev/null >/dev/null 2>&1 &)
       elif command -v nohup >/dev/null 2>&1; then
-        (WS_BUILD_CHILD="$KEY" nohup bash "$0" </dev/null >/dev/null 2>&1 &)
+        (WS_BUILD_CHILD="$KEY" nohup zsh "$0" </dev/null >/dev/null 2>&1 &)
       else
-        (WS_BUILD_CHILD="$KEY" bash "$0" </dev/null >/dev/null 2>&1 &)
+        (WS_BUILD_CHILD="$KEY" zsh "$0" </dev/null >/dev/null 2>&1 &)
       fi
     fi
   fi

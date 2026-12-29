@@ -10,10 +10,10 @@ import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_process_control.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -21,7 +21,12 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'support/function_clock.dart';
+import 'support/posix_only.dart';
 import 'support/recording_shell.dart';
+
+final String? _posix = posixOnly(
+  'zsh children, sleep and pgrep are POSIX-only',
+);
 
 bool _running(String pattern) =>
     Process.runSync('pgrep', <String>['-f', pattern]).exitCode == 0;
@@ -41,7 +46,7 @@ Future<bool> _gone(String pattern) async {
 
 // lint-allow: smriti/test-mirror — process supervision across shell, agents and gates
 void main() {
-  group('IoShell timeout', () {
+  group('IoShell timeout', skip: _posix, () {
     test('kills the process and answers 124 well within the limit', () async {
       final Stopwatch watch = Stopwatch()..start();
       final ProcResult r = await const IoShell().runWithEnv('sleep', <String>[
@@ -55,7 +60,7 @@ void main() {
     test(
       'takes the whole process group down, grandchildren included',
       () async {
-        final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+        final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
           '-c',
           'echo started; sleep 31338 & wait',
         ], timeout: const Duration(seconds: 2));
@@ -66,7 +71,7 @@ void main() {
     );
 
     test('returns the real result when the process is in time', () async {
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'echo out; echo err >&2; exit 3',
       ], timeout: const Duration(seconds: 30));
@@ -74,11 +79,11 @@ void main() {
     });
   });
 
-  group('IoShell settle', () {
+  group('IoShell settle', skip: _posix, () {
     test('kills a process lingering past its settle line and answers 125 with '
         'its output', () async {
       final Stopwatch watch = Stopwatch()..start();
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'echo before; echo "the end"; sleep 31339 & wait',
       ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
@@ -91,7 +96,7 @@ void main() {
 
     test('returns the real result when the process exits after its settle '
         'line', () async {
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'echo "the end"; exit 3',
       ], settle: const Settle('the end'));
@@ -99,7 +104,7 @@ void main() {
     });
 
     test('finds a settle line split across output chunks', () async {
-      final ProcResult r = await const IoShell().runWithEnv('bash', <String>[
+      final ProcResult r = await const IoShell().runWithEnv('zsh', <String>[
         '-c',
         'printf "the e"; sleep 0.3; echo "nd"; sleep 31340 & wait',
       ], settle: const Settle('the end', grace: Duration(milliseconds: 200)));
@@ -109,32 +114,36 @@ void main() {
   });
 
   group('Supervisor', () {
-    test('stop kills every registered group and refuses new work', () async {
-      final Supervisor supervisor = Supervisor(
-        control: const IoProcessControl(SystemClock()),
-      );
-      final IoShell shell = IoShell(supervisor: supervisor);
-      final Future<ProcResult> running = shell.runWithEnv('bash', <String>[
-        '-c',
-        'sleep 31339 & wait',
-      ], timeout: const Duration(minutes: 5));
-      // lint-allow: smriti/wall-clock-wait — a real child process must start before it is probed
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      expect(_running('sleep 31339'), isTrue);
-      await supervisor.stop();
-      final ProcResult r = await running.timeout(const Duration(seconds: 10));
-      expect(r.ok, isFalse);
-      expect(await _gone('sleep 31339'), isTrue);
-      expect(supervisor.guard, throwsA(isA<Interrupted>()));
-      expect(
-        () => shell.runWithEnv(
-          'true',
-          <String>[],
-          timeout: const Duration(seconds: 5),
-        ),
-        throwsA(isA<Interrupted>()),
-      );
-    });
+    test(
+      'stop kills every registered group and refuses new work',
+      skip: _posix,
+      () async {
+        final Supervisor supervisor = Supervisor(
+          control: const IoProcessControl(SystemClock()),
+        );
+        final IoShell shell = IoShell(supervisor: supervisor);
+        final Future<ProcResult> running = shell.runWithEnv('zsh', <String>[
+          '-c',
+          'sleep 31339 & wait',
+        ], timeout: const Duration(minutes: 5));
+        // lint-allow: smriti/wall-clock-wait — a real child process must start before it is probed
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        expect(_running('sleep 31339'), isTrue);
+        await supervisor.stop();
+        final ProcResult r = await running.timeout(const Duration(seconds: 10));
+        expect(r.ok, isFalse);
+        expect(await _gone('sleep 31339'), isTrue);
+        expect(supervisor.guard, throwsA(isA<Interrupted>()));
+        expect(
+          () => shell.runWithEnv(
+            'true',
+            <String>[],
+            timeout: const Duration(seconds: 5),
+          ),
+          throwsA(isA<Interrupted>()),
+        );
+      },
+    );
   });
 
   group('SandboxedGates', () {
@@ -180,47 +189,51 @@ void main() {
   });
 
   group('runInterruptible', () {
-    test('a signal stops the children, records it and exits 130', () async {
-      final Supervisor supervisor = Supervisor(
-        control: const IoProcessControl(SystemClock()),
-      );
-      final IoShell shell = IoShell(supervisor: supervisor);
-      final StreamController<ProcessSignal> signal =
-          StreamController<ProcessSignal>();
-      addTearDown(signal.close);
-      final List<int> exits = <int>[];
-      int recorded = 0;
-      final Completer<void> exited = Completer<void>();
-      final Completer<int> body = Completer<int>();
-      final Future<int> run = runInterruptible(
-        supervisor: supervisor,
-        signals: <Stream<ProcessSignal>>[signal.stream],
-        onInterrupt: () => recorded++,
-        exitProcess: (int code) {
-          exits.add(code);
-          exited.complete();
-          body.complete(1);
-        },
-        body: () async {
-          await shell.runWithEnv('bash', <String>[
-            '-c',
-            'sleep 31341 & wait',
-          ], timeout: const Duration(minutes: 5));
-          return body.future;
-        },
-      );
-      // lint-allow: smriti/wall-clock-wait — a real child process must start before it is probed
-      await Future<void>.delayed(const Duration(milliseconds: 500));
-      expect(_running('sleep 31341'), isTrue);
-      signal
-        ..add(ProcessSignal.sigterm)
-        ..add(ProcessSignal.sigint);
-      await exited.future.timeout(const Duration(seconds: 15));
-      await run;
-      expect(exits, <int>[130], reason: 'a second signal changes nothing');
-      expect(recorded, greaterThanOrEqualTo(1));
-      expect(await _gone('sleep 31341'), isTrue);
-    });
+    test(
+      'a signal stops the children, records it and exits 130',
+      skip: _posix,
+      () async {
+        final Supervisor supervisor = Supervisor(
+          control: const IoProcessControl(SystemClock()),
+        );
+        final IoShell shell = IoShell(supervisor: supervisor);
+        final StreamController<ProcessSignal> signal =
+            StreamController<ProcessSignal>();
+        addTearDown(signal.close);
+        final List<int> exits = <int>[];
+        int recorded = 0;
+        final Completer<void> exited = Completer<void>();
+        final Completer<int> body = Completer<int>();
+        final Future<int> run = runInterruptible(
+          supervisor: supervisor,
+          signals: <Stream<ProcessSignal>>[signal.stream],
+          onInterrupt: () => recorded++,
+          exitProcess: (int code) {
+            exits.add(code);
+            exited.complete();
+            body.complete(1);
+          },
+          body: () async {
+            await shell.runWithEnv('zsh', <String>[
+              '-c',
+              'sleep 31341 & wait',
+            ], timeout: const Duration(minutes: 5));
+            return body.future;
+          },
+        );
+        // lint-allow: smriti/wall-clock-wait — a real child process must start before it is probed
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        expect(_running('sleep 31341'), isTrue);
+        signal
+          ..add(ProcessSignal.sigterm)
+          ..add(ProcessSignal.sigint);
+        await exited.future.timeout(const Duration(seconds: 15));
+        await run;
+        expect(exits, <int>[130], reason: 'a second signal changes nothing');
+        expect(recorded, greaterThanOrEqualTo(1));
+        expect(await _gone('sleep 31341'), isTrue);
+      },
+    );
 
     test('a launch refused after the stop ends the run with 130', () async {
       final Supervisor supervisor = Supervisor(
@@ -243,6 +256,7 @@ void main() {
 
     test(
       'SIGTERM to a real process leaves nothing running and exits 130',
+      skip: _posix,
       () async {
         final Process process = await Process.start(
           Platform.resolvedExecutable,
@@ -283,14 +297,14 @@ void main() {
     });
   });
 
-  group('ClaudeCli watchdog', () {
+  group('ClaudeCli watchdog', skip: _posix, () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('agentctl_claude_'));
     tearDown(() => dir.deleteSync(recursive: true));
 
     String script(String body) {
       final File file = File(p.join(dir.path, 'claude'))
-        ..writeAsStringSync('#!/usr/bin/env bash\n$body\n');
+        ..writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
       Process.runSync('chmod', <String>['0755', file.path]);
       return file.path;
     }

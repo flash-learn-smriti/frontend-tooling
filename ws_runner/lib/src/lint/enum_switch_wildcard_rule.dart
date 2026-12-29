@@ -10,21 +10,17 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// `…Enum.<value>` has no `_` or `default` arm, so a new value fails to
 /// compile instead of falling through.
 class EnumSwitchWildcardRule extends StructureRule {
-  @override
-  String get id => 'smriti/enum-switch-wildcard';
-
-  @override
-  String get guide => namingLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/enum-switch-wildcard',
-    'wildcard arm',
-    'default arm',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  EnumSwitchWildcardRule()
+    : super(
+        id: 'smriti/enum-switch-wildcard',
+        guide: namingLintGuide,
+        covers: const <String>[
+          'smriti/enum-switch-wildcard',
+          'wildcard arm',
+          'default arm',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

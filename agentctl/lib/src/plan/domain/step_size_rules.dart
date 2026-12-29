@@ -19,35 +19,66 @@ const int maxExemplarLines = 200;
 const int maxReadFileChars = 8000;
 
 List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
+  final _SizeRules rules = _SizeRules(ws, plan, step, budgets)..check();
+  return rules.out;
+}
+
+class _SizeRules {
+  _SizeRules(this.ws, this.plan, this.step, this.budgets);
+
+  final Workspace ws;
+  final Plan plan;
+  final Step step;
+  final Budgets budgets;
   final List<String> out = <String>[];
+
   void add(String m) => out.add('${step.path}: $m');
 
-  if (step.fields.containsKey('goal')) {
-    add('format 2 has no goals: drop goal:');
-  }
-  if (step.packages.length != 1) {
-    add('${step.packages.length} packages: a step changes exactly one package');
-  }
-  if (step.packages.contains(_agentctlDir) && !plan.selfHosting) {
-    add('$_agentctlDir needs self_hosting: true in requirements.md');
+  void check() {
+    _format();
+    final List<TestSpec> tests = step.tests;
+    _cases(tests);
+    _files();
+    for (final String command in step.verify) {
+      _command(command);
+    }
+    _body();
+    for (final String entry in step.read) {
+      _readSize(entry);
+    }
+    if (out.isEmpty) {
+      _briefBudgets();
+    }
   }
 
-  final List<TestSpec> tests = step.tests;
-  final int cases = tests.fold(0, (int n, TestSpec t) => n + t.cases.length);
-  if (step.tdd == 'characterize') {
-    if (cases > maxCases) {
-      add('$cases cases: at most $maxCases');
+  void _format() {
+    if (step.fields.containsKey('goal')) {
+      add('format 2 has no goals: drop goal:');
     }
-  } else {
-    if (tests.length > 1) {
+    if (step.packages.length != 1) {
+      add(
+        '${step.packages.length} packages: a step changes exactly one package',
+      );
+    }
+    if (step.packages.contains(_agentctlDir) && !plan.selfHosting) {
+      add('$_agentctlDir needs self_hosting: true in requirements.md');
+    }
+  }
+
+  void _cases(List<TestSpec> tests) {
+    final int cases = tests.fold(0, (int n, TestSpec t) => n + t.cases.length);
+    if (step.tdd != 'characterize' && tests.length > 1) {
       add('${tests.length} test files: at most one');
     }
     if (cases > maxCases) {
       add('$cases cases: at most $maxCases');
     }
+    for (final TestSpec t in tests) {
+      _integrationCases(t);
+    }
   }
 
-  for (final TestSpec t in tests) {
+  void _integrationCases(TestSpec t) {
     if (isIntegrationTest(t.file) && t.cases.length > maxIntegrationCases) {
       add(
         '${t.cases.length} cases in ${t.file}: an integration_test file '
@@ -56,23 +87,29 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
     }
   }
 
-  final String? dir = step.packages.length == 1
-      ? ws.packageDir(step.packages.single)
-      : null;
-  final List<String> files = step.files;
-  if (step.fields['files'] != null && step.fields['files'] is! List) {
-    add('files must be a list');
+  void _files() {
+    final String? dir = step.packages.length == 1
+        ? ws.packageDir(step.packages.single)
+        : null;
+    final List<String> files = step.files;
+    if (step.fields['files'] != null && step.fields['files'] is! List) {
+      add('files must be a list');
+    }
+    if (files.isEmpty && step.tdd != 'characterize') {
+      add('files: is empty: list the lib/ files the step creates or changes');
+    }
+    final int counted = files.where((String f) => f != '$dir/AGENTS.md').length;
+    if (counted > maxFiles) {
+      add('$counted files: at most $maxFiles hand-written lib/ files');
+    }
+    for (final String file in files) {
+      _fileScope(dir, file);
+    }
   }
-  if (files.isEmpty && step.tdd != 'characterize') {
-    add('files: is empty: list the lib/ files the step creates or changes');
-  }
-  final int counted = files.where((String f) => f != '$dir/AGENTS.md').length;
-  if (counted > maxFiles) {
-    add('$counted files: at most $maxFiles hand-written lib/ files');
-  }
-  for (final String file in files) {
+
+  void _fileScope(String? dir, String file) {
     if (dir != null && _isExemptFile(dir, file)) {
-      continue;
+      return;
     }
     if (dir == _agentctlDir) {
       if (!_isAgentctlSource(file)) {
@@ -86,7 +123,7 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
     }
   }
 
-  for (final String command in step.verify) {
+  void _command(String command) {
     if (_codegen.hasMatch(command)) {
       add(
         'verify "$command" runs codegen: the implementer runs '
@@ -102,24 +139,26 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
     _deviceIssues(command).forEach(add);
   }
 
-  final String doSection = markdownSection(step.body, 'Do') ?? '';
-  final int bullets = RegExp(
-    '^- ',
-    multiLine: true,
-  ).allMatches(doSection).length;
-  if (bullets > maxDoBullets) {
-    add('$bullets Do bullets: at most $maxDoBullets');
-  }
-  if (RegExp('^ {4,}- ', multiLine: true).hasMatch(doSection)) {
-    add('Do is nested more than one level');
-  }
-  if (!RegExp("^## Don't", multiLine: true).hasMatch(step.body)) {
-    add('body has no "## Don\'t" section');
+  void _body() {
+    final String doSection = markdownSection(step.body, 'Do') ?? '';
+    final int bullets = RegExp(
+      '^- ',
+      multiLine: true,
+    ).allMatches(doSection).length;
+    if (bullets > maxDoBullets) {
+      add('$bullets Do bullets: at most $maxDoBullets');
+    }
+    if (RegExp('^ {4,}- ', multiLine: true).hasMatch(doSection)) {
+      add('Do is nested more than one level');
+    }
+    if (!RegExp("^## Don't", multiLine: true).hasMatch(step.body)) {
+      add('body has no "## Don\'t" section');
+    }
   }
 
-  for (final String entry in step.read) {
+  void _readSize(String entry) {
     if (entry.contains('#') || !ws.exists(entry)) {
-      continue;
+      return;
     }
     final int size = ws.read(entry).length;
     if (size > maxReadFileChars) {
@@ -130,7 +169,7 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
     }
   }
 
-  if (out.isEmpty) {
+  void _briefBudgets() {
     for (final (String name, int tokens) in <(String, int)>[
       ('brief', briefTokens(ws, plan, step, budgets: budgets)),
       (
@@ -146,7 +185,6 @@ List<String> sizeIssues(Workspace ws, Plan plan, Step step, Budgets budgets) {
       }
     }
   }
-  return out;
 }
 
 String get _agentctlDir => HostProfile.current.agentctlDir;
@@ -241,9 +279,8 @@ bool runsGoldens(String command, List<String> goldens) {
   final List<String> paths = <String>[];
   String? previous;
   for (final String w in words) {
-    final bool excluded = previous == '-x' || previous == '--exclude-tags';
-    final String tags = excluded ? w : w.replaceFirst('--exclude-tags=', '');
-    if ((excluded || tags != w) && tags.split(',').contains('golden')) {
+    final bool excluded = _isExcludeOption(previous);
+    if (_excludesGolden(w, excluded)) {
       return false;
     }
     if (!w.startsWith('-') && !_valueOptions.contains(previous) && !excluded) {
@@ -251,8 +288,19 @@ bool runsGoldens(String command, List<String> goldens) {
     }
     previous = w;
   }
-  return paths.isEmpty ||
-      paths.any(
-        (String path) => path == 'test' || path.startsWith('test/goldens'),
-      );
+  return _touchesGoldens(paths);
 }
+
+bool _isExcludeOption(String? previous) =>
+    previous == '-x' || previous == '--exclude-tags';
+
+bool _excludesGolden(String w, bool excluded) {
+  final String tags = excluded ? w : w.replaceFirst('--exclude-tags=', '');
+  return (excluded || tags != w) && tags.split(',').contains('golden');
+}
+
+bool _touchesGoldens(List<String> paths) =>
+    paths.isEmpty ||
+    paths.any(
+      (String path) => path == 'test' || path.startsWith('test/goldens'),
+    );

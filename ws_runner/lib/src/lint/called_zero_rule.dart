@@ -7,15 +7,15 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 /// `smriti/called-zero`: no `verify(…).called(0)`, computed or literal; a
 /// call that must not happen is asserted with `verifyNever`.
 class CalledZeroRule extends TestLintRule {
-  @override
-  String get id => 'smriti/called-zero';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/called-zero',
-    'called(0)',
-    'verifyNever',
-  ];
+  const CalledZeroRule()
+    : super(
+        id: 'smriti/called-zero',
+        covers: const <String>[
+          'smriti/called-zero',
+          'called(0)',
+          'verifyNever',
+        ],
+      );
 
   @override
   List<LintViolation> check(
@@ -57,14 +57,20 @@ class _CalledZero extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    final NodeList<Argument> args = node.argumentList.arguments;
-    if (node.methodName.name == 'called' &&
-        node.target != null &&
-        args.length == 1 &&
-        args.first is Expression &&
-        _zero(args.first as Expression)) {
+    if (_isCalledZero(node)) {
       found.add(node.methodName);
     }
     super.visitMethodInvocation(node);
+  }
+
+  bool _isCalledZero(MethodInvocation node) {
+    final NodeList<Argument> args = node.argumentList.arguments;
+    final bool isCalled =
+        node.methodName.name == 'called' && node.target != null;
+    if (!isCalled || args.length != 1) {
+      return false;
+    }
+    final Argument arg = args.first;
+    return arg is Expression && _zero(arg);
   }
 }

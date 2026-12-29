@@ -15,20 +15,16 @@ final RegExp _domain = RegExp(
 /// ponytail: infra packages without a domain layer (`storage`, `network`)
 /// keep `Option` and plain returns on their interfaces.
 class RepositoryEitherRule extends StructureRule {
-  @override
-  String get id => 'smriti/repository-either';
-
-  @override
-  String get guide => architectureLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/repository-either',
-    'RepositoryInterface',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  RepositoryEitherRule()
+    : super(
+        id: 'smriti/repository-either',
+        guide: architectureLintGuide,
+        covers: const <String>[
+          'smriti/repository-either',
+          'RepositoryInterface',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _domain.hasMatch(path);

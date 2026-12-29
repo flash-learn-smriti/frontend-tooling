@@ -291,7 +291,7 @@ Agents never run the workspace suite; a signal-killed gate is retried once; one 
 
 *U · accepted · 2026-09-28*
 
-Goldens with alchemist. Platform goldens (real text, Linux only, never in CI) and CI goldens (text as blocks, every OS) are both committed, in `<pkg>/test/goldens/{linux,ci}/`.
+Goldens with alchemist. Only CI goldens (text as blocks, every OS) are committed, in `<pkg>/test/goldens/ci/`; platform goldens are disabled because their real-text pixels differ between operating systems.
 
 ## W44: Only a human judges goldens
 
@@ -327,7 +327,7 @@ Performance: count budgets gate (`QueryCounter`, `BuildCounter`, emitted states)
 
 *P · accepted · 2026-09-28*
 
-`benchmark()` lives in `test_support` instead of adding `benchmark_harness`: median of 7 batches, one `BENCH` line `agentctl bench` parses. A slowdown is called out above 25 %.
+`benchmark()` lives in `test_support` instead of adding `benchmark_harness`: median of 7 batches, one `BENCH` line `agentctl bench` parses. What is called out is in [[workflow_gates#bench]].
 
 ## W50: Docs live in an Obsidian vault at docs/
 
@@ -350,7 +350,7 @@ graph and queryable frontmatter while staying plain markdown for agents. Researc
 
 ## W51: Worktrees get the checkout's .env.dev and TLS certificate
 
-*U · accepted, read rule amended by [[workflow_decisions#W74: Agents may read .env.dev|W74]] · 2026-10-04*
+*U · accepted, read rule amended by [[workflow_decisions#W74: Agents may read .env.dev|W74]]; the `.env.dev` half superseded by [[workflow_decisions#W79: Secrets come from secretspec and the OS keyring|W79]] · 2026-10-04*
 
 `feature-start` copies the main checkout's real `packages/core/env/.env.dev` and
 `apps/smriti/tls/` into the worktree, replacing whatever is there, so the worktree bakes and
@@ -534,7 +534,7 @@ download official engine artifacts again, which the manifest then reports; and
 
 ## W61: Nothing the orchestrator publishes may contain a dev secret
 
-*U · accepted · 2026-10-04*
+*U · accepted, value source revised by [[workflow_decisions#W79: Secrets come from secretspec and the OS keyring|W79]] · 2026-10-04*
 
 `SecretSet` (`secrets.dart`) collects the secret values a worktree holds: the values of
 `.env.dev` keys named like `KEY|SECRET|TOKEN|PASSWORD|PASS|DSN|PRIVATE|CREDENTIAL` that are at
@@ -583,7 +583,7 @@ sleep) feeds `agentctl status`, which reports `DEAD` for a dead pid unless the s
 **Why:** a lock file with a pid and a liveness check goes stale and races; an OS lock cannot. fcntl
 locks belong to the process, so a second lock inside it succeeds and closing any descriptor of the file
 frees it: the holder never reads its lock file, and the tests hold the lock from a second process.
-`run.sh` stays a bash parent of bubblewrap ([[workflow_sandbox_findings#Findings that shape the design|finding 23]]):
+`run.sh` stays a zsh parent of bubblewrap ([[workflow_sandbox_findings#Findings that shape the design|finding 23]]):
 killing the group takes the wrapper and the sandbox together. The idle limit defaults to 15 minutes
 because a package's test run inside an agent's Bash is silent on the stream for minutes. Accepted
 residual risk: `git`, `gh` and `flutter pub get` calls through `Process.run` have no timeout yet.
@@ -936,7 +936,7 @@ that halted as much as for the ones that finished.
 
 ## W74: Agents may read .env.dev
 
-*U · accepted · 2026-10-15*
+*U · superseded by [[workflow_decisions#W79: Secrets come from secretspec and the OS keyring|W79]] · 2026-10-15*
 
 The `Read(**/env/.env.dev)` deny in the agent settings went: Claude Code turns a `Read` deny
 into a sandbox read-deny, so inside the sandbox `.env.dev` was `/dev/null`. Envied then failed,
@@ -1010,3 +1010,51 @@ CLI of the day priced them as Haiku 4.5. Replaying the 137 transcripts on disk g
 dollars as the current CLI, so completed runs keep their cost. A stream's per-call output is
 counted when the call starts, so a killed run's output is still undercounted.
 
+## W79: Secrets come from secretspec and the OS keyring
+
+*U · accepted · 2026-12-23*
+
+The frontend's `secretspec.toml` (committed) declares every config key with a description and
+its plain values per profile (`dev`, `staging`, `prod`; the profile is `ENV`). Only `API_URL`
+and `POSTHOG_API_KEY` are vault keys:
+
+- Locally they live in the developer's OS keyring (`keyring://`).
+- In CI they come from GitHub Actions secrets (`env://`).
+
+`ws env-defines` runs `secretspec export` and writes `build/env/<ENV>.json` (mode 600, ignored
+by git). The recipes pass that file to Flutter with `--dart-define-from-file`, and `Env` reads
+`fromEnvironment` constants. envied, `env.g.dart`, `.env.example` and the `.env.*` files are
+gone, and so are agentctl's `dev-env` and `env-check`.
+
+For the workflow:
+
+- **No worktree holds a secret file.** `feature-start` copies only `apps/smriti/tls/`.
+- **The agent settings deny the read paths.** Denied: `secretspec get`, `export`, `run` and
+  `import`, plus `bw`, `bws`, `secret-tool` and `security`.
+- **The sandbox can't reach the keyring.** On Linux the Secret Service is a D-Bus socket. The
+  agent sandbox blocks Unix sockets, by seccomp or by the `/run/user` and D-Bus read-denies
+  (sandbox findings 2 and 24).
+- **Tests and lint need no secret,** because `Env`'s defaults equal `[profiles.default]`.
+- **`SecretSet` takes its values from `secretspec export`** with `--reason` (the vault keys the
+  manifest declares without a default). It still adds the `tls/` keys and the orchestrator's
+  credentials. It reloads when the manifest changes. If secretspec can't supply the values, it
+  warns on stderr and scans what it has.
+
+`pre_edit.sh` still refuses `.env*` edits, and `pre_bash.sh` still blocks `ENV=prod|staging`.
+This supersedes [[workflow_decisions#W74: Agents may read .env.dev|W74]] and the `.env.dev` half
+of [[workflow_decisions#W51: Worktrees get the checkout's .env.dev and TLS certificate|W51]].
+
+**Why:**
+
+- **Drift.** The `.env.*` files and `.env.example` drifted, and nothing checked them against
+  each other.
+- **envied broke builds and leaked values.** It needed codegen on every `ENV` switch. Its
+  build_runner cache hid value changes. A sandbox that couldn't read `.env.dev` deleted
+  `env.g.dart` and broke `core` (W74). And `env.g.dart` shipped dev values in git (sandbox
+  finding 18).
+- **The keyring beat Bitwarden.** A self-hosted Bitwarden was tried first. Its CLI's session
+  token had to be unlocked again after every reboot and in each shell, with different glue per
+  OS. The keyring is already unlocked at login on Linux, macOS and Windows.
+- **No runtime option exists.** secretspec has no Dart SDK, and a Flutter app can't read a vault
+  at runtime, so values enter at build time. They stay in the shipped binary: the vault keeps
+  them out of git and worktrees, not out of the app.

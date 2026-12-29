@@ -17,7 +17,7 @@ class RunShLauncher implements SandboxLauncher {
     required Map<String, String> env,
     Duration? timeout,
   }) => shell.runWithEnv(
-    'bash',
+    'zsh',
     <String>[paths.runSh, ...command],
     cwd: cwd,
     env: env,

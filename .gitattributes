@@ -1,0 +1,2 @@
+# The lint rules, zsh and the generated files expect LF on every platform, Windows included.
+* text=auto eol=lf

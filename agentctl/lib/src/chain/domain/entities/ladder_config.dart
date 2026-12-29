@@ -78,62 +78,97 @@ Either<Failure, Map<String, RoleRungs>> parseRoles(
       Failure.parse(_configPath, 'roles is not a map'),
     );
   }
+  if (node.isEmpty) {
+    return const Left<Failure, Map<String, RoleRungs>>(
+      Failure.parse(_configPath, 'roles must be a non-empty map'),
+    );
+  }
   final Map<String, RoleRungs> out = <String, RoleRungs>{};
   for (final MapEntry<Object?, Object?>(key: Object? key, value: Object? value)
       in node.entries) {
     final String name = '$key';
     if (defs.roles[name]?.onLadder != true) {
-      return Left<Failure, Map<String, RoleRungs>>(
-        Failure.parse(
-          _configPath,
-          'roles.$name is not a ladder role '
-          '(${<String>[for (final defs.Role r in defs.roles.values)
-            if (r.onLadder) r.name].join(', ')})',
-        ),
-      );
+      return Left<Failure, Map<String, RoleRungs>>(_notLadderRole(name));
     }
-    if (value is! Map) {
-      return Left<Failure, Map<String, RoleRungs>>(
-        Failure.parse(
-          _configPath,
-          'roles.$name needs start_rung and/or max_rung',
-        ),
-      );
+    switch (_parseRole(name, value, rungCount)) {
+      case Left<Failure, RoleRungs>(value: final Failure failure):
+        return Left<Failure, Map<String, RoleRungs>>(failure);
+      case Right<Failure, RoleRungs>(value: final RoleRungs rungs):
+        out[name] = rungs;
     }
-    Failure? bad;
-    int? rung(String field) {
-      final Object? v = value[field];
-      if (v == null) {
-        return null;
-      }
-      if (v is! int || v < 1 || v > rungCount) {
-        bad ??= Failure.parse(
-          _configPath,
-          'roles.$name.$field must be a rung from 1 to $rungCount',
-        );
-        return null;
-      }
-      return v;
-    }
-
-    final int? start = rung('start_rung');
-    if (bad != null) {
-      return Left<Failure, Map<String, RoleRungs>>(bad!);
-    }
-    final int? max = rung('max_rung');
-    if (bad != null) {
-      return Left<Failure, Map<String, RoleRungs>>(bad!);
-    }
-    if ((start ?? 1) > (max ?? rungCount)) {
-      return Left<Failure, Map<String, RoleRungs>>(
-        Failure.parse(
-          _configPath,
-          'roles.$name start_rung ${start ?? 1} is beyond its max_rung '
-          '${max ?? rungCount}',
-        ),
-      );
-    }
-    out[name] = RoleRungs(start: start, max: max);
   }
   return Right<Failure, Map<String, RoleRungs>>(out);
+}
+
+Failure _notLadderRole(String name) {
+  final String ladderRoles = <String>[
+    for (final defs.Role r in defs.roles.values)
+      if (r.onLadder) r.name,
+  ].join(', ');
+  return Failure.parse(
+    _configPath,
+    'roles.$name is not a ladder role ($ladderRoles)',
+  );
+}
+
+Either<Failure, RoleRungs> _parseRole(
+  String name,
+  Object? value,
+  int rungCount,
+) {
+  if (value is! Map) {
+    return Left<Failure, RoleRungs>(
+      Failure.parse(
+        _configPath,
+        'roles.$name needs start_rung and/or max_rung',
+      ),
+    );
+  }
+  return _rungField(value, name, 'start_rung', rungCount).flatMap(
+    (int? start) => _rungField(
+      value,
+      name,
+      'max_rung',
+      rungCount,
+    ).flatMap((int? max) => _orderedRoleRungs(name, start, max, rungCount)),
+  );
+}
+
+Either<Failure, int?> _rungField(
+  Map<Object?, Object?> role,
+  String name,
+  String field,
+  int rungCount,
+) {
+  final Object? rung = role[field];
+  if (rung == null) {
+    return const Right<Failure, int?>(null);
+  }
+  if (rung is! int || rung < 1 || rung > rungCount) {
+    return Left<Failure, int?>(
+      Failure.parse(
+        _configPath,
+        'roles.$name.$field must be a rung from 1 to $rungCount',
+      ),
+    );
+  }
+  return Right<Failure, int?>(rung);
+}
+
+Either<Failure, RoleRungs> _orderedRoleRungs(
+  String name,
+  int? start,
+  int? max,
+  int rungCount,
+) {
+  if ((start ?? 1) > (max ?? rungCount)) {
+    return Left<Failure, RoleRungs>(
+      Failure.parse(
+        _configPath,
+        'roles.$name start_rung ${start ?? 1} is beyond its max_rung '
+        '${max ?? rungCount}',
+      ),
+    );
+  }
+  return Right<Failure, RoleRungs>(RoleRungs(start: start, max: max));
 }

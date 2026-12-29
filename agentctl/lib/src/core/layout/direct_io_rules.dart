@@ -1,5 +1,5 @@
-import 'package:agentctl/src/core/dart_source.dart'
-    show isGenerated, stripComments;
+import 'package:agentctl/src/core/dart_source.dart' show isGenerated;
+import 'package:agentctl/src/core/layout/uncommented_lines.dart';
 
 final List<RegExp> _patterns = <RegExp>[
   RegExp(r'\b(File|Directory|Link)\('),
@@ -20,26 +20,26 @@ List<String> directIoIssues(Map<String, String> sources) {
     if (_exempt(path)) {
       continue;
     }
-    final List<String> lines = stripComments(_keepBlockNewlines(src))
-        .split('\n');
+    final List<String> lines = uncommentedLines(src);
     for (int i = 0; i < lines.length; i++) {
-      for (final RegExp pattern in _patterns) {
-        final RegExpMatch? match = pattern.firstMatch(lines[i]);
-        if (match == null) {
-          continue;
-        }
-        issues.add('$path:${i + 1}: direct io (${match[0]})');
-        break;
+      final String? hit = _firstHit(lines[i]);
+      if (hit != null) {
+        issues.add('$path:${i + 1}: direct io ($hit)');
       }
     }
   }
   return issues;
 }
 
-String _keepBlockNewlines(String src) => src.replaceAllMapped(
-  RegExp(r'/\*.*?\*/', dotAll: true),
-  (Match m) => '\n' * '\n'.allMatches(m[0]!).length,
-);
+String? _firstHit(String line) {
+  for (final RegExp pattern in _patterns) {
+    final RegExpMatch? match = pattern.firstMatch(line);
+    if (match != null) {
+      return match[0];
+    }
+  }
+  return null;
+}
 
 bool _exempt(String path) =>
     isGenerated(path) ||

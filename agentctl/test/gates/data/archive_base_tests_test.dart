@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/gates/data/archive_base_tests.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -83,8 +83,8 @@ void main() {
     expect(
       cwds,
       orderedEquals(<dynamic>[
-        p.join(extract, 'packages/demo'),
-        p.join(extract, 'apps/smriti'),
+        p.posix.join(extract, 'packages/demo'),
+        p.posix.join(extract, 'apps/smriti'),
       ]),
     );
     expect(runs.keys, orderedEquals(<dynamic>['packages/demo', 'apps/smriti']));

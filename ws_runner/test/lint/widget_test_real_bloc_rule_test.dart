@@ -7,7 +7,7 @@ void main() {
   test('flags a concrete bloc or cubit built in a file with testWidgets', () {
     expect(
       violationLines(
-        WidgetTestRealBlocRule(),
+        const WidgetTestRealBlocRule(),
         'void main() {\n'
         '  testWidgets("a", (t) async {\n'
         '    final b = FooBloc(repo: r);\n'
@@ -23,7 +23,7 @@ void main() {
   test('allows mocks and files without testWidgets', () {
     expect(
       violationLines(
-        WidgetTestRealBlocRule(),
+        const WidgetTestRealBlocRule(),
         'void main() {\n'
         '  testWidgets("a", (t) async {\n'
         '    final b = MockFooBloc();\n'
@@ -35,10 +35,40 @@ void main() {
     );
     expect(
       violationLines(
-        WidgetTestRealBlocRule(),
+        const WidgetTestRealBlocRule(),
         'void main() { test("a", () { FooBloc(); }); }\n',
       ),
       isEmpty,
+    );
+  });
+
+  test('exempts boundary tests', () {
+    expect(
+      violationLines(
+        const WidgetTestRealBlocRule(),
+        'void main() {\n'
+        '  testWidgets("a", (t) async {\n'
+        '    final b = DeckBloc(repository: repo);\n'
+        '  });\n'
+        '}\n',
+        path: 'packages/feature_x/test/boundary/deck_flow_test.dart',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('still flags a real bloc in a nested non-boundary directory', () {
+    expect(
+      violationLines(
+        const WidgetTestRealBlocRule(),
+        'void main() {\n'
+        '  testWidgets("a", (t) async {\n'
+        '    final b = DeckBloc(repository: repo);\n'
+        '  });\n'
+        '}\n',
+        path: 'packages/feature_x/test/presentation/boundary_widget_test.dart',
+      ),
+      <int>[3],
     );
   });
 
@@ -47,7 +77,7 @@ void main() {
     () {
       expect(
         violationLines(
-          WidgetTestRealBlocRule(),
+          const WidgetTestRealBlocRule(),
           'void main() {\n'
           '  test("a", () { FooBloc(); });\n'
           '  blocTest<BarCubit, int>("b", build: () => BarCubit());\n'

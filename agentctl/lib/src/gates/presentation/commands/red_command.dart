@@ -1,16 +1,18 @@
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class RedCommand extends GateCommand {
-  RedCommand() {
+  RedCommand({required super.workspaceOf, required this.gitOf}) {
     argParser.addFlag('fix', negatable: false);
   }
+
+  final Provide<GitRepositoryInterface> gitOf;
 
   @override
   String get name => 'red';
@@ -24,7 +26,7 @@ class RedCommand extends GateCommand {
       workspace,
       arg(0, 'topic'),
       arg(1, 'step'),
-      git: GetIt.instance<GitRepositoryInterface>(),
+      git: gitOf(),
     );
     return red(ctx, fix: argResults!.flag('fix'));
   }

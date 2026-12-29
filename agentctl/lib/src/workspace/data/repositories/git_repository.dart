@@ -10,6 +10,7 @@ import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
 part 'git_repository_remote.dart';
+part 'git_repository_added_lines.dart';
 
 @Injectable(as: GitRepositoryInterface)
 class GitRepository implements GitRepositoryInterface {
@@ -105,14 +106,7 @@ class GitRepository implements GitRepositoryInterface {
       'list',
       '--porcelain',
     ]);
-    for (final String line in r.stdout.split('\n')) {
-      if (line.startsWith('worktree ')) {
-        return Right<Failure, String?>(
-          line.substring('worktree '.length).trim(),
-        );
-      }
-    }
-    return const Right<Failure, String?>(null);
+    return Right<Failure, String?>(_firstWorktree(r.stdout));
   }
 
   @override
@@ -160,29 +154,11 @@ class GitRepository implements GitRepositoryInterface {
         Failure.gate('git status failed: ${r.stderr}'),
       );
     }
-    final List<String> entries = r.stdout.split('\x00');
-    final List<String> paths = <String>[];
-    for (int i = 0; i < entries.length; i++) {
-      final String e = entries[i];
-      if (e.length < 4) {
-        continue;
-      }
-      paths.add(e.substring(3));
-      if (e[0] == 'R' || e[0] == 'C') {
-        i++;
-      }
-    }
     return Right<Failure, List<String>>(
-      paths.where((String path) => !isGateIgnored(path)).toList(),
+      _dirtyPaths(r.stdout)
+          .where((String path) => !isGateIgnored(path))
+          .toList(),
     );
-  }
-
-  List<Change> _parseStatus(String text) {
-    final List<String> parts = text.split('\x00');
-    return <Change>[
-      for (int i = 0; i + 1 < parts.length; i += 2)
-        if (parts[i].isNotEmpty) Change(parts[i].substring(0, 1), parts[i + 1]),
-    ];
   }
 
   @override
@@ -269,37 +245,12 @@ class GitRepository implements GitRepositoryInterface {
     ]);
     final Either<Failure, List<Change>> fresh = await untracked();
     return diff.flatMap(
-      (String text) => fresh.map((List<Change> files) {
-        final List<String> lines = <String>[];
-        bool skip = false;
-        for (final String line in text.split('\n')) {
-          if (line.startsWith('+++ ')) {
-            final String path = line
-                .substring(4)
-                .replaceFirst(RegExp('^b/'), '');
-            skip = isGenerated(path) || !inScope(path);
-            continue;
-          }
-          if (skip || !line.startsWith('+') || line.startsWith('+++')) {
-            continue;
-          }
-          lines.add(line.substring(1));
-        }
-        for (final Change change in files) {
-          if (isGateIgnored(change.path) ||
-              isGenerated(change.path) ||
-              !inScope(change.path) ||
-              !ws.exists(change.path)) {
-            continue;
-          }
-          final String text = ws.read(change.path);
-          lines.addAll(
-            (text.endsWith('\n') ? text.substring(0, text.length - 1) : text)
-                .split('\n'),
-          );
-        }
-        return lines;
-      }),
+      (String text) => fresh.map(
+        (List<Change> files) => <String>[
+          ..._addedDiffLines(text, inScope),
+          ..._untrackedLines(ws, files, inScope),
+        ],
+      ),
     );
   }
 
@@ -384,4 +335,37 @@ class GitRepository implements GitRepositoryInterface {
   @override
   Future<Either<Failure, Unit>> push(String branch, {bool force = false}) =>
       _push(branch, force: force);
+}
+
+String? _firstWorktree(String porcelain) {
+  for (final String line in porcelain.split('\n')) {
+    if (line.startsWith('worktree ')) {
+      return line.substring('worktree '.length).trim();
+    }
+  }
+  return null;
+}
+
+List<String> _dirtyPaths(String porcelain) {
+  final List<String> entries = porcelain.split('\x00');
+  final List<String> paths = <String>[];
+  for (int i = 0; i < entries.length; i++) {
+    final String e = entries[i];
+    if (e.length < 4) {
+      continue;
+    }
+    paths.add(e.substring(3));
+    if (e[0] == 'R' || e[0] == 'C') {
+      i++;
+    }
+  }
+  return paths;
+}
+
+List<Change> _parseStatus(String text) {
+  final List<String> parts = text.split('\x00');
+  return <Change>[
+    for (int i = 0; i + 1 < parts.length; i += 2)
+      if (parts[i].isNotEmpty) Change(parts[i].substring(0, 1), parts[i + 1]),
+  ];
 }

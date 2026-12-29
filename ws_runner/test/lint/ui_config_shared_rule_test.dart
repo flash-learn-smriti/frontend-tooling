@@ -1,3 +1,5 @@
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
@@ -145,5 +147,75 @@ void main() {
       }),
       <String>[_kOnlyDeck],
     );
+  });
+
+  group('staticMembersOf', () {
+    CompilationUnit unitOf(String source) =>
+        parseString(content: source, throwIfDiagnostics: false).unit;
+
+    test(
+      'lists static fields of the named class in order with name offsets',
+      () {
+        expect(
+          staticMembersOf(
+            unitOf(
+              'abstract final class UiConfig {\n'
+              '  static const double a = 1;\n'
+              '  static const double bb = 2;\n'
+              '}\n',
+            ),
+            'UiConfig',
+          ),
+          <(String, int)>[('a', 54), ('bb', 83)],
+        );
+      },
+    );
+
+    test('skips instance fields, methods and constructors', () {
+      expect(
+        staticMembersOf(
+          unitOf(
+            'abstract final class UiConfig {\n'
+            '  final int inst = 1;\n'
+            '  UiConfig();\n'
+            '  static void m() {}\n'
+            '  static const double kept = 1;\n'
+            '}\n',
+          ),
+          'UiConfig',
+        ),
+        <(String, int)>[('kept', 111)],
+      );
+    });
+
+    test('lists every variable of a multi-variable static declaration', () {
+      expect(
+        staticMembersOf(
+          unitOf(
+            'abstract final class UiConfig {\n'
+            '  static const double a = 1, b = 2;\n'
+            '}\n',
+          ),
+          'UiConfig',
+        ),
+        <(String, int)>[('a', 54), ('b', 61)],
+      );
+    });
+
+    test('ignores other classes and non-class declarations of the name', () {
+      expect(
+        staticMembersOf(
+          unitOf(
+            'abstract final class Other {\n'
+            '  static const double x = 1;\n'
+            '}\n'
+            'enum UiConfig { y }\n'
+            'mixin UiConfig2 {}\n',
+          ),
+          'UiConfig',
+        ),
+        isEmpty,
+      );
+    });
   });
 }

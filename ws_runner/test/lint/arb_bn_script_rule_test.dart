@@ -13,7 +13,7 @@ String _arb(Map<String, String> messages) {
 
 List<String> _run(Map<String, String> sources) => <String>[
   for (final LintViolation v in LintEngine(<LintRule>[
-    ArbBnScriptRule(),
+    const ArbBnScriptRule(),
   ]).run(sources))
     '${v.path}:${v.line} ${v.message}',
 ];
@@ -25,7 +25,7 @@ void main() {
   group('ArbBnScriptRule workspace', () {
     test('a lone bn ARB target does not read the workspace', () {
       int reads = 0;
-      LintEngine(<LintRule>[ArbBnScriptRule()]).run(
+      LintEngine(<LintRule>[const ArbBnScriptRule()]).run(
         <String, String>{
           _kBn: _arb(<String, String>{'"a"': '"x"'}),
         },
@@ -40,7 +40,7 @@ void main() {
 
   group('ArbBnScriptRule', () {
     test('has its id and guide', () {
-      final ArbBnScriptRule rule = ArbBnScriptRule();
+      const ArbBnScriptRule rule = ArbBnScriptRule();
       expect(rule.id, 'smriti/arb-bn-script');
       expect(rule.guide, 'docs/guides/localization.md#Lint rules');
       expect(rule.crossFile, isFalse);

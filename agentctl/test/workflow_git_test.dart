@@ -12,16 +12,17 @@ import 'package:agentctl/src/plan/domain/identifier_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_docs.dart';
 import 'package:agentctl/src/plan/presentation/plan_check.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
+import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -521,16 +522,20 @@ void main() {
     });
 
     test('pins the git dir through the workspace file store', () {
+      final String top = p.rootPrefix(p.absolute('.'));
+      final String root = p.join(top, 'w');
+      final String common = p.join(top, 'main', '.git');
+      final String worktree = p.join(common, 'worktrees', 'w');
       final MemoryFileStore files = MemoryFileStore(
         files: <String, String>{
-          '/w/.git': 'gitdir: /main/.git/worktrees/w\n',
-          '/main/.git/x': '',
+          p.join(root, '.git'): 'gitdir: $worktree\n',
+          p.join(common, 'x'): '',
         },
-      )..createDir('/main/.git/worktrees/w');
+      )..createDir(worktree);
       final Workspace ws = pinGitDir(
-        Workspace('/w', RecordingShell(), files: files),
+        Workspace(root, RecordingShell(), files: files),
       );
-      expect(ws.gitDir, '/main/.git/worktrees/w');
+      expect(ws.gitDir, worktree);
     });
 
     test('every orchestrator git call is pinned, with hooks and fsmonitor '
@@ -596,16 +601,13 @@ void main() {
     test(
       'the tooling snapshot comes from HEAD, never the working tree',
       () async {
-        f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env bash\n# v1\n');
+        f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env zsh\n# v1\n');
         for (final String h in trustedHooks) {
-          f.write('tool/agentctl/hooks/$h', '#!/usr/bin/env bash\n# $h\n');
+          f.write('tool/agentctl/hooks/$h', '#!/usr/bin/env zsh\n# $h\n');
         }
         await f.git(<String>['add', '.']);
         await f.git(<String>['commit', '-q', '-m', 'tooling']);
-        f.write(
-          'tool/agentctl/sandbox/run.sh',
-          '#!/usr/bin/env bash\n# evil\n',
-        );
+        f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env zsh\n# evil\n');
         final StatePaths paths = StatePaths(
           Directory.systemTemp.createTempSync('agentctl_state_').path,
           files: const IoFileStore(),
@@ -616,7 +618,9 @@ void main() {
 
         final File runSh = File(p.join(paths.toolingDir, 'run.sh'));
         expect(runSh.readAsStringSync(), contains('# v1'));
-        expect(runSh.statSync().modeString(), 'rwxr-xr-x');
+        if (!Platform.isWindows) {
+          expect(runSh.statSync().modeString(), 'rwxr-xr-x');
+        }
         for (final String h in trustedHooks) {
           expect(
             File(p.join(paths.toolingDir, h)).readAsStringSync(),
@@ -696,12 +700,21 @@ void main() {
       );
       await f.git(<String>['add', '.']);
       await f.git(<String>['commit', '-q', '-m', 'templates']);
-      f.write('packages/core/env/.env.dev', 'POSTHOG_API_KEY=$secret\n');
+      f.write(
+        'secretspec.toml',
+        '[profiles.default]\n'
+            'POSTHOG_API_KEY = { description = "PostHog key", required = true }\n',
+      );
       repo = Repo(
         f.ws,
         environment: const <String, String>{},
         git: gitFor(f.ws),
-        secrets: SecretSet.load(f.ws, environment: const <String, String>{}),
+        secrets: SecretSet.load(
+          f.ws,
+          environment: const <String, String>{},
+          export: (List<String> args, String cwd) =>
+              const ProcResult(0, '{"POSTHOG_API_KEY":"$secret"}', ''),
+        ),
       );
       head = await f.git(<String>['rev-parse', 'HEAD']);
     });

@@ -13,6 +13,8 @@ import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — SpecDisputes.amend hands one dispute to the amender, the issue tracker and the dispute records
+
 @LazySingleton(scope: 'run')
 class SpecDisputes with RunAccess {
   SpecDisputes({

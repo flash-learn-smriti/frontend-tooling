@@ -1,14 +1,25 @@
 import 'package:agentctl/src/chain/presentation/step_deps.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/feature/domain/local_env.dart' show RepoFor;
+import 'package:agentctl/src/feature/domain/local_env.dart'
+    show RepoForProvider;
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class StepDepsCommand extends GateCommand {
+  StepDepsCommand({
+    required super.workspaceOf,
+    required this.repoForOf,
+    required this.host,
+    required this.clock,
+  });
+
+  final RepoForProvider repoForOf;
+  final HostEnvironment host;
+  final Clock clock;
+
   @override
   String get name => 'step-deps';
 
@@ -21,8 +32,8 @@ class StepDepsCommand extends GateCommand {
     workspace,
     arg(0, 'topic'),
     arg(1, 'step'),
-    repoFor: GetIt.instance<RepoFor>(),
-    host: GetIt.instance<HostEnvironment>(),
-    clock: GetIt.instance<Clock>(),
+    repoFor: repoForOf(),
+    host: host,
+    clock: clock,
   );
 }

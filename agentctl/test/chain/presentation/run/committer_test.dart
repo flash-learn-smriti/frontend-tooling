@@ -18,7 +18,7 @@ void main() {
   late MockRepo repo;
   late Committer committer;
 
-  const Change png = Change('M', 'packages/demo/test/goldens/linux/tile.png');
+  const Change png = Change('M', 'packages/demo/test/goldens/ci/tile.png');
   const Change lib = Change('M', 'packages/demo/lib/a.dart');
   final CommitScope scope = CommitScope(allowed: (_) => true);
 

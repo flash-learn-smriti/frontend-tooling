@@ -10,10 +10,12 @@ Future<void> main(List<String> arguments) async {
       'test',
       ArgParser()
         ..addOption('jobs', abbr: 'j')
+        ..addOption('concurrency', abbr: 'c')
         ..addOption('shard-index')
         ..addOption('total-shards')
         ..addFlag('coverage', negatable: false)
         ..addFlag('verbose', negatable: false)
+        ..addFlag('bundle', defaultsTo: true)
         ..addOption('record-timings'),
     )
     ..addCommand(
@@ -23,7 +25,19 @@ Future<void> main(List<String> arguments) async {
         ..addOption('jobs', abbr: 'j')
         ..addFlag('force', negatable: false),
     )
+    ..addCommand('env-defines', ArgParser()..addOption('env', mandatory: true))
     ..addCommand('l10n', ArgParser()..addOption('jobs', abbr: 'j'))
+    ..addCommand(
+      'quality',
+      ArgParser()
+        ..addMultiOption('file')
+        ..addMultiOption('rules')
+        ..addOption('evidence')
+        ..addFlag('require-evidence', negatable: false)
+        ..addFlag('fatal-warnings', negatable: false)
+        ..addFlag('list', negatable: false),
+    )
+    ..addCommand('boundary-report')
     ..addCommand(
       'analytics-sync',
       ArgParser()..addFlag('dry-run', negatable: false),
@@ -50,8 +64,8 @@ Future<void> main(List<String> arguments) async {
     final HostConfig host = HostConfig.load(root);
     if (command == null) {
       throw const FormatException(
-        'usage: ws [--root <dir>] <test|codegen|l10n|agents-sync|analytics-sync|'
-        'lint [--file <path|dir>]…> '
+        'usage: ws [--root <dir>] <test|codegen|env-defines --env <name>|l10n|boundary-report|agents-sync|analytics-sync|'
+        'lint [--file <path|dir>]…|quality [options]> '
         '[options]',
       );
     }
@@ -64,6 +78,26 @@ Future<void> main(List<String> arguments) async {
           (throw FormatException('--$name needs a number'));
     }
 
+    if (command.name == 'quality') {
+      if (command.rest.isNotEmpty) {
+        throw FormatException(
+          'unexpected quality argument(s): ${command.rest.join(' ')}',
+        );
+      }
+      exit(
+        await runQuality(
+          root,
+          out: stdout,
+          err: stderr,
+          files: command['file'] as List<String>,
+          rules: command['rules'] as List<String>,
+          evidence: command['evidence'] as String?,
+          requireEvidence: command['require-evidence'] as bool,
+          fatalWarnings: command['fatal-warnings'] as bool,
+          list: command['list'] as bool,
+        ),
+      );
+    }
     if (command.name == 'lint') {
       final List<String> files = command['file'] as List<String>;
       if (files.isNotEmpty) {
@@ -92,6 +126,10 @@ Future<void> main(List<String> arguments) async {
       );
     }
 
+    if (command.name == 'boundary-report') {
+      exit(await runBoundaryReport(root: root, out: stdout));
+    }
+
     if (command.name == 'analytics-sync') {
       exit(
         await runAnalyticsSync(
@@ -100,6 +138,21 @@ Future<void> main(List<String> arguments) async {
           out: stdout,
           dryRun: command['dry-run'] as bool,
           host: host,
+        ),
+      );
+    }
+
+    if (command.name == 'env-defines') {
+      exit(
+        await runEnvDefines(
+          EnvDefinesOptions(
+            root: root,
+            host: host,
+            env: command['env'] as String,
+          ),
+          runner: const IoProcessRunner(),
+          out: stdout,
+          err: stderr,
         ),
       );
     }
@@ -116,13 +169,22 @@ Future<void> main(List<String> arguments) async {
       );
     }
 
+    final MachineResources machine = await probeMachine(
+      runner: const IoProcessRunner(),
+      workingDirectory: root,
+      fallbackCores: Platform.numberOfProcessors,
+      operatingSystem: Platform.operatingSystem,
+    );
+
     if (command.name == 'l10n') {
       exit(
         await runL10n(
           TaskOptions(
             root: root,
-            cores: Platform.numberOfProcessors,
-            jobs: intOf('jobs'),
+            cores: machine.cores,
+            jobs:
+                intOf('jobs') ??
+                defaultJobs(machine.cores, memoryBytes: machine.memoryBytes),
           ),
           runner: const IoProcessRunner(),
           out: stdout,
@@ -136,8 +198,6 @@ Future<void> main(List<String> arguments) async {
           CodegenOptions(
             root: root,
             env: command['env'] as String,
-            cores: Platform.numberOfProcessors,
-            jobs: intOf('jobs'),
             force: command['force'] as bool,
             host: host,
           ),
@@ -155,16 +215,38 @@ Future<void> main(List<String> arguments) async {
         '--shard-index and --total-shards go together, 0 <= index < total',
       );
     }
+    final TestBudget budget = testBudget(
+      machine.cores,
+      memoryBytes: machine.memoryBytes,
+      availableBytes: machine.availableBytes,
+      jobs: intOf('jobs'),
+      concurrency: intOf('concurrency'),
+    );
+    final int? available = machine.availableBytes;
+    stdout.writeln(
+      'ws test: $budget on ${machine.cores} cores'
+      '${available == null ? '' : ', ${(available / bytesPerGiB).toStringAsFixed(1)} GiB free'}',
+    );
+    final MemoryGate gate = MemoryGate(
+      jobBytes: (jobGiB(budget.concurrency) * bytesPerGiB).round(),
+      reserveBytes: (availableReserveGiB * bytesPerGiB).round(),
+      available: () =>
+          availableMemory(operatingSystem: Platform.operatingSystem),
+    );
     exit(
       await runTests(
         TestOptions(
           root: root,
-          cores: Platform.numberOfProcessors,
-          jobs: intOf('jobs'),
+          cores: machine.cores,
+          jobs: budget.jobs,
+          concurrency: budget.concurrency,
+          admit: available == null ? null : gate.admit,
+
           shardIndex: index,
           totalShards: total,
           coverage: command['coverage'] as bool,
           verbose: command['verbose'] as bool,
+          bundle: command['bundle'] as bool,
           recordTimingsTo: command['record-timings'] as String?,
           host: host,
         ),

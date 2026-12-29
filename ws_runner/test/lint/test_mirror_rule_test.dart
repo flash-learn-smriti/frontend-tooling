@@ -44,6 +44,14 @@ void main() {
     }
   });
 
+  test('exempts boundary tests', () {
+    expect(run('packages/foo/test/boundary/deck_flow_test.dart'), isEmpty);
+  });
+
+  test('exempts nested boundary directories', () {
+    expect(run('packages/foo/test/boundary/deck/create_test.dart'), isEmpty);
+  });
+
   test('flags an orphan at main, naming the expected file', () {
     expect(
       run(

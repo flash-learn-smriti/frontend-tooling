@@ -14,6 +14,8 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — each shared helper reads a different one of workspace, paths, repository, retry, status file and clock
+// quality-ignore: cohesion — RunSupport is the shared seam for sleeps, protected-path checks, display writes and the gate phase marker, and sleep reads clock and status while requireProtected reads only repo
 @LazySingleton(scope: 'run')
 class RunSupport with RunAccess {
   RunSupport({

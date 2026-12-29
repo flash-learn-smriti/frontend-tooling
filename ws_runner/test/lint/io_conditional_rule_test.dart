@@ -66,6 +66,54 @@ void main() {
     );
   });
 
+  test('an import with a configuration reaches its _io.dart target', () {
+    expect(
+      run(<String, String>{
+        'packages/a/lib/src/p.dart':
+            "import 'p_stub.dart' if (dart.library.io) 'p_io.dart';\n",
+        'packages/a/lib/src/p_io.dart': "import 'dart:io' show File;\n",
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a conditional target outside the workspace reaches nothing', () {
+    expect(
+      run(<String, String>{
+        'packages/a/lib/src/p.dart': "export 'p_stub.dart' if (dart.library.io) 'package:x/x_io.dart';\n",
+        'packages/a/lib/src/x_io.dart': "import 'dart:io';\n",
+      }),
+      <String>[
+        'packages/a/lib/src/x_io.dart:1 no conditional import reaches this file',
+      ],
+    );
+  });
+
+  test('reports each dart:io import in order with its exact message', () {
+    final List<String> messages = <String>[
+      for (final LintViolation v
+          in LintEngine(<LintRule>[
+            IoConditionalRule(nativeOnly: fixtureLint.ioNativeOnly),
+          ]).run(<String, String>{
+            'packages/a/lib/src/a.dart':
+                "import 'dart:io';\nimport 'dart:io' show Platform;\n",
+            'packages/a/lib/src/b_io.dart': "import 'dart:io';\n",
+          }))
+        '${v.path}:${v.line} ${v.message}',
+    ];
+    const String outside =
+        "`import 'dart:io'` outside a `*_io.dart` file; "
+        'move the IO into `<name>_io.dart` behind a conditional import';
+    const String unreached =
+        'no conditional import reaches this file; '
+        "import it as `if (dart.library.io) 'b_io.dart'`";
+    expect(messages, <String>[
+      'packages/a/lib/src/a.dart:1 $outside',
+      'packages/a/lib/src/a.dart:2 $outside',
+      'packages/a/lib/src/b_io.dart:1 $unreached',
+    ]);
+  });
+
   group('pinned behaviour', () {
     test('a lib file without dart:io reports nothing', () {
       expect(

@@ -2,8 +2,8 @@
 // a second process rather than from the same one.
 import 'dart:io';
 
-import 'package:agentctl/src/workspace/data/io_lock_store.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_lock_store.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/locks.dart';
 
 Future<void> main(List<String> args) async {
@@ -12,7 +12,7 @@ Future<void> main(List<String> args) async {
     locks: const IoLockStore(),
     clock: const SystemClock(),
   );
-  stdout.writeln('locked');
+  stdout.writeln('locked $pid');
   await stdin.drain<void>();
   lock.release();
 }

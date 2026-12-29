@@ -4,6 +4,22 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
+final class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
+
 void main() {
   late Directory tmp;
   late String root;
@@ -75,6 +91,13 @@ void main() {
     agents('tool/x');
     File(p.join(root, 'tool/x/CLAUDE.md')).writeAsStringSync('x\n');
     expect(found(), isEmpty);
+  });
+
+  test('lists members through the injected HostFiles', () {
+    agents('packages/a');
+    final _RecordingFiles files = _RecordingFiles();
+    expect(claudeSymlinkViolations(root, files: files), isEmpty);
+    expect(files.paths, contains(p.join(root, 'packages')));
   });
 
   test('the workspace itself passes', () {

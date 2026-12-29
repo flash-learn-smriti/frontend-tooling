@@ -13,7 +13,7 @@ final RegExp _main = RegExp(
   multiLine: true,
 );
 final RegExp _exempt = RegExp(
-  r'(^|/)(support|goldens?|helpers|harness|e2e|integration|drift)/|_golden$',
+  r'(^|/)(support|goldens?|helpers|harness|e2e|integration|drift|boundary)/|_golden$',
 );
 
 /// `smriti/test-mirror`: `test/<path>_test.dart` mirrors an existing
@@ -21,27 +21,21 @@ final RegExp _exempt = RegExp(
 /// `<name>_<part>_test.dart`, mirrors `<name>.dart` or a `<name>/`
 /// directory. Exempt: tests beside a multi-part bloc (a directory mirroring
 /// one with `bloc.dart` or `cubit.dart`), goldens, and the `support/`,
-/// `helpers/`, `harness/`, `e2e/`, `integration/` and `drift/` (schema
-/// migration) directories. Reported at `main`, where a `lint-allow` can
-/// name the reason a cross-cutting test has no single file to mirror.
+/// `helpers/`, `harness/`, `e2e/`, `integration/`, `drift/` (schema
+/// migration) and `boundary/` directories. Reported at `main`, where a
+/// `lint-allow` can name the reason a cross-cutting test has no single file
+/// to mirror.
 class TestMirrorRule extends LintRule {
+  TestMirrorRule()
+    : super(
+        id: 'smriti/test-mirror',
+        guide: testLintGuide,
+        covers: const <String>['smriti/test-mirror', 'mirrors no lib file'],
+        crossFile: true,
+      );
+
   Set<String> _libs = const <String>{};
   Set<String> _blocDirs = const <String>{};
-
-  @override
-  String get id => 'smriti/test-mirror';
-
-  @override
-  String get guide => testLintGuide;
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/test-mirror',
-    'mirrors no lib file',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) => _test.hasMatch(path) || _lib.hasMatch(path);

@@ -229,6 +229,118 @@ void main() {
     },
   );
 
+  test(
+    'a strict step with no test edits, stubs or failures is green',
+    () async {
+      seed(<String, String>{});
+      final GateResult r = await runGreen();
+      expect(r.ok, isTrue);
+      expect(r.summary, 'green: planned tests and verify pass');
+      expect(r.data['test_edits'], isEmpty);
+      expect(r.data['stubs_left'], isEmpty);
+    },
+  );
+
+  test(
+    'a strict step with no red commit fails before any check runs',
+    () async {
+      seed(<String, String>{});
+      when(() => git.findTrailerCommit(any()))
+          .thenAnswer((_) async => right(null));
+      final GateResult r = await runGreen();
+      expect(r.ok, isFalse);
+      expect(r.summary, 'no red commit for 01-01 — run red first');
+    },
+  );
+
+  test(
+    'a none step lists in-package test edits that are not deletions',
+    () async {
+      seed(<String, String>{'tdd': 'none'});
+      when(() => git.uncommitted()).thenAnswer(
+        (_) async => right(<Change>[
+          const Change('M', 'packages/demo/test/a_test.dart'),
+          const Change('D', 'packages/demo/test/gone_test.dart'),
+          const Change('M', 'packages/demo/lib/demo.dart'),
+        ]),
+      );
+      final GateResult r = await runGreen();
+      expect(r.ok, isFalse);
+      expect(r.data['test_edits'], <String>[
+        'M packages/demo/test/a_test.dart',
+      ]);
+      expect(
+        r.summary,
+        'test files changed after red: M packages/demo/test/a_test.dart',
+      );
+    },
+  );
+
+  test('a none step ignores test edits outside its packages', () async {
+    seed(<String, String>{'tdd': 'none'});
+    when(() => git.uncommitted()).thenAnswer(
+      (_) async =>
+          right(<Change>[const Change('M', 'packages/other/test/b_test.dart')]),
+    );
+    final GateResult r = await runGreen();
+    expect(r.data['test_edits'], isEmpty);
+    expect(r.summary, isNot(contains('test files changed after red')));
+  });
+
+  test('stubs in nested lib files are listed by package path, and non-dart '
+      'files are not scanned', () async {
+    seed(<String, String>{});
+    ws
+      ..write(
+        'packages/demo/lib/src/deep/stub.dart',
+        "int answer() => throw UnimplementedError('tdd-stub');\n",
+      )
+      ..write(
+        'packages/demo/lib/notes.txt',
+        "int answer() => throw UnimplementedError('tdd-stub');\n",
+      )
+      ..write('packages/demo/lib/clean.dart', 'int one() => 1;\n');
+    final GateResult r = await runGreen();
+    expect(r.ok, isFalse);
+    expect(r.summary, 'stubs left in packages/demo/lib/src/deep/stub.dart');
+    expect(r.data['stubs_left'], <String>[
+      'packages/demo/lib/src/deep/stub.dart',
+    ]);
+  });
+
+  test('test edits are named before stubs when both fail the gate', () async {
+    seed(<String, String>{});
+    changes('packages/demo/test/answer_01_01_test.dart');
+    ws.write(
+      'packages/demo/lib/stub.dart',
+      "int answer() => throw UnimplementedError('tdd-stub');\n",
+    );
+    final GateResult r = await runGreen();
+    expect(
+      r.summary,
+      'test files changed after red: M packages/demo/test/answer_01_01_test.dart'
+      '; stubs left in packages/demo/lib/stub.dart',
+    );
+  });
+
+  test(
+    'a verify command that exits non-zero fails the gate and is named',
+    () async {
+      final RecordingShell shell = RecordingShell()
+        ..on(
+          (String exe, List<String> args) => args.contains('false'),
+          const ProcResult(1, 'boom', ''),
+        );
+      seed(<String, String>{'verify': '["false"]'});
+      ws = Workspace('/w', shell, files: ws.files);
+      final GateResult r = await runGreen();
+      expect(r.ok, isFalse);
+      expect(r.summary, 'verify failed: false');
+      expect(r.data['verify_failed'], <String>['false']);
+      expect(r.details.containsKey('verify: false'), isTrue);
+    },
+  );
+
   group('the verify commands of a green gate', () {
     late RecordingShell shell;
     late List<String> log;
@@ -271,7 +383,7 @@ void main() {
         ((String, List<dynamic>) c) => c.$2.contains(_kDeviceCommand),
       );
       expect(i, greaterThanOrEqualTo(0));
-      expect(shell.calls[i].$1, 'bash');
+      expect(shell.calls[i].$1, 'zsh');
       expect(shell.envs[i], containsPair('DISPLAY', ':99'));
       expect(shell.timeouts[i], const Duration(minutes: 7));
     });
@@ -557,6 +669,42 @@ void main() {
         done(1, 'error'),
       ]);
       expect(r.data['failing_errors'], <String>[timeout]);
+    });
+
+    test('a failing planned case is labelled by its package path and counted '
+        'in the summary', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'answers 42'),
+        error(1, assertion),
+        done(1, 'failure'),
+      ]);
+      expect(r.summary, '1 planned test(s) fail');
+      expect(r.data['failing_tests'], <String>[
+        'test/answer_01_01_test.dart: answers 42',
+      ]);
+    });
+
+    test('a repeated test-side error is listed once', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'answers 42'),
+        error(1, testSide),
+        error(1, testSide),
+        done(1, 'failure'),
+      ]);
+      expect(r.data['failing_errors'], <String>[testSide]);
+    });
+
+    test('a load error marks the package tests as not compiling', () async {
+      final GateResult r = await runWith(<Map<String, Object>>[
+        suite(),
+        start(1, 'loading test/helpers/mocks.dart'),
+        error(1, loadInTestHelper),
+        done(1, 'error'),
+      ]);
+      expect(r.summary, contains('packages/demo: tests do not compile'));
+      expect(r.details.containsKey('packages/demo.load_errors'), isTrue);
     });
 
     test('a failing tearDownAll whose only error is a bare body timeout is '

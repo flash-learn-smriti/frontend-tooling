@@ -1,9 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
 import 'package:agentctl/src/workspace/domain/sdk_manifest.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -19,8 +18,8 @@ void main() {
   setUp(() {
     sdk = Directory.systemTemp.createTempSync('agentctl_sdk_');
     manifest = p.join(sdk.parent.path, '${p.basename(sdk.path)}.json');
-    write('bin/flutter', '#!/bin/sh\n');
-    write('bin/dart', '#!/bin/sh\n');
+    write('bin/flutter', '#!/usr/bin/env zsh\n');
+    write('bin/dart', '#!/usr/bin/env zsh\n');
     write('bin/internal/shared.sh', 'echo shared\n');
     write('bin/cache/dart-sdk/bin/dart', 'ELF');
     write('bin/cache/dart-sdk/bin/snapshots/dartdev.snapshot', 'snap');
@@ -39,9 +38,8 @@ void main() {
     }
   });
 
-  test('hashes the executables, every file of a listed directory', () async {
-    final Map<String, String> m = await sdkManifest(
-      const IoShell(),
+  test('hashes the executables, every file of a listed directory', () {
+    final Map<String, String> m = sdkManifest(
       sdk.path,
       files: const IoFileStore(),
     );
@@ -57,7 +55,6 @@ void main() {
   });
 
   Future<List<String>> verify() => verifySdk(
-    const IoShell(),
     sdk.path,
     manifestPath: manifest,
     host: const MapHostEnvironment(<String, String>{}),
@@ -78,7 +75,7 @@ void main() {
 
   test('one changed byte of bin/flutter is reported', () async {
     await verify();
-    write('bin/flutter', '#!/bin/sh\n ');
+    write('bin/flutter', '#!/usr/bin/env zsh\n ');
     expect(await verify(), <String>['bin/flutter']);
   });
 

@@ -2,7 +2,9 @@ import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/status_record.dart';
 import 'package:agentctl/src/chain/domain/status_file.dart';
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
+import 'package:agentctl/src/chain/presentation/run/preflight.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:mocktail/mocktail.dart';
@@ -39,6 +41,7 @@ void main() {
   setUpAll(() {
     registerFallbackValue(Halt('w', 'r'));
     registerFallbackValue(StackTrace.empty);
+    registerFallbackValue(InfraFailure('gh', 'down'));
     registerFallbackValue(RunUnit().step('01-01'));
   });
 
@@ -175,4 +178,68 @@ void main() {
       verify(() => halts.reportHalt(crash)).called(1);
     },
   );
+
+  group('a stage that fails after a stop was requested', () {
+    MockSupervisor stopping() {
+      final MockSupervisor sup = MockSupervisor();
+      when(() => sup.stopping).thenReturn(true);
+      return sup;
+    }
+
+    test('an InfraFailure is rethrown and reports no halt', () async {
+      u = RunUnit(supervisor: stopping());
+      final InfraFailure failure = InfraFailure('gh pr view', 'unreachable');
+      when(() => pipeline.run(any())).thenThrow(failure);
+
+      await expectLater(buildRun().run(), throwsA(same(failure)));
+
+      verifyNever(() => halts.reportHalt(any()));
+      verifyNever(() => halts.infraHalt(any()));
+    });
+
+    test(
+      'a GateError after preflight is rethrown and reports no halt',
+      () async {
+        u = RunUnit(supervisor: stopping());
+        final GateError error = GateError('fix the spec');
+        when(() => pipeline.run(any())).thenThrow(error);
+
+        await expectLater(buildRun().run(), throwsA(same(error)));
+
+        verifyNever(() => halts.reportHalt(any()));
+      },
+    );
+  });
+
+  group('a halt from the chain stages', () {
+    test('a Halt from the chain gate is reported, returns 1, and skips wrap-up and finished', () async {
+      final Halt halt = Halt('chain', 'the chain gate is red');
+      when(() => gate.runChainGate()).thenAnswer((_) async => throw halt);
+
+      final int code = await buildRun().run();
+
+      expect(code, 1);
+      verify(() => halts.reportHalt(halt)).called(1);
+      verifyNever(() => review.runReview(any()));
+      verifyNever(() => wrap.wrapUp());
+      expect(
+        StatusFile.load(u.paths.status, files: u.files, clock: u.clock)?.state,
+        isNot('finished'),
+      );
+    });
+
+    test(
+      'a HaltRepeated from the bench returns 1 and reports nothing',
+      () async {
+        when(() => gate.runBench())
+            .thenAnswer((_) async => throw const HaltRepeated());
+
+        final int code = await buildRun().run();
+
+        expect(code, 1);
+        verifyNever(() => halts.reportHalt(any()));
+        verifyNever(() => wrap.wrapUp());
+      },
+    );
+  });
 }

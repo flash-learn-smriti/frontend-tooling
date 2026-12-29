@@ -13,6 +13,7 @@ import 'package:agentctl/src/workspace/domain/sdk_manifest.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the dependency resolver needs the host environment, git and clock that the pub get and SDK check read
 @LazySingleton(scope: 'run')
 class Dependencies with RunAccess {
   Dependencies({
@@ -26,8 +27,7 @@ class Dependencies with RunAccess {
   }) {
     resolveDependencies = ctx.resolveDependencies ?? pubGet;
     checkSdk =
-        ctx.checkSdk ??
-        () => verifySdk(ws.shell, sdk, host: host, files: ws.files);
+        ctx.checkSdk ?? () => verifySdk(sdk, host: host, files: ws.files);
   }
 
   @override

@@ -3,8 +3,8 @@ import 'package:agentctl/src/core/di/injection.dart';
 import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/gates/domain/sandbox_launcher.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -25,7 +25,7 @@ void main() {
   });
 
   test(
-    'runs bash with run.sh and the command from the given cwd (A11)',
+    'runs zsh with run.sh and the command from the given cwd (A11)',
     () async {
       await launcher.run(
         <String>['flutter', '--version'],
@@ -34,7 +34,7 @@ void main() {
       );
 
       expect(shell.calls, hasLength(1));
-      expect(shell.calls.single.$1, 'bash');
+      expect(shell.calls.single.$1, 'zsh');
       expect(shell.calls.single.$2, <String>[
         paths.runSh,
         'flutter',

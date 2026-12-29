@@ -14,6 +14,8 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — SnapPhase wires workspace, support, commit and gate collaborators together
+
 @LazySingleton(as: Phase, scope: 'run')
 class SnapPhase with RunAccess implements Phase {
   SnapPhase({

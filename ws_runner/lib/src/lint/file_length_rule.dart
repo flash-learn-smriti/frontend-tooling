@@ -9,21 +9,15 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// `lib/` is at most [maxLines] lines; past that it splits into `part` files.
 /// Reported at the first declaration, where a `lint-allow` can sit.
 class FileLengthRule extends LintRule {
-  FileLengthRule({this.maxLines = 400});
+  FileLengthRule({this.maxLines = 400})
+    : super(
+        id: 'smriti/file-length',
+        guide: layoutLintGuide,
+        covers: const <String>['smriti/file-length', '400 lines'],
+        needsUnit: true,
+      );
 
   final int maxLines;
-
-  @override
-  String get id => 'smriti/file-length';
-
-  @override
-  String get guide => layoutLintGuide;
-
-  @override
-  List<String> get covers => const <String>['smriti/file-length', '400 lines'];
-
-  @override
-  bool get needsUnit => true;
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

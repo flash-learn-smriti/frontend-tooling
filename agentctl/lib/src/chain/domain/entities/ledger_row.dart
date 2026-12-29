@@ -172,31 +172,4 @@ sealed class LedgerRow with _$LedgerRow {
   const LedgerRow._();
 
   factory LedgerRow.fromJson(Map<String, Object?> json) => _rowFromJson(json);
-
-  String get kind => switch (this) {
-    RunStartRow() => 'run_start',
-    RunEndRow() => 'run_end',
-    InterruptedRow() => 'interrupted',
-    LaunchRow() => 'launch',
-    WatchdogRow() || GateWatchdogRow() => 'watchdog',
-    SleepRow() => 'sleep',
-    OverrideRow() => 'override',
-    PassRow() => 'pass',
-    NoProgressRow() => 'no_progress',
-    AgentRow() => 'agent',
-    GateRow() => 'gate',
-    MutationRow() => 'mutation',
-    HaltRow() => 'halt',
-    RulingRow() => 'ruling',
-    VerdictRow() => 'verdict',
-    DeferredRow() => 'deferred',
-    LessonDroppedRow() => 'lesson_dropped',
-    RetryRow() => 'retry',
-    RevertedRow() => 'reverted',
-    RedactedRow() => 'redacted',
-    AmendmentRow() => 'amendment',
-    WarningRow() => 'warning',
-    UnknownRow(:final Map<String, Object?> raw) =>
-      raw['kind'] == null ? '' : '${raw['kind']}',
-  };
 }

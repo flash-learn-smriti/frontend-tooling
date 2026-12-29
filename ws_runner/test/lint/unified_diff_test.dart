@@ -320,5 +320,79 @@ void main() {
         'tool/a.dart',
       ]);
     });
+
+    test('marks a binary file, with no base source and no lines', () {
+      final List<String> asked = <String>[];
+      final FileChange f = parseUnifiedDiff(
+        'diff --git a/packages/a/img.png b/packages/a/img.png\n'
+        'index 1111111..2222222 100644\n'
+        'Binary files a/packages/a/img.png and b/packages/a/img.png differ\n',
+        baseSource: (String path) {
+          asked.add(path);
+          return 'ignored';
+        },
+      ).single;
+      expect(f.path, 'packages/a/img.png');
+      expect(f.binary, isTrue);
+      expect(f.created, isFalse);
+      expect(f.deleted, isFalse);
+      expect(f.baseSource, isNull);
+      expect(asked, isEmpty);
+      expect(f.removed, isEmpty);
+      expect(f.added, isEmpty);
+    });
+
+    test('ignores hunks and metadata before the first file header', () {
+      expect(
+        parseUnifiedDiff('@@ -1 +1 @@\n-a\n+b\nnew file mode 100644\n'),
+        isEmpty,
+      );
+    });
+
+    test('keeps metadata before the first header out of the first file', () {
+      final FileChange f = parseUnifiedDiff(
+        'new file mode 100644\n'
+        'diff --git a/tool/x.dart b/tool/x.dart\n'
+        '--- a/tool/x.dart\n'
+        '+++ b/tool/x.dart\n'
+        '@@ -1 +1 @@\n'
+        '-a\n'
+        '+b\n',
+      ).single;
+      expect(f.created, isFalse);
+      expect(f.path, 'tool/x.dart');
+      expect(f.added.map((ChangedLine l) => l.text), <String>['b']);
+    });
+
+    test('leaves baseSource null when the callback returns null', () {
+      final List<String> asked = <String>[];
+      final FileChange f = parseUnifiedDiff(
+        'diff --git a/packages/a/lib/x.dart b/packages/a/lib/x.dart\n'
+        '--- a/packages/a/lib/x.dart\n'
+        '+++ b/packages/a/lib/x.dart\n'
+        '@@ -1 +1 @@\n'
+        '-a\n'
+        '+b\n',
+        baseSource: (String path) {
+          asked.add(path);
+          return null;
+        },
+      ).single;
+      expect(asked, <String>['packages/a/lib/x.dart']);
+      expect(f.baseSource, isNull);
+    });
+
+    test('keeps a file whose header has no metadata or hunks', () {
+      final FileChange f = parseUnifiedDiff(
+        'diff --git a/tool/x.dart b/tool/x.dart\n',
+      ).single;
+      expect(f.path, 'tool/x.dart');
+      expect(f.oldPath, isNull);
+      expect(f.created, isFalse);
+      expect(f.deleted, isFalse);
+      expect(f.binary, isFalse);
+      expect(f.removed, isEmpty);
+      expect(f.added, isEmpty);
+    });
   });
 }

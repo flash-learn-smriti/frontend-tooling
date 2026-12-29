@@ -2,26 +2,27 @@ import 'dart:convert';
 
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
 import 'package:agentctl/src/core/cli/agentctl_runner.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/core/provide.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
-import 'package:get_it/get_it.dart';
 
 import 'recording_shell.dart';
 
-class CommandHarness {
-  CommandHarness() {
-    GetIt.instance.registerSingleton<HostEnvironment>(
-      const MapHostEnvironment(<String, String>{}),
-    );
-    GetIt.instance.registerSingleton<Workspace>(
-      Workspace('/w', RecordingShell(), files: files),
-    );
-  }
+Provide<T> provided<T>(T value) => Provide<T>(() => value);
 
+Provide<T> notProvided<T>() =>
+    Provide<T>(() => throw StateError('$T is not provided in this test'));
+
+class CommandHarness {
+  final HostEnvironment host = const MapHostEnvironment(<String, String>{});
   final MemoryFileStore files = MemoryFileStore();
   final StringBuffer out = StringBuffer();
+
+  late final Provide<Workspace> workspaceOf = provided(
+    Workspace('/w', RecordingShell(), files: files),
+  );
 
   Future<int> dispatch(AgentctlCommand command, List<String> args) =>
       AgentctlRunner(<AgentctlCommand>[

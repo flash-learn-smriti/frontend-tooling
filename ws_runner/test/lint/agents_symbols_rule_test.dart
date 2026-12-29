@@ -1,5 +1,24 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
+
+final class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return File(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return Directory(path);
+  }
+}
 
 const String _kAgents = 'packages/a/AGENTS.md';
 
@@ -130,6 +149,64 @@ void main() {
         _lines(_ws('<!-- generated:barrel -->\n`Gone`\n<!-- /generated -->\n')),
         isEmpty,
       );
+    });
+  });
+
+  group('check branches', () {
+    test('names inside a ~~~ fenced block are skipped', () {
+      expect(_lines(_ws('~~~\n`Gone`\n~~~\n')), isEmpty);
+    });
+
+    test('a generated block ends and later lines are checked again', () {
+      expect(
+        _lines(
+          _ws('<!-- generated:x -->\n`Gone`\n<!-- /generated -->\n`Gone2`\n'),
+        ),
+        <int>[4],
+      );
+    });
+
+    test('TODO describe and undeclared names report in source order', () {
+      expect(
+        _lines(
+          _ws(
+            '`Gone`\n'
+            '<!-- generated:map -->\n'
+            '- x.dart — TODO describe\n'
+            '<!-- /generated -->\n'
+            '`Nope`\n',
+          ),
+        ),
+        <int>[1, 3, 5],
+      );
+    });
+
+    test('a lib path with whitespace or a glob is skipped, a directory and '
+        'an app file resolve', () {
+      expect(
+        _lines(
+          _ws(
+            '`lib/src/x y.dart` `lib/src/*.dart` `lib/app.dart` `lib/nodir/`\n',
+          ),
+        ),
+        <int>[1],
+      );
+    });
+
+    test('every brace alternative of a lib path must exist', () {
+      expect(
+        _lines(
+          _ws(
+            '`lib/l10n/a_{en,fr}.arb`\n',
+            extra: <String, String>{'packages/a/lib/l10n/a_en.arb': '{}\n'},
+          ),
+        ),
+        <int>[1],
+      );
+    });
+
+    test('a call name is checked even when lowercase, a plain word is not', () {
+      expect(_lines(_ws('`plainword` `gone()`\n')), <int>[1]);
     });
   });
 
@@ -321,6 +398,26 @@ void main() {
 
     test('README.md is a lint source', () {
       expect(isLintSource('packages/a/README.md'), isTrue);
+    });
+  });
+
+  group('paths on disk', () {
+    test('probes the filesystem through the injected HostFiles', () async {
+      final Directory root = Directory.systemTemp.createTempSync('agents_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      final _RecordingFiles files = _RecordingFiles();
+      final Map<String, String> targets = _ws(
+        '# A\n\nSee `lib/missing.dart`.\n',
+      );
+      final LintEngine engine = LintEngine(<LintRule>[
+        AgentsSymbolsRule(files: files),
+      ]);
+      await engine.resolve(root.path, targets);
+      expect(engine.run(targets).map((LintViolation v) => v.line), <int>[3]);
+      expect(
+        files.paths,
+        contains(p.join(root.path, 'packages/a/lib/missing.dart')),
+      );
     });
   });
 }

@@ -3,9 +3,9 @@ import 'dart:typed_data';
 
 import 'package:agentctl/src/chain/presentation/step_deps.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';

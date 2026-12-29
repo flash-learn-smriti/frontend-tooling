@@ -1,6 +1,7 @@
 import 'package:agentctl/src/agents/domain/agent_runner.dart';
 import 'package:agentctl/src/core/di/agent_runner_module.dart';
 import 'package:agentctl/src/core/di/injection.config.dart';
+import 'package:agentctl/src/core/di/run_providers.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:get_it/get_it.dart';
@@ -17,6 +18,7 @@ GetIt configureDependencies(GetIt getIt) {
   }
   _configured[getIt] = true;
   getIt.init();
+  registerRunProviders(getIt);
   return getIt..registerLazySingleton<AgentRunnerFor>(
     () => agentRunnerFactory(getIt<Clock>(), getIt<FileStore>()),
   );

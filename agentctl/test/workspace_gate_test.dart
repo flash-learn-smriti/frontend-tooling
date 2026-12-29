@@ -310,6 +310,62 @@ void main() {
     });
   });
 
+  group('skipStatic', () {
+    test('skipStatic runs no just lint and no dart format, and the checks have '
+        'no lint, format or docs key (chain-lint owns them)', () async {
+      final GateShell shell = g.shell;
+
+      final GateResult r = await workspaceGate(
+        g.ws,
+        gitFor(g.ws),
+        'chain-gate',
+        base,
+        skipStatic: true,
+      );
+
+      expect(
+        shell.others.where(
+          ((String, List<dynamic>) c) =>
+              c.$1 == 'just' && c.$2.single == 'lint',
+        ),
+        isEmpty,
+      );
+      expect(
+        shell.others.where(
+          ((String, List<dynamic>) c) =>
+              c.$1 == 'dart' && c.$2.first == 'format',
+        ),
+        isEmpty,
+      );
+      final Map<Object?, Object?> checks =
+          r.data['checks']! as Map<Object?, Object?>;
+      expect(checks.keys, isNot(contains('lint')));
+      expect(checks.keys, isNot(contains('format')));
+      expect(checks.keys, isNot(contains('docs')));
+      expect(checks, containsPair('test', true));
+      expect(checks, containsPair('coverage', true));
+      expect(r.ok, isTrue, reason: r.summary);
+    });
+
+    test(
+      'by default the chain gate still runs lint, format and docs',
+      () async {
+        final GateResult r = await workspaceGate(
+          g.ws,
+          gitFor(g.ws),
+          'chain-gate',
+          base,
+        );
+
+        final Map<Object?, Object?> checks =
+            r.data['checks']! as Map<Object?, Object?>;
+        expect(checks, containsPair('lint', true));
+        expect(checks, containsPair('format', true));
+        expect(checks, containsPair('docs', true));
+      },
+    );
+  });
+
   group('tool/agentctl', () {
     test('the chain gate runs analyze and the full dart test in tool/agentctl '
         'when the chain changed it (A21)', () async {

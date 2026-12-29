@@ -48,46 +48,61 @@ Future<SymbolAtBase> symbolsAtBase(
   required GitRepositoryInterface git,
   Set<String> done = const <String>{},
 }) async {
-  final Either<Failure, String> mb = await git.mergeBase(
-    'HEAD',
-    'origin/${HostProfile.current.baseBranch}',
-  );
-  final String base = mb.fold(
-    (_) => 'HEAD',
-    (String v) => v.isEmpty ? 'HEAD' : v,
-  );
+  final String base = await _baseRef(git);
   final Set<String> found = <String>{};
   final Set<String> asked = <String>{};
   for (final Step step in _pending(plan, done)) {
-    final String? dir = step.packages.length == 1
-        ? ws.packageDir(step.packages.single)
-        : null;
+    final String? dir = _testedDir(ws, step);
     if (dir == null) {
       continue;
     }
-    for (final TestSpec t in step.tests) {
-      for (final String c in t.cases) {
-        final String? symbol = caseSubject(c);
-        if (symbol == null || !asked.add('$dir\u0000$symbol')) {
-          continue;
-        }
-        final Either<Failure, String> hit = await git.out(<String>[
-          'grep',
-          '-l',
-          '-w',
-          '-e',
-          symbol,
-          base,
-          '--',
-          '$dir/lib',
-        ]);
-        if (hit.fold((_) => false, (String o) => o.trim().isNotEmpty)) {
-          found.add('$dir\u0000$symbol');
-        }
+    for (final String symbol in _subjects(step)) {
+      final String key = '$dir\u0000$symbol';
+      if (!asked.add(key)) {
+        continue;
+      }
+      if (await _usedAtBase(git, base, dir, symbol)) {
+        found.add(key);
       }
     }
   }
   return (String dir, String symbol) => found.contains('$dir\u0000$symbol');
+}
+
+Future<String> _baseRef(GitRepositoryInterface git) async {
+  final Either<Failure, String> mb = await git.mergeBase(
+    'HEAD',
+    'origin/${HostProfile.current.baseBranch}',
+  );
+  return mb.fold((_) => 'HEAD', (String v) => v.isEmpty ? 'HEAD' : v);
+}
+
+String? _testedDir(Workspace ws, Step step) =>
+    step.packages.length == 1 ? ws.packageDir(step.packages.single) : null;
+
+Iterable<String> _subjects(Step step) => <String>[
+  for (final TestSpec t in step.tests)
+    for (final String c in t.cases)
+      if (caseSubject(c) case final String symbol) symbol,
+];
+
+Future<bool> _usedAtBase(
+  GitRepositoryInterface git,
+  String base,
+  String dir,
+  String symbol,
+) async {
+  final Either<Failure, String> hit = await git.out(<String>[
+    'grep',
+    '-l',
+    '-w',
+    '-e',
+    symbol,
+    base,
+    '--',
+    '$dir/lib',
+  ]);
+  return hit.fold((_) => false, (String o) => o.trim().isNotEmpty);
 }
 
 Iterable<Step> _pending(Plan plan, Set<String> done) => <Step>[

@@ -34,6 +34,7 @@ import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the wrap-up sequence records lessons, actuals, run notes and the pull request, and each step of it uses one of the collaborators
 @LazySingleton(scope: 'run')
 class WrapUp with RunAccess {
   WrapUp({
@@ -147,11 +148,12 @@ class WrapUp with RunAccess {
         chain: tag,
         finished: finished,
         ledger: ledger,
-        costTable: costReport(repo.templates, ledger, started, finished),
-        failures: failures,
-        review: records.reviewTallies(),
-        now: finished,
-        gateFailuresPath: gateFailuresPath(plan.dir),
+        report: ChainRunReport(
+          costTable: costReport(repo.templates, ledger, started, finished),
+          failures: failures,
+          review: records.reviewTallies(),
+          gateFailuresPath: gateFailuresPath(plan.dir),
+        ),
       ),
     );
     ws.files.delete(ws.abs('$dir/chain-$tag'), recursive: true);

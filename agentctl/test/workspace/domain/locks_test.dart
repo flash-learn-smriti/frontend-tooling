@@ -4,11 +4,11 @@ import 'dart:io';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/di/chain_run_root.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
-import 'package:agentctl/src/workspace/data/io_lock_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_lock_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/locks.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
@@ -17,9 +17,12 @@ import 'package:test/test.dart';
 /// ponytail: Holds the lock from a second process, since fcntl locks do not
 /// conflict inside one process.
 class _Holder {
-  _Holder(this.process);
+  _Holder(this.process, this.pid);
 
   final Process process;
+  // ponytail: Windows' dart.exe runs the VM in a child, so Process.pid is the
+  // launcher's pid, not the one the holder records; the holder reports its own.
+  final int pid;
 
   static Future<_Holder> start(String path) async {
     final Process process = await Process.start(
@@ -31,11 +34,9 @@ class _Holder {
         .transform(const LineSplitter())
         .first
         .timeout(const Duration(seconds: 60));
-    expect(line, 'locked');
-    return _Holder(process);
+    expect(line, startsWith('locked '));
+    return _Holder(process, int.parse(line.substring('locked '.length)));
   }
-
-  int get pid => process.pid;
 
   Future<void> stop() async {
     await process.stdin.close();

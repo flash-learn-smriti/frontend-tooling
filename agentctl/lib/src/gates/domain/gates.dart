@@ -6,6 +6,8 @@ import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:crypto/crypto.dart';
 
+// quality-ignore: cohesion — GateOutcome getters split between exit code and JSON verdict, and both are views of one gate process result.
+
 class GateOutcome {
   GateOutcome(this.exitCode, this.json, this.raw);
 
@@ -80,20 +82,11 @@ String reportEvidence(
     if (out.length >= maxLines) {
       break;
     }
-    final String text = value is String
-        ? value
-        : const JsonEncoder.withIndent(' ').convert(value);
-    final List<String> lines = <String>[
-      for (final String l in text.trim().split('\n'))
-        if (l.trim().isNotEmpty)
-          if (l.length > 200) '${l.substring(0, 199)}…' else l,
-    ];
+    final List<String> lines = _evidenceLines(value);
     if (lines.isEmpty) {
       continue;
     }
-    final List<String> shown = lines.length > perEntry
-        ? lines.sublist(lines.length - perEntry)
-        : lines;
+    final List<String> shown = _lastLines(lines, perEntry);
     out
       ..add('# $key${shown.length < lines.length ? ' (tail)' : ''}')
       ..addAll(shown);
@@ -101,8 +94,40 @@ String reportEvidence(
   return (out.length > maxLines ? out.sublist(0, maxLines) : out).join('\n');
 }
 
+List<String> _evidenceLines(Object? value) {
+  final String text = value is String
+      ? value
+      : const JsonEncoder.withIndent(' ').convert(value);
+  return <String>[
+    for (final String l in text.trim().split('\n'))
+      if (l.trim().isNotEmpty)
+        if (l.length > 200) '${l.substring(0, 199)}…' else l,
+  ];
+}
+
+List<String> _lastLines(List<String> lines, int count) =>
+    lines.length > count ? lines.sublist(lines.length - count) : lines;
+
 abstract interface class Gates {
   Future<GateOutcome> run(List<String> args, {bool device = false});
+}
+
+/// The outcome of a gate process: its last stdout line that is a JSON object
+/// (the gate's verdict), or an empty map when there is none.
+GateOutcome gateOutcomeOf(ProcResult r) {
+  Map<String, Object?> json = const <String, Object?>{};
+  for (final String line in r.stdout.split('\n').reversed) {
+    if (!line.startsWith('{')) {
+      continue;
+    }
+    try {
+      json = jsonDecode(line) as Map<String, Object?>;
+      break;
+    } on FormatException {
+      continue;
+    }
+  }
+  return GateOutcome(r.exitCode, <String, Object?>{...json}, r.output);
 }
 
 class SandboxedGates implements Gates {
@@ -130,18 +155,6 @@ class SandboxedGates implements Gates {
       env: env,
       timeout: budgets.gateTimeout(args.first, device: device),
     );
-    Map<String, Object?> json = const <String, Object?>{};
-    for (final String line in r.stdout.split('\n').reversed) {
-      if (!line.startsWith('{')) {
-        continue;
-      }
-      try {
-        json = jsonDecode(line) as Map<String, Object?>;
-        break;
-      } on FormatException {
-        continue;
-      }
-    }
-    return GateOutcome(r.exitCode, <String, Object?>{...json}, r.output);
+    return gateOutcomeOf(r);
   }
 }

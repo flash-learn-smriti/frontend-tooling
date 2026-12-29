@@ -156,6 +156,85 @@ void main() {
     });
   });
 
+  group('branch pins', () {
+    test('citations inside a ~~~ or ``` fence are ignored', () {
+      expect(
+        _lines(
+          _ws(
+            '~~~\n`ponytail:` in `src/gone.dart`\n~~~\n'
+            '```\n`ponytail:` on `Gone`\n```\n',
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a citation of a non-Dart file is ignored', () {
+      expect(_lines(_ws('1. `ponytail:` in `src/gone.md` — x.\n')), isEmpty);
+    });
+
+    test('two citations on one line are both checked, in order', () {
+      final List<LintViolation> v = _violations(
+        _ws('`ponytail:` in `src/y.dart` and `ponytail:` on `Gone`\n'),
+      );
+      expect(v.map((LintViolation x) => x.line), <int>[1, 1]);
+      expect(v[0].message, contains('src/y.dart'));
+      expect(v[1].message, contains('Gone'));
+    });
+
+    test('a workspace path to a lib file without a ponytail fails', () {
+      expect(
+        _lines(
+          _ws(
+            '1. `ponytail:` in `packages/b/lib/src/w.dart` — x.\n',
+            extra: <String, String>{
+              'packages/b/lib/src/w.dart': 'class W {}\n',
+            },
+          ),
+        ),
+        <int>[1],
+      );
+    });
+
+    test('a symbol that is not an identifier is ignored', () {
+      expect(_lines(_ws('1. `ponytail:` on `Foo()` — x.\n')), isEmpty);
+    });
+
+    test('enum, function and private declarations pass with a ponytail', () {
+      expect(
+        _lines(
+          _ws(
+            '1. `ponytail:` on `Shade` — x.\n'
+            '2. `ponytail:` on `helper` — x.\n'
+            '3. `ponytail:` on `_Hidden` — x.\n',
+            extra: <String, String>{
+              'packages/a/lib/kinds.dart':
+                  '// ponytail: k\nenum Shade { light }\n'
+                  'int helper() => 1;\n'
+                  'class _Hidden {}\n',
+            },
+          ),
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a member name matches only as a whole word', () {
+      final Map<String, String> qux = <String, String>{
+        'packages/a/lib/qux.dart':
+            '// ponytail: q\nclass Qux {\n  void barrier() {}\n}\n',
+      };
+      expect(
+        _lines(_ws('1. `ponytail:` on `Qux.bar` — x.\n', extra: qux)),
+        <int>[1],
+      );
+      expect(
+        _lines(_ws('1. `ponytail:` on `Qux.barrier` — x.\n', extra: qux)),
+        isEmpty,
+      );
+    });
+  });
+
   group('where it is checked', () {
     test('apps/smriti/AGENTS.md is checked against its own lib', () {
       expect(

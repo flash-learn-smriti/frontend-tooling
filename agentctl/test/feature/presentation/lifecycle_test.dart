@@ -8,10 +8,10 @@ import 'package:agentctl/src/feature/presentation/lifecycle.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -248,6 +248,30 @@ void main() {
       expect(shell.envs[i]['PATH'], '/sdk/bin:/host/bin:/host/sbin');
     });
 
+    test(
+      'codegen runs with the host PATH only, no env from the profile',
+      () async {
+        final GateResult r = await featureStart(
+          host: const MapHostEnvironment(<String, String>{
+            'PATH': '/usr/bin:/bin',
+          }),
+          clock: const SystemClock(),
+          ws,
+          'selfhost',
+          null,
+          '/sdk',
+          (_) {},
+          repoFor: repoFor,
+        );
+
+        expect(r.ok, isTrue, reason: r.summary);
+        expect(shell.envs, isNotEmpty);
+        for (final Map<String, String> env in shell.envs) {
+          expect(env.keys, <String>['PATH']);
+        }
+      },
+    );
+
     test('without --self-hosting writes no self_hosting key (A3)', () async {
       final GateResult r = await featureStart(
         host: const MapHostEnvironment(<String, String>{
@@ -287,7 +311,7 @@ void main() {
         ((String, List<dynamic>) c) => c.$1 == 'dart' && c.$2.contains('test'),
       );
       expect(i, isNonNegative, reason: 'no dart test run');
-      expect(shell.cwds[i], p.join(wt, 'tool/agentctl'));
+      expect(shell.cwds[i], p.posix.join(wt, 'tool/agentctl'));
       expect(
         shell.calls.indexWhere(
           ((String, List<dynamic>) c) =>

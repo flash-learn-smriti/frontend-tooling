@@ -14,30 +14,44 @@ import 'package:agentctl/src/chain/domain/pr_body.dart';
 import 'package:agentctl/src/chain/domain/run_env.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
-import 'package:agentctl/src/feature/domain/local_env.dart';
+import 'package:agentctl/src/feature/domain/tls_dir.dart';
 import 'package:agentctl/src/feature/presentation/local_env_files.dart';
+import 'package:agentctl/src/gates/domain/bench_results.dart';
 import 'package:agentctl/src/gates/domain/deps.dart';
 import 'package:agentctl/src/gates/domain/diff_coverage.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/gates/domain/golden_images.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
-import 'package:agentctl/src/gates/presentation/bench_gate.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/trailers.dart';
+import 'package:fpdart/fpdart.dart' show None, Some;
 import 'package:test/test.dart';
 
 import '_fixture.dart';
 
+const List<String> _secretCliDenies = <String>[
+  'Bash(secretspec get:*)',
+  'Bash(secretspec export:*)',
+  'Bash(secretspec run:*)',
+  'Bash(secretspec import:*)',
+  'Bash(bw:*)',
+  'Bash(bws:*)',
+  'Bash(secret-tool:*)',
+  'Bash(security:*)',
+];
+
 // lint-allow: smriti/test-mirror — unit checks spanning the agents, gates and workspace modules, not one source file
+
 void main() {
   group('trailers', () {
     test('render in key order and parse back', () {
@@ -502,6 +516,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
             'Read(**/.env.prod)',
             'Read(**/.env.staging)',
             'Read(**/tls/**)',
+            ..._secretCliDenies,
             'Read(/${wt.path}/.agent/runs/**)',
             'Edit(/${wt.path}/tool/ci)',
             'Edit(/${wt.path}/tool/ci/**)',
@@ -607,6 +622,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
             'Read(**/.env.prod)',
             'Read(**/.env.staging)',
             'Read(**/tls/**)',
+            ..._secretCliDenies,
             'Read(/${wt.path}/.agent/runs/**)',
             'Edit(/${wt.path}/tool/ci)',
             'Edit(/${wt.path}/tool/ci/**)',
@@ -907,6 +923,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
           'Read(**/.env.prod)',
           'Read(**/.env.staging)',
           'Read(**/tls/**)',
+          ..._secretCliDenies,
           'Read(//w/frontend-wk-t/.agent/runs/**)',
           'Edit(//w/frontend-wk-t/tool)',
           'Edit(//w/frontend-wk-t/tool/**)',
@@ -962,7 +979,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       );
     });
 
-    test('agents read .env.dev, never prod, staging or tls', () {
+    test('agents cannot run the secret CLIs or read tls', () {
       final Map<String, Object?> s = agentSettings(
         layout,
         role('implementer'),
@@ -972,12 +989,17 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       final List<dynamic> deny =
           (s['permissions']! as Map<dynamic, dynamic>)['deny']!
               as List<dynamic>;
-      expect(deny.where((Object? r) => '$r'.contains('.env.dev')), isEmpty);
       expect(
         deny,
-        containsAllInOrder(<dynamic>[
-          'Read(**/.env.prod)',
-          'Read(**/.env.staging)',
+        containsAll(<dynamic>[
+          'Bash(secretspec get:*)',
+          'Bash(secretspec export:*)',
+          'Bash(secretspec run:*)',
+          'Bash(secretspec import:*)',
+          'Bash(bw:*)',
+          'Bash(bws:*)',
+          'Bash(secret-tool:*)',
+          'Bash(security:*)',
           'Read(**/tls/**)',
         ]),
       );
@@ -985,7 +1007,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
 
     test('the gate sandbox mounts exactly the protected paths read-only', () {
       final String script = File('sandbox/run.sh').readAsStringSync();
-      final RegExpMatch? list = RegExp(r'\$\{AGENT_PROTECTED:-([^}]*)\}')
+      final RegExpMatch? list = RegExp(r'\$\{=?AGENT_PROTECTED:-([^}]*)\}')
           .firstMatch(script);
       expect(list, isNotNull, reason: 'run.sh keeps its default list there');
       expect(list![1]!.trim().split(RegExp(r'\s+')).toSet(), <String>{
@@ -1122,11 +1144,10 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     test(
       'host socket candidates cover containers, multiplexers and agents',
       () {
-        final List<String> c = hostSocketCandidates(1000, <String>[
-          'ssh-XyZ',
-          'other',
-          'tmux-1000',
-        ]);
+        final List<String> c = hostSocketCandidates(
+          const Some<int>(1000),
+          <String>['ssh-XyZ', 'other', 'tmux-1000'],
+        );
         expect(
           c,
           orderedEquals(<String>[
@@ -1148,6 +1169,13 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         expect(c, isNot(contains('/tmp/other')));
       },
     );
+
+    test('a host without a uid has no host socket candidates', () {
+      expect(
+        hostSocketCandidates(const None(), <String>['ssh-XyZ', 'tmux-1000']),
+        isEmpty,
+      );
+    });
   });
 
   group('host portability', () {
@@ -1171,101 +1199,88 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         flutterSdkProblem(root.path, files: files),
         contains('bin/flutter'),
       );
-      File('${root.path}/bin/flutter').createSync(recursive: true);
+      File('${root.path}/bin/${Platform.isWindows ? 'flutter.bat' : 'flutter'}')
+          .createSync(recursive: true);
       expect(flutterSdkProblem(root.path, files: files), contains('dart-sdk'));
       Directory('${root.path}/bin/cache/dart-sdk').createSync(recursive: true);
       expect(flutterSdkProblem(root.path, files: files), isNull);
     });
 
     test('tools the sandboxes run must be on the fixed system PATH', () {
-      final Set<String> present = <String>{'/usr/bin/bash', '/usr/bin/git'};
+      final Set<String> present = <String>{'/usr/bin/zsh', '/usr/bin/git'};
       expect(toolsOffSandboxPath(present.contains), <String>['just']);
       expect(toolsOffSandboxPath((String p) => true), isEmpty);
     });
 
-    test('socat is a required tool (the agent sandbox needs it)', () {
-      expect(requiredTools(), contains('socat'));
+    test('on NixOS the system profile joins the sandbox PATH', () {
+      final Set<String> nixos = <String>{
+        '/etc/NIXOS',
+        '/run/current-system/sw/bin/zsh',
+        '/run/current-system/sw/bin/git',
+      };
+      expect(toolsOffSandboxPath(nixos.contains), <String>['just']);
+      nixos.add('/run/current-system/sw/bin/just');
+      expect(toolsOffSandboxPath(nixos.contains), isEmpty);
+      expect(sandboxPathFor(nixos.contains), <String>[
+        ...sandboxPath,
+        '/run/current-system/sw/bin',
+      ]);
+      // Elsewhere the profile dir is ignored, even if a tool sits there.
+      final Set<String> other = nixos.difference(<String>{'/etc/NIXOS'});
+      expect(sandboxPathFor(other.contains), sandboxPath);
+      expect(toolsOffSandboxPath(other.contains), hasLength(3));
     });
+
+    test(
+      'socat is a required tool off Windows (the agent sandbox needs it)',
+      () {
+        expect(
+          requiredTools(),
+          Platform.isWindows ? isNot(contains('socat')) : contains('socat'),
+        );
+      },
+    );
   });
 
-  group('dummy env', () {
-    const String envDart = '''
-  @EnviedField(varName: 'API_URL')
-  static const String apiUrl = _Env.apiUrl;
-  @EnviedField(varName: 'POSTHOG_API_KEY')
-  static const String posthogApiKey = _Env.posthogApiKey;
-  @EnviedField(varName: 'POSTHOG_DEBUG', defaultValue: false)
-  static const bool posthogDebug = _Env.posthogDebug;
-  @EnviedField(varName: 'MAX_REDIRECTS', defaultValue: 5)
-  static const int maxRedirects = _Env.maxRedirects;
-''';
-    const String example =
-        '# comment\nAPI_URL=...\nPOSTHOG_API_KEY=...\n'
-        'POSTHOG_DEBUG=...\nMAX_REDIRECTS=3\n';
-
-    test('keeps valid values, fakes URLs and keys, drops the rest', () {
-      final String env = dummyEnv(example, envDart);
-      expect(env, contains('# comment'));
-      expect(env, contains('API_URL=https://example.invalid'));
-      expect(env, contains('POSTHOG_API_KEY=dummy'));
-      expect(env, contains('MAX_REDIRECTS=3'));
-      expect(env, isNot(contains('POSTHOG_DEBUG')));
-    });
-
-    test(
-      'writeDummyEnv creates .env.dev once and never overwrites it',
-      () async {
-        final Fixture f = await Fixture.create();
-        addTearDown(f.dispose);
-        expect(writeDummyEnv(f.ws), isFalse, reason: 'no .env.example yet');
-
-        f
-          ..write('$envDir/.env.example', example)
-          ..write('packages/core/lib/src/config/env/env.dart', envDart);
-        expect(writeDummyEnv(f.ws), isTrue);
-        expect(f.ws.read('$envDir/.env.dev'), contains('example.invalid'));
-
-        f.write('$envDir/.env.dev', 'API_URL=https://real\n');
-        expect(writeDummyEnv(f.ws), isFalse);
-        expect(f.ws.read('$envDir/.env.dev'), 'API_URL=https://real\n');
-      },
-    );
-
-    test(
-      'copyLocalEnv brings the real .env.dev and tls over a dummy',
-      () async {
-        final Fixture main = await Fixture.create();
-        final Fixture wt = await Fixture.create();
-        addTearDown(main.dispose);
-        addTearDown(wt.dispose);
-        main
-          ..write('$envDir/.env.dev', 'API_URL=https://real\n')
-          ..write('$tlsDir/cert.pem', 'CERT')
-          ..write('$tlsDir/key.pem', 'KEY');
-        wt
-          ..write('$envDir/.env.example', example)
-          ..write('packages/core/lib/src/config/env/env.dart', envDart);
-        expect(writeDummyEnv(wt.ws), isTrue);
-
-        expect(copyLocalEnv(main.ws, wt.ws), hasLength(2));
-        expect(wt.ws.read('$envDir/.env.dev'), 'API_URL=https://real\n');
-        expect(wt.ws.read('$tlsDir/cert.pem'), 'CERT');
-        expect(wt.ws.read('$tlsDir/key.pem'), 'KEY');
-      },
-    );
-
-    test('copyLocalEnv falls back to a dummy without a real one', () async {
+  group('worktree setup copies only the TLS dir', () {
+    test('copies the tls dir and writes no env file', () async {
       final Fixture main = await Fixture.create();
       final Fixture wt = await Fixture.create();
       addTearDown(main.dispose);
       addTearDown(wt.dispose);
-      wt
-        ..write('$envDir/.env.example', example)
-        ..write('packages/core/lib/src/config/env/env.dart', envDart);
+      main
+        ..write('$tlsDir/cert.pem', 'CERT')
+        ..write('$tlsDir/key.pem', 'KEY')
+        ..write('packages/core/env/.env.dev', 'API_URL=https://real\n');
 
       expect(copyLocalEnv(main.ws, wt.ws), hasLength(1));
-      expect(wt.ws.read('$envDir/.env.dev'), contains('example.invalid'));
+      expect(wt.ws.read('$tlsDir/cert.pem'), 'CERT');
+      expect(wt.ws.read('$tlsDir/key.pem'), 'KEY');
+      expect(wt.ws.exists('packages/core/env/.env.dev'), isFalse);
+      expect(wt.ws.exists('packages/core/env/.env.example'), isFalse);
+    });
+
+    test('copies nothing when the main checkout has no tls dir', () async {
+      final Fixture main = await Fixture.create();
+      final Fixture wt = await Fixture.create();
+      addTearDown(main.dispose);
+      addTearDown(wt.dispose);
+
+      expect(copyLocalEnv(main.ws, wt.ws), isEmpty);
       expect(wt.ws.exists(tlsDir), isFalse);
+    });
+
+    test('copies nothing when the host sets no tls_dir', () async {
+      HostProfile.current = const HostProfile(tlsDir: null);
+      addTearDown(HostProfile.reset);
+      final Fixture main = await Fixture.create();
+      final Fixture wt = await Fixture.create();
+      addTearDown(main.dispose);
+      addTearDown(wt.dispose);
+      main.write('apps/smriti/tls/cert.pem', 'CERT');
+
+      expect(copyLocalEnv(main.ws, wt.ws), isEmpty);
+      expect(wt.ws.exists('apps/smriti/tls'), isFalse);
     });
   });
 
@@ -1283,13 +1298,15 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
     }) => redProblems(
       tdd: tdd,
       fix: fix,
-      missing: missing,
-      failing: failing,
-      passing: passing,
-      wrongReason: wrongReason,
-      libChanges: libChanges,
-      stubsDeclared: stubsDeclared,
-      stubs: stubs,
+      evidence: RedEvidence(
+        missing: missing,
+        failing: failing,
+        passing: passing,
+        wrongReason: wrongReason,
+        libChanges: libChanges,
+        stubsDeclared: stubsDeclared,
+        stubs: stubs,
+      ),
     );
 
     test('characterize red passes when every case exists and passes (A47)', () {
@@ -2030,9 +2047,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
           'packages/demo/test/goldens/w/tiles_golden_test.dart',
         ),
         <String>{
-          'packages/demo/test/goldens/w/linux/tile.png',
           'packages/demo/test/goldens/w/ci/tile.png',
-          'packages/demo/test/goldens/w/linux/tile_dark.png',
           'packages/demo/test/goldens/w/ci/tile_dark.png',
         },
       );
@@ -2052,7 +2067,9 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
         '{"type":"print","message":"unrelated"}',
         'not json',
       ].join('\n');
-      expect(parseBenchmarks(stdout), <String, double>{'sort': 120.5});
+      expect(parseBenchmarks(stdout), <String, BenchMetrics>{
+        'sort': <String, double>{'us': 120.5},
+      });
       final String report = benchReport(<String, Object?>{
         'rows': <Map<String, Object>>[
           <String, Object>{
@@ -2068,9 +2085,9 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       });
       expect(
         report,
-        contains('| packages/demo | sort | 100.0 | 120.5 | 21 % |'),
+        contains('| packages/demo | sort | 100.0 | 120.5 | 21 % | — | — |'),
       );
-      expect(report, contains('| new | — | 3.0 | new |'));
+      expect(report, contains('| new | — | 3.0 | new | — | — |'));
       expect(report, contains('failed to run in: packages/other'));
       expect(benchReport(null), contains('not run yet'));
     });

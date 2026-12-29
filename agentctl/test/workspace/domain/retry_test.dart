@@ -41,6 +41,10 @@ Future<T> _retry<T>(
   onRetried: onRetried,
 );
 
+Future<String> _notLoggedIn() async {
+  throw GateError('not logged in');
+}
+
 void main() {
   group('retryInfra', () {
     test('succeeds on the third try, after 5 s and 15 s', () async {
@@ -200,6 +204,174 @@ void main() {
         expect(reports, <(int, Duration)>[(3, const Duration(seconds: 20))]);
       },
     );
+
+    test('logs the delay actually slept, cut to the budget left', () async {
+      final _Clock clock = _Clock();
+      final List<String> log = <String>[];
+      await expectLater(
+        _retry(
+          clock,
+          () async => throw GateError('timed out'),
+          budget: const Duration(minutes: 1),
+          log: log,
+        ),
+        throwsA(isA<InfraFailure>()),
+      );
+      expect(log, <String>[
+        '  ↻ gh pr list failed (attempt 1); retrying in 5s',
+        '  ↻ gh pr list failed (attempt 2); retrying in 15s',
+        '  ↻ gh pr list failed (attempt 3); retrying in 40s',
+      ]);
+      expect(clock.slept, <Duration>[
+        const Duration(seconds: 5),
+        const Duration(seconds: 15),
+        const Duration(seconds: 40),
+      ]);
+    });
+
+    test(
+      'a zero budget gives up on the first failure, with no sleep',
+      () async {
+        final _Clock clock = _Clock();
+        int calls = 0;
+        await expectLater(
+          _retry(clock, () async {
+            calls++;
+            throw GateError('timed out');
+          }, budget: Duration.zero),
+          throwsA(isA<InfraFailure>()),
+        );
+        expect(calls, 1);
+        expect(clock.slept, isEmpty);
+      },
+    );
+
+    test(
+      'maxAttempts of one gives up on the first failure, with no sleep',
+      () async {
+        final _Clock clock = _Clock();
+        int calls = 0;
+        await expectLater(
+          _retry(clock, () async {
+            calls++;
+            throw GateError('timed out');
+          }, maxAttempts: 1),
+          throwsA(isA<InfraFailure>()),
+        );
+        expect(calls, 1);
+        expect(clock.slept, isEmpty);
+      },
+    );
+
+    test(
+      'a clock that never moves spends exactly the budget on sleeps',
+      () async {
+        int calls = 0;
+        final List<Duration> slept = <Duration>[];
+        await expectLater(
+          retryInfra<void>(
+            'x',
+            () async {
+              calls++;
+              throw GateError('timed out');
+            },
+            transient: (_) => true,
+            sleep: (Duration d) async => slept.add(d),
+            now: () => DateTime.utc(2026),
+          ),
+          throwsA(isA<InfraFailure>()),
+        );
+        expect(calls, 19);
+        expect(slept.map((Duration d) => d.inSeconds), <int>[
+          5,
+          15,
+          45,
+          ...List<int>.filled(14, 120),
+          55,
+        ]);
+      },
+    );
+
+    test('the clock is trusted when it runs ahead of the sleeps', () async {
+      DateTime time = DateTime.utc(2026, 10, 4);
+      final List<Duration> slept = <Duration>[];
+      int calls = 0;
+      await expectLater(
+        retryInfra<void>(
+          'x',
+          () async {
+            calls++;
+            throw GateError('timed out');
+          },
+          transient: (_) => true,
+          sleep: (Duration d) async => slept.add(d),
+          now: () {
+            final DateTime current = time;
+            time = time.add(const Duration(minutes: 10));
+            return current;
+          },
+        ),
+        throwsA(isA<InfraFailure>()),
+      );
+      expect(calls, 3);
+      expect(slept, <Duration>[
+        const Duration(seconds: 5),
+        const Duration(seconds: 15),
+      ]);
+    });
+
+    test('a non-transient error after a retry is rethrown untouched', () async {
+      final _Clock clock = _Clock();
+      int calls = 0;
+      final GateError fatal = GateError('not logged in');
+      await expectLater(
+        _retry(clock, () async {
+          calls++;
+          if (calls == 1) {
+            throw GateError('timed out');
+          }
+          throw fatal;
+        }, transient: (Object e) => e is GateError && e.message == 'timed out'),
+        throwsA(same(fatal)),
+      );
+      expect(calls, 2);
+      expect(clock.slept, <Duration>[const Duration(seconds: 5)]);
+    });
+
+    test('a non-transient error keeps the stack trace of the place that threw '
+        'it', () async {
+      final _Clock clock = _Clock();
+      StackTrace? trace;
+      try {
+        await _retry(clock, _notLoggedIn, transient: (_) => false);
+      } on GateError catch (_, s) {
+        trace = s;
+      }
+      expect(trace, isNotNull);
+      expect(trace!.toString().split('\n').first, contains('_notLoggedIn'));
+      expect(clock.slept, isEmpty);
+    });
+
+    test('a non-transient error after a retry keeps the stack trace of the '
+        'place that threw it', () async {
+      final _Clock clock = _Clock();
+      int calls = 0;
+      StackTrace? trace;
+      try {
+        await _retry(clock, () {
+          calls++;
+          if (calls == 1) {
+            return Future<String>.error(GateError('timed out'));
+          }
+          return _notLoggedIn();
+        }, transient: (Object e) => e is GateError && e.message == 'timed out');
+      } on GateError catch (_, s) {
+        trace = s;
+      }
+      expect(calls, 2);
+      expect(trace, isNotNull);
+      expect(trace!.toString().split('\n').first, contains('_notLoggedIn'));
+    });
   });
 
   group('transientText', () {

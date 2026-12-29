@@ -4,14 +4,18 @@ import 'dart:io';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/polish_gate.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
 import '../../support/recording_shell.dart';
+
+final String _kBoundaryScript = Platform.isWindows
+    ? 'tool/check_import_boundaries.ps1'
+    : 'tool/check_import_boundaries.sh';
 
 Map<String, Object?> _snap(List<String> tests, int assertions) =>
     <String, Object?>{'tests': tests, 'assertions': assertions};
@@ -158,6 +162,236 @@ void main() {
         'packages/a/test/b_test.dart: assertions dropped 2 → 1',
       ]);
     });
+  });
+
+  group('snapshotRegressions outcomes', () {
+    test('lists removals before additions, one line each', () {
+      final List<String> out = snapshotRegressions(
+        <String, Map<String, Object?>>{
+          'a_test.dart': _snap(<String>['test: x', 'test: y'], 3),
+        },
+        <String, Map<String, Object?>>{
+          'a_test.dart': _snap(<String>['test: x', 'test: z'], 3),
+        },
+      );
+      expect(out, <String>[
+        'a_test.dart: removed/renamed test: y',
+        'a_test.dart: added test: z',
+      ]);
+    });
+
+    test('an excused removal is not reported but an unexcused one is, and an '
+        'assertion drop with an excused removal is not reported', () {
+      final List<String> out = snapshotRegressions(
+        <String, Map<String, Object?>>{
+          'a_test.dart': _snap(<String>['test: x', 'test: y', 'test: z'], 3),
+        },
+        <String, Map<String, Object?>>{
+          'a_test.dart': _snap(<String>['test: x'], 2),
+        },
+        allowRemoved: <String>{'y'},
+      );
+      expect(out, <String>['a_test.dart: removed/renamed test: z']);
+    });
+
+    test('a file named in allowRemoved excuses its assertion drop', () {
+      expect(
+        snapshotRegressions(
+          <String, Map<String, Object?>>{
+            'a_test.dart': _snap(<String>['test: x'], 3),
+          },
+          <String, Map<String, Object?>>{
+            'a_test.dart': _snap(<String>['test: x'], 1),
+          },
+          allowRemoved: <String>{'a_test.dart'},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('allowAdditions admits an added test and a new file', () {
+      expect(
+        snapshotRegressions(
+          <String, Map<String, Object?>>{
+            'a_test.dart': _snap(<String>['test: x'], 1),
+          },
+          <String, Map<String, Object?>>{
+            'a_test.dart': _snap(<String>['test: x', 'test: y'], 1),
+            'c_test.dart': _snap(<String>['test: z'], 0),
+          },
+          allowAdditions: true,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a name without .dart does not excuse a deleted file', () {
+      expect(
+        snapshotRegressions(
+          <String, Map<String, Object?>>{
+            'b_test.dart': _snap(<String>['test: z'], 1),
+          },
+          <String, Map<String, Object?>>{},
+          allowRemoved: <String>{'b_test'},
+        ),
+        <String>['b_test.dart was deleted'],
+      );
+    });
+  });
+
+  group('Diagnostic.parse edges', () {
+    test('keeps a path outside the root whole and the pipes in a message', () {
+      final Diagnostic? d = Diagnostic.parse(
+        'ERROR|COMPILE_TIME_ERROR|X|/elsewhere/a.dart|2|1|1|bad|value',
+        '/r',
+      );
+      expect('$d', 'error x /elsewhere/a.dart:2 bad|value');
+    });
+
+    test('reads a non-numeric line as 0 and drops short or unknown lines', () {
+      expect(
+        '${Diagnostic.parse('INFO|LINT|CODE_A|/r/a.dart|n/a|1|1|msg', '/r')}',
+        'info code_a a.dart:0 msg',
+      );
+      expect(Diagnostic.parse('ERROR|A|B|/r/a.dart|1|1|1', '/r'), isNull);
+      expect(Diagnostic.parse('HINT|A|B|/r/a.dart|1|1|1|msg', '/r'), isNull);
+    });
+  });
+
+  group('analyze', () {
+    test('runs dart analyze per directory and keeps diagnostics in directory '
+        'order', () async {
+      final RecordingShell shell = RecordingShell()
+        ..onEach(
+          (String e, List<String> a) => e == 'dart' && a.first == 'analyze',
+          <ProcResult>[
+            const ProcResult(
+              0,
+              'Analyzing a...\n'
+                  'ERROR|COMPILE_TIME_ERROR|UNDEFINED_NAME|/r/packages/a/lib/x.dart|3|5|1|Undefined name.',
+              '',
+            ),
+            const ProcResult(
+              0,
+              'WARNING|LINT|UNUSED_IMPORT|/r/packages/b/lib/y.dart|1|8|6|Unused import.',
+              '',
+            ),
+          ],
+        );
+      final List<Diagnostic> out = await analyze(
+        Workspace('/r', shell, files: const IoFileStore()),
+        <String>['packages/a', 'packages/b'],
+      );
+      expect(out.map((Diagnostic d) => '$d').toList(), <String>[
+        'error undefined_name packages/a/lib/x.dart:3 Undefined name.',
+        'warning unused_import packages/b/lib/y.dart:1 Unused import.',
+      ]);
+      expect(
+        shell.calls.map(((String, List<dynamic>) c) => c.$2).toList(),
+        <List<dynamic>>[
+          <String>['analyze', '--format=machine', '.'],
+          <String>['analyze', '--format=machine', '.'],
+        ],
+      );
+    });
+  });
+
+  group('testSnapshot', () {
+    late Fixture f;
+    setUp(() async => f = await Fixture.create());
+    tearDown(() => f.dispose());
+
+    test(
+      'keys each test file by path, with its declarations and assertions',
+      () {
+        f
+          ..write(
+            'packages/snap/test/a_test.dart',
+            "void main() {\n  test('adds', () {\n    expect(1, 1);\n    expect(2, 2);\n  });\n"
+                "  group('math', () {\n    test('subs', () {\n      expect(3, 3);\n    });\n  });\n}\n",
+          )
+          ..write(
+            'packages/snap/integration_test/b_test.dart',
+            'void main() {}\n',
+          )
+          ..write('packages/snap/test/notes.txt', "test('not dart', () {});\n")
+          ..write('packages/snap/test/gen.g.dart', "test('gen', () {});\n")
+          ..write('packages/snap/lib/c.dart', "test('lib', () {});\n");
+        expect(
+          testSnapshot(f.ws, <String>['packages/snap']),
+          <String, Map<String, Object>>{
+            'packages/snap/test/a_test.dart': <String, Object>{
+              'tests': <String>['test: adds', 'group: math', 'test: subs'],
+              'assertions': 3,
+            },
+            'packages/snap/integration_test/b_test.dart': <String, Object>{
+              'tests': <String>[],
+              'assertions': 0,
+            },
+          },
+        );
+      },
+    );
+
+    test('is empty for a package with no test directories', () {
+      f.write('packages/snap/lib/c.dart', 'void main() {}\n');
+      expect(
+        testSnapshot(f.ws, <String>['packages/snap']),
+        <String, Map<String, Object>>{},
+      );
+    });
+
+    test('reads every listed package and nothing for an empty list', () {
+      f
+        ..write(
+          'packages/one/test/a_test.dart',
+          "void main() {\n  test('one', () {});\n}\n",
+        )
+        ..write(
+          'packages/two/test/b_test.dart',
+          "void main() {\n  test('two', () {\n    expect(1, 1);\n  });\n}\n",
+        );
+      expect(
+        testSnapshot(f.ws, <String>['packages/one', 'packages/two']),
+        <String, Map<String, Object>>{
+          'packages/one/test/a_test.dart': <String, Object>{
+            'tests': <String>['test: one'],
+            'assertions': 0,
+          },
+          'packages/two/test/b_test.dart': <String, Object>{
+            'tests': <String>['test: two'],
+            'assertions': 1,
+          },
+        },
+      );
+      expect(testSnapshot(f.ws, <String>[]), isEmpty);
+    });
+  });
+
+  test('directDependents skips listed packages, plain files and directories '
+      'without a pubspec', () {
+    final Directory dir = Directory.systemTemp.createTempSync('dependents_');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final Workspace ws =
+        Workspace(dir.path, const IoShell(), files: const IoFileStore())
+          ..write('packages/core/pubspec.yaml', 'name: core\n')
+          ..write(
+            'packages/design/pubspec.yaml',
+            'name: design\ndependencies:\n  core: any\n',
+          )
+          ..write('packages/README.md', 'notes\n')
+          ..write(
+            'apps/smriti/pubspec.yaml',
+            'name: smriti\ndependencies:\n  design: any\n',
+          );
+    Directory('${dir.path}/packages/empty').createSync(recursive: true);
+    expect(directDependents(ws, <String>['packages/core']), <String>[
+      'packages/design',
+    ]);
+    expect(
+      directDependents(ws, <String>['packages/core', 'packages/design']),
+      <String>['apps/smriti'],
+    );
   });
 
   test('Diagnostic.parse reads machine format relative to the root', () {
@@ -565,8 +799,7 @@ void main() {
       ]);
       expect(
         shell.calls.where(
-          ((String, List<dynamic>) c) =>
-              c.$2.contains('tool/check_import_boundaries.sh'),
+          ((String, List<dynamic>) c) => c.$2.contains(_kBoundaryScript),
         ),
         hasLength(1),
       );
@@ -580,12 +813,157 @@ void main() {
         await polish(ctx, thenVerify: true);
 
         final Iterable<(String, List<dynamic>)> calls = shell.calls.where(
-          ((String, List<dynamic>) c) =>
-              c.$2.contains('tool/check_import_boundaries.sh'),
+          ((String, List<dynamic>) c) => c.$2.contains(_kBoundaryScript),
         );
         expect(calls, hasLength(1));
         expect(calls.single.$2, contains('tool/agentctl'));
       },
     );
+  });
+
+  group('polishVerify', () {
+    late Fixture f;
+    late RecordingShell shell;
+    late StepContext ctx;
+
+    setUp(() async {
+      f = await Fixture.create();
+      shell = RecordingShell(passThrough: (String exe, _) => exe == 'git');
+      final Workspace ws = Workspace(
+        f.dir.path,
+        shell,
+        files: const IoFileStore(),
+      );
+      ctx = await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws));
+    });
+    tearDown(() => f.dispose());
+
+    bool isFlutterTest(String e, List<String> a) =>
+        e == 'flutter' && a.first == 'test';
+
+    test('throws a GateError when polish wrote no snapshot', () async {
+      await expectLater(
+        polishVerify(ctx),
+        throwsA(
+          isA<GateError>().having(
+            (GateError e) => e.message,
+            'message',
+            'no snapshot — run polish first',
+          ),
+        ),
+      );
+    });
+
+    test(
+      'an ignore comment added since the base is the only problem',
+      () async {
+        await polish(ctx);
+        f.write(
+          'packages/demo/lib/demo.dart',
+          'int answer() => 0; // ignore: unused_element\n',
+        );
+
+        final GateResult r = await polishVerify(ctx);
+
+        expect(r.ok, isFalse);
+        expect(
+          r.summary,
+          'new ignore comments: int answer() => 0; // ignore: unused_element',
+        );
+      },
+    );
+
+    test('a format check that fails is reported as unformatted', () async {
+      await polish(ctx);
+      shell.on(
+        (String e, List<String> a) =>
+            e == 'dart' && a.contains('--set-exit-if-changed'),
+        const ProcResult(1, 'packages/demo/lib/demo.dart\n', ''),
+      );
+
+      final GateResult r = await polishVerify(ctx);
+
+      expect(r.ok, isFalse);
+      expect(r.summary, startsWith('unformatted: packages/demo/lib/demo.dart'));
+    });
+
+    test('a failing test is listed by package and name, and its output is '
+        'kept', () async {
+      await polish(ctx);
+      shell.on(
+        isFlutterTest,
+        ProcResult(
+          1,
+          <String>[
+            '{"type":"suite","suite":{"id":0,"path":"test/a_test.dart"}}',
+            '{"type":"testStart","test":{"id":1,"name":"adds","suiteID":0}}',
+            '{"type":"testDone","testID":1,"result":"failure"}',
+          ].join('\n'),
+          '',
+        ),
+      );
+
+      final GateResult r = await polishVerify(ctx);
+
+      expect(r.ok, isFalse);
+      expect(r.summary, '1 test(s) fail in the step packages');
+      expect(r.data['failing_tests'], <String>['packages/demo: adds']);
+      expect(r.details.containsKey('packages/demo.output'), isTrue);
+    });
+
+    test(
+      'a package whose tests do not load is reported as not compiling',
+      () async {
+        await polish(ctx);
+        shell.on(
+          isFlutterTest,
+          const ProcResult(
+            1,
+            '{"type":"testStart","test":{"id":1,"name":"loading test/a_test.dart","suiteID":0}}\n'
+                '{"type":"testDone","testID":1,"result":"error"}',
+            '',
+          ),
+        );
+
+        final GateResult r = await polishVerify(ctx);
+
+        expect(r.ok, isFalse);
+        expect(r.summary, '1 test(s) fail in the step packages');
+        expect(r.data['failing_tests'], <String>[
+          'packages/demo: does not compile',
+        ]);
+      },
+    );
+
+    test('an error in a dependent package fails verify and a warning does '
+        'not', () async {
+      f.write(
+        'packages/other/pubspec.yaml',
+        'name: other\ndependencies:\n  demo: any\n',
+      );
+      await polish(ctx);
+      shell.on(
+        (String e, List<String> a) => e == 'dart' && a.first == 'analyze',
+        ProcResult(
+          0,
+          <String>[
+            'WARNING|LINT|UNUSED_IMPORT|${f.dir.path}/packages/other/lib/o.dart|1|8|6|Unused import.',
+            'ERROR|COMPILE_TIME_ERROR|UNDEFINED_IDENTIFIER|${f.dir.path}/packages/other/lib/o.dart|2|5|1|Undefined name x.',
+          ].join('\n'),
+          '',
+        ),
+      );
+
+      final GateResult r = await polishVerify(
+        ctx,
+        lint: LintResult(<Diagnostic>[], <String>[]),
+      );
+
+      expect(r.ok, isFalse);
+      expect(r.summary, '1 error(s) in dependent packages');
+      expect(r.data['dependent_errors'], <String>[
+        'error undefined_identifier packages/other/lib/o.dart:2 Undefined name x.',
+      ]);
+    });
   });
 }

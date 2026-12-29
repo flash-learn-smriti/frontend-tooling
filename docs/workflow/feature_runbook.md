@@ -52,13 +52,13 @@ safe.
 
 **Where:** main checkout (`frontend/`). **Who:** script.
 
-```bash
+```zsh
 just feature-start TOPIC=<topic> ISSUE=<n>
 ```
 
 It refuses while the issue is blocked by an open issue; add `FORCE=1` to start anyway (the
 requirements table records it). Add `SELF_HOSTING=1` when the feature changes `tool/agentctl` itself ([[workflow_self_hosting#The flag]]). Board: Draft. It creates the worktree `../frontend-wk-<topic>` on branch `feat-<topic>` from `dev`, with a
-copy of your `.env.dev` and `apps/smriti/tls/` (a dummy `.env.dev` if you have none). It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
+copy of `apps/smriti/tls/` (env values come from secretspec, nothing to copy). It also commits `docs/specs/<topic>/requirements.md` there, rendered from the
 template, so the spec is on the feature branch from the start and never on `dev`. If you drafted
 the spec in the main checkout anyway, `feature-start` moves it in.
 
@@ -79,7 +79,7 @@ Template and rules: [[spec_requirements]], [[planning#The spec folder]].
 
 Then start Claude in the worktree:
 
-```bash
+```zsh
 cd ../frontend-wk-<topic>
 claude
 ```
@@ -102,7 +102,7 @@ Names and lifetimes of every branch and issue:
 3. Push back on anything wrong. Each answer is locked in as a Decision (`D1` …).
 4. Check the plan is valid:
 
-   ```bash
+   ```zsh
    just plan-check TOPIC=<topic>
    ```
 
@@ -117,7 +117,7 @@ Fix every error before moving on. Step file format, sizing and `tdd` modes:
 
 **Where:** the worktree. **Who:** script.
 
-```bash
+```zsh
 just publish-plan TOPIC=<topic>
 ```
 
@@ -129,7 +129,7 @@ chain's PR is ready (step 5).
 
 **Where:** the worktree. **Who:** script and agents.
 
-```bash
+```zsh
 just feature-run TOPIC=<topic>        # every chain that isn't ready or merged, in order
 just chain TOPIC=<topic> N=<NN>       # or exactly one chain
 ```
@@ -221,7 +221,7 @@ chain 02 and so on. The feature PR is reviewed first but merged last (step 7).
 
 The chain that is running holds the feature worktree, so fix the lower chain from a second one:
 
-```bash
+```zsh
 git worktree add ../frontend-wk-<topic>-fix feat-<topic>--NN
 # fix, commit with the Agent-* human trailers, push, then remove the worktree
 git worktree remove ../frontend-wk-<topic>-fix
@@ -245,7 +245,7 @@ The chain above receives the fix at its next chain boundary or `just restack`.
 
 **Where:** main checkout. **Who:** script.
 
-```bash
+```zsh
 just feature-finish TOPIC=<topic>          # shows what it would do
 just feature-finish TOPIC=<topic> YES=1    # does it
 ```
@@ -272,6 +272,5 @@ chain and feature branches, and removes the worktree. Board: Done.
 | — | `just migrate-notes TOPIC=<name>` (convert a finished old-format spec to notes) | main checkout |
 | — | `just estimates` (median steps per day of the finished features) | anywhere |
 
-Helpers: `just progress TOPIC=<topic>` refreshes the Progress block. `just env-check` shows
-the env keys without values. `dart run tool/agentctl/bin/agentctl.dart --help` lists every
-command.
+Helpers: `just progress TOPIC=<topic>` refreshes the Progress block.
+`dart run tool/agentctl/bin/agentctl.dart --help` lists every command.

@@ -70,6 +70,40 @@ void main() {
     ]);
   });
 
+  test('a chain-lint call gives the topic, the tag and --base=<sha> (V3)', () {
+    expect(const GateCall.chainLint('t', '03', base: 'abc').toArgs(), <String>[
+      'chain-lint',
+      't',
+      '03',
+      '--base=abc',
+    ]);
+  });
+
+  test('a chain-tests call gives the topic, the tag and --base=<sha> (V3)', () {
+    expect(const GateCall.chainTests('t', '03', base: 'abc').toArgs(), <String>[
+      'chain-tests',
+      't',
+      '03',
+      '--base=abc',
+    ]);
+  });
+
+  test('a platform-builds call gives the topic and the tag (V3)', () {
+    expect(const GateCall.platformBuilds('t', '03').toArgs(), <String>[
+      'platform-builds',
+      't',
+      '03',
+    ]);
+  });
+
+  test('a route-walk call gives the topic and the tag (V3)', () {
+    expect(const GateCall.routeWalk('t', '03').toArgs(), <String>[
+      'route-walk',
+      't',
+      '03',
+    ]);
+  });
+
   test('quick: --since, --require-new-test, --allow-removed when given; '
       'bench/tests positionals (A7)', () {
     expect(const GateCall.quick('t', since: 'h').toArgs(), <String>[
@@ -103,6 +137,44 @@ void main() {
     ]);
   });
 
+  test('a green call adds --config=<path> only when it has one', () {
+    expect(
+      const GateCall.green('t', '01-02', config: '/b/c.yaml').toArgs(),
+      <String>['green', 't', '01-02', '--config=/b/c.yaml'],
+    );
+  });
+
+  test('a polish call with both flags gives --verify then --then-verify', () {
+    expect(
+      const GateCall.polish(
+        't',
+        '01-02',
+        verify: true,
+        thenVerify: true,
+      ).toArgs(),
+      <String>['polish', 't', '01-02', '--verify', '--then-verify'],
+    );
+  });
+
+  test('a quick call with only --require-new-test keeps its order', () {
+    expect(
+      const GateCall.quick(
+        't',
+        since: 'h',
+        requireNewTest: 'packages/x',
+      ).toArgs(),
+      <String>['quick', 't', '--since=h', '--require-new-test=packages/x'],
+    );
+  });
+
+  test('a tests call gives the files in order, and only t with none', () {
+    expect(const GateCall.tests(<String>[]).toArgs(), <String>['t']);
+    expect(
+      const GateCall.tests(<String>['a_test.dart', 'b_test.dart']).toArgs(),
+      <String>['t', 'a_test.dart', 'b_test.dart'],
+    );
+  });
+
   test("every call's argv parses through the runner to the command its first "
       'element names (A7)', () {
     final AgentctlRunner runner = AgentctlRunner(
@@ -115,6 +187,10 @@ void main() {
       GateCall.polish('t', '01-02', thenVerify: true),
       GateCall.check('t', '01-02', config: '/b/config.yaml'),
       GateCall.chainGate('t', '03', base: 'abc'),
+      GateCall.chainLint('t', '03', base: 'abc'),
+      GateCall.chainTests('t', '03', base: 'abc'),
+      GateCall.platformBuilds('t', '03'),
+      GateCall.routeWalk('t', '03'),
       GateCall.bench('t'),
       GateCall.quick(
         't',

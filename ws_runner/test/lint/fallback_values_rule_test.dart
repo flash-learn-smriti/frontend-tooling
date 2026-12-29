@@ -13,13 +13,13 @@ void main() {
 ''';
 
   test('flags registerFallbackValue in a test file at its line', () {
-    expect(violationLines(FallbackValuesRule(), kSource), <int>[3]);
+    expect(violationLines(const FallbackValuesRule(), kSource), <int>[3]);
   });
 
   test('allows registerFallbackValue in flutter_test_config.dart', () {
     expect(
       violationLines(
-        FallbackValuesRule(),
+        const FallbackValuesRule(),
         kSource,
         path: 'packages/foo/test/flutter_test_config.dart',
       ),
@@ -28,7 +28,7 @@ void main() {
   });
 
   test('applies to apps and packages tests, not tool tests or lib', () {
-    final FallbackValuesRule r = FallbackValuesRule();
+    const FallbackValuesRule r = FallbackValuesRule();
     expect(r.appliesTo('apps/smriti/test/a_test.dart'), isTrue);
     expect(r.appliesTo('packages/foo/test/support/harness.dart'), isTrue);
     expect(r.appliesTo('tool/agentctl/test/a_test.dart'), isFalse);
@@ -38,7 +38,7 @@ void main() {
   test('ignores a method named registerFallbackValue on another object', () {
     expect(
       violationLines(
-        FallbackValuesRule(),
+        const FallbackValuesRule(),
         'void f() { x.registerFallbackValue(1); }\n',
       ),
       isEmpty,

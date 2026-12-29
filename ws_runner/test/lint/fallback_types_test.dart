@@ -58,6 +58,22 @@ int _lineOf(String content, String needle) =>
 Future<List<MatcherFallbackType>> _scan(List<String> files) =>
     matcherFallbackTypes(packageRoot: _root.path, testFiles: files);
 
+class _RecordingHostFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 void main() {
   setUp(() async {
     _root = Directory.systemTemp.createTempSync('fallback_types_');
@@ -89,6 +105,54 @@ void main() {
   });
 
   tearDown(() => _root.deleteSync(recursive: true));
+
+  test('reads its test files through the injected HostFiles', () async {
+    final String src = _testFile('''
+  verifyNever(() => bus.add(any()));''');
+    final String file = _write('test/bus_test.dart', src);
+    final _RecordingHostFiles host = _RecordingHostFiles();
+
+    final List<MatcherFallbackType> found = await matcherFallbackTypes(
+      packageRoot: _root.path,
+      testFiles: <String>[file],
+      files: host,
+    );
+
+    expect(host.paths, contains(file));
+    expect(found, <(String, String, int)>[
+      ('FooEvent', file, _lineOf(src, 'bus.add(any())')),
+    ]);
+  });
+
+  test('finds the Dart SDK through the injected HostFiles', () async {
+    final String file = _write(
+      'test/bus_test.dart',
+      _testFile('''
+  verifyNever(() => bus.add(any()));'''),
+    );
+    final _RecordingHostFiles host = _RecordingHostFiles();
+
+    await matcherFallbackTypes(
+      packageRoot: _root.path,
+      testFiles: <String>[file],
+      files: host,
+    );
+
+    expect(
+      host.paths,
+      contains(
+        endsWith(
+          p.join(
+            'lib',
+            '_internal',
+            'sdk_library_metadata',
+            'lib',
+            'libraries.dart',
+          ),
+        ),
+      ),
+    );
+  });
 
   test('a non-nullable type matched by any() is reported with its file and '
       'line', () async {

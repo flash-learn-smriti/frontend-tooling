@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'package:agentctl/src/agents/domain/agent_settings.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
-import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
@@ -13,6 +12,8 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
+
+// quality-ignore: parameter-count — sandboxLayout takes the workspace and sdk plus three independent collaborators, control, host and git, that callers inject by name.
 
 bool _passThrough(String key) =>
     const <String>{
@@ -53,37 +54,46 @@ Future<SandboxLayout> sandboxLayout(
   String? gitRoot,
 }) async {
   final String common = (await git.commonDir()).getOrElse((_) => '');
-  final int uid = await control.userId().orThrow();
-  final List<String> tmpNames = ws.files.exists('/tmp')
-      ? <String>[
-          for (final FileEntry e
-              in ws.files.list('/tmp').getOrElse((_) => <FileEntry>[]))
-            p.basename(e.path),
-        ]
-      : <String>[];
-  final Either<Failure, String> sysctl = ws.files.read(
-    '/proc/sys/kernel/apparmor_restrict_unprivileged_userns',
+  final Option<int> uid = await control.userId().orThrow();
+  final List<FileEntry> tmpEntries = ws.files.exists('/tmp')
+      ? ws.files.list('/tmp').getOrElse((_) => <FileEntry>[])
+      : <FileEntry>[];
+  final String? sysctl = ws.files
+      .read('/proc/sys/kernel/apparmor_restrict_unprivileged_userns')
+      .fold<String?>((_) => null, (String v) => v);
+  final String gitCommonDir = ws.files
+      .resolveLinks(
+        p.isAbsolute(common) ? common : p.join(gitRoot ?? ws.root, common),
+      )
+      .orThrow();
+  final List<String> hostSockets = _presentSockets(
+    ws.files,
+    hostSocketCandidates(uid, _basenamesOf(tmpEntries)),
   );
+  final bool nestedBlocked = await control.nestedUsernsBlocked();
   return SandboxLayout(
     worktree: ws.root,
-    gitCommonDir: ws.files
-        .resolveLinks(
-          p.isAbsolute(common) ? common : p.join(gitRoot ?? ws.root, common),
-        )
-        .orThrow(),
+    gitCommonDir: gitCommonDir,
     sdk: sdk,
     home: host['HOME']!,
-    hostSockets: <String>[
-      for (final String path in hostSocketCandidates(uid, tmpNames))
-        if (ws.files.type(path, followLinks: false) != EntryType.notFound) path,
-    ],
+    hostSockets: hostSockets,
     allowAllUnixSockets: needsUnixSocketWorkaround(
-      sysctl.fold((_) => null, (String v) => v),
-      nestedUsernsBlocked: await control.nestedUsernsBlocked(),
+      sysctl,
+      nestedUsernsBlocked: nestedBlocked,
     ),
     sdkEntries: listSdkEntries(sdk, files: ws.files),
   );
 }
+
+List<String> _basenamesOf(List<FileEntry> entries) => <String>[
+  for (final FileEntry e in entries) p.basename(e.path),
+];
+
+List<String> _presentSockets(FileStore files, List<String> candidates) =>
+    <String>[
+      for (final String path in candidates)
+        if (files.type(path, followLinks: false) != EntryType.notFound) path,
+    ];
 
 void writeSettings(
   StatePaths paths,

@@ -27,25 +27,49 @@ class FsScratchTree implements ScratchTree {
 }
 
 Either<Failure, String> hashTree(FileStore files, String dir) {
-  return files.list(dir, recursive: true, followLinks: false).flatMap((
-    List<FileEntry> entries,
-  ) {
-    final List<String> paths =
-        entries
-            .where((FileEntry e) => e.type == EntryType.file)
-            .map((FileEntry e) => e.path)
-            .toList()
-          ..sort();
-    final List<int> acc = <int>[];
-    for (final String path in paths) {
-      final Either<Failure, List<int>> bytes = files.readBytes(path);
-      if (bytes.isLeft()) {
-        return left(bytes.getLeft().toNullable()!);
-      }
-      acc
-        ..addAll(sha256.convert(p.relative(path, from: dir).codeUnits).bytes)
-        ..addAll(sha256.convert(bytes.getRight().toNullable()!).bytes);
+  return files
+      .list(dir, recursive: true, followLinks: false)
+      .flatMap(
+        (List<FileEntry> entries) =>
+            _readDigests(files, dir, _filePaths(entries)),
+      )
+      .map(_digest);
+}
+
+List<String> _filePaths(List<FileEntry> entries) =>
+    entries
+        .where((FileEntry e) => e.type == EntryType.file)
+        .map((FileEntry e) => e.path)
+        .toList()
+      ..sort();
+
+/// Each file as its path relative to [dir] and the sha256 of its bytes, so a
+/// tree's bytes are never held together in memory.
+Either<Failure, List<(String, List<int>)>> _readDigests(
+  FileStore files,
+  String dir,
+  List<String> paths,
+) {
+  final List<(String, List<int>)> digests = <(String, List<int>)>[];
+  for (final String path in paths) {
+    final Either<Failure, List<int>> bytes = files.readBytes(path);
+    if (bytes.isLeft()) {
+      return left(bytes.getLeft().toNullable()!);
     }
-    return right(sha256.convert(acc).toString());
-  });
+    digests.add((
+      p.relative(path, from: dir),
+      sha256.convert(bytes.getRight().toNullable()!).bytes,
+    ));
+  }
+  return right(digests);
+}
+
+String _digest(List<(String, List<int>)> digests) {
+  final List<int> acc = <int>[];
+  for (final (String rel, List<int> digest) in digests) {
+    acc
+      ..addAll(sha256.convert(rel.codeUnits).bytes)
+      ..addAll(digest);
+  }
+  return sha256.convert(acc).toString();
 }

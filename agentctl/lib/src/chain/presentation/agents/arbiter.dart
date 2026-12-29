@@ -18,6 +18,8 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — Arbiter rules on test disputes and diagnoses gate failures, so it needs the workspace, git, agent launcher and gate runner
+
 @LazySingleton(scope: 'run')
 class Arbiter with RunAccess {
   Arbiter({

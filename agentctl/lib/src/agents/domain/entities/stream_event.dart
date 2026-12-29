@@ -34,83 +34,99 @@ sealed class StreamEvent with _$StreamEvent {
     if (!line.startsWith('{')) {
       return null;
     }
-    final Object? decoded;
-    try {
-      decoded = jsonDecode(line);
-    } on FormatException {
-      return null;
-    }
+    final Object? decoded = _decode(line);
     if (decoded is! Map<String, Object?>) {
       return null;
     }
     final String type = '${decoded['type']}';
     final Object? subtype = decoded['subtype'];
-    switch (type) {
-      case 'result':
-        return StreamEvent.result(decoded);
-      case 'system' when subtype == 'init':
-        return StreamEvent.init(
-          tools: _names(decoded, 'tools'),
-          agents: _names(decoded, 'agents'),
-          skills: _names(decoded, 'skills'),
-          slashCommands: _names(decoded, 'slash_commands'),
-        );
-      case 'system' when subtype == 'compact_boundary':
-        final Object? meta = decoded['compact_metadata'];
-        final Map<String, Object?> m = meta is Map<String, Object?>
-            ? meta
-            : const <String, Object?>{};
-        return StreamEvent.compactBoundary(
-          trigger: m['trigger'] as String?,
-          preTokens: (m['pre_tokens'] as num?)?.toInt(),
-        );
-      case 'rate_limit_event':
-        final Object? info = decoded['rate_limit_info'];
-        if (info is! Map<String, Object?>) {
-          return StreamEvent.other(type);
-        }
-        final int? at = (info['resetsAt'] as num?)?.toInt();
-        return StreamEvent.rateLimit(
-          status: '${info['status']}',
-          resetsAt: at == null
-              ? null
-              : DateTime.fromMillisecondsSinceEpoch(at * 1000),
-        );
-      case 'assistant':
-        final Object? message = decoded['message'];
-        if (message is! Map<String, Object?>) {
-          return StreamEvent.other(type);
-        }
-        final Object? usage = message['usage'];
-        final Object? content = message['content'];
-        final Object? split = usage is Map<String, Object?>
-            ? usage['cache_creation']
-            : null;
-        return StreamEvent.assistant(
-          messageId: '${message['id'] ?? ''}',
-          model: '${message['model'] ?? ''}',
-          cacheWrite1h: split is Map<String, Object?>
-              ? (split['ephemeral_1h_input_tokens'] as num?)?.toInt() ?? 0
-              : 0,
-          usage: Usage.fromResult(usage is Map<String, Object?> ? usage : null),
-          toolUses: <({Map<String, Object?> input, String name})>[
-            if (content is List)
-              for (final Object? block in content)
-                if (block is Map && block['type'] == 'tool_use')
-                  (
-                    name: '${block['name']}',
-                    input: <String, Object?>{
-                      if (block['input'] case final Map<dynamic, dynamic> i)
-                        for (final MapEntry<dynamic, dynamic> e in i.entries)
-                          '${e.key}': e.value,
-                    },
-                  ),
-          ],
-        );
-    }
-    return StreamEvent.other(type);
+    return switch (type) {
+      'result' => StreamEvent.result(decoded),
+      'system' when subtype == 'init' => _initEvent(decoded),
+      'system' when subtype == 'compact_boundary' => _compactBoundary(decoded),
+      'rate_limit_event' => _rateLimit(decoded) ?? StreamEvent.other(type),
+      'assistant' => _assistant(decoded) ?? StreamEvent.other(type),
+      _ => StreamEvent.other(type),
+    };
   }
 
-  static List<String> _names(Map<String, Object?> event, String key) =>
-      <String>[...?(event[key] as List<Object?>?)?.map((Object? t) => '$t')];
+  static Object? _decode(String line) {
+    try {
+      return jsonDecode(line);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static StreamEvent? _rateLimit(Map<String, Object?> decoded) {
+    final Object? info = decoded['rate_limit_info'];
+    if (info is! Map<String, Object?>) {
+      return null;
+    }
+    final int? at = (info['resetsAt'] as num?)?.toInt();
+    return StreamEvent.rateLimit(
+      status: '${info['status']}',
+      resetsAt: at == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(at * 1000),
+    );
+  }
+
+  static StreamEvent? _assistant(Map<String, Object?> decoded) {
+    final Object? message = decoded['message'];
+    if (message is! Map<String, Object?>) {
+      return null;
+    }
+    final Object? usage = message['usage'];
+    final Object? split = usage is Map<String, Object?>
+        ? usage['cache_creation']
+        : null;
+    return StreamEvent.assistant(
+      messageId: '${message['id'] ?? ''}',
+      model: '${message['model'] ?? ''}',
+      cacheWrite1h: _cacheWrite1h(split),
+      usage: Usage.fromResult(usage is Map<String, Object?> ? usage : null),
+      toolUses: _toolUses(message['content']),
+    );
+  }
+
+  static int _cacheWrite1h(Object? split) => split is Map<String, Object?>
+      ? (split['ephemeral_1h_input_tokens'] as num?)?.toInt() ?? 0
+      : 0;
+
+  static List<({Map<String, Object?> input, String name})> _toolUses(
+    Object? content,
+  ) => <({Map<String, Object?> input, String name})>[
+    if (content is List)
+      for (final Object? block in content)
+        if (block is Map && block['type'] == 'tool_use')
+          (name: '${block['name']}', input: _toolInput(block['input'])),
+  ];
+
+  static Map<String, Object?> _toolInput(Object? raw) => <String, Object?>{
+    if (raw case final Map<dynamic, dynamic> i)
+      for (final MapEntry<dynamic, dynamic> e in i.entries) '${e.key}': e.value,
+  };
 }
+
+StreamEvent _initEvent(Map<String, Object?> decoded) => StreamEvent.init(
+  tools: _names(decoded, 'tools'),
+  agents: _names(decoded, 'agents'),
+  skills: _names(decoded, 'skills'),
+  slashCommands: _names(decoded, 'slash_commands'),
+);
+
+StreamEvent _compactBoundary(Map<String, Object?> decoded) {
+  final Object? meta = decoded['compact_metadata'];
+  final Map<String, Object?> m = meta is Map<String, Object?>
+      ? meta
+      : const <String, Object?>{};
+  return StreamEvent.compactBoundary(
+    trigger: m['trigger'] as String?,
+    preTokens: (m['pre_tokens'] as num?)?.toInt(),
+  );
+}
+
+List<String> _names(Map<String, Object?> event, String key) => <String>[
+  ...?(event[key] as List<Object?>?)?.map((Object? t) => '$t'),
+];

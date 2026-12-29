@@ -13,22 +13,18 @@ final RegExp _goldenTag = RegExp(
 /// ponytail: only a tag written as a string literal in a `tags:` argument or
 /// a `@Tags` annotation is seen; a tag held in a constant goes unreported.
 class GoldenConfigRule extends LintRule {
+  GoldenConfigRule()
+    : super(
+        id: 'smriti/golden-config',
+        guide: 'docs/guides/testing.md#Goldens',
+        covers: const <String>[
+          'smriti/golden-config',
+          'does not declare the golden tag',
+        ],
+        crossFile: true,
+      );
+
   Set<String> _declared = const <String>{};
-
-  @override
-  String get id => 'smriti/golden-config';
-
-  @override
-  String get guide => 'docs/guides/testing.md#Goldens';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/golden-config',
-    'does not declare the golden tag',
-  ];
-
-  @override
-  bool get crossFile => true;
 
   @override
   bool appliesTo(String path) =>

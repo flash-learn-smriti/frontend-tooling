@@ -5,6 +5,8 @@ import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class CoverageCommand extends GateCommand {
+  CoverageCommand({required super.workspaceOf});
+
   @override
   String get name => 'coverage';
 

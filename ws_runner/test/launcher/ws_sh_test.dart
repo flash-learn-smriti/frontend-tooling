@@ -5,7 +5,7 @@ import 'dart:io';
 
 import 'package:test/test.dart';
 
-const String _kStubDart = r'''#!/usr/bin/env bash
+const String _kStubDart = r'''#!/usr/bin/env zsh
 printf '%s\n' "$*" >> "$STUB_LOG"
 case "$1" in
   --version)
@@ -24,7 +24,7 @@ case "$1" in
     if [ -n "$STUB_MUTATE_FILE" ]; then
       echo 'var mutated = 1;' >> "$STUB_MUTATE_FILE"
     fi
-    printf '#!/usr/bin/env bash\necho "exe:$*"\necho "$WS_BUILD_HASH" > "$STUB_HASH_FILE"\nexit 3\n' > "$out"
+    printf '#!/usr/bin/env zsh\necho "exe:$*"\necho "$WS_BUILD_HASH" > "$STUB_HASH_FILE"\nexit 3\n' > "$out"
     chmod +x "$out"
     ;;
   run)
@@ -36,7 +36,7 @@ case "$1" in
 esac
 ''';
 
-const String _kStubDetach = r'''#!/usr/bin/env bash
+const String _kStubDetach = r'''#!/usr/bin/env zsh
 printf '%s\n' "$(basename "$0")" >> "$STUB_DETACH_LOG"
 exec "$@"
 ''';

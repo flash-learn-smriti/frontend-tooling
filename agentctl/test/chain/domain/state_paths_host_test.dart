@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:agentctl/src/chain/domain/state_paths.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -12,6 +12,26 @@ void main() {
   const MapHostEnvironment host = MapHostEnvironment(<String, String>{
     'XDG_STATE_HOME': '/xdg/state',
     'HOME': '/h',
+  });
+
+  test('state base on Windows falls back to LOCALAPPDATA', () {
+    expect(
+      StatePaths.stateBase(<String, String>{
+        'LOCALAPPDATA': r'C:\L',
+      }, windows: true),
+      r'C:\L',
+    );
+    expect(
+      StatePaths.stateBase(<String, String>{
+        'XDG_STATE_HOME': '/x',
+        'LOCALAPPDATA': r'C:\L',
+      }, windows: true),
+      '/x',
+    );
+    expect(
+      StatePaths.stateBase(<String, String>{'HOME': '/h'}, windows: false),
+      p.join('/h', '.local', 'state'),
+    );
   });
 
   test('state paths follow the host XDG_STATE_HOME', () {
@@ -35,8 +55,10 @@ void main() {
 
   test('state paths fall back to HOME of the host', () {
     expect(
-      StatePaths.history(
-        host: const MapHostEnvironment(<String, String>{'HOME': '/h'}),
+      p.join(
+        StatePaths.stateBase(<String, String>{'HOME': '/h'}, windows: false),
+        'agentctl',
+        'chain-totals.jsonl',
       ),
       p.join('/h', '.local', 'state', 'agentctl', 'chain-totals.jsonl'),
     );

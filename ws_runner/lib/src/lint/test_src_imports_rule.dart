@@ -9,11 +9,11 @@ final RegExp _srcUri = RegExp('^package:([^/]+)/src/');
 /// `smriti/test-src-imports`: a test imports another package only through
 /// its public libraries, never `package:<other>/src/`.
 class TestSrcImportsRule extends TestLintRule {
-  @override
-  String get id => 'smriti/test-src-imports';
-
-  @override
-  List<String> get covers => const <String>['smriti/test-src-imports'];
+  const TestSrcImportsRule()
+    : super(
+        id: 'smriti/test-src-imports',
+        covers: const <String>['smriti/test-src-imports'],
+      );
 
   @override
   List<LintViolation> check(

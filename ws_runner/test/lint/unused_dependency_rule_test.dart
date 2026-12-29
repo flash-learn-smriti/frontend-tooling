@@ -584,4 +584,96 @@ dependencies:
       expect(rule.reportsOn('packages/foo/pubspec.yaml.bak'), isFalse);
     });
   });
+
+  group('section headers', () {
+    test('a header with a trailing comment is scanned', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\ndependencies:  # note\n  bar: ^1.0.0\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3'],
+      );
+    });
+
+    test('a CRLF pubspec is scanned', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\r\ndependencies:\r\n  bar: ^1.0.0\r\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3'],
+      );
+    });
+
+    test('a blank CRLF line does not end the section', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\r\ndependencies:\r\n  bar: ^1.0.0\r\n\r\n'
+              '  baz: ^1.0.0\r\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3', 'packages/foo/pubspec.yaml:5'],
+      );
+    });
+  });
+
+  group('section scanning', () {
+    test('an empty dependencies section passes', () {
+      expect(
+        _run(<String, String>{
+          'packages/foo/pubspec.yaml': 'name: foo\ndependencies:\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('a dependencies value that is not a map passes', () {
+      expect(
+        _run(<String, String>{
+          'packages/foo/pubspec.yaml': 'name: foo\ndependencies: bar\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        isEmpty,
+      );
+    });
+
+    test('a top-level key after the section ends the scan', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\ndependencies:\n  bar: ^1.0.0\n'
+              'environment:\n  sdk: ^3.0.0\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3'],
+      );
+    });
+
+    test('a comment at column zero does not end the section', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\ndependencies:\n# note\n  bar: ^1.0.0\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:4'],
+      );
+    });
+
+    test('a blank line does not end the section', () {
+      expect(
+        _at(<String, String>{
+          'packages/foo/pubspec.yaml':
+              'name: foo\ndependencies:\n  bar: ^1.0.0\n\n  baz: ^1.0.0\n',
+          'packages/foo/lib/a.dart': 'void main() {}\n',
+        }),
+        <String>['packages/foo/pubspec.yaml:3', 'packages/foo/pubspec.yaml:5'],
+      );
+    });
+  });
 }

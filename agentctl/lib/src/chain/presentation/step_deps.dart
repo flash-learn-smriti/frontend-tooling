@@ -15,6 +15,7 @@ import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Repo;
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 
+// quality-ignore: parameter-count — the deps gate takes independent collaborators and an optional SDK path from its command, none of which groups with another
 Future<GateResult> stepDeps(
   Workspace ws,
   String topic,

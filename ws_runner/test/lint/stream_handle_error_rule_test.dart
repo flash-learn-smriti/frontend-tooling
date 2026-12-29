@@ -10,7 +10,7 @@ const String kMessage =
 void main() {
   group('StreamHandleErrorRule identity', () {
     test('has the rule id, guide and covers', () {
-      final StreamHandleErrorRule rule = StreamHandleErrorRule();
+      const StreamHandleErrorRule rule = StreamHandleErrorRule();
       expect(rule.id, 'smriti/stream-handle-error');
       expect(rule.guide, 'docs/guides/error_handling.md#Lint rules');
       expect(rule.covers, contains('.handleError('));
@@ -24,7 +24,7 @@ void main() {
     });
 
     test('applies to data layer lib sources only', () {
-      final StreamHandleErrorRule rule = StreamHandleErrorRule();
+      const StreamHandleErrorRule rule = StreamHandleErrorRule();
       expect(rule.appliesTo(kDataPath), isTrue);
       expect(
         rule.appliesTo('packages/feature_a/lib/src/domain/a_usecase.dart'),
@@ -38,7 +38,7 @@ void main() {
     test('handleError on a stream variable, with the message', () {
       expect(
         violationMessages(
-          StreamHandleErrorRule(),
+          const StreamHandleErrorRule(),
           'Stream<int> f(Stream<int> stream) => stream.handleError(log);\n',
           path: kDataPath,
         ),
@@ -49,7 +49,7 @@ void main() {
     test('handleError chained on a watch call', () {
       expect(
         violationLines(
-          StreamHandleErrorRule(),
+          const StreamHandleErrorRule(),
           'Stream<int> f() {\n'
           '  return select(t).watch().handleError(log);\n'
           '}\n',
@@ -66,7 +66,7 @@ void main() {
       () {
         expect(
           violationLines(
-            StreamHandleErrorRule(),
+            const StreamHandleErrorRule(),
             'Stream<int> f(Stream<int> s) => s.transform(\n'
             '  StreamTransformer<int, int>.fromHandlers(\n'
             '    handleError: (e, st, sink) => sink.addError(e, st),\n'

@@ -3,12 +3,16 @@ import 'package:ws_runner/ws_runner.dart';
 
 import 'support/run_rule.dart';
 
+String _cites(String inner) =>
+    'case name cites ($inner); specs are deleted once a feature lands: '
+    "name the behaviour, and record the acceptance example in the step's covers:";
+
 void main() {
   test('flags a name over 100 characters, written as adjacent literals', () {
     final String long = 'a' * 60;
     expect(
       violationMessages(
-        TestNameRule(),
+        const TestNameRule(),
         "void main() { test('$long' '$long', () {}); }\n",
       ),
       <String>[
@@ -17,20 +21,20 @@ void main() {
     );
   });
 
-  test('flags a repeated step tag', () {
+  test('reports the first tag group of a name', () {
     expect(
       violationMessages(
-        TestNameRule(),
+        const TestNameRule(),
         "void main() { testWidgets('shows (A4) then hides (A4, A5)', (t) async {}); }\n",
       ),
-      <String>['1 repeats the tag (A4); name each tag once, at the end'],
+      <String>['1 ${_cites('A4')}'],
     );
   });
 
   test('flags a name built with replace or interpolating a constant', () {
     expect(
       violationLines(
-        TestNameRule(),
+        const TestNameRule(),
         "const String kCase = 'x';\n"
         'void main() {\n'
         "  test('a b'.replaceAll('a', ''), () {});\n"
@@ -46,10 +50,10 @@ void main() {
   test('allows a short literal, a loop variable and adjacent literals', () {
     expect(
       violationLines(
-        TestNameRule(),
+        const TestNameRule(),
         'void main() {\n'
         "  for (final c in cases) { test('runs \${c.name}', () {}); test(c.name, () {}); }\n"
-        "  blocTest<A, B>('emits (A1, A2)' ' in order', build: () => a);\n"
+        "  blocTest<A, B>('emits loaded' ' in order', build: () => a);\n"
         '}\n',
       ),
       isEmpty,
@@ -59,7 +63,7 @@ void main() {
   test('splits tags on commas and whitespace', () {
     expect(
       violationMessages(
-        TestNameRule(),
+        const TestNameRule(),
         'void main() {\n'
         "  test('a (A1 B2,C3  A1)', () {});\n"
         "  test('b (A1) (B2,\\tB2)', () {});\n"
@@ -67,9 +71,71 @@ void main() {
         '}\n',
       ),
       <String>[
-        '2 repeats the tag (A1); name each tag once, at the end',
-        '3 repeats the tag (B2); name each tag once, at the end',
+        '2 ${_cites('A1 B2,C3  A1')}',
+        '3 ${_cites('A1')}',
+        '4 ${_cites('A1, B2 C3')}',
       ],
     );
+  });
+
+  group('spec tags', () {
+    test('flags a single acceptance tag', () {
+      expect(
+        violationMessages(
+          const TestNameRule(),
+          "void main() {\n  test('loads the deck (A3)', () {});\n}\n",
+        ),
+        <String>['2 ${_cites('A3')}'],
+      );
+    });
+
+    test('flags a tag list', () {
+      expect(
+        violationMessages(
+          const TestNameRule(),
+          "void main() {\n  testWidgets('shows cards (A3, A4)', (t) async {});\n}\n",
+        ),
+        <String>['2 ${_cites('A3, A4')}'],
+      );
+    });
+
+    test('flags a decision tag in a blocTest', () {
+      expect(
+        violationMessages(
+          const TestNameRule(),
+          'void main() {\n'
+          "  blocTest<B, S>('emits loaded (D2)', build: () => b);\n"
+          '}\n',
+        ),
+        <String>['2 ${_cites('D2')}'],
+      );
+    });
+
+    test('passes a parenthesis that is not a tag', () {
+      expect(
+        violationMessages(
+          const TestNameRule(),
+          "void main() {\n  test('pads the page (A4 paper)', () {});\n}\n",
+        ),
+        isEmpty,
+      );
+      expect(
+        violationMessages(
+          const TestNameRule(),
+          "void main() {\n  test('shows A4 paper size', () {});\n}\n",
+        ),
+        isEmpty,
+      );
+    });
+
+    test('reports one violation per name', () {
+      expect(
+        violationMessages(
+          const TestNameRule(),
+          "void main() {\n  test('a (A1) and (A2)', () {});\n}\n",
+        ),
+        <String>['2 ${_cites('A1')}'],
+      );
+    });
   });
 }

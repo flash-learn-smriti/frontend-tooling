@@ -5,27 +5,26 @@ import 'package:ws_runner/src/lint/lint_rule.dart';
 
 final RegExp _libSource = RegExp(r'^(apps|packages|tool)/[^/]+/lib/.+\.dart$');
 
+final RegExp _privateInitializer = RegExp(r'=\s*_');
+
 /// `smriti/const-alias`: a public const whose initializer is only a private
 /// const of the same file, which nothing else uses, is an alias; initialise
 /// the public const with the value instead.
 class ConstAliasRule extends LintRule {
-  @override
-  String get id => 'smriti/const-alias';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Naming';
-
-  @override
-  List<String> get covers => const <String>['smriti/const-alias'];
-
-  @override
-  bool get needsUnit => true;
+  const ConstAliasRule()
+    : super(
+        id: 'smriti/const-alias',
+        guide: 'docs/guides/code_style.md#Naming',
+        covers: const <String>['smriti/const-alias'],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _libSource.hasMatch(path);
 
   @override
-  bool mayReport(String path, String source) => source.contains('= _');
+  bool mayReport(String path, String source) =>
+      _privateInitializer.hasMatch(source);
 
   @override
   List<LintViolation> check(
@@ -51,18 +50,8 @@ class ConstAliasRule extends LintRule {
     final _Uses uses = _Uses()..visitCompilationUnit(unit);
     final List<LintViolation> out = <LintViolation>[];
     for (final _Const c in consts) {
-      if (c.name.startsWith('_')) {
-        continue;
-      }
-      final Expression? init = c.declaration.initializer;
-      if (init is! SimpleIdentifier) {
-        continue;
-      }
-      final String target = init.name;
-      if (!privates.containsKey((c.scope, target))) {
-        continue;
-      }
-      if ((uses.counts[target] ?? 0) != 1) {
+      final String? target = _aliasedPrivate(c, privates, uses);
+      if (target == null) {
         continue;
       }
       out.add(
@@ -75,6 +64,24 @@ class ConstAliasRule extends LintRule {
       );
     }
     return out;
+  }
+
+  String? _aliasedPrivate(
+    _Const c,
+    Map<(AstNode, String), VariableDeclaration> privates,
+    _Uses uses,
+  ) {
+    if (c.name.startsWith('_')) {
+      return null;
+    }
+    final Expression? init = c.declaration.initializer;
+    if (init is! SimpleIdentifier) {
+      return null;
+    }
+    final String target = init.name;
+    final bool isPrivateConst = privates.containsKey((c.scope, target));
+    final bool usedOnce = (uses.counts[target] ?? 0) == 1;
+    return isPrivateConst && usedOnce ? target : null;
   }
 }
 

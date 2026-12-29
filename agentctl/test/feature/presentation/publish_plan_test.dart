@@ -5,8 +5,8 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/presentation/publish_plan.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:test/test.dart';
 
@@ -86,18 +86,20 @@ void main() {
     origin.deleteSync(recursive: true);
   });
 
-  Future<GateResult> publish({Clock clock = const SystemClock()}) =>
-      publishPlan(
-        f.ws,
-        'topic',
-        gh,
-        (_) {},
-        board: board,
-        config: _kConfig,
-        repoFor: repoFor,
-        configFiles: IoConfigFiles(f.ws.files),
-        clock: clock,
-      );
+  Future<GateResult> publish({
+    Clock clock = const SystemClock(),
+    void Function(String line)? say,
+  }) => publishPlan(
+    f.ws,
+    'topic',
+    gh,
+    say ?? (_) {},
+    board: board,
+    config: _kConfig,
+    repoFor: repoFor,
+    configFiles: IoConfigFiles(f.ws.files),
+    clock: clock,
+  );
 
   Future<String> published(String path) =>
       f.git(<String>['show', 'origin/feat-topic:$path']);
@@ -265,6 +267,23 @@ void main() {
     expect(gh.events, isEmpty);
   });
 
+  test(
+    'publish-plan with nothing new in the plan dir makes no commit',
+    () async {
+      _writePlan(f, <(int, String)>[(4, 'agent')]);
+      final List<String> first = <String>[];
+      await publish(say: first.add);
+      expect(first, contains('✔ committed docs/specs/topic'));
+      final String head = await f.git(<String>['rev-parse', 'HEAD']);
+
+      final List<String> second = <String>[];
+      await publish(say: second.add);
+
+      expect(await f.git(<String>['rev-parse', 'HEAD']), head);
+      expect(second.where((String l) => l.startsWith('✔ committed')), isEmpty);
+    },
+  );
+
   test('planned_steps counts only agent steps', () async {
     _writePlan(f, <(int, String)>[(4, 'agent'), (3, 'human')]);
 
@@ -274,4 +293,93 @@ void main() {
     expect(doc, contains('planned_steps: 4\n'));
     expect(doc, contains('planned_days: 1\n---'));
   });
+
+  test('publish-plan refuses to run off the feature branch', () async {
+    _writePlan(f, <(int, String)>[(4, 'agent')]);
+    await f.git(<String>['switch', '-q', '-c', 'other']);
+
+    await expectLater(
+      publish,
+      throwsA(
+        isA<GateError>().having(
+          (GateError e) => e.message,
+          'message',
+          'publish-plan runs on feat-topic in the feature worktree',
+        ),
+      ),
+    );
+    expect(gh.events, isEmpty);
+  });
+
+  test(
+    'publish-plan refuses a requirements doc without a GitHub issue cell',
+    () async {
+      _writePlan(f, <(int, String)>[(4, 'agent')]);
+      f.write(
+        'docs/specs/topic/requirements.md',
+        _kRequirements.replaceFirst(
+          '| **GitHub issue** | [#5](https://github.com/o/r/issues/5) |\n',
+          '',
+        ),
+      );
+
+      await expectLater(
+        publish,
+        throwsA(
+          isA<GateError>().having(
+            (GateError e) => e.message,
+            'message',
+            'docs/specs/topic/requirements.md has no GitHub issue — fill the '
+                '**GitHub issue** cell',
+          ),
+        ),
+      );
+      expect(gh.events, isEmpty);
+    },
+  );
+
+  test('without a config it writes planned_steps but no planned_days and sets '
+      'no Estimate', () async {
+    _writePlan(f, <(int, String)>[(4, 'agent')]);
+
+    final GateResult r = await publishPlan(
+      f.ws,
+      'topic',
+      gh,
+      (_) {},
+      board: board,
+      repoFor: repoFor,
+      configFiles: IoConfigFiles(f.ws.files),
+      clock: const SystemClock(),
+    );
+
+    expect(r.ok, isTrue, reason: '${r.data}');
+    final String doc = await published('docs/specs/topic/requirements.md');
+    expect(doc, contains('planned_steps: 4\n'));
+    expect(doc, isNot(contains('planned_days')));
+    expect(board.fields[5], isNull);
+  });
+
+  test(
+    'without a board it still opens the feature PR and links the issue',
+    () async {
+      _writePlan(f, <(int, String)>[(4, 'agent')]);
+
+      final GateResult r = await publishPlan(
+        f.ws,
+        'topic',
+        gh,
+        (_) {},
+        repoFor: repoFor,
+        configFiles: IoConfigFiles(f.ws.files),
+        clock: const SystemClock(),
+        config: _kConfig,
+      );
+
+      expect(r.ok, isTrue, reason: '${r.data}');
+      expect(events('createPr'), <String>['createPr feat-topic']);
+      expect(gh.prs['feat-topic']!.linkedIssues, <int>[5]);
+      expect(board.statuses, isEmpty);
+    },
+  );
 }

@@ -3,6 +3,8 @@ import 'package:ws_runner/ws_runner.dart'
     show ChangeRule, LintRule, defaultChangeRules, defaultLintRules;
 import 'package:yaml/yaml.dart';
 
+// quality-ignore: computational-isolation — loadYaml only parses the analysis_options text the caller has already read.
+
 Set<String> get customLintIds => <String>{
   for (final LintRule r in defaultLintRules()) r.id,
   for (final ChangeRule r in defaultChangeRules()) r.id,
@@ -47,14 +49,18 @@ const Set<String> analyzerCoreIds = <String>{
   'sort_pub_dependencies',
 };
 
-Set<String> knownRuleIds(Workspace ws) {
+Set<String> knownRuleIds(Workspace ws) => _ruleIdsFrom(
+  ws.exists('analysis_options.yaml') ? ws.read('analysis_options.yaml') : null,
+);
+
+Set<String> _ruleIdsFrom(String? optionsText) {
   final Set<String> out = <String>{...customLintIds, ...analyzerCoreIds};
-  if (!ws.exists('analysis_options.yaml')) {
+  if (optionsText == null) {
     return out;
   }
   final Object? yaml;
   try {
-    yaml = loadYaml(ws.read('analysis_options.yaml'));
+    yaml = loadYaml(optionsText);
   } on YamlException {
     return out;
   }

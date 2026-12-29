@@ -12,20 +12,17 @@ final RegExp _includeLine = RegExp(r'^include\s*:', multiLine: true);
 /// the host lists under `lint.analysis_include.exempt` carry their own.
 class AnalysisIncludeRule extends LintRule {
   AnalysisIncludeRule({List<String> exempt = const <String>[]})
-    : _selfContained = exempt;
+    : _selfContained = exempt,
+      super(
+        id: 'smriti/analysis-include',
+        guide: 'docs/guides/code_style.md#Enforced by the analyzer',
+        covers: const <String>[
+          'smriti/analysis-include',
+          'include only the root config',
+        ],
+      );
 
   final List<String> _selfContained;
-  @override
-  String get id => 'smriti/analysis-include';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Enforced by the analyzer';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/analysis-include',
-    'include only the root config',
-  ];
 
   @override
   bool appliesTo(String path) =>
@@ -48,21 +45,10 @@ class AnalysisIncludeRule extends LintRule {
         ? 1
         : '\n'.allMatches(source.substring(0, at.start)).length + 1;
 
-    final Object? include;
-    try {
-      final Object? doc = loadYaml(source);
-      include = doc is YamlMap ? doc['include'] : null;
-    } on YamlException catch (e) {
-      return <LintViolation>[
-        violation(path, 1, 'not valid YAML: ${e.message}'),
-      ];
+    final (String? error, List<String> includes) = _includesIn(source);
+    if (error != null) {
+      return <LintViolation>[violation(path, 1, 'not valid YAML: $error')];
     }
-
-    final List<String> includes = switch (include) {
-      final String s => <String>[s],
-      final YamlList l => <String>[for (final Object? e in l) '$e'],
-      _ => <String>[],
-    };
     if (includes.isEmpty) {
       return <LintViolation>[
         violation(path, line, 'add `include: $root` to apply the root rules'),
@@ -79,4 +65,20 @@ class AnalysisIncludeRule extends LintRule {
           ),
     ];
   }
+}
+
+(String?, List<String>) _includesIn(String source) {
+  final Object? include;
+  try {
+    final Object? doc = loadYaml(source);
+    include = doc is YamlMap ? doc['include'] : null;
+  } on YamlException catch (e) {
+    return (e.message, const <String>[]);
+  }
+  final List<String> includes = switch (include) {
+    final String s => <String>[s],
+    final YamlList l => <String>[for (final Object? e in l) '$e'],
+    _ => <String>[],
+  };
+  return (null, includes);
 }

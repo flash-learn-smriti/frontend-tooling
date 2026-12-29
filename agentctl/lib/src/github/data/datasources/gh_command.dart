@@ -1,33 +1,30 @@
 import 'package:agentctl/src/core/failure.dart';
-import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 
 Future<Either<Failure, String>> ghCommand(
-  Shell shell,
-  String cwd,
+  Workspace ws,
   List<String> args, {
-  required FileStore files,
   String? input,
   InfraRetry? retry,
 }) {
   Future<Either<Failure, String>> once() async {
     final ProcResult r;
     if (input == null) {
-      r = await shell.run('gh', args, cwd: cwd);
+      r = await ws.shell.run('gh', args, cwd: ws.root);
     } else {
-      final String dir = createTempDir('agentctl_gh_', files: files);
+      final String dir = createTempDir('agentctl_gh_', files: ws.files);
       final String inputPath = '$dir/in';
-      writeAtomic(inputPath, input, files: files);
+      writeAtomic(inputPath, input, files: ws.files);
       try {
-        r = await shell.run('gh', <String>[
+        r = await ws.shell.run('gh', <String>[
           ...args.map((String a) => a == '@INPUT' ? inputPath : a),
-        ], cwd: cwd);
+        ], cwd: ws.root);
       } finally {
-        deleteTree(dir, files: files);
+        deleteTree(dir, files: ws.files);
       }
     }
     if (!r.ok) {
@@ -47,19 +44,3 @@ Future<Either<Failure, String>> ghCommand(
       ? once()
       : retry.runEither('gh ${args.take(3).join(' ')}', once);
 }
-
-Future<String> runGh(
-  Shell shell,
-  String cwd,
-  List<String> args, {
-  required FileStore files,
-  String? input,
-  InfraRetry? retry,
-}) => ghCommand(
-  shell,
-  cwd,
-  args,
-  input: input,
-  retry: retry,
-  files: files,
-).orThrow();

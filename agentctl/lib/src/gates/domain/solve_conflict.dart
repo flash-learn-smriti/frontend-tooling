@@ -21,31 +21,29 @@ String? solveConflict(
     if (member == dir) {
       continue;
     }
-    _scan(
-      ws,
-      '$member/pubspec.yaml',
-      '$member/pubspec.yaml:',
-      const <String>['dependencies', 'dev_dependencies'],
-      names,
-      pins,
+    pins.addAll(
+      _scan(ws, '$member/pubspec.yaml', '$member/pubspec.yaml:', const <String>[
+        'dependencies',
+        'dev_dependencies',
+      ], names),
     );
   }
-  _scan(
-    ws,
-    'pubspec.yaml',
-    'pubspec.yaml:',
-    const <String>['dependencies', 'dev_dependencies'],
-    names,
-    pins,
-  );
-  _scan(
-    ws,
-    'pubspec.yaml',
-    'pubspec.yaml dependency_overrides:',
-    const <String>['dependency_overrides'],
-    names,
-    pins,
-  );
+  pins
+    ..addAll(
+      _scan(ws, 'pubspec.yaml', 'pubspec.yaml:', const <String>[
+        'dependencies',
+        'dev_dependencies',
+      ], names),
+    )
+    ..addAll(
+      _scan(
+        ws,
+        'pubspec.yaml',
+        'pubspec.yaml dependency_overrides:',
+        const <String>['dependency_overrides'],
+        names,
+      ),
+    );
   final String joined = names.join(', ');
   final List<String> lines = output.split('\n');
   final int start = lines.indexWhere(
@@ -65,25 +63,34 @@ String? solveConflict(
   ].join('\n');
 }
 
-void _scan(
+List<String> _scan(
   Workspace ws,
   String file,
   String label,
   List<String> sections,
   List<String> names,
-  List<String> pins,
-) {
+) => _pinLines(_loadManifest(ws, file), label, sections, names);
+
+Object? _loadManifest(Workspace ws, String file) {
   if (!ws.exists(file)) {
-    return;
+    return null;
   }
-  final Object? doc;
   try {
-    doc = loadYaml(ws.read(file));
+    return loadYaml(ws.read(file));
   } on Object {
-    return;
+    return null;
   }
+}
+
+List<String> _pinLines(
+  Object? doc,
+  String label,
+  List<String> sections,
+  List<String> names,
+) {
+  final List<String> pins = <String>[];
   if (doc is! Map) {
-    return;
+    return pins;
   }
   for (final String section in sections) {
     final dynamic deps = doc[section];
@@ -97,4 +104,5 @@ void _scan(
       }
     }
   }
+  return pins;
 }

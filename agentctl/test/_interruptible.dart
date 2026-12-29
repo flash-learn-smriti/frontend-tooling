@@ -1,8 +1,8 @@
 import 'dart:io';
 
-import 'package:agentctl/src/workspace/data/io_process_control.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
+import 'package:agentctl/src/workspace/data/io/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart';
 
 Future<void> main() async {
@@ -15,7 +15,7 @@ Future<void> main() async {
     onInterrupt: () => stdout.writeln('recorded'),
     body: () async {
       stdout.writeln('started');
-      await shell.runWithEnv('bash', <String>[
+      await shell.runWithEnv('zsh', <String>[
         '-c',
         'sleep 31344 & wait',
       ], timeout: const Duration(minutes: 10));

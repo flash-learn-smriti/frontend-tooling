@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show Platform;
 
 import 'package:agentctl/src/core/dart_source.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -15,6 +16,7 @@ import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 part 'polish_lint.dart';
+part 'polish_gate_snapshot.dart';
 
 class Diagnostic {
   Diagnostic(this.severity, this.code, this.path, this.line, this.message);
@@ -47,94 +49,6 @@ class Diagnostic {
   String toString() => '$severity $code $path:$line $message';
 }
 
-Map<String, Map<String, Object>> testSnapshot(Workspace ws, List<String> dirs) {
-  final Map<String, Map<String, Object>> out = <String, Map<String, Object>>{};
-  for (final String dir in dirs) {
-    for (final String sub in testDirs) {
-      final String test = ws.abs('$dir/$sub');
-      if (ws.files.type(test) != EntryType.directory) {
-        continue;
-      }
-      for (final FileEntry f
-          in ws.files.list(test, recursive: true).orThrow()) {
-        if (f.type != EntryType.file) {
-          continue;
-        }
-        if (!f.path.endsWith('.dart') || isGenerated(f.path)) {
-          continue;
-        }
-        final String src = ws.files.read(f.path).orThrow();
-        out[p
-            .relative(f.path, from: ws.root)
-            .replaceAll(r'\', '/')] = <String, Object>{
-          'tests': testDeclarations(src),
-          'assertions': assertionCount(src),
-        };
-      }
-    }
-  }
-  return out;
-}
-
-bool _allowsFile(Set<String> allowRemoved, String path) => allowRemoved.any(
-  (String e) => e.endsWith('.dart') && (path == e || path.endsWith('/$e')),
-);
-
-bool _allowsTest(Set<String> allowRemoved, String declaration) {
-  final String name = declaration.substring(declaration.indexOf(': ') + 2);
-  return allowRemoved.contains(declaration) || allowRemoved.contains(name);
-}
-
-List<String> snapshotRegressions(
-  Map<String, Object?> before,
-  Map<String, Object?> after, {
-  bool allowAdditions = false,
-  Set<String> allowRemoved = const <String>{},
-}) {
-  final List<String> out = <String>[];
-  for (final MapEntry<String, Object?>(key: String path, value: Object? old)
-      in before.entries) {
-    final Object? now = after[path];
-    if (now == null) {
-      if (!_allowsFile(allowRemoved, path)) {
-        out.add('$path was deleted');
-      }
-      continue;
-    }
-    final Map<String, Object?> a = old! as Map<String, Object?>;
-    final Map<String, Object?> b = now as Map<String, Object?>;
-    final List<String> ta = (a['tests']! as List<Object?>).cast<String>();
-    final List<String> tb = (b['tests']! as List<Object?>).cast<String>();
-    final List<String> removed = ta
-        .where((String t) => !tb.contains(t))
-        .toList();
-    final List<String> excused = _allowsFile(allowRemoved, path)
-        ? removed
-        : removed.where((String t) => _allowsTest(allowRemoved, t)).toList();
-    final List<String> unexcused = removed
-        .where((String t) => !excused.contains(t))
-        .toList();
-    final List<String> added = tb.where((String t) => !ta.contains(t)).toList();
-    if (unexcused.isNotEmpty) {
-      out.add('$path: removed/renamed ${unexcused.join(', ')}');
-    }
-    if (added.isNotEmpty && !allowAdditions) {
-      out.add('$path: added ${added.join(', ')}');
-    }
-    final int na = a['assertions']! as int;
-    final int nb = b['assertions']! as int;
-    if (nb < na && excused.isEmpty && !_allowsFile(allowRemoved, path)) {
-      out.add('$path: assertions dropped $na → $nb');
-    }
-  }
-  for (final String path in after.keys) {
-    if (!before.containsKey(path) && !allowAdditions) {
-      out.add('$path is a new test file');
-    }
-  }
-  return out;
-}
-
 Future<List<Diagnostic>> analyze(Workspace ws, List<String> dirs) async {
   final List<Diagnostic> out = <Diagnostic>[];
   for (final String dir in dirs) {
@@ -153,6 +67,10 @@ Future<List<Diagnostic>> analyze(Workspace ws, List<String> dirs) async {
   return out;
 }
 
+String windowsScript(String script) => script.endsWith('.sh')
+    ? '${script.substring(0, script.length - 3)}.ps1'
+    : script;
+
 Future<List<String>> importBoundaryViolations(
   Workspace ws,
   List<String> dirs,
@@ -161,7 +79,15 @@ Future<List<String>> importBoundaryViolations(
   if (script == null) {
     return const <String>[];
   }
-  final ProcResult r = await ws.run('bash', <String>[script, ...dirs]);
+  final ProcResult r = Platform.isWindows
+      ? await ws.run('pwsh', <String>[
+          '-NoLogo',
+          '-NoProfile',
+          '-File',
+          windowsScript(script),
+          ...dirs,
+        ])
+      : await ws.run('zsh', <String>[script, ...dirs]);
   if (r.ok) {
     return const <String>[];
   }
@@ -220,19 +146,18 @@ Future<GateResult> polish(StepContext ctx, {bool thenVerify = false}) async {
   return _lintVerdict('polish', const <String>[], lint);
 }
 
-Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
-  final List<String> dirs = ctx.packageDirs;
+Map<String, Object?> _loadSnapshot(StepContext ctx) {
   final String snap = _snapshotFile(ctx);
   if (!ctx.ws.exists(snap)) {
     throw GateError('no snapshot — run polish first');
   }
-  final Map<String, Object?> before =
-      jsonDecode(ctx.ws.read(snap)) as Map<String, Object?>;
-  final Map<String, Object?> after = jsonDecode(
-    jsonEncode(testSnapshot(ctx.ws, dirs)),
-  ) as Map<String, Object?>;
-  final List<String> problems = snapshotRegressions(before, after);
+  return jsonDecode(ctx.ws.read(snap)) as Map<String, Object?>;
+}
 
+Map<String, Object?> _currentSnapshot(Workspace ws, List<String> dirs) =>
+    jsonDecode(jsonEncode(testSnapshot(ws, dirs))) as Map<String, Object?>;
+
+Future<List<String>> _ignoreProblems(StepContext ctx, List<String> dirs) async {
   final List<String> ignores = <String>[
     for (final String line
         in await ctx.gitRepository
@@ -240,55 +165,83 @@ Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
             .orThrow())
       if (isIgnoreComment(line)) line.trim(),
   ];
-  if (ignores.isNotEmpty) {
-    problems.add('new ignore comments: ${ignores.join(' | ')}');
-  }
+  return ignores.isEmpty
+      ? const <String>[]
+      : <String>['new ignore comments: ${ignores.join(' | ')}'];
+}
 
-  final ProcResult format = await ctx.ws.run('dart', <String>[
+Future<List<String>> _formatProblems(Workspace ws, List<String> dirs) async {
+  final ProcResult format = await ws.run('dart', <String>[
     'format',
     '--output=none',
     '--set-exit-if-changed',
     ...dirs,
   ]);
-  if (!format.ok) {
-    problems.add('unformatted: ${tail(format.stdout, 10)}');
-  }
+  return format.ok
+      ? const <String>[]
+      : <String>['unformatted: ${tail(format.stdout, 10)}'];
+}
 
+Future<TestRun?> _runStepTests(StepContext ctx, String dir) async {
+  // ponytail: a package without the Flutter SDK runs its named and touched
+  // tests only; agentctl's whole suite takes minutes and belongs to the
+  // chain gate.
+  final bool flutter = usesFlutter(ctx.ws, dir);
+  final List<String> files = flutter
+      ? const <String>[]
+      : await ctx.touchedTests(dir);
+  if (!flutter && files.isEmpty) {
+    return null;
+  }
+  return runFlutterTests(ctx.ws, dir, files);
+}
+
+Future<({List<String> failing, Map<String, Object?> details})> _testRuns(
+  StepContext ctx,
+  List<String> dirs,
+) async {
   final List<String> failing = <String>[];
   final Map<String, Object?> details = <String, Object?>{};
   for (final String dir in dirs) {
-    // ponytail: a package without the Flutter SDK runs its named and touched
-    // tests only; agentctl's whole suite takes minutes and belongs to the
-    // chain gate.
-    final List<String> files = usesFlutter(ctx.ws, dir)
-        ? const <String>[]
-        : await ctx.touchedTests(dir);
-    if (!usesFlutter(ctx.ws, dir) && files.isEmpty) {
+    final TestRun? run = await _runStepTests(ctx, dir);
+    if (run == null || run.allPassed) {
       continue;
     }
-    final TestRun run = await runFlutterTests(ctx.ws, dir, files);
-    if (!run.allPassed) {
-      failing.addAll(
-        run.compiled
-            ? run.failing.map((TestOutcome t) => '$dir: ${t.name}')
-            : <String>['$dir: does not compile'],
-      );
-      details['$dir.output'] = run.rawTail;
-    }
+    failing.addAll(
+      run.compiled
+          ? run.failing.map((TestOutcome t) => '$dir: ${t.name}')
+          : <String>['$dir: does not compile'],
+    );
+    details['$dir.output'] = run.rawTail;
   }
-  if (failing.isNotEmpty) {
-    problems.add('${failing.length} test(s) fail in the step packages');
-  }
+  return (failing: failing, details: details);
+}
 
+Future<List<String>> _brokenDependents(Workspace ws, List<String> dirs) async {
   final List<String> broken = <String>[];
-  for (final Diagnostic d in await analyze(
-    ctx.ws,
-    directDependents(ctx.ws, dirs),
-  )) {
+  for (final Diagnostic d in await analyze(ws, directDependents(ws, dirs))) {
     if (d.severity == 'error') {
       broken.add('$d');
     }
   }
+  return broken;
+}
+
+Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
+  final List<String> dirs = ctx.packageDirs;
+  final List<String> problems = <String>[
+    ...snapshotRegressions(_loadSnapshot(ctx), _currentSnapshot(ctx.ws, dirs)),
+    ...await _ignoreProblems(ctx, dirs),
+    ...await _formatProblems(ctx.ws, dirs),
+  ];
+
+  final ({List<String> failing, Map<String, Object?> details}) tests =
+      await _testRuns(ctx, dirs);
+  if (tests.failing.isNotEmpty) {
+    problems.add('${tests.failing.length} test(s) fail in the step packages');
+  }
+
+  final List<String> broken = await _brokenDependents(ctx.ws, dirs);
   if (broken.isNotEmpty) {
     problems.add('${broken.length} error(s) in dependent packages');
   }
@@ -301,46 +254,58 @@ Future<GateResult> polishVerify(StepContext ctx, {LintResult? lint}) async {
   return result.copyWith(
     data: <String, Object?>{
       ...result.data,
-      'failing_tests': failing.take(20).toList(),
+      'failing_tests': tests.failing.take(20).toList(),
       if (broken.isNotEmpty) 'dependent_errors': broken.take(20).toList(),
     },
-    details: <String, Object?>{...result.details, ...details},
+    details: <String, Object?>{...result.details, ...tests.details},
   );
 }
 
-List<String> directDependents(Workspace ws, List<String> dirs) {
-  String? nameOf(String dir) {
-    final dynamic yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
-    return yaml is YamlMap ? '${yaml['name']}' : null;
-  }
+String? _packageName(Workspace ws, String dir) {
+  final dynamic yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
+  return yaml is YamlMap ? '${yaml['name']}' : null;
+}
 
-  final Set<String> names = <String>{for (final String d in dirs) ?nameOf(d)};
+bool _dependsOnAny(YamlMap yaml, Set<String> names) =>
+    <String>['dependencies', 'dev_dependencies'].any(
+      (String k) =>
+          yaml[k] is YamlMap && names.any((yaml[k] as YamlMap).containsKey),
+    );
+
+List<String> directDependents(Workspace ws, List<String> dirs) {
+  final Set<String> names = <String>{
+    for (final String d in dirs) ?_packageName(ws, d),
+  };
+  final List<String> out = <String>[
+    for (final String root in <String>['packages', 'apps'])
+      ..._dependentsUnder(ws, root, dirs, names),
+  ];
+  return out..sort();
+}
+
+List<String> _dependentsUnder(
+  Workspace ws,
+  String root,
+  List<String> dirs,
+  Set<String> names,
+) {
+  final String parent = ws.abs(root);
+  if (ws.files.type(parent) != EntryType.directory) {
+    return const <String>[];
+  }
   final List<String> out = <String>[];
-  for (final String root in <String>['packages', 'apps']) {
-    final String parent = ws.abs(root);
-    if (ws.files.type(parent) != EntryType.directory) {
+  for (final FileEntry d in ws.files.list(parent).orThrow()) {
+    if (d.type != EntryType.directory) {
       continue;
     }
-    for (final FileEntry d in ws.files.list(parent).orThrow()) {
-      if (d.type != EntryType.directory) {
-        continue;
-      }
-      final String dir = '$root/${p.basename(d.path)}';
-      if (dirs.contains(dir) || !ws.exists('$dir/pubspec.yaml')) {
-        continue;
-      }
-      final dynamic yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
-      if (yaml is! YamlMap) {
-        continue;
-      }
-      final bool depends = <String>['dependencies', 'dev_dependencies'].any(
-        (String k) =>
-            yaml[k] is YamlMap && names.any((yaml[k] as YamlMap).containsKey),
-      );
-      if (depends) {
-        out.add(dir);
-      }
+    final String dir = '$root/${p.basename(d.path)}';
+    if (dirs.contains(dir) || !ws.exists('$dir/pubspec.yaml')) {
+      continue;
+    }
+    final dynamic yaml = loadYaml(ws.read('$dir/pubspec.yaml'));
+    if (yaml is YamlMap && _dependsOnAny(yaml, names)) {
+      out.add(dir);
     }
   }
-  return out..sort();
+  return out;
 }

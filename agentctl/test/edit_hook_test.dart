@@ -1,3 +1,6 @@
+@TestOn('!windows')
+library;
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,7 +13,7 @@ Future<({int code, String out, String err})> runHook(
   required Map<String, String> env,
 }) async {
   final Process proc = await Process.start(
-    'bash',
+    'zsh',
     <String>['hooks/$script'],
     environment: env,
     includeParentEnvironment: false,
@@ -43,6 +46,7 @@ void main() {
     String? packages,
   }) => <String, String>{
     'PATH': Platform.environment['PATH'] ?? '/usr/bin:/bin',
+    '__NIXOS_SET_ENVIRONMENT_DONE': '1',
     'AGENT_WT': wt,
     'AGENT_AGENTCTL_DIR': 'tool/agentctl',
     'AGENT_WS_RUNNER': 'tool/ws_runner',
@@ -278,7 +282,7 @@ void main() {
 
     String stub(String name, String body) {
       final String path = p.join(wt, name);
-      File(path).writeAsStringSync('#!/usr/bin/env bash\n$body\n');
+      File(path).writeAsStringSync('#!/usr/bin/env zsh\n$body\n');
       Process.runSync('chmod', <String>['+x', path]);
       return path;
     }
@@ -398,7 +402,7 @@ void main() {
         );
         stub(
           'run.sh',
-          'if [[ "\$1" == bash ]]; then\n'
+          'if [[ "\$1" == zsh ]]; then\n'
               '  PATH="$fakeBin:\$PATH" "\$@"\n'
               'fi',
         );

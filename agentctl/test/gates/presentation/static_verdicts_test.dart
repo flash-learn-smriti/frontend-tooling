@@ -13,10 +13,10 @@ void main() {
   });
   tearDown(() => f.dispose());
 
-  Future<void> stepWith({String extra = ''}) async {
+  Future<void> stepWith({String extra = '', String tdd = 'strict'}) async {
     f.write(
       'docs/specs/topic/chains/01-first/01-01-a.md',
-      stepFile(id: '01-01', extra: extra),
+      stepFile(id: '01-01', tdd: tdd, extra: extra),
     );
     await f.git(<String>['add', '.']);
     await f.git(<String>['commit', '-qm', 'plan', '--allow-empty']);
@@ -71,6 +71,79 @@ void main() {
       expect(v.forbidden.single, contains('print'));
       expect(v.problems, contains('1 forbid pattern(s) matched'));
     });
+
+    test(
+      'a forbid: pattern is reported once per pattern, on its first line',
+      () async {
+        await stepWith(extra: 'forbid: ["print"]\n');
+        await commitRed();
+        f.write(
+          'packages/demo/lib/demo.dart',
+          'int answer() {\n  print(1);\n  print(2);\n  return 42;\n}\n',
+        );
+        final StaticVerdicts v = await verdicts();
+        expect(v.forbidden, <String>['/print/ matches: print(1);']);
+      },
+    );
+
+    test(
+      'a forbid_tests: pattern matched in added test/ lines is reported',
+      () async {
+        await stepWith(extra: 'forbid_tests: ["skip"]\n');
+        await commitRed();
+        f.write('packages/demo/test/extra_test.dart', '// skip me\n');
+        final StaticVerdicts v = await verdicts();
+        expect(v.forbidden, <String>['/skip/ matches: // skip me']);
+        expect(v.problems, contains('1 forbid pattern(s) matched'));
+      },
+    );
+
+    test(
+      'a forbid_global: rule matched in added lib/ lines names its why',
+      () async {
+        await stepWith();
+        await commitRed();
+        f
+          ..write(
+            'tool/agentctl/config.yaml',
+            'forbid_global:\n  - pattern: "Colors"\n    why: use ColorScheme\n',
+          )
+          ..write('packages/demo/lib/demo.dart', 'final c = Colors.blue;\n');
+        final StaticVerdicts v = await verdicts();
+        expect(v.forbidden, <String>[
+          '/Colors/ matches: final c = Colors.blue; — use ColorScheme',
+        ]);
+      },
+    );
+
+    test('an import-only change to a lib/ file outside files is exempt in a '
+        'refactor', () async {
+      f.write('packages/demo/lib/extra.dart', 'int extra() => 1;\n');
+      await stepWith(tdd: 'refactor');
+      await commitRed();
+      f.write(
+        'packages/demo/lib/extra.dart',
+        "import 'dart:math';\n\nint extra() => 1;\n",
+      );
+      final StaticVerdicts v = await verdicts();
+      expect(v.outsideFiles, isEmpty);
+      expect(v.problems, isEmpty, reason: '${v.problems}');
+    });
+
+    test(
+      'the same import-only change is outside files under strict tdd',
+      () async {
+        f.write('packages/demo/lib/extra.dart', 'int extra() => 1;\n');
+        await stepWith();
+        await commitRed();
+        f.write(
+          'packages/demo/lib/extra.dart',
+          "import 'dart:math';\n\nint extra() => 1;\n",
+        );
+        final StaticVerdicts v = await verdicts();
+        expect(v.outsideFiles, <String>['M packages/demo/lib/extra.dart']);
+      },
+    );
 
     test('a clean step has no problems and reports every static key', () async {
       await stepWith();

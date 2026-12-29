@@ -11,5 +11,5 @@ abstract interface class ProcessControl {
 
   Future<bool> nestedUsernsBlocked();
 
-  Future<Either<Failure, int>> userId();
+  Future<Either<Failure, Option<int>>> userId();
 }

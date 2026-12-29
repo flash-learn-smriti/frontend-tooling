@@ -8,16 +8,16 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// `Color.fromARGB`/`Color.fromRGBO` and reads no `Colors.<name>` but
 /// `Colors.transparent`; colours come from the `ColorScheme`.
 class HardCodedColorRule extends UiLintRule {
-  @override
-  String get id => 'smriti/hard-coded-color';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/hard-coded-color',
-    'Color(0x',
-    'Color.fromARGB',
-    'Color.fromRGBO',
-  ];
+  const HardCodedColorRule()
+    : super(
+        id: 'smriti/hard-coded-color',
+        covers: const <String>[
+          'smriti/hard-coded-color',
+          'Color(0x',
+          'Color.fromARGB',
+          'Color.fromRGBO',
+        ],
+      );
 
   @override
   List<LintViolation> check(
@@ -32,11 +32,13 @@ class HardCodedColorRule extends UiLintRule {
     unit!.accept(
       CallVisitor((AstNode node, String? callee, ArgumentList args) {
         final List<Expression> positional = positionalOf(args);
-        if ((callee == 'Color' &&
-                positional.isNotEmpty &&
-                isNumber(positional.first)) ||
-            callee == 'Color.fromARGB' ||
-            callee == 'Color.fromRGBO') {
+        final bool literalColor =
+            callee == 'Color' &&
+            positional.isNotEmpty &&
+            isNumber(positional.first);
+        final bool rgbConstructor =
+            callee == 'Color.fromARGB' || callee == 'Color.fromRGBO';
+        if (literalColor || rgbConstructor) {
           out.add(
             at(
               path,

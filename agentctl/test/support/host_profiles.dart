@@ -11,7 +11,9 @@ const HostProfile kDartProfile = HostProfile(
   protectedPaths: <String>['.github', 'docs', 'justfile'],
   testingGuide: null,
   testSupportLib: null,
-  env: null,
+  tlsDir: null,
+  secretsManifest: null,
+  secretsProfile: null,
 );
 
 void useProfile(HostProfile profile) {

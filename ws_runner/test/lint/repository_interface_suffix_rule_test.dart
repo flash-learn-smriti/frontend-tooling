@@ -22,6 +22,40 @@ void main() {
     );
   });
 
+  test('a concrete final, base or mixin class is not a contract', () {
+    expect(
+      run('final class DeckA {}\nbase class DeckB {}\nmixin class DeckC {}\n'),
+      <int>[],
+    );
+  });
+
+  test('a class annotated Freezed with a capital F is not a contract', () {
+    expect(
+      run(
+        '@Freezed(unionKey: "t")\nabstract class Ev with _\$Ev {}\n'
+        'abstract class Deck {}\n',
+      ),
+      <int>[3],
+    );
+  });
+
+  test('a name that only contains the suffix is still flagged', () {
+    expect(run('abstract class RepositoryInterfaceHelper {}\n'), <int>[1]);
+  });
+
+  test('reports the exact message naming the suffix', () {
+    expect(
+      violationMessages(
+        RepositoryInterfaceSuffixRule(),
+        'abstract class DeckRepository {}\n',
+        path: path,
+      ),
+      <String>[
+        '1 DeckRepository is a repository contract; name it `<Name>RepositoryInterface`',
+      ],
+    );
+  });
+
   test('applies under domain/repositories only', () {
     final RepositoryInterfaceSuffixRule r = RepositoryInterfaceSuffixRule();
     expect(r.appliesTo(path), isTrue);

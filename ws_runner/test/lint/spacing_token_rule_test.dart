@@ -304,5 +304,116 @@ void main() {
         isEmpty,
       );
     });
+
+    test('covers the duplicates UiConfig phrase', () {
+      expect(
+        SpacingTokenRule(uiConfigSource: _kConfigSource).covers,
+        contains('duplicates UiConfig'),
+      );
+    });
+
+    test('reports nothing when the config has no double spacing token', () {
+      expect(
+        _lines(
+          SpacingTokenRule(
+            uiConfigSource:
+                'abstract final class UiConfig {\n'
+                '  static const int spacingMd = 12;\n'
+                '}\n',
+            className: 'UiConfig',
+          ),
+          'const double _gapMd = 12;\n',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('names the first token whose value is shared', () {
+      expect(
+        _messages(
+          SpacingTokenRule(
+            uiConfigSource:
+                'abstract final class UiConfig {\n'
+                '  static const double spacingLg = 12;\n'
+                '  static const double spacingMd = 12;\n'
+                '}\n',
+            className: 'UiConfig',
+          ),
+          'const double _gapMd = 12;\n',
+        ),
+        <String>['1 _gapMd = 12 duplicates UiConfig.spacingLg; use the token'],
+      );
+    });
+
+    test('keeps the literal source text in the message', () {
+      expect(
+        _messages(
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
+          'const double _gapSm = 8.0;\n',
+        ),
+        <String>['1 _gapSm = 8.0 duplicates UiConfig.spacingSm; use the token'],
+      );
+    });
+
+    test('checks each variable of a multi-variable declaration', () {
+      expect(
+        _messages(
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
+          'const double _gapA = 4, _gapB = 5, _gapC = 12;\n',
+        ),
+        <String>[
+          '1 _gapA = 4 duplicates UiConfig.spacingXs; use the token',
+          '1 _gapC = 12 duplicates UiConfig.spacingMd; use the token',
+        ],
+      );
+    });
+
+    test('skips a non-static or non-const class field', () {
+      expect(
+        _lines(
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
+          'class W {\n'
+          '  const double _gapMd = 12;\n'
+          '  static final double _gapLg = 16;\n'
+          '}\n',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('skips a const declared with the num type', () {
+      expect(
+        _lines(
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
+          'const num _gapMd = 12;\n',
+        ),
+        isEmpty,
+      );
+    });
+
+    test('skips a negated literal', () {
+      expect(
+        _lines(
+          SpacingTokenRule(
+            uiConfigSource: _kConfigSource,
+            className: 'UiConfig',
+          ),
+          'const double _gapMd = -12;\n',
+        ),
+        isEmpty,
+      );
+    });
   });
 }

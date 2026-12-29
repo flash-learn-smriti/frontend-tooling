@@ -52,6 +52,61 @@ void main() {
     );
   });
 
+  test('skips abstract and sealed intents, private and misnamed intents', () {
+    expect(
+      run(<String, String>{
+        '$dir/a.dart':
+            'abstract class AIntent extends Intent {}\n'
+            'sealed class BIntent extends Intent {}\n'
+            'class _CIntent extends Intent {}\n'
+            'class DThing extends Intent {}\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('an action without type arguments binds nothing', () {
+    expect(
+      run(<String, String>{
+        '$dir/a.dart':
+            'class QIntent extends Intent {}\n'
+            'class QAction extends Action {}\n',
+      }),
+      <Matcher>[startsWith('$dir/a.dart:1 no Action binds QIntent')],
+    );
+  });
+
+  test('a record type argument binds nothing', () {
+    expect(
+      run(<String, String>{
+        '$dir/a.dart':
+            'class RIntent extends Intent {}\n'
+            'class RAction extends Action<(int, int)> {}\n',
+      }),
+      <Matcher>[startsWith('$dir/a.dart:1 no Action binds RIntent')],
+    );
+  });
+
+  test('a private action still binds but is not checked for its name', () {
+    expect(
+      run(<String, String>{
+        'apps/smriti/lib/x.dart':
+            'class _HAction extends Action<HIntent> {}\n'
+            'class HIntent extends Intent {}\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('an intent outside app and package lib is not reported', () {
+    expect(
+      run(<String, String>{
+        'packages/a/test/t_test.dart': 'class TIntent extends Intent {}\n',
+      }),
+      isEmpty,
+    );
+  });
+
   group('pins', () {
     test('a later same-named intent takes over and keeps first position', () {
       expect(

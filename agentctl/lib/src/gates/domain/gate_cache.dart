@@ -24,13 +24,7 @@ List<String> get _sharedInputs {
 }
 
 List<String> dependencyClosure(Workspace ws, String packageDir) {
-  final Map<String, String> dirByName = <String, String>{};
-  for (final String dir in ws.members()) {
-    final Object? name = _pubspec(ws, dir)?['name'];
-    if (name is String) {
-      dirByName[name] = dir;
-    }
-  }
+  final Map<String, String> dirByName = _memberDirsByName(ws);
   final Set<String> seen = <String>{};
   final List<String> pending = <String>[packageDir];
   while (pending.isNotEmpty) {
@@ -38,20 +32,41 @@ List<String> dependencyClosure(Workspace ws, String packageDir) {
     if (spec == null) {
       continue;
     }
-    for (final String section in <String>['dependencies', 'dev_dependencies']) {
-      final Object? deps = spec[section];
-      if (deps is! YamlMap) {
-        continue;
-      }
-      for (final Object? name in deps.keys) {
-        final String? dir = dirByName['$name'];
-        if (dir != null && dir != packageDir && seen.add(dir)) {
-          pending.add(dir);
-        }
+    for (final String dir in _declaredDirs(spec, dirByName)) {
+      if (dir != packageDir && seen.add(dir)) {
+        pending.add(dir);
       }
     }
   }
   return seen.toList()..sort();
+}
+
+Map<String, String> _memberDirsByName(Workspace ws) {
+  final Map<String, String> dirByName = <String, String>{};
+  for (final String dir in ws.members()) {
+    final Object? name = _pubspec(ws, dir)?['name'];
+    if (name is String) {
+      dirByName[name] = dir;
+    }
+  }
+  return dirByName;
+}
+
+List<String> _declaredDirs(YamlMap spec, Map<String, String> dirByName) {
+  final List<String> dirs = <String>[];
+  for (final String section in <String>['dependencies', 'dev_dependencies']) {
+    final Object? deps = spec[section];
+    if (deps is! YamlMap) {
+      continue;
+    }
+    for (final Object? name in deps.keys) {
+      final String? dir = dirByName['$name'];
+      if (dir != null) {
+        dirs.add(dir);
+      }
+    }
+  }
+  return dirs;
 }
 
 YamlMap? _pubspec(Workspace ws, String dir) {
@@ -78,21 +93,32 @@ Future<String> inputHash(
     ...dependencyClosure(ws, packageDir),
     ..._sharedInputs,
   ]).orThrow();
-  final List<String> files = <String>{
-    for (final String f in listed)
-      if (!isGateIgnored(f) &&
-          !f.contains('.dart_tool/') &&
-          ws.files.exists(ws.abs(f)))
-        f,
-  }.toList()..sort();
-  final StringBuffer lines = StringBuffer();
+  final List<String> files = _inputPaths(
+    listed,
+    (String f) => ws.files.exists(ws.abs(f)),
+  );
   for (final String f in files) {
-    final String hash = memo[f] ??= sha256
+    memo[f] ??= sha256
         .convert(ws.files.readBytes(ws.abs(f)).orThrow())
         .toString();
-    lines.write('$f\x00$hash\n');
   }
-  return sha256OfText(lines.toString());
+  return sha256OfText(_manifest(files, memo));
+}
+
+List<String> _inputPaths(
+  List<String> listed,
+  bool Function(String path) exists,
+) => <String>{
+  for (final String f in listed)
+    if (!isGateIgnored(f) && !f.contains('.dart_tool/') && exists(f)) f,
+}.toList()..sort();
+
+String _manifest(List<String> files, Map<String, String> hashes) {
+  final StringBuffer lines = StringBuffer();
+  for (final String f in files) {
+    lines.write('$f\x00${hashes[f]}\n');
+  }
+  return lines.toString();
 }
 
 class CacheEntry {

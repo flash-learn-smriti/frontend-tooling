@@ -664,6 +664,61 @@ void main() {
     expect(text, contains('never change, weaken or delete an assertion'));
   });
 
+  test(
+    'the no-red green brief allows deleting only tests of deleted code (A13)',
+    () async {
+      build(tdd: 'none', results: <LadderResult>[const LadderResult(rung: 1)]);
+      await phase.run(step);
+
+      final String text = climbs.single.brief(1, <GateOutcome>[], null);
+      expect(text, contains('Carry out every bullet of **Do**.'));
+      expect(
+        text,
+        contains(
+          'This step has no red phase; you may delete test files that only '
+          'covered deleted code, never edit one.',
+        ),
+      );
+    },
+  );
+
+  test('the strict green brief freezes the committed tests and names the stubs (A13)', () async {
+    build(results: <LadderResult>[const LadderResult(rung: 1)]);
+    await phase.run(step);
+
+    final String text = climbs.single.brief(1, <GateOutcome>[], null);
+    expect(text, contains("The step's tests are committed and frozen."));
+    expect(text, contains('without touching any test file.'));
+    expect(text, contains('Replace every `tdd-stub`.'));
+  });
+
+  test(
+    'a test-side failure at rung 0 resumes green without a start rung (A13)',
+    () async {
+      build(
+        results: <LadderResult>[
+          LadderResult(
+            rung: 0,
+            testFailure: GateOutcome(1, <String, Object?>{
+              'failing_errors': <String>['MissingStubError: lookup'],
+            }, ''),
+          ),
+          const LadderResult(rung: 1),
+          const LadderResult(rung: 1),
+        ],
+      );
+      await phase.run(step);
+
+      expect(climbs.map((_Climb c) => c.role), <String>[
+        'implementer',
+        'test-writer',
+        'implementer',
+      ]);
+      expect(climbs.map((_Climb c) => c.startRung), <int?>[null, null, null]);
+      expect(events.last, 'commit feat(demo): 01-01 green');
+    },
+  );
+
   void stubSettle() {
     when(
       () => gateDisputes.settle(

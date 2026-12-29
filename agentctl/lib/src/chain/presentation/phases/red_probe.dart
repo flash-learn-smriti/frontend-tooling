@@ -3,6 +3,7 @@ import 'package:agentctl/src/agents/domain/agent_runner.dart';
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show Role, Rung, role;
 import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/chain/domain/agent_ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
@@ -25,6 +26,8 @@ import 'package:agentctl/src/workspace/domain/tree_copier.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
+
+// quality-ignore: dependency-fan-out — RedProbe takes optional git, host, copier and control overrides at construction
 
 class _NoHostEnvironment implements HostEnvironment {
   const _NoHostEnvironment();
@@ -73,12 +76,12 @@ class RedProbe with RunAccess {
 
   static Iterable<String> _resolutionOf(Iterable<String> tracked) sync* {
     for (final String rel in tracked) {
-      if (p.basename(rel) != 'pubspec.yaml') {
+      if (p.posix.basename(rel) != 'pubspec.yaml') {
         continue;
       }
-      final String dir = p.dirname(rel);
+      final String dir = p.posix.dirname(rel);
       for (final String file in _resolutionFiles) {
-        yield p.normalize(p.join(dir, file));
+        yield p.posix.normalize(p.posix.join(dir, file));
       }
     }
   }
@@ -88,7 +91,7 @@ class RedProbe with RunAccess {
         git ?? (throw StateError('RedProbe has no git repository'));
     final String state = ws.files.createTemp('agentctl_probe_').orThrow();
     try {
-      final String worktree = p.join(state, 'worktree');
+      final String worktree = p.posix.join(state, 'worktree');
       await _copyTree(repo, worktree);
       final Workspace scratch = Workspace(
         worktree,
@@ -138,8 +141,8 @@ class RedProbe with RunAccess {
   void _copyEach(List<String> rels, String to) {
     final Set<String> madeDirs = <String>{};
     for (final String rel in rels) {
-      final String dst = p.join(to, rel);
-      final String dir = p.dirname(dst);
+      final String dst = p.posix.join(to, rel);
+      final String dir = p.posix.dirname(dst);
       if (madeDirs.add(dir)) {
         ws.files.createDir(dir).orThrow();
       }
@@ -233,26 +236,15 @@ class RedProbe with RunAccess {
     await _writeSettings(scratch, paths);
     final AgentOutcome o = await runner.run(spec).orThrow();
     ledger.record(
-      LedgerRow.agent(
-        launch: launchId,
-        key: key,
-        role: spec.role,
-        rung: rung.number,
-        attempt: 1,
-        model: spec.model,
-        effort: spec.effort,
-        session: o.sessionId,
-        subtype: o.subtype,
-        status: o.status,
-        turns: o.turns,
-        durationMs: o.durationMs,
-        usage: o.usage,
-        costUsd: o.costUsd,
-        calls: o.calls,
-        firstContext: o.firstContext,
-        peakContext: o.peakContext,
-        tools: o.tools,
-        denials: o.denials.take(10).toList(),
+      agentLedgerRow(
+        spec,
+        o,
+        LedgerAttempt(
+          launchId: launchId,
+          key: key,
+          rung: rung.number,
+          attempt: 1,
+        ),
       ),
     );
     if (o.subtype != 'crash' && !(o.isError && o.turns == 0)) {

@@ -148,5 +148,71 @@ void main() {
       );
       expect(issues, isEmpty);
     });
+
+    test('reports a version that skips a minor when its minor is non-zero '
+        '(A13)', () {
+      final List<String> issues = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'demo', version: '1.1.0')],
+        ]),
+        demo,
+      );
+      const String message =
+          'docs/specs/topic/chains/01-a/01-01-a.md: version: demo 1.1.0 is not '
+          'one step from 0.1.0 (next patch, minor or major)';
+      expect(issues, <String>[message]);
+    });
+
+    test('checks the core step before the build number (A14)', () {
+      final List<String> issues = stepVersionIssues(
+        planOf(<List<Step>>[
+          <Step>[planStep(1, 1, 'smriti', version: '0.5.11+1')],
+        ]),
+        app,
+      );
+      const String message =
+          'docs/specs/topic/chains/01-a/01-01-a.md: version: smriti 0.5.11+1 is '
+          'not one step from 0.5.9+0 (next patch, minor or major)';
+      expect(issues, <String>[message]);
+    });
+
+    test('accepts a first version on a package with no baseline (A13)', () {
+      expect(
+        stepVersionIssues(
+          planOf(<List<Step>>[
+            <Step>[planStep(1, 1, 'demo', version: '0.2.0')],
+          ]),
+          <String, PackageBaseline>{},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('rejects a malformed first version on a package with no baseline '
+        '(A13)', () {
+      expect(
+        stepVersionIssues(
+          planOf(<List<Step>>[
+            <Step>[planStep(1, 1, 'demo', version: '0.2')],
+          ]),
+          <String, PackageBaseline>{},
+        ),
+        <String>[
+          'docs/specs/topic/chains/01-a/01-01-a.md: version: "0.2" for demo is not major.minor.patch',
+        ],
+      );
+    });
+
+    test('treats an empty baseline version as no baseline (A13)', () {
+      expect(
+        stepVersionIssues(
+          planOf(<List<Step>>[
+            <Step>[planStep(1, 1, 'demo', version: '0.2.0')],
+          ]),
+          <String, PackageBaseline>{'demo': baselineAt('')},
+        ),
+        isEmpty,
+      );
+    });
   });
 }

@@ -22,6 +22,8 @@ import 'package:agentctl/src/workspace/domain/repositories/git_repository_interf
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: parameter-count — featureFinish takes the GitHub port, board, repo factory and state paths as separate injected inputs, each used once in the gate
+
 Future<GateResult> featureFinish(
   Workspace ws,
   String topic,
@@ -36,27 +38,13 @@ Future<GateResult> featureFinish(
     throw GateError('run feature-finish from the main checkout');
   }
   final String feat = featureBranch(topic);
-  final PullRequest? pr = await gh
-      .findPr(head: feat, base: HostProfile.current.baseBranch)
-      .orThrow();
-  if (pr == null || !pr.merged) {
-    throw GateError(
-      '$feat is not merged into ${HostProfile.current.baseBranch} yet${pr == null ? '' : ' (${pr.url})'}',
-    );
-  }
+  final PullRequest pr = await _mergedPr(gh, feat);
   final String wt = worktreePathFor(ws.root, topic);
   final Workspace wtWs = Workspace(wt, ws.shell, files: ws.files);
-  final Plan? plan = ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
-  final List<String> chains =
-      plan?.chains.map((Chain c) => c.tag).toList() ?? <String>[];
-  final List<String> branches = <String>[
-    for (final String c in chains) chainBranch(topic, c),
-    feat,
-  ];
-  say('Finishing $topic (${pr.url}):');
-  say('  close the chain issues and the feature issue');
-  say('  delete branches: ${branches.join(', ')} (local and origin)');
-  say('  remove the worktree $wt');
+  final Plan? plan = _worktreePlan(ws, wt, wtWs, topic);
+  final List<String> chains = _chainTags(plan);
+  final List<String> branches = _branchesToDelete(topic, chains, feat);
+  _announce(say, topic, pr.url, wt, branches);
   if (!yes) {
     return GateResult(
       'feature-finish',
@@ -65,51 +53,20 @@ Future<GateResult> featureFinish(
     );
   }
 
-  if (ws.files.exists(wt) &&
-      (await repoFor(
-        wtWs,
-      ).pending()).any((Change c) => !c.path.startsWith('$specsRoot/'))) {
-    throw GateError(
-      '$wt has uncommitted changes; commit or discard them first',
-    );
-  }
+  await _requireNoUncommittedWork(ws, wt, wtWs, repoFor);
   final GitRepositoryInterface git = repoFor(ws).gitRepository;
   await board?.ensureReady().orThrow();
-  for (final String c in chains) {
-    final Issue? issue = await gh
-        .findIssue(chainIssueTitle(topic, c, ''))
-        .orThrow();
-    if (issue != null && issue.open) {
-      await gh
-          .closeIssue(issue.number, comment: 'Shipped in ${pr.url}.')
-          .orThrow();
-    }
-    if (issue != null) {
-      await setCard(board, issue.number, BoardStatus.done);
-    }
-  }
+  await _closeChainIssues(gh, board, topic, chains, pr.url);
   if (plan != null) {
-    final int? feature = featureIssueNumber(wtWs.read(plan.requirements));
-    if (feature != null) {
-      final Issue issue = await gh.issue(feature).orThrow();
-      if (issue.open) {
-        await gh
-            .closeIssue(feature, comment: 'Shipped in ${pr.url}.')
-            .orThrow();
-      }
-      await board?.setStatus(feature, BoardStatus.done).orThrow();
-      if (await closeMilestoneIfDone(gh, issue.milestone)) {
-        say('✔ closed milestone "${issue.milestone}": every issue in it is');
-      }
-    }
+    await _closeFeatureIssue(
+      gh,
+      board,
+      wtWs.read(plan.requirements),
+      pr.url,
+      say,
+    );
   }
-  if (ws.files.exists(wt)) {
-    await git.run(<String>['worktree', 'remove', '--force', wt]).orThrow();
-  }
-  for (final String b in branches) {
-    await git.run(<String>['branch', '-D', b]).orThrow();
-    await git.run(<String>['push', 'origin', '--delete', b]).orThrow();
-  }
+  await _removeWorktreeAndBranches(git, ws, wt, branches);
   final List<String> saved = saveRunRecords(state, files: ws.files, <String>[
     ws.abs(Plan.dirOf(topic)),
     wtWs.abs(Plan.dirOf(topic)),
@@ -122,6 +79,127 @@ Future<GateResult> featureFinish(
     );
   }
   _saveGateFailures(ws, topic, say);
+  await _clearState(ws, state, git);
+  return GateResult('feature-finish', ok: true, summary: '$topic finished');
+}
+
+Plan? _worktreePlan(Workspace ws, String wt, Workspace wtWs, String topic) =>
+    ws.files.exists(wt) ? Plan.load(wtWs, topic) : null;
+
+List<String> _chainTags(Plan? plan) =>
+    plan?.chains.map((Chain c) => c.tag).toList() ?? <String>[];
+
+List<String> _branchesToDelete(
+  String topic,
+  List<String> chains,
+  String feat,
+) => <String>[for (final String c in chains) chainBranch(topic, c), feat];
+
+void _announce(
+  Say say,
+  String topic,
+  String prUrl,
+  String wt,
+  List<String> branches,
+) {
+  say('Finishing $topic ($prUrl):');
+  say('  close the chain issues and the feature issue');
+  say('  delete branches: ${branches.join(', ')} (local and origin)');
+  say('  remove the worktree $wt');
+}
+
+Future<PullRequest> _mergedPr(GitHubRepositoryInterface gh, String feat) async {
+  final PullRequest? pr = await gh
+      .findPr(head: feat, base: HostProfile.current.baseBranch)
+      .orThrow();
+  if (pr == null || !pr.merged) {
+    throw GateError(
+      '$feat is not merged into ${HostProfile.current.baseBranch} yet${pr == null ? '' : ' (${pr.url})'}',
+    );
+  }
+  return pr;
+}
+
+Future<void> _requireNoUncommittedWork(
+  Workspace ws,
+  String wt,
+  Workspace wtWs,
+  RepoFor repoFor,
+) async {
+  if (ws.files.exists(wt) &&
+      (await repoFor(
+        wtWs,
+      ).pending()).any((Change c) => !c.path.startsWith('$specsRoot/'))) {
+    throw GateError(
+      '$wt has uncommitted changes; commit or discard them first',
+    );
+  }
+}
+
+Future<void> _closeChainIssues(
+  GitHubRepositoryInterface gh,
+  BoardRepositoryInterface? board,
+  String topic,
+  List<String> chains,
+  String prUrl,
+) async {
+  for (final String c in chains) {
+    final Issue? issue = await gh
+        .findIssue(chainIssueTitle(topic, c, ''))
+        .orThrow();
+    if (issue == null) {
+      continue;
+    }
+    if (issue.open) {
+      await gh
+          .closeIssue(issue.number, comment: 'Shipped in $prUrl.')
+          .orThrow();
+    }
+    await setCard(board, issue.number, BoardStatus.done);
+  }
+}
+
+Future<void> _closeFeatureIssue(
+  GitHubRepositoryInterface gh,
+  BoardRepositoryInterface? board,
+  String requirements,
+  String prUrl,
+  Say say,
+) async {
+  final int? feature = featureIssueNumber(requirements);
+  if (feature == null) {
+    return;
+  }
+  final Issue issue = await gh.issue(feature).orThrow();
+  if (issue.open) {
+    await gh.closeIssue(feature, comment: 'Shipped in $prUrl.').orThrow();
+  }
+  await board?.setStatus(feature, BoardStatus.done).orThrow();
+  if (await closeMilestoneIfDone(gh, issue.milestone)) {
+    say('✔ closed milestone "${issue.milestone}": every issue in it is');
+  }
+}
+
+Future<void> _removeWorktreeAndBranches(
+  GitRepositoryInterface git,
+  Workspace ws,
+  String wt,
+  List<String> branches,
+) async {
+  if (ws.files.exists(wt)) {
+    await git.run(<String>['worktree', 'remove', '--force', wt]).orThrow();
+  }
+  for (final String b in branches) {
+    await git.run(<String>['branch', '-D', b]).orThrow();
+    await git.run(<String>['push', 'origin', '--delete', b]).orThrow();
+  }
+}
+
+Future<void> _clearState(
+  Workspace ws,
+  StatePaths state,
+  GitRepositoryInterface git,
+) async {
   if (ws.files.exists(state.trustedDir)) {
     await git.run(<String>[
       'worktree',
@@ -132,7 +210,6 @@ Future<GateResult> featureFinish(
   }
   ws.files.delete(state.dir, recursive: true).orThrow();
   await git.run(<String>['worktree', 'prune']).orThrow();
-  return GateResult('feature-finish', ok: true, summary: '$topic finished');
 }
 
 List<String> saveRunRecords(

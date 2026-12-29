@@ -3,8 +3,7 @@ import 'dart:io';
 
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/presentation/agent_tools.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -346,6 +345,121 @@ void main() {
     });
   });
 
+  group('t results', () {
+    test('a passing run reports only the passed count', () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          0,
+          _events(<(String, bool, String)>[('passes', true, '')]),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/a_test.dart',
+      ]);
+      expect(r.data, <String, Object?>{'passed': 1});
+    });
+
+    test(
+      'the summary counts passed and failed cases across packages',
+      () async {
+        shell.on(
+          (String exe, List<String> args) => exe == 'flutter',
+          ProcResult(
+            1,
+            _events(<(String, bool, String)>[
+              ('passes', true, ''),
+              ('fails', false, 'Expected: 3'),
+            ]),
+            '',
+          ),
+        );
+        final GateResult r = await testFiles(ws, <String>[
+          'packages/demo/test/a_test.dart',
+          'packages/other/test/b_test.dart',
+        ]);
+        expect(r.summary, '2 passed, 2 failed');
+        expect(r.data['passed'], 2);
+      },
+    );
+
+    test('failing cases are listed at most ten, but the summary counts all '
+        'of them', () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          1,
+          _events(<(String, bool, String)>[
+            for (int i = 0; i < 11; i++) ('t$i', false, 'Expected: $i'),
+          ]),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/a_test.dart',
+      ]);
+      expect(r.summary, '0 passed, 11 failed');
+      expect(r.data['failing'], hasLength(10));
+    });
+
+    test('a load error is named under its package and counted as did not '
+        'compile', () async {
+      shell.on(
+        (String exe, List<String> args) => exe == 'flutter',
+        ProcResult(
+          1,
+          _events(<(String, bool, String)>[
+            (
+              'loading test/foo_test.dart',
+              false,
+              "error • Undefined name 'x' • lib/foo.dart:3:1 • "
+                  'undefined_identifier',
+            ),
+          ]),
+          '',
+        ),
+      );
+      final GateResult r = await testFiles(ws, <String>[
+        'packages/demo/test/foo_test.dart',
+      ]);
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('1 did not compile'));
+      final List<dynamic> loadErrors = r.data['load_errors']! as List<dynamic>;
+      expect(loadErrors.single as String, startsWith('packages/demo: loading'));
+    });
+
+    test(
+      'a file that is not a *_test.dart is rejected with its path',
+      () async {
+        await expectLater(
+          testFiles(ws, <String>['packages/demo/test/a.dart']),
+          throwsA(
+            isA<GateError>().having(
+              (GateError e) => e.message,
+              'message',
+              't: packages/demo/test/a.dart is not a package test file '
+                  '(*_test.dart)',
+            ),
+          ),
+        );
+      },
+    );
+
+    test('a test file outside every package is rejected', () async {
+      await expectLater(
+        testFiles(ws, <String>['lib/x_test.dart']),
+        throwsA(
+          isA<GateError>().having(
+            (GateError e) => e.message,
+            'message',
+            't: lib/x_test.dart is not a package test file (*_test.dart)',
+          ),
+        ),
+      );
+    });
+  });
+
   group('gen', () {
     test('runs build_runner and gen-l10n in one package only', () async {
       ws
@@ -354,11 +468,7 @@ void main() {
           'name: demo\ndev_dependencies:\n  build_runner: any\n',
         )
         ..write('packages/demo/l10n.yaml', 'arb-dir: lib/l10n\n');
-      final GateResult r = await generate(
-        ws,
-        'demo',
-        host: const MapHostEnvironment(<String, String>{}),
-      );
+      final GateResult r = await generate(ws, 'demo');
       expect(r.ok, isTrue);
       expect(
         shell.calls.map(
@@ -368,17 +478,14 @@ void main() {
       );
     });
 
-    test('forwards ENV from the host to the generator', () async {
+    test('passes no envied define to build_runner', () async {
       ws.write(
         'packages/demo/pubspec.yaml',
         'name: demo\ndev_dependencies:\n  build_runner: any\n',
       );
-      await generate(
-        ws,
-        'demo',
-        host: const MapHostEnvironment(<String, String>{'ENV': 'qa'}),
-      );
-      expect(shell.calls.first.$2.join(' '), contains('env/.env.qa'));
+      await generate(ws, 'demo');
+      expect(shell.calls.first.$2.join(' '), isNot(contains('envied')));
+      expect(shell.calls.first.$2.join(' '), isNot(contains('--define')));
     });
 
     test('reports only the error lines of a failed build', () async {
@@ -394,21 +501,13 @@ void main() {
           '',
         ),
       );
-      final GateResult r = await generate(
-        ws,
-        'demo',
-        host: const MapHostEnvironment(<String, String>{}),
-      );
+      final GateResult r = await generate(ws, 'demo');
       expect(r.ok, isFalse);
       expect(r.data['errors'], <String>['[SEVERE] x.dart: bad annotation']);
     });
 
     test('a package with nothing to generate is a no-op', () async {
-      final GateResult r = await generate(
-        ws,
-        'other',
-        host: const MapHostEnvironment(<String, String>{}),
-      );
+      final GateResult r = await generate(ws, 'other');
       expect(r.ok, isTrue);
       expect(shell.calls, isEmpty);
     });

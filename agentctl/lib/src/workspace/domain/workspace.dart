@@ -7,6 +7,8 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/ws_runner.dart' show HostLayout;
 import 'package:yaml/yaml.dart';
 
+// quality-ignore: parameter-count — Workspace.runWithEnv mirrors Shell.runWithEnv, which callers and fakes pass by name.
+
 class Workspace {
   Workspace(
     this.root,
@@ -25,7 +27,7 @@ class Workspace {
 
   final String? gitDir;
 
-  String abs(String rel) => p.normalize(p.join(root, rel));
+  String abs(String rel) => p.posix.normalize(p.posix.join(root, rel));
 
   bool exists(String rel) => files.exists(abs(rel));
 
@@ -108,7 +110,4 @@ class Workspace {
     timeout: timeout,
     settle: settle,
   );
-
-  Future<ProcResult> bash(String command, {String? cwd}) =>
-      run('bash', <String>['-c', command], cwd: cwd);
 }

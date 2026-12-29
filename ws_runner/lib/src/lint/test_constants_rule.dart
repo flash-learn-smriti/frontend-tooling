@@ -8,13 +8,11 @@ final RegExp _kName = RegExp('^_?k[A-Z0-9]');
 /// `smriti/test-constants`: a top-level `const` or `final` in a test file is
 /// named with a `k` prefix.
 class TestConstantsRule extends TestLintRule {
-  @override
-  String get id => 'smriti/test-constants';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/test-constants',
-    'k prefix',
-  ];
+  const TestConstantsRule()
+    : super(
+        id: 'smriti/test-constants',
+        covers: const <String>['smriti/test-constants', 'k prefix'],
+      );
 
   @override
   List<LintViolation> check(
@@ -22,20 +20,22 @@ class TestConstantsRule extends TestLintRule {
     String source, [
     CompilationUnit? unit,
   ]) => <LintViolation>[
-    for (final TopLevelVariableDeclaration d
-        in unit!.declarations.whereType<TopLevelVariableDeclaration>())
-      if (d.variables.isConst || d.variables.isFinal)
-        for (final VariableDeclaration v in d.variables.variables)
-          if (!_kName.hasMatch(v.name.lexeme))
-            at(
-              path,
-              unit,
-              v,
-              'top-level ${d.variables.isConst ? 'const' : 'final'} '
-              '`${v.name.lexeme}` needs a k prefix: '
-              '`${_suggest(v.name.lexeme)}`',
-            ),
+    for (final TopLevelVariableDeclaration d in _constOrFinal(unit!))
+      for (final VariableDeclaration v in d.variables.variables)
+        if (!_kName.hasMatch(v.name.lexeme)) at(path, unit, v, _message(d, v)),
   ];
+}
+
+Iterable<TopLevelVariableDeclaration> _constOrFinal(CompilationUnit unit) =>
+    unit.declarations.whereType<TopLevelVariableDeclaration>().where(
+      (TopLevelVariableDeclaration d) =>
+          d.variables.isConst || d.variables.isFinal,
+    );
+
+String _message(TopLevelVariableDeclaration d, VariableDeclaration v) {
+  final String name = v.name.lexeme;
+  final String kind = d.variables.isConst ? 'const' : 'final';
+  return 'top-level $kind `$name` needs a k prefix: `${_suggest(name)}`';
 }
 
 String _suggest(String name) {

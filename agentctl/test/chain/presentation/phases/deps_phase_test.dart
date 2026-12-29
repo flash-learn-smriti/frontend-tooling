@@ -1,7 +1,7 @@
 import 'package:agentctl/src/chain/presentation/phases/deps_phase.dart';
 import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
-import 'package:agentctl/src/workspace/data/io_host_environment.dart';
+import 'package:agentctl/src/workspace/data/io/io_host_environment.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';

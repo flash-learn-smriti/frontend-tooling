@@ -1,9 +1,26 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
+
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
 
 void main() {
   tearDown(HostLayout.reset);
@@ -13,7 +30,8 @@ void main() {
       final HostConfig c = HostConfig.parse('');
       expect(c.sdk, HostSdk.dart);
       expect(c.memberRoots, isNull);
-      expect(c.codegenEnvDir, isNull);
+      expect(c.secretsManifest, isNull);
+      expect(c.secretsOutDir, isNull);
       expect(c.analytics, isNull);
       expect(c.agentsSync, isNull);
       expect(c.timings, isNull);
@@ -27,12 +45,23 @@ void main() {
       final HostConfig c = kFixtureHost;
       expect(c.sdk, HostSdk.flutter);
       expect(c.memberRoots, <String>['apps/', 'packages/', 'tool/']);
-      expect(c.codegenEnvDir, 'packages/core/env');
+      expect(c.secretsManifest, 'secretspec.toml');
+      expect(c.secretsOutDir, 'packages/core/env');
       expect(c.analytics!.app, 'apps/demo');
       expect(c.analytics!.catalogueTest, 'test/analytics/catalogue_test.dart');
       expect(c.agentsSync!.packagesDir, 'packages/');
       expect(c.agentsSync!.designDir, 'packages/design');
       expect(c.timings, 'tool/ws_runner/timings.json');
+    });
+
+    test('reads the secrets section and ignores codegen.env_dir', () {
+      final HostConfig c = HostConfig.parse(
+        'codegen:\n  env_dir: packages/core/env\n'
+        'secrets: {manifest: secretspec.toml, out_dir: build/env}\n',
+      );
+      expect(c.codegenCwdMember, isNull);
+      expect(c.secretsManifest, 'secretspec.toml');
+      expect(c.secretsOutDir, 'build/env');
     });
 
     test('reads the lint section', () {
@@ -53,6 +82,10 @@ void main() {
       expect(l.designWidgets, 'packages/design/lib/src/widgets/');
       expect(l.notificationBypass!.owners, hasLength(2));
       expect(l.rawExceptionExempt, hasLength(2));
+      expect(l.narrowEntryBarrels, <String>[
+        'package:core/core.dart',
+        'package:design/design.dart',
+      ]);
       expect(l.ioNativeOnly, <String>{'test_support'});
       expect(l.analysisIncludeExempt, <String>['tool/self']);
     });
@@ -99,6 +132,189 @@ void main() {
     });
   });
 
+  group('HostConfig.parse branches', () {
+    test('a YAML syntax error is a FormatException naming the file', () {
+      expect(
+        () => HostConfig.parse('a: b: c\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            startsWith('tooling.yaml: '),
+          ),
+        ),
+      );
+    });
+
+    test('a missing sdk falls back to the root pubspec', () {
+      final Directory dir = Directory.systemTemp.createTempSync('host_sdk');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      File('${dir.path}/pubspec.yaml').writeAsStringSync(
+        'name: w\ndependencies:\n  flutter:\n    sdk: flutter\n',
+      );
+      expect(
+        HostConfig.parse('lint: {}\n', root: dir.path).sdk,
+        HostSdk.flutter,
+      );
+    });
+
+    test('codegen.cwd_member and agents_sync.design_dir are optional', () {
+      final HostConfig c = HostConfig.parse(
+        'codegen: {cwd_member: apps/demo}\n'
+        'agents_sync: {packages_dir: packages/}\n',
+      );
+      expect(c.codegenCwdMember, 'apps/demo');
+      expect(c.agentsSync!.packagesDir, 'packages/');
+      expect(c.agentsSync!.designDir, isNull);
+    });
+
+    test('analytics.catalogue_test defaults when absent', () {
+      final AnalyticsConfig a = HostConfig.parse(
+        'analytics: {catalogue: a.json, frozen: f.json, app: apps/demo}\n',
+      ).analytics!;
+      expect(a.catalogue, 'a.json');
+      expect(a.frozen, 'f.json');
+      expect(a.app, 'apps/demo');
+      expect(
+        a.catalogueTest,
+        'test/app/analytics/analytics_catalogue_test.dart',
+      );
+    });
+
+    test('a lint section with no keys has every default', () {
+      final LintConfig l = HostConfig.parse('lint: {}\n').lint;
+      expect(l.checks, isEmpty);
+      expect(l.disabled, isEmpty);
+      expect(l.designWidgets, isNull);
+      expect(l.featureAnatomy, isNull);
+      expect(l.uiConfig, isNull);
+      expect(l.l10nAppFile, isNull);
+      expect(l.testSupport, isNull);
+      expect(l.pureEntry, isNull);
+      expect(l.promptDir, isNull);
+      expect(l.toolOnlyDependencies, isEmpty);
+      expect(l.notificationBypass, isNull);
+      expect(l.rawExceptionExempt, isEmpty);
+      expect(l.narrowEntryBarrels, isEmpty);
+      expect(l.ioNativeOnly, isEmpty);
+      expect(l.analysisIncludeExempt, isEmpty);
+    });
+
+    test('a present section without its list keys gives empty lists', () {
+      final LintConfig l = HostConfig.parse(
+        'lint:\n'
+        '  unused_dependency: {}\n'
+        '  io_conditional: {}\n'
+        '  raw_exception: {}\n'
+        '  pure_entry: {entry_points: [a.dart]}\n',
+      ).lint;
+      expect(l.toolOnlyDependencies, isEmpty);
+      expect(l.ioNativeOnly, isEmpty);
+      expect(l.rawExceptionExempt, isEmpty);
+      expect(l.pureEntry!.entryPoints, <String>['a.dart']);
+      expect(l.pureEntry!.pureRoots, isEmpty);
+    });
+
+    test('a missing required lint key names its section', () {
+      expect(
+        () => HostConfig.parse(
+          'lint: {notification_bypass: {owners: [a], repository_class: R, '
+          'notifier: N}}\n',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: lint.notification_bypass.overlay_class is required',
+          ),
+        ),
+      );
+    });
+
+    test('a check needs a command that starts with a word', () {
+      for (final String yaml in <String>[
+        'lint: {checks: [{name: a, command: []}]}\n',
+        'lint: {checks: [{name: a, command: "   "}]}\n',
+        'lint: {checks: [{name: a, command: 5}]}\n',
+      ]) {
+        expect(
+          () => HostConfig.parse(yaml),
+          throwsA(
+            isA<FormatException>().having(
+              (FormatException e) => e.message,
+              'message',
+              'tooling.yaml: lint.checks `a` needs a command',
+            ),
+          ),
+          reason: yaml,
+        );
+      }
+    });
+
+    test('wrong-type values name the key they are about', () {
+      expect(
+        () => HostConfig.parse('sdk: java\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: sdk is flutter or dart',
+          ),
+        ),
+      );
+      expect(
+        () => HostConfig.parse('timings: [a]\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: timings is text',
+          ),
+        ),
+      );
+      expect(
+        () => HostConfig.parse('lint: [a]\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: lint is a map',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('sdk detection', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('host_detect'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('a flutter root pubspec without a workspace is flutter', () {
+      File('${dir.path}/pubspec.yaml').writeAsStringSync(
+        'name: w\ndependencies:\n  flutter:\n    sdk: flutter\n',
+      );
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.flutter);
+    });
+
+    test('a workspace member without a pubspec is ignored', () {
+      File('${dir.path}/pubspec.yaml')
+          .writeAsStringSync('name: w\nworkspace:\n  - packages/missing\n');
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.dart);
+    });
+
+    test('a workspace that is not a list is ignored', () {
+      File('${dir.path}/pubspec.yaml')
+          .writeAsStringSync('name: w\nworkspace: packages/a\n');
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.dart);
+    });
+
+    test('a malformed root pubspec is dart', () {
+      File('${dir.path}/pubspec.yaml').writeAsStringSync('name: [\n');
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.dart);
+    });
+  });
+
   group('HostConfig.load', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('host_config'));
@@ -109,7 +325,14 @@ void main() {
       final HostConfig c = HostConfig.load(dir.path);
       expect(c.timings, 't.json');
       expect(c.root, dir.path);
-      expect(c.resolve('t.json'), '${dir.path}/t.json');
+      expect(c.resolve('t.json'), p.join(dir.path, 't.json'));
+    });
+
+    test('reads tooling.yaml through the injected HostFiles', () {
+      final _RecordingFiles files = _RecordingFiles();
+      File('${dir.path}/tooling.yaml').writeAsStringSync('timings: t.json\n');
+      expect(HostConfig.load(dir.path, files: files).timings, 't.json');
+      expect(files.paths, contains(p.join(dir.path, 'tooling.yaml')));
     });
 
     test('without the file everything is absent', () {
@@ -256,7 +479,7 @@ void main() {
         out: enabled,
         changeRules: () => const <ChangeRule>[],
         host: HostConfig.parse('', root: dir.path),
-        rules: () => <LintRule>[ClockRule()],
+        rules: () => <LintRule>[const ClockRule()],
       );
       await runLint(
         dir.path,
@@ -264,7 +487,7 @@ void main() {
         out: disabled,
         changeRules: () => const <ChangeRule>[],
         host: HostConfig.parse('lint: {disabled: [clock]}\n', root: dir.path),
-        rules: () => <LintRule>[ClockRule()],
+        rules: () => <LintRule>[const ClockRule()],
       );
       expect(enabled.toString(), contains('LINT FAILED: smriti/clock'));
       expect(disabled.toString(), contains('LINT PASSED'));

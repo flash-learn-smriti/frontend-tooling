@@ -11,7 +11,7 @@ String _message(String name) =>
     'removes.tests';
 
 List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
-  for (final LintViolation v in DeletedTestsRule().check(
+  for (final LintViolation v in const DeletedTestsRule().check(
     ChangeSet(base: 'origin/dev', files: files, step: step),
   ))
     '${v.path}:${v.line} ${v.message}',
@@ -27,7 +27,7 @@ FileChange _removed(
 void main() {
   group('DeletedTestsRule identity', () {
     test('has the rule id and guide', () {
-      final DeletedTestsRule rule = DeletedTestsRule();
+      const DeletedTestsRule rule = DeletedTestsRule();
       expect(rule.id, 'smriti/deleted-tests');
       expect(rule.guide, 'docs/guides/testing.md#Lint rules');
     });
@@ -375,7 +375,7 @@ void main() {
 
   group('DeletedTestsRule violation shape', () {
     test('carries the rule id, guide and path', () {
-      final List<LintViolation> v = DeletedTestsRule().check(
+      final List<LintViolation> v = const DeletedTestsRule().check(
         ChangeSet(
           base: 'b',
           files: <FileChange>[
@@ -388,6 +388,121 @@ void main() {
       expect(v.single.guide, 'docs/guides/testing.md#Lint rules');
       expect(v.single.path, _kPath);
       expect(v.single.line, 8);
+    });
+  });
+
+  group('DeletedTestsRule scope and joins', () {
+    test('flags a removed test under a top-level test/ directory', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(6, "test('top', () {"),
+          ], path: 'test/a_test.dart'),
+        ]),
+        <String>['test/a_test.dart:6 ${_message('top')}'],
+      );
+    });
+
+    test('a test re-added in a library file does not keep its name', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[_line(4, "  test('adds', () {")]),
+          FileChange(
+            path: 'packages/foo/lib/src/a.dart',
+            added: <ChangedLine>[_line(1, "test('adds', () {")],
+          ),
+        ]),
+        <String>['$_kPath:4 ${_message('adds')}'],
+      );
+    });
+
+    test('a call whose literal is not on the next line reads no name', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[_line(1, '  test('), _line(3, "    'adds',")]),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('a split name stops at a gap between its literal lines', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(4, "  test('adds two '"),
+            _line(9, "      'numbers', () {"),
+          ]),
+        ]),
+        <String>['$_kPath:4 ${_message('adds two ')}'],
+      );
+    });
+  });
+
+  group('spec tags', () {
+    test('a rename that only drops a spec tag is no deletion', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(3, "  test('loads the deck (A3, D2)', () {")],
+            added: <ChangedLine>[_line(3, "  test('loads the deck', () {")],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('a tag in its own adjacent literal is dropped too', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[
+              _line(3, "  test('loads the deck '"),
+              _line(4, "      '(A3)', () {"),
+            ],
+            added: <ChangedLine>[_line(3, "  test('loads the deck', () {")],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('reads a name that starts on the line after the call', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(3, "  test('loads the deck (A3)', () {")],
+            added: <ChangedLine>[
+              _line(3, '  test('),
+              _line(4, "    'loads the deck',"),
+            ],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('flags a removed name that started on the line after the call', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(3, '  testWidgets('),
+            _line(4, "    'shows the deck',"),
+          ]),
+        ]),
+        <String>['$_kPath:3 ${_message('shows the deck')}'],
+      );
+    });
+
+    test('a rename that changes more than the tag is still a deletion', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(3, "  test('loads the deck (A3)', () {")],
+            added: <ChangedLine>[_line(3, "  test('loads a deck', () {")],
+          ),
+        ]),
+        <String>['$_kPath:3 ${_message('loads the deck (A3)')}'],
+      );
     });
   });
 }

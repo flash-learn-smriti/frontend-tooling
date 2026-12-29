@@ -4,8 +4,8 @@ import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/plan/domain/plan_rules.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
@@ -178,6 +178,7 @@ class Fixture {
     // ponytail: Pins `diff.mnemonicprefix` in the test repo so a developer's
     // git config cannot change the diff output the parsers read.
     await f.git(<String>['config', 'diff.mnemonicprefix', 'true']);
+    await f.git(<String>['config', 'core.autocrlf', 'false']);
     await f.git(<String>['add', '.']);
     await f.git(<String>['commit', '-q', '-m', 'init']);
     return f;

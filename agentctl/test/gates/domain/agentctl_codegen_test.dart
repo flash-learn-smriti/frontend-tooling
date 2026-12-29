@@ -5,7 +5,7 @@ import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/chain/presentation/chain_run.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
 import 'package:agentctl/src/gates/domain/agentctl_codegen.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart' show ProcResult;
@@ -40,7 +40,7 @@ List<String> _codegenArgs(StatePaths paths) => <String>[
 ];
 
 bool _isCodegen(String exe, List<dynamic> args) =>
-    exe == 'bash' && args.contains('build_runner');
+    exe == 'zsh' && args.contains('build_runner');
 
 void main() {
   group('wantsCodegen', () {
@@ -103,7 +103,7 @@ void main() {
       );
 
       expect(r.ok, isTrue);
-      expect(shell.calls.single.$1, 'bash');
+      expect(shell.calls.single.$1, 'zsh');
       expect(shell.calls.single.$2, _codegenArgs(paths));
       expect(shell.cwds.single, p.join(dir.path, 'tool/agentctl'));
       expect(shell.envs.single['AGENT_SELF_HOSTING'], '1');
@@ -289,7 +289,7 @@ void main() {
       expect(await run(runner()).run(), 0);
 
       final int i = codegenCalls().first;
-      expect(shell.calls[i].$1, 'bash');
+      expect(shell.calls[i].$1, 'zsh');
       expect(shell.calls[i].$2, _codegenArgs(paths));
       expect(shell.envs[i]['AGENT_SELF_HOSTING'], '1');
       expect(shell.envs[i]['AGENT_SDK'], '/sdk');

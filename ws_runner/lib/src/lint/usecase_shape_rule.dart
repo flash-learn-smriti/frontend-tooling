@@ -55,20 +55,17 @@ bool isVoid(TypeAnnotation? t) {
 /// public method, `execute`, returning `Either<Failure, T>`, a
 /// `Future`/`Stream` of it, or `void`/`Future<void>` for fire-and-forget.
 class UsecaseShapeRule extends StructureRule {
-  @override
-  String get id => 'smriti/usecase-shape';
-
-  @override
-  String get guide => architectureLintGuide;
-  @override
-  List<String> get covers => const <String>[
-    'smriti/usecase-shape',
-    'use case has one public method',
-    'has no execute method',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  UsecaseShapeRule()
+    : super(
+        id: 'smriti/usecase-shape',
+        guide: architectureLintGuide,
+        covers: const <String>[
+          'smriti/usecase-shape',
+          'use case has one public method',
+          'has no execute method',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => _usecases.hasMatch(path);
@@ -82,51 +79,84 @@ class UsecaseShapeRule extends StructureRule {
     final List<LintViolation> out = <LintViolation>[];
     for (final ClassDeclaration c
         in unit!.declarations.whereType<ClassDeclaration>()) {
-      if (c.namePart.typeName.lexeme.startsWith('_')) {
-        continue;
-      }
-      final List<MethodDeclaration> methods = <MethodDeclaration>[
-        for (final MethodDeclaration m
-            in c.body.members.whereType<MethodDeclaration>())
-          if (!m.isGetter &&
-              !m.isSetter &&
-              !m.isStatic &&
-              !m.isOperator &&
-              !m.name.lexeme.startsWith('_'))
-            m,
-      ];
-      final String name = c.namePart.typeName.lexeme;
-      MethodDeclaration? execute;
-      for (final MethodDeclaration m in methods) {
-        if (m.name.lexeme == 'execute') {
-          execute = m;
-        } else {
-          out.add(
-            at(
-              path,
-              unit,
-              m,
-              '$name.${m.name.lexeme} is public; a use case has one public '
-              'method, `execute` — make it private or a use case of its own',
-            ),
-          );
-        }
-      }
-      if (execute == null) {
-        out.add(at(path, unit, c, '$name has no `execute` method'));
-      } else if (!isEitherResult(execute.returnType) &&
-          !isVoid(execute.returnType)) {
-        out.add(
-          at(
-            path,
-            unit,
-            execute,
-            '$name.execute returns `${execute.returnType ?? 'dynamic'}`; '
-            'return `Either<Failure, T>`, a Future/Stream of it, or `void`/`Future<void>`',
-          ),
-        );
+      if (!c.namePart.typeName.lexeme.startsWith('_')) {
+        out.addAll(_classViolations(path, unit, c));
       }
     }
     return out;
   }
+
+  List<LintViolation> _classViolations(
+    String path,
+    CompilationUnit unit,
+    ClassDeclaration c,
+  ) {
+    final String name = c.namePart.typeName.lexeme;
+    final List<LintViolation> out = <LintViolation>[];
+    MethodDeclaration? execute;
+    for (final MethodDeclaration m in _publicInstanceMethods(c)) {
+      if (m.name.lexeme == 'execute') {
+        execute = m;
+      } else {
+        out.add(_extraMethodViolation(path, unit, name, m));
+      }
+    }
+    final LintViolation? executeViolation = _executeViolation(
+      path,
+      unit,
+      c,
+      execute,
+    );
+    if (executeViolation != null) {
+      out.add(executeViolation);
+    }
+    return out;
+  }
+
+  LintViolation _extraMethodViolation(
+    String path,
+    CompilationUnit unit,
+    String name,
+    MethodDeclaration m,
+  ) => at(
+    path,
+    unit,
+    m,
+    '$name.${m.name.lexeme} is public; a use case has one public '
+    'method, `execute` — make it private or a use case of its own',
+  );
+
+  LintViolation? _executeViolation(
+    String path,
+    CompilationUnit unit,
+    ClassDeclaration c,
+    MethodDeclaration? execute,
+  ) {
+    final String name = c.namePart.typeName.lexeme;
+    if (execute == null) {
+      return at(path, unit, c, '$name has no `execute` method');
+    }
+    if (_returnsAllowed(execute.returnType)) {
+      return null;
+    }
+    return at(
+      path,
+      unit,
+      execute,
+      '$name.execute returns `${execute.returnType ?? 'dynamic'}`; '
+      'return `Either<Failure, T>`, a Future/Stream of it, or `void`/`Future<void>`',
+    );
+  }
 }
+
+bool _returnsAllowed(TypeAnnotation? t) => isEitherResult(t) || isVoid(t);
+
+List<MethodDeclaration> _publicInstanceMethods(ClassDeclaration c) =>
+    <MethodDeclaration>[
+      for (final MethodDeclaration m
+          in c.body.members.whereType<MethodDeclaration>())
+        if (_isInstanceMethod(m) && !m.name.lexeme.startsWith('_')) m,
+    ];
+
+bool _isInstanceMethod(MethodDeclaration m) =>
+    !m.isGetter && !m.isSetter && !m.isStatic && !m.isOperator;

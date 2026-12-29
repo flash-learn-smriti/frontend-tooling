@@ -8,6 +8,10 @@ import '../../../support/plan_builders.dart';
 import '../../../support/recording_shell.dart';
 
 const String _kFake = 'packages/p/test/support/fake.dart';
+const String _kOther = 'packages/p/test/support/other.dart';
+
+String _missing(Step step, String file) =>
+    '${step.path}: files: $file does not exist and no earlier step in the chain creates it';
 
 Step _step(
   int chain,
@@ -149,6 +153,94 @@ void main() {
 
     test('files outside test/support are ignored', () {
       final Step step = _step(1, 1, files: <String>['packages/p/lib/a.dart']);
+      expect(
+        issues(
+          newWs(),
+          <List<Step>>[
+            <Step>[step],
+          ],
+          0,
+          0,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a step with no support files has no issue', () {
+      final Step step = _step(1, 1);
+      expect(
+        issues(
+          newWs(),
+          <List<Step>>[
+            <Step>[step],
+          ],
+          0,
+          0,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('only the missing support file is reported when a sibling exists', () {
+      final Workspace ws = newWs()..write(_kOther, '');
+      final Step step = _step(1, 1, files: <String>[_kFake, _kOther]);
+      expect(
+        issues(
+          ws,
+          <List<Step>>[
+            <Step>[step],
+          ],
+          0,
+          0,
+        ),
+        orderedEquals(<dynamic>[_missing(step, _kFake)]),
+      );
+    });
+
+    test(
+      'reports each missing support file in the order the step lists them',
+      () {
+        final Step step = _step(1, 1, files: <String>[_kOther, _kFake]);
+        expect(
+          issues(
+            newWs(),
+            <List<Step>>[
+              <Step>[step],
+            ],
+            0,
+            0,
+          ),
+          orderedEquals(<dynamic>[
+            _missing(step, _kOther),
+            _missing(step, _kFake),
+          ]),
+        );
+      },
+    );
+
+    test('an owner two steps back in the chain has no issue', () {
+      final Step first = _step(1, 1, files: <String>[_kFake]);
+      final Step middle = _step(1, 2, files: <String>['packages/p/lib/a.dart']);
+      final Step last = _step(1, 3, files: <String>[_kFake]);
+      expect(
+        issues(
+          newWs(),
+          <List<Step>>[
+            <Step>[first, middle, last],
+          ],
+          0,
+          2,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a path that only resembles test/support is ignored', () {
+      final Step step = _step(
+        1,
+        1,
+        files: <String>['packages/p/test/supporting/x.dart'],
+      );
       expect(
         issues(
           newWs(),

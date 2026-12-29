@@ -5,16 +5,8 @@ import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 class _CoverRule extends LintRule {
-  _CoverRule(this.id, this.covers);
-
-  @override
-  final String id;
-
-  @override
-  final List<String> covers;
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Naming';
+  _CoverRule(String id, List<String> covers)
+    : super(id: id, guide: 'docs/guides/code_style.md#Naming', covers: covers);
 
   @override
   bool appliesTo(String path) => true;
@@ -113,6 +105,105 @@ void main() {
       ]);
 
       expect(ids, <String>['smriti/empty']);
+    });
+
+    test('keeps input order when several rules have no covers', () {
+      final List<String> ids = rulesWithoutCovers(<LintRule>[
+        _CoverRule('smriti/b', const <String>[]),
+        rule,
+        _CoverRule('smriti/a', const <String>[]),
+      ]);
+
+      expect(ids, <String>['smriti/b', 'smriti/a']);
+    });
+
+    test('returns nothing for no rules', () {
+      expect(rulesWithoutCovers(const <LintRule>[]), isEmpty);
+    });
+  });
+
+  group('lessonsDuplicatingRules ordering', () {
+    test('reports one hit per matching keyword, in covers order', () {
+      final List<String> hits = lessonsDuplicatingRules(
+        <LintRule>[
+          _CoverRule('smriti/multi', const <String>['alpha', 'beta']),
+        ],
+        <String, String>{'a.md': '- beta then alpha'},
+      );
+
+      expect(hits, <String>[
+        'a.md: smriti/multi covers "alpha": - beta then alpha',
+        'a.md: smriti/multi covers "beta": - beta then alpha',
+      ]);
+    });
+
+    test('reports rules in input order for one line', () {
+      final List<String> hits = lessonsDuplicatingRules(
+        <LintRule>[
+          _CoverRule('smriti/second', const <String>['shared']),
+          _CoverRule('smriti/first', const <String>['shared']),
+        ],
+        <String, String>{'a.md': '- shared pitfall'},
+      );
+
+      expect(hits, <String>[
+        'a.md: smriti/second covers "shared": - shared pitfall',
+        'a.md: smriti/first covers "shared": - shared pitfall',
+      ]);
+    });
+
+    test('reports files in insertion order', () {
+      final List<String> hits = lessonsDuplicatingRules(
+        <LintRule>[rule],
+        <String, String>{
+          'z.md': '- DateTime.now in z',
+          'a.md': '- DateTime.now in a',
+        },
+      );
+
+      expect(hits, <String>[
+        'z.md: smriti/clock covers "DateTime.now": - DateTime.now in z',
+        'a.md: smriti/clock covers "DateTime.now": - DateTime.now in a',
+      ]);
+    });
+
+    test('ignores indented bullets', () {
+      final List<String> hits = lessonsDuplicatingRules(
+        <LintRule>[rule],
+        <String, String>{'a.md': '  - DateTime.now nested'},
+      );
+
+      expect(hits, isEmpty);
+    });
+
+    test('truncates an entry of 101 characters to its first 100', () {
+      final String entry = '- DateTime.now ${'y' * 86}';
+      expect(entry.length, 101);
+
+      final List<String> hits = lessonsDuplicatingRules(
+        <LintRule>[rule],
+        <String, String>{'a.md': entry},
+      );
+
+      expect(hits.single, endsWith(': ${entry.substring(0, 100)}'));
+      expect(hits.single, endsWith('y'));
+      expect(
+        hits.single,
+        startsWith('a.md: smriti/clock covers "DateTime.now": '),
+      );
+    });
+
+    test('no rules and no lessons give no hits', () {
+      expect(
+        lessonsDuplicatingRules(const <LintRule>[], <String, String>{
+          'a.md': '- DateTime.now',
+        }),
+        isEmpty,
+      );
+      expect(
+        lessonsDuplicatingRules(<LintRule>[rule], const <String, String>{}),
+        isEmpty,
+      );
     });
   });
 

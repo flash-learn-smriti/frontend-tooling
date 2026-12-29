@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
@@ -51,6 +53,7 @@ void main() {
     registerFallbackValue(ReviewBook(const ReviewState(findings: <Finding>[])));
     registerFallbackValue((ReviewState _) {});
     registerFallbackValue(_finding('S0'));
+    registerFallbackValue(role('quality-reviewer'));
     registerFallbackValue(CommitScope(allowed: (_) => true));
   });
 
@@ -250,5 +253,143 @@ void main() {
       u.files.read(u.paths.review('01', 'spec')).getRight().toNullable()!,
     ) as Map<String, Object?>;
     expect(saved['posted'], isTrue);
+  });
+
+  const String qa = 'packages/demo/lib/a.dart';
+  const String qb = 'packages/demo/lib/b.dart';
+
+  Map<String, Object?> rawFinding(String title) => <String, Object?>{
+    'title': title,
+    'file': qa,
+    'line': 3,
+    'category': 'correctness',
+    'comment': 'c',
+  };
+
+  void stubQualityBatches(List<List<String>> batches) {
+    when(() => lessons.forRole(any())).thenReturn('');
+    when(() => diffs.qualityBatches(_kBase)).thenAnswer((_) async => batches);
+    when(() => diffs.diffOf(any(), any())).thenAnswer((_) async => 'DIFF');
+  }
+
+  void stubReviewer(AgentOutcome Function(String key) answer) {
+    when(
+      () => agents.runFixed(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        brief: any(named: 'brief'),
+        inlined: any(named: 'inlined'),
+        overrunOk: any(named: 'overrunOk'),
+      ),
+    ).thenAnswer(
+      (Invocation i) async => answer(i.namedArguments[#key] as String),
+    );
+  }
+
+  List<String> reviewerKeys() => <String>[
+    for (final dynamic k in verify(
+      () => agents.runFixed(
+        key: captureAny(named: 'key'),
+        role: any(named: 'role'),
+        brief: any(named: 'brief'),
+        inlined: any(named: 'inlined'),
+        overrunOk: any(named: 'overrunOk'),
+      ),
+    ).captured)
+      k as String,
+  ];
+
+  ReviewBook skepticBook() =>
+      verify(() => skeptic.challengeFindings('quality', captureAny(), any()))
+              .captured
+              .single
+          as ReviewBook;
+
+  test('a multi-file quality batch the reviewer finishes is kept whole: one '
+      'B1 launch, findings sourced to B1, no split (A28)', () async {
+    stubQualityBatches(<List<String>>[
+      <String>[qa, qb],
+    ]);
+    stubReviewer(
+      (String key) => AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{
+          'findings': <Object?>[rawFinding('x')],
+        },
+      ),
+    );
+
+    await build().runReview('quality');
+
+    expect(reviewerKeys(), <String>['review/quality/B1']);
+    final ReviewBook book = skepticBook();
+    expect(book.state.reviewed, <String>['B1']);
+    expect(book.state.complete, isTrue);
+    expect(
+      <(String, String)>[
+        for (final Finding f in book.state.findings) (f.id, f.source),
+      ],
+      <(String, String)>[('Q1', 'B1')],
+    );
+  });
+
+  test('a single-file quality batch whose reviewer returns no structured '
+      'output is accepted without a split (A28)', () async {
+    stubQualityBatches(<List<String>>[
+      <String>[qa],
+    ]);
+    stubReviewer((String key) => const AgentOutcome(sessionId: 's'));
+
+    await build().runReview('quality');
+
+    expect(reviewerKeys(), <String>['review/quality/B1']);
+    final ReviewBook book = skepticBook();
+    expect(book.state.reviewed, <String>['B1']);
+    expect(book.state.findings, isEmpty);
+    expect(book.state.complete, isTrue);
+  });
+
+  test('a quality stage with no batches launches no reviewer and completes '
+      'with nothing reviewed (A15)', () async {
+    stubQualityBatches(const <List<String>>[]);
+    stubReviewer((String key) => const AgentOutcome(sessionId: 's'));
+
+    await build().runReview('quality');
+
+    verifyNever(
+      () => agents.runFixed(
+        key: any(named: 'key'),
+        role: any(named: 'role'),
+        brief: any(named: 'brief'),
+        inlined: any(named: 'inlined'),
+        overrunOk: any(named: 'overrunOk'),
+      ),
+    );
+    final ReviewBook book = skepticBook();
+    expect(book.state.reviewed, isEmpty);
+    expect(book.state.complete, isTrue);
+  });
+
+  test('a batch outside every package names its directory in the reviewer '
+      'brief (A15)', () async {
+    stubQualityBatches(<List<String>>[
+      <String>['docs/guide.md'],
+    ]);
+    stubReviewer((String key) => const AgentOutcome(sessionId: 's'));
+
+    await build().runReview('quality');
+
+    final String brief =
+        verify(
+              () => agents.runFixed(
+                key: any(named: 'key'),
+                role: any(named: 'role'),
+                brief: captureAny(named: 'brief'),
+                inlined: any(named: 'inlined'),
+                overrunOk: any(named: 'overrunOk'),
+              ),
+            ).captured.single
+            as String;
+    expect(brief, contains('This batch of the chain diff, below: docs. '));
   });
 }

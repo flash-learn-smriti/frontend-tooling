@@ -1,21 +1,33 @@
+import 'dart:io';
+
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 import '../support/fixture_host.dart';
 
+class _RecordingFiles implements HostFiles {
+  final List<String> paths = <String>[];
+
+  @override
+  File file(String path) {
+    paths.add(path);
+    return const IoHostFiles().file(path);
+  }
+
+  @override
+  Directory directory(String path) {
+    paths.add(path);
+    return const IoHostFiles().directory(path);
+  }
+}
+
 class _BadRule extends LintRule {
-  _BadRule({this.needsUnit = false});
+  _BadRule({super.needsUnit})
+    : super(id: 'smriti/bad', guide: 'docs/guides/code_style.md#Naming');
 
-  @override
-  final bool needsUnit;
   final List<CompilationUnit?> units = <CompilationUnit?>[];
-
-  @override
-  String get id => 'smriti/bad';
-
-  @override
-  String get guide => 'docs/guides/code_style.md#Naming';
 
   @override
   bool appliesTo(String path) => path.startsWith('packages/');
@@ -37,21 +49,15 @@ class _BadRule extends LintRule {
 
 class _Spy extends LintRule {
   _Spy(
-    this.id, {
-    this.crossFile = false,
-    this.needsUnit = false,
+    String id, {
+    super.crossFile,
+    super.needsUnit,
     this.applies = _packages,
     this.emit = const <String>[],
-  });
+  }) : super(id: id, guide: 'docs/guides/code_style.md#Naming');
 
   static bool _packages(String path) => path.startsWith('packages/');
 
-  @override
-  final String id;
-  @override
-  final bool crossFile;
-  @override
-  final bool needsUnit;
   final bool Function(String) applies;
   final List<String> emit;
   final List<Map<String, String>> prepared = <Map<String, String>>[];
@@ -141,7 +147,7 @@ void main() {
   });
 
   test('ids lists every rule, then smriti/lint-allow', () {
-    expect(LintEngine(<LintRule>[_BadRule(), ClockRule()]).ids, <String>[
+    expect(LintEngine(<LintRule>[_BadRule(), const ClockRule()]).ids, <String>[
       'smriti/bad',
       'smriti/clock',
       'smriti/lint-allow',
@@ -162,9 +168,10 @@ void main() {
         'smriti/arb-parity',
         'smriti/arb-unused',
         'smriti/bloc-barrel-import',
-        'smriti/bloc-deps',
         'smriti/bloc-handlers',
         'smriti/bloc-layout',
+        'smriti/boundary-test-imports',
+        'smriti/boundary-test-real',
         'smriti/called-zero',
         'smriti/caret-constraint',
         'smriti/catch-is-rethrow',
@@ -199,6 +206,7 @@ void main() {
         'smriti/l10n-delegates',
         'smriti/left-to-null',
         'smriti/literal-ui-string',
+        'smriti/narrow-entry',
         'smriti/no-nosuchmethod',
         'smriti/notification-bypass',
         'smriti/one-public-type',
@@ -208,6 +216,7 @@ void main() {
         'smriti/private-doc-link',
         'smriti/pump-and-settle',
         'smriti/pure-entry',
+        'smriti/quality-ignore',
         'smriti/random-bound',
         'smriti/raw-exception',
         'smriti/repository-either',
@@ -226,6 +235,7 @@ void main() {
         'smriti/unordered-matchers',
         'smriti/unreported-failure',
         'smriti/unused-dependency',
+        'smriti/usecase-depth',
         'smriti/usecase-shape',
         'smriti/vacuous-asserts',
         'smriti/verify-once',
@@ -544,6 +554,88 @@ void main() {
     );
   });
 
+  group('run and lint-allow ordering', () {
+    List<String> lines(Map<String, String> targets, List<LintRule> rules) =>
+        <String>[
+          for (final LintViolation v in LintEngine(rules).run(targets))
+            '${v.line} ${v.rule}: ${v.message}',
+        ];
+
+    test('an empty target map reports nothing', () {
+      expect(lines(<String, String>{}, <LintRule>[_BadRule()]), isEmpty);
+    });
+
+    test('violations from different rules are merged in line order', () {
+      expect(
+        lines(
+          <String, String>{path: 'ok\nBAD\n'},
+          <LintRule>[
+            _Spy('smriti/aaa', emit: <String>['x']),
+            _BadRule(),
+          ],
+        ),
+        <String>['1 smriti/aaa: x', '2 smriti/bad: no BAD'],
+      );
+    });
+
+    test('one allow silences every matching violation on the line below', () {
+      expect(
+        lines(
+          <String, String>{path: '// lint-allow: smriti/bad — fixture\nBAD\n'},
+          <LintRule>[_BadRule(), _BadRule()],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('an allow that is not the first thing on its line is ignored', () {
+      expect(run('var a = 1; // lint-allow: smriti/bad — why\nBAD\n'), <String>[
+        '2 smriti/bad: no BAD',
+      ]);
+    });
+
+    test('a comment that only mentions lint-allow is ignored', () {
+      expect(run('// see lint-allow docs\nBAD\n'), <String>[
+        '2 smriti/bad: no BAD',
+      ]);
+    });
+
+    test('en dash and single hyphen separators give a reason', () {
+      expect(run('// lint-allow: smriti/bad – fixture\nBAD\n'), isEmpty);
+      expect(run('// lint-allow: smriti/bad - fixture\nBAD\n'), isEmpty);
+    });
+
+    test('the unknown-rule message lists known ids sorted', () {
+      expect(
+        lines(
+          <String, String>{path: '// lint-allow: smriti/nope — why\n'},
+          <LintRule>[_Spy('smriti/zeta'), _Spy('smriti/alpha')],
+        ),
+        <String>[
+          '1 smriti/lint-allow: unknown rule `smriti/nope`; known: smriti/alpha, smriti/zeta',
+        ],
+      );
+    });
+
+    test(
+      'an allow problem and a rule violation on one line sort by rule id',
+      () {
+        expect(
+          lines(
+            <String, String>{path: '// lint-allow smriti/bad — why\n'},
+            <LintRule>[
+              _Spy('smriti/aaa', emit: <String>['x']),
+            ],
+          ),
+          <String>[
+            '1 smriti/aaa: x',
+            '1 smriti/lint-allow: write `// lint-allow: smriti/<rule> — <reason>`',
+          ],
+        );
+      },
+    );
+  });
+
   group('gating hooks (need LintRule.reportsOn / mayReport)', () {
     test('crossFile reportsOn false everywhere: not prepared, not checked, workspace unread', () {
       final _Spy cross = _Spy('smriti/cross', crossFile: true)
@@ -697,5 +789,42 @@ void main() {
       await LintEngine(<LintRule>[r]).resolve('/', <String, String>{path: 'x'});
       expect(r.resolved, 0);
     });
+  });
+
+  test('defaultLintRules reads the UI config through the given HostFiles', () {
+    final Directory host = Directory.systemTemp.createTempSync('lint_files');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final HostConfig config = HostConfig.parse(
+      kFixtureHostYaml,
+      root: host.path,
+    );
+    final _RecordingFiles files = _RecordingFiles();
+
+    final LintRule rule = defaultLintRules(
+      config: config,
+      files: files,
+    ).whereType<SpacingTokenRule>().single;
+
+    expect(
+      files.paths,
+      contains(p.join(host.path, kFixtureHost.lint.uiConfig!.file)),
+    );
+    expect(rule, isA<SpacingTokenRule>());
+  });
+
+  test('defaultLintRules gives the given HostFiles to every file-reading '
+      'rule', () {
+    final Directory host = Directory.systemTemp.createTempSync('lint_files');
+    addTearDown(() => host.deleteSync(recursive: true));
+    final HostConfig config = HostConfig.parse(
+      kFixtureHostYaml,
+      root: host.path,
+    );
+    final _RecordingFiles files = _RecordingFiles();
+
+    final List<LintRule> rules = defaultLintRules(config: config, files: files);
+
+    expect(rules.whereType<AgentsSymbolsRule>().single.files, same(files));
+    expect(rules.whereType<StaleCodegenRule>().single.files, same(files));
   });
 }

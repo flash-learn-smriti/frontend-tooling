@@ -6,6 +6,8 @@ import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 
+// quality-ignore: parameter-count — update takes optional record fields that callers set one or two at a time, most of them only state
+
 const Set<String> endedStates = <String>{'halted', 'finished', 'interrupted'};
 
 class StatusFile {

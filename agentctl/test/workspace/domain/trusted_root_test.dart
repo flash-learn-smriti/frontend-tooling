@@ -8,11 +8,11 @@ import 'package:agentctl/src/chain/presentation/run/run_config.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -479,7 +479,7 @@ ladder:
         ..createSync(recursive: true);
       void put(String rel) => File(p.join(dir.path, rel))
         ..parent.createSync(recursive: true)
-        ..writeAsStringSync('#!/usr/bin/env bash\n# $marker $rel\n');
+        ..writeAsStringSync('#!/usr/bin/env zsh\n# $marker $rel\n');
       put('tool/agentctl/sandbox/run.sh');
       for (final String h in trustedHooks) {
         put('tool/agentctl/hooks/$h');
@@ -492,10 +492,10 @@ ladder:
     Future<void> commitTooling(String marker) async {
       f.write(
         'tool/agentctl/sandbox/run.sh',
-        '#!/usr/bin/env bash\n# $marker\n',
+        '#!/usr/bin/env zsh\n# $marker\n',
       );
       for (final String h in trustedHooks) {
-        f.write('tool/agentctl/hooks/$h', '#!/usr/bin/env bash\n# $marker\n');
+        f.write('tool/agentctl/hooks/$h', '#!/usr/bin/env zsh\n# $marker\n');
       }
       await f.git(<String>['add', '.']);
       await f.git(<String>['commit', '-q', '-m', 'tooling']);
@@ -516,13 +516,15 @@ ladder:
         File(p.join(paths.toolingDir, 'pre_edit.sh')).readAsStringSync(),
         contains('trusted tool/agentctl/hooks/pre_edit.sh'),
       );
-      expect(File(paths.runSh).statSync().modeString(), 'rwxr-xr-x');
+      if (!Platform.isWindows) {
+        expect(File(paths.runSh).statSync().modeString(), 'rwxr-xr-x');
+      }
     });
 
     test("(guard) snapshotTooling without the flag writes HEAD's run.sh "
         '(A4, A28)', () async {
       await commitTooling('head');
-      f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env bash\n# evil\n');
+      f.write('tool/agentctl/sandbox/run.sh', '#!/usr/bin/env zsh\n# evil\n');
 
       await snapshotTooling(
         f.ws,

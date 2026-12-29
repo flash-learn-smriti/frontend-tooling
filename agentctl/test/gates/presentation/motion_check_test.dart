@@ -1,8 +1,8 @@
 import 'dart:io';
 
 import 'package:agentctl/src/gates/presentation/motion_check.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
@@ -105,6 +105,47 @@ void main() {
         'packages/a/lib/x.dart': '// motion-check: timer\n$ungated',
       }),
       isEmpty,
+    );
+  });
+
+  test('a motion-check comment after code does not exempt a file', () {
+    expect(
+      flagged(<String, String>{
+        'packages/a/lib/x.dart': 'int a = 1; // motion-check: timer\n$ungated',
+      }),
+      equals(<String>['packages/a/lib/x.dart']),
+    );
+  });
+
+  test('a gate named only in a comment does not count as a gate', () {
+    expect(
+      flagged(<String, String>{
+        'packages/a/lib/c.dart': '// context.motion(d)\n$ungated',
+      }),
+      equals(<String>['packages/a/lib/c.dart']),
+    );
+  });
+
+  test('an orphan part file is judged on its own, and a gate in it passes', () {
+    expect(
+      flagged(<String, String>{
+        'packages/a/lib/orphan.dart': "part of 'missing.dart';\n$ungated",
+        'packages/a/lib/gated.dart':
+            "part of 'missing.dart';\n${ungated}d(c) => context.motion(d);\n",
+      }),
+      equals(<String>['packages/a/lib/orphan.dart']),
+    );
+  });
+
+  test('only .dart files under a lib directory are checked, recursively', () {
+    expect(
+      flagged(<String, String>{
+        'packages/a/lib/notes.md': ungated,
+        'packages/a/tool/x.dart': ungated,
+        'packages/loose.dart': ungated,
+        'packages/a/lib/src/deep/x.dart': ungated,
+      }),
+      equals(<String>['packages/a/lib/src/deep/x.dart']),
     );
   });
 }

@@ -101,72 +101,10 @@ class Plan {
       throw GateError('no such spec: $dir');
     }
     final List<String> issues = <String>[];
+    final bool selfHosting = _loadRequirements(ws, dir, issues);
     final Set<String> decisions = <String>{};
-    int format = 1;
-    bool selfHosting = false;
-    if (ws.exists('$dir/requirements.md')) {
-      selfHosting =
-          frontmatterFlag(ws.read('$dir/requirements.md'), 'self_hosting') ??
-          HostProfile.current.selfHosting;
-    } else {
-      issues.add('$dir/requirements.md is missing');
-    }
-    if (ws.exists('$dir/plan.md')) {
-      final String doc = ws.read('$dir/plan.md');
-      decisions.addAll(
-        _decisionRow.allMatches(doc).map((RegExpMatch m) => m[1]!),
-      );
-      final RegExpMatch? front = RegExp(
-        r'^---\r?\n(.*?)\r?\n---',
-        dotAll: true,
-      ).firstMatch(doc);
-      final RegExpMatch? declared = RegExp(
-        r'^format:\s*(\d+)\s*$',
-        multiLine: true,
-      ).firstMatch(front?[1] ?? '');
-      if (declared != null) {
-        format = int.parse(declared[1]!);
-      }
-    } else {
-      issues.add('$dir/plan.md is missing');
-    }
-
-    final List<Chain> chains = <Chain>[];
-    final String chainsDir = '$dir/chains';
-    if (!ws.exists(chainsDir)) {
-      issues.add('$dir/chains/ is missing');
-    } else {
-      final Iterable<FileEntry> dirs = ws.files
-          .list(ws.abs(chainsDir))
-          .orThrow()
-          .where((FileEntry e) => e.type == EntryType.directory);
-      for (final FileEntry d in dirs) {
-        final String name = p.basename(d.path);
-        final RegExpMatch? m = _chainDir.firstMatch(name);
-        if (m == null) {
-          issues.add('chain dir "$name" is not NN-slug');
-          continue;
-        }
-        final Iterable<FileEntry> files = ws.files
-            .list(d.path)
-            .orThrow()
-            .where((FileEntry e) => e.type == EntryType.file);
-        final List<Step> steps = <Step>[];
-        for (final FileEntry f in files) {
-          final String base = p.basename(f.path);
-          if (!base.endsWith('.md')) {
-            continue;
-          }
-          final String rel = '$dir/chains/$name/$base';
-          if (_stepFile.firstMatch(base) == null) {
-            issues.add('$rel: step file is not CC-SS-slug.md');
-            continue;
-          }
-          steps.add(Step.parse(rel, ws.files.read(f.path).orThrow()));
-        }
-        chains.add(Chain(int.parse(m[1]!), '$dir/chains/$name', steps));
-      }
-    }
+    final int format = _loadPlanDoc(ws, dir, issues, decisions);
+    final List<Chain> chains = _loadChains(ws, dir, issues);
     return Plan(
       topic,
       dir,
@@ -209,3 +147,87 @@ class Plan {
     throw GateError('$topic has no step $id');
   }
 }
+
+bool _loadRequirements(Workspace ws, String dir, List<String> issues) {
+  if (!ws.exists('$dir/requirements.md')) {
+    issues.add('$dir/requirements.md is missing');
+    return false;
+  }
+  return frontmatterFlag(ws.read('$dir/requirements.md'), 'self_hosting') ??
+      HostProfile.current.selfHosting;
+}
+
+int _loadPlanDoc(
+  Workspace ws,
+  String dir,
+  List<String> issues,
+  Set<String> decisions,
+) {
+  if (!ws.exists('$dir/plan.md')) {
+    issues.add('$dir/plan.md is missing');
+    return 1;
+  }
+  final String doc = ws.read('$dir/plan.md');
+  decisions.addAll(_decisionRow.allMatches(doc).map((RegExpMatch m) => m[1]!));
+  final RegExpMatch? front = RegExp(
+    r'^---\r?\n(.*?)\r?\n---',
+    dotAll: true,
+  ).firstMatch(doc);
+  final RegExpMatch? declared = RegExp(
+    r'^format:\s*(\d+)\s*$',
+    multiLine: true,
+  ).firstMatch(front?[1] ?? '');
+  return declared == null ? 1 : int.parse(declared[1]!);
+}
+
+List<Chain> _loadChains(Workspace ws, String dir, List<String> issues) {
+  final String chainsDir = '$dir/chains';
+  if (!ws.exists(chainsDir)) {
+    issues.add('$dir/chains/ is missing');
+    return <Chain>[];
+  }
+  final Iterable<FileEntry> dirs = ws.files
+      .list(ws.abs(chainsDir))
+      .orThrow()
+      .where((FileEntry e) => e.type == EntryType.directory);
+  final List<Chain> chains = <Chain>[];
+  for (final FileEntry d in dirs) {
+    final String name = p.basename(d.path);
+    final RegExpMatch? m = _chainDir.firstMatch(name);
+    if (m == null) {
+      issues.add('chain dir "$name" is not NN-slug');
+      continue;
+    }
+    final String chainDir = '$dir/chains/$name';
+    final List<Step> steps = _loadSteps(ws, d.path, chainDir, issues);
+    chains.add(Chain(int.parse(m[1]!), chainDir, steps));
+  }
+  return chains;
+}
+
+List<Step> _loadSteps(
+  Workspace ws,
+  String chainPath,
+  String chainDir,
+  List<String> issues,
+) {
+  final List<Step> steps = <Step>[];
+  for (final FileEntry f in _listedFiles(ws, chainPath)) {
+    final String base = p.basename(f.path);
+    if (!base.endsWith('.md')) {
+      continue;
+    }
+    final String rel = '$chainDir/$base';
+    if (_stepFile.firstMatch(base) == null) {
+      issues.add('$rel: step file is not CC-SS-slug.md');
+      continue;
+    }
+    steps.add(Step.parse(rel, ws.files.read(f.path).orThrow()));
+  }
+  return steps;
+}
+
+Iterable<FileEntry> _listedFiles(Workspace ws, String chainPath) => ws.files
+    .list(chainPath)
+    .orThrow()
+    .where((FileEntry e) => e.type == EntryType.file);

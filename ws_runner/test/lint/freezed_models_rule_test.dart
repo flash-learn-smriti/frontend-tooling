@@ -7,7 +7,7 @@ void main() {
   const String entity = 'packages/feature_a/lib/src/domain/entities/a.dart';
 
   test('applies to entities, DTOs, events and states', () {
-    final FreezedModelsRule r = FreezedModelsRule();
+    const FreezedModelsRule r = FreezedModelsRule();
     expect(r.appliesTo(entity), isTrue);
     expect(r.appliesTo('packages/a/lib/src/data/models/a_dto.dart'), isTrue);
     expect(
@@ -27,7 +27,7 @@ void main() {
   test('passes freezed sealed unions and abstract with-mixin classes', () {
     expect(
       violationLines(
-        FreezedModelsRule(),
+        const FreezedModelsRule(),
         '@freezed\nsealed class A with _\$A {}\n'
         '@freezed\nabstract class B with _\$B {}\n'
         'enum C { c }\n',
@@ -40,7 +40,7 @@ void main() {
   test('flags a plain class and a freezed class without the mixin', () {
     expect(
       violationLines(
-        FreezedModelsRule(),
+        const FreezedModelsRule(),
         'class A {}\n@freezed\nclass B {}\n',
         path: entity,
       ),

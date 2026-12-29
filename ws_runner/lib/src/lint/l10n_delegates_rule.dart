@@ -12,31 +12,23 @@ final RegExp _outputClassLine = RegExp(r'^\s*output-class\s*:');
 /// ponytail: a delegate counts as registered when `<OutputClass>.delegate` appears anywhere in
 /// the app source, not only inside a delegates list.
 class L10nDelegatesRule extends LintRule {
-  // ignore: prefer_initializing_formals
-  L10nDelegatesRule({String? appFile}) : _appFile = appFile;
+  L10nDelegatesRule({this._appFile})
+    : super(
+        id: 'smriti/l10n-delegates',
+        guide: 'docs/guides/localization.md#Lint rules',
+        covers: const <String>[
+          'smriti/l10n-delegates',
+          'AppLocalizations.delegate',
+          'delegate is not registered',
+        ],
+        crossFile: true,
+      );
 
   final String? _appFile;
   String? _appSource;
 
   @override
-  String get id => 'smriti/l10n-delegates';
-
-  @override
-  String get guide => 'docs/guides/localization.md#Lint rules';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/l10n-delegates',
-    'AppLocalizations.delegate',
-    'delegate is not registered',
-  ];
-
-  @override
-  bool get crossFile => true;
-
-  @override
-  bool appliesTo(String path) =>
-      p.posix.basename(path) == 'l10n.yaml' || path.endsWith('.dart');
+  bool appliesTo(String path) => reportsOn(path) || path.endsWith('.dart');
 
   @override
   bool reportsOn(String path) => p.posix.basename(path) == 'l10n.yaml';
@@ -53,7 +45,7 @@ class L10nDelegatesRule extends LintRule {
     CompilationUnit? unit,
   ]) {
     final String? app = _appSource;
-    if (app == null || p.posix.basename(path) != 'l10n.yaml') {
+    if (app == null || !reportsOn(path)) {
       return const <LintViolation>[];
     }
     final String? outputClass = _outputClass(source);

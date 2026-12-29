@@ -188,6 +188,67 @@ void main() {
     );
   });
 
+  group('admit', () {
+    test(
+      'asks before each job beyond the first, never for the first',
+      () async {
+        final Probe probe = Probe();
+        int asked = 0;
+        final Future<List<JobOutcome>> done = Scheduler(
+          jobs: 3,
+          admit: () async {
+            asked++;
+            return true;
+          },
+        ).run(<Job>[probe.job('a'), probe.job('b'), probe.job('c')]).toList();
+        await settle();
+        expect(probe.started, <String>['a', 'b', 'c']);
+        expect(asked, 2);
+        probe
+          ..finish('a')
+          ..finish('b')
+          ..finish('c');
+        await done;
+      },
+    );
+
+    test('holds further jobs while refused and retries until let in', () async {
+      final Probe probe = Probe();
+      bool open = false;
+      final Future<List<JobOutcome>> done = Scheduler(
+        jobs: 2,
+        admit: () async => open,
+        retry: Duration.zero,
+      ).run(<Job>[probe.job('a'), probe.job('b')]).toList();
+      await settle();
+      expect(probe.started, <String>['a']);
+      open = true;
+      await Future<void>.delayed(const Duration(milliseconds: 5));
+      await settle();
+      expect(probe.started, <String>['a', 'b']);
+      probe
+        ..finish('a')
+        ..finish('b');
+      await done;
+    });
+
+    test('runs the next job alone once the running ones end', () async {
+      final Probe probe = Probe();
+      final Future<List<JobOutcome>> done = Scheduler(
+        jobs: 2,
+        admit: () async => false,
+        retry: const Duration(hours: 1),
+      ).run(<Job>[probe.job('a'), probe.job('b')]).toList();
+      await settle();
+      expect(probe.started, <String>['a']);
+      probe.finish('a');
+      await settle();
+      expect(probe.started, <String>['a', 'b']);
+      probe.finish('b');
+      expect((await done).length, 2);
+    });
+  });
+
   test('defaultJobs and perPackageConcurrency give 1/1, 2/2, 4/2 and 8/2', () {
     final List<(int, int)> got = <(int, int)>[
       for (final int c in <int>[1, 4, 8, 16])

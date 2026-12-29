@@ -6,7 +6,9 @@ app_roots: [apps/]
 package_roots: [packages/]
 member_roots: [apps/, packages/, tool/]
 codegen:
-  env_dir: packages/core/env
+secrets:
+  manifest: secretspec.toml
+  out_dir: packages/core/env
 analytics:
   catalogue: apps/demo/test/analytics/catalogue.json
   frozen: tool/analytics/frozen.json
@@ -66,6 +68,8 @@ lint:
     notifier: AppNotifier.show
   raw_exception:
     exempt: [packages/test_support, packages/fuzz_support]
+  narrow_entry:
+    barrels: [package:core/core.dart, package:design/design.dart]
   io_conditional:
     native_only: [test_support]
   analysis_include:

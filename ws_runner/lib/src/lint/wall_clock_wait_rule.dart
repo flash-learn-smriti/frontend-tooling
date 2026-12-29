@@ -7,15 +7,15 @@ import 'package:ws_runner/src/lint/test_rule.dart';
 /// `smriti/wall-clock-wait`: no `Future.delayed` with a non-zero duration and
 /// no `sleep(` in `test/`; time is driven by `fakeAsync` or `tester.pump(d)`.
 class WallClockWaitRule extends TestLintRule {
-  @override
-  String get id => 'smriti/wall-clock-wait';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/wall-clock-wait',
-    'Future.delayed',
-    'sleep(',
-  ];
+  const WallClockWaitRule()
+    : super(
+        id: 'smriti/wall-clock-wait',
+        covers: const <String>[
+          'smriti/wall-clock-wait',
+          'Future.delayed',
+          'sleep(',
+        ],
+      );
 
   @override
   bool appliesTo(String path) =>

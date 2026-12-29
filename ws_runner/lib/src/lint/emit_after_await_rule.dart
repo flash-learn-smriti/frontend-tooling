@@ -13,20 +13,17 @@ const Set<String> _guards = <String>{'isClosed', 'isDone'};
 /// it) has an
 /// `isClosed` check (`if (isClosed) { return; }`) between the two.
 class EmitAfterAwaitRule extends StructureRule {
-  @override
-  String get id => 'smriti/emit-after-await';
-
-  @override
-  String get guide => stateLintGuide;
-  @override
-  List<String> get covers => const <String>[
-    'smriti/emit-after-await',
-    'emit after an await',
-    'isClosed',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  EmitAfterAwaitRule()
+    : super(
+        id: 'smriti/emit-after-await',
+        guide: stateLintGuide,
+        covers: const <String>[
+          'smriti/emit-after-await',
+          'emit after an await',
+          'isClosed',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

@@ -20,50 +20,71 @@ final RegExp _enumValue = RegExp(r'^\s*\w+(\(.*\))?\s*[,;]?\s*$');
 final RegExp _enumHead = RegExp(r'\benum\s+\w+');
 
 List<MutationHunk> mutationHunks(String diff) {
-  final List<MutationHunk> out = <MutationHunk>[];
-  String? file;
-  String? header;
-  List<String> removed = <String>[];
-  List<String> added = <String>[];
-  bool inEnum = false;
-
-  void flush() {
-    final String? h = header;
-    final String? f = file;
-    if (h != null && f != null && !_pureData(removed, added, inEnum)) {
-      out.add(MutationHunk(file: f, header: h, removed: removed, added: added));
-    }
-    header = null;
-    removed = <String>[];
-    added = <String>[];
-    inEnum = false;
-  }
-
+  final _HunkScan scan = _HunkScan();
   for (final String line in diff.split('\n')) {
+    scan.feed(line);
+  }
+  scan.flush();
+  return scan.out;
+}
+
+class _HunkScan {
+  final List<MutationHunk> out = <MutationHunk>[];
+
+  String? _file;
+  String? _header;
+  List<String> _removed = <String>[];
+  List<String> _added = <String>[];
+  bool _inEnum = false;
+
+  void feed(String line) {
     if (line.startsWith('diff --git ')) {
       flush();
-      file = null;
-    } else if (header == null && line.startsWith('+++ ')) {
-      final String path = line.substring(4).trim();
-      file = path.startsWith('b/') ? path.substring(2) : null;
-      if (file != null && (!_libDart.hasMatch(file) || isGenerated(file))) {
-        file = null;
-      }
+      _file = null;
+    } else if (_header == null && line.startsWith('+++ ')) {
+      _file = _sourcePath(line.substring(4).trim());
     } else if (line.startsWith('@@')) {
       flush();
-      header = line;
-    } else if (header == null) {
-      continue;
+      _header = line;
+    } else if (_header == null) {
+      return;
     } else if (line.startsWith('-')) {
-      removed.add(line.substring(1));
+      _removed.add(line.substring(1));
     } else if (line.startsWith('+')) {
-      added.add(line.substring(1));
-    } else if (_enumHead.hasMatch(line) || _enumHead.hasMatch(header!)) {
-      inEnum = true;
+      _added.add(line.substring(1));
+    } else if (_enumHead.hasMatch(line) || _enumHead.hasMatch(_header!)) {
+      _inEnum = true;
     }
   }
-  flush();
-  return out;
+
+  void flush() {
+    final String? header = _header;
+    final String? file = _file;
+    if (header != null &&
+        file != null &&
+        !_pureData(_removed, _added, _inEnum)) {
+      out.add(
+        MutationHunk(
+          file: file,
+          header: header,
+          removed: _removed,
+          added: _added,
+        ),
+      );
+    }
+    _header = null;
+    _removed = <String>[];
+    _added = <String>[];
+    _inEnum = false;
+  }
+}
+
+String? _sourcePath(String path) {
+  if (!path.startsWith('b/')) {
+    return null;
+  }
+  final String file = path.substring(2);
+  return _libDart.hasMatch(file) && !isGenerated(file) ? file : null;
 }
 
 bool _pureData(List<String> removed, List<String> added, bool inEnum) {

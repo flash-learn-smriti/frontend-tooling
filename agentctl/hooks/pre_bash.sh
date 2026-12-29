@@ -1,10 +1,19 @@
-#!/usr/bin/env bash
+#!/usr/bin/env zsh
 # PreToolUse hook (Bash) for orchestrator agents — the second layer behind the sandbox, and
 # the one that explains itself. Exit 2 blocks the command and sends the reason back.
 set -uo pipefail
+self_home=${${(%):-%x}:A:h:h}
 cmd="$(jq -r '.tool_input.command // empty' 2>/dev/null)"
 [[ -z "$cmd" ]] && exit 0
-deny() { echo "Blocked: $1" >&2; exit 2; }
+listed() {
+  grep -qxF -- "$1" "$list" && return 0
+  local l
+  while IFS= read -r l || [[ -n $l ]]; do
+    [[ -n $l && ${l:A} == $1 ]] && return 0
+  done <"$list"
+  return 1
+}
+deny() { print -ru2 -- "Blocked: $1"; exit 2; }
 s='(^|[;&|(`{]|\$\(|[[:space:]])'
 
 if grep -qE "${s}git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+(commit|add|reset|checkout|switch|restore|stash|rebase|merge|cherry-pick|revert|push|pull|fetch|clean|rm|mv|tag|branch|worktree|am|apply|config|update-index|update-ref|gc|prune|filter-branch|filter-repo|notes|submodule|init|clone|remote)\b" <<<"$cmd"; then
@@ -43,14 +52,14 @@ case " arbiter spec-reviewer quality-reviewer skeptic diagnostician scribe lesso
   *)
     # Writer roles: every line a command prints is re-sent on each later turn
     # (W54), so tests and codegen go through agentctl's compact wrappers.
-    ac="dart run ${AGENT_AGENTCTL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}/bin/agentctl.dart"
+    ac="dart run ${AGENT_AGENTCTL_DIR:-$self_home}/bin/agentctl.dart"
     runner=flutter
     [[ "${AGENT_HOST_SDK:-flutter}" == dart ]] && runner=dart
     if grep -qE "${s}${runner}[[:space:]]+test\b" <<<"$cmd"; then
       deny "run tests with \`$ac t <test files>\`: it prints only the failures."
     fi
     if grep -qE "build_runner|${s}flutter[[:space:]]+gen-l10n|${s}just[[:space:]]+(codegen|l10n)\b|melos[[:space:]]+run[[:space:]]+(codegen|l10n)" <<<"$cmd"; then
-      deny "generate with \`dart run ${AGENT_AGENTCTL_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)}/bin/gen.dart <package>\`: one package, errors only. Codegen across the workspace rewrites other packages' generated files."
+      deny "generate with \`dart run ${AGENT_AGENTCTL_DIR:-$self_home}/bin/gen.dart <package>\`: one package, errors only. Codegen across the workspace rewrites other packages' generated files."
     fi
     if grep -qE "${s}just[[:space:]]+(test|lint|format)\b|${s}melos[[:space:]]+run[[:space:]]+(test|analyze)" <<<"$cmd"; then
       deny "the workspace suite takes minutes and the workflow runs it (W42); run your step's test files with \`$ac t\`."
@@ -62,14 +71,14 @@ case " arbiter spec-reviewer quality-reviewer skeptic diagnostician scribe lesso
     list="${AGENT_INLINED_FILE:-}"
     if [[ -n "$list" && -f "$list" ]]; then
       while IFS= read -r seg; do
-        read -ra w <<<"${seg//[\"\']/}"
-        name="${w[0]:-}"
+        w=(${=${seg//[\"\']/}})
+        name="${w[1]:-}"
         files=(); sedn=0; script=0
         case "$name" in cat|head|tail|sed) ;; *) continue ;; esac
-        for tok in "${w[@]:1}"; do
+        for tok in ${w[2,-1]}; do
           if [[ "$tok" == -* ]]; then
             [[ "$name" == sed && "$tok" == -n ]] && sedn=1
-          elif [[ "$name" == head || "$name" == tail ]] && [[ "$tok" =~ ^\+?[0-9]+$ ]]; then
+          elif [[ "$name" == head || "$name" == tail ]] && [[ "$tok" =~ ^[+]?[0-9]+$ ]]; then
             continue
           elif [[ "$name" == sed && $script == 0 ]]; then
             script=1
@@ -79,10 +88,10 @@ case " arbiter spec-reviewer quality-reviewer skeptic diagnostician scribe lesso
         done
         [[ "$name" == sed && $sedn == 0 ]] && continue
         (( ${#files[@]} == 1 )) || continue
-        f="${files[0]}"
+        f="${files[1]}"
         [[ "$f" == /* || -z "${AGENT_WT:-}" ]] || f="$AGENT_WT/$f"
-        f="$(realpath -m "$f")"
-        grep -qxF -- "$f" "$list" && deny "$f is already in your brief, in full. Use it from there."
+        f="${f:A}"
+        listed "$f" && deny "$f is already in your brief, in full. Use it from there."
       done < <(sed -E 's/(\|\||&&|;|\|)/\n/g' <<<"$cmd")
     fi
     ;;

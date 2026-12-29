@@ -23,6 +23,7 @@ import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — the halt reporter writes the halt record, run note and pull request comment, and each sink needs its own collaborator
 @LazySingleton(scope: 'run')
 class HaltReporter with RunAccess {
   HaltReporter({
@@ -160,11 +161,12 @@ class HaltReporter with RunAccess {
           chain: tag,
           finished: now,
           ledger: ledger,
-          costTable: costReport(repo.templates, ledger, started, now),
-          failures: failuresIn(rows, topic: topic, chain: tag),
-          review: records.reviewTallies(),
-          now: now,
-          gateFailuresPath: gateFailuresPath(Plan.dirOf(topic)),
+          report: ChainRunReport(
+            costTable: costReport(repo.templates, ledger, started, now),
+            failures: failuresIn(rows, topic: topic, chain: tag),
+            review: records.reviewTallies(),
+            gateFailuresPath: gateFailuresPath(Plan.dirOf(topic)),
+          ),
         ),
         files: ws.files,
       );

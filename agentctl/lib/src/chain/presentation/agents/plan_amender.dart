@@ -27,6 +27,8 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
+// quality-ignore: dependency-fan-out — PlanAmender is the one entry that applies an amendment, so it wires the agent launcher, committer, checker, deps applier and retry policy
+
 @LazySingleton(scope: 'run')
 class PlanAmender with RunAccess {
   PlanAmender({
@@ -112,50 +114,74 @@ class PlanAmender with RunAccess {
   }
 
   Future<Either<String, String>> apply(Step s, Amendment a) async {
-    final Map<String, String> before = <String, String>{
-      for (final String p in a.edits.keys)
-        if (amendmentPathIssues(plan, s, <String>[p]).isEmpty && ws.exists(p))
-          p: ws.read(p),
-    };
-    final List<String> issues = amendmentIssues(plan, s, before, a.edits);
-    if (issues.isNotEmpty) {
-      return Left<String, String>(issues.join('; '));
+    final Map<String, String> before = _snapshot(s, a);
+    final String? invalid = _invalidReason(s, a, before);
+    if (invalid != null) {
+      return Left<String, String>(invalid);
     }
-    a.edits.forEach(ws.write);
-    final List<String> failed = await checker.issues();
-    if (failed.isNotEmpty) {
-      before.forEach(ws.write);
-      return Left<String, String>(
-        'plan-check failed after the amendment: '
-        '${failed.take(5).join('; ')}',
-      );
+    _writeFiles(a.edits);
+    final String? refused = await _refusedAfterWrite(s, a, before);
+    if (refused != null) {
+      _writeFiles(before);
+      return Left<String, String>(refused);
     }
-    final Map<String, List<String>> added = a.edits.containsKey(s.path)
-        ? addedDeps(
-            Step.parse(s.path, before[s.path]!),
-            Step.parse(s.path, a.edits[s.path]!),
-          )
-        : const <String, List<String>>{};
-    if (added.isNotEmpty) {
-      final String? refused = await _applyDeps(s, added);
-      if (refused != null) {
-        before.forEach(ws.write);
-        return Left<String, String>(refused);
-      }
-    }
-    final String sha = await committer.commitPhase(
-      subject: 'docs($topic): ${s.id} amend the spec',
-      trailers: trailersFor('amend', step: s.id),
-      scope: CommitScope(
-        allowed: a.edits.containsKey,
-        include: (Change c) => a.edits.containsKey(c.path),
-      ),
-      body: a.summary,
-    );
+    final String sha = await _commitAmendment(s, a);
     plan = Plan.load(ws, topic);
     chain = plan.chain(chainNumber);
     return Right<String, String>(sha);
   }
+
+  Future<String?> _refusedAfterWrite(
+    Step s,
+    Amendment a,
+    Map<String, String> before,
+  ) async {
+    final String? broken = _checkFailure(await checker.issues());
+    if (broken != null) {
+      return broken;
+    }
+    final Map<String, List<String>> added = _addedDeps(s, a, before);
+    return added.isEmpty ? null : _applyDeps(s, added);
+  }
+
+  String? _invalidReason(Step s, Amendment a, Map<String, String> before) {
+    final List<String> issues = amendmentIssues(plan, s, before, a.edits);
+    return issues.isEmpty ? null : issues.join('; ');
+  }
+
+  static String? _checkFailure(List<String> failed) => failed.isEmpty
+      ? null
+      : 'plan-check failed after the amendment: '
+            '${failed.take(5).join('; ')}';
+
+  void _writeFiles(Map<String, String> files) => files.forEach(ws.write);
+
+  Map<String, String> _snapshot(Step s, Amendment a) => <String, String>{
+    for (final String p in a.edits.keys)
+      if (amendmentPathIssues(plan, s, <String>[p]).isEmpty && ws.exists(p))
+        p: ws.read(p),
+  };
+
+  Map<String, List<String>> _addedDeps(
+    Step s,
+    Amendment a,
+    Map<String, String> before,
+  ) => a.edits.containsKey(s.path)
+      ? addedDeps(
+          Step.parse(s.path, before[s.path]!),
+          Step.parse(s.path, a.edits[s.path]!),
+        )
+      : const <String, List<String>>{};
+
+  Future<String> _commitAmendment(Step s, Amendment a) => committer.commitPhase(
+    subject: 'docs($topic): ${s.id} amend the spec',
+    trailers: trailersFor('amend', step: s.id),
+    scope: CommitScope(
+      allowed: a.edits.containsKey,
+      include: (Change c) => a.edits.containsKey(c.path),
+    ),
+    body: a.summary,
+  );
 
   Future<String?> _applyDeps(Step s, Map<String, List<String>> added) async {
     final bool single = s.packages.length == 1;

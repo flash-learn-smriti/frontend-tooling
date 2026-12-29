@@ -25,11 +25,19 @@ final Map<String, _Row> _kRows = <String, _Row>{
   'snap': _kNone,
   'polish': _row(flags: <String>{'verify', 'then-verify'}),
   'check': _row(options: <String>{'config'}),
-  'chain-gate': _row(flags: <String>{'no-cache'}, options: <String>{'base'}),
+  'chain-gate': _row(
+    flags: <String>{'no-cache', 'skip-static'},
+    options: <String>{'base'},
+  ),
+  'chain-lint': _row(options: <String>{'base'}),
+  'chain-tests': _row(options: <String>{'base'}),
+  'remote-tests': _kNone,
+  'platform-builds': _kNone,
+  'route-walk': _kNone,
   'quick': _row(
     options: <String>{'since', 'require-new-test', 'allow-removed'},
   ),
-  'bench': _row(flags: <String>{'write-baseline'}),
+  'bench': _row(flags: <String>{'write-baseline'}, options: <String>{'runs'}),
   't': _kNone,
   'coverage': _kNone,
   'gen': _kNone,
@@ -56,8 +64,6 @@ final Map<String, _Row> _kRows = <String, _Row>{
   'restack': _kNone,
   'gh-sync': _kNone,
   'publish-milestone': _kNone,
-  'env-check': _kNone,
-  'dev-env': _kNone,
   'migrate-notes': _row(flags: <String>{'force'}),
 };
 
@@ -102,7 +108,7 @@ void main() {
     }
   }
 
-  test('the container registers exactly the 35 commands of the CLI', () {
+  test('the container registers exactly the 38 commands of the CLI', () {
     expect(commands.keys.toSet(), <String>{
       'red',
       'green',
@@ -110,6 +116,11 @@ void main() {
       'polish',
       'check',
       'chain-gate',
+      'chain-lint',
+      'chain-tests',
+      'remote-tests',
+      'platform-builds',
+      'route-walk',
       'quick',
       'bench',
       't',
@@ -135,12 +146,16 @@ void main() {
       'restack',
       'gh-sync',
       'publish-milestone',
-      'env-check',
-      'dev-env',
       'migrate-notes',
       'precheck',
     });
-    expect(commands, hasLength(35));
+    expect(commands, hasLength(38));
+  });
+
+  test('dev-env and env-check are gone: secrets come from secretspec at build '
+      'time, not from env files', () {
+    expect(commands.keys, isNot(contains('dev-env')));
+    expect(commands.keys, isNot(contains('env-check')));
   });
 
   test('migrate-notes is registered and declares only --force (A8)', () {
@@ -161,6 +176,10 @@ void main() {
   test("the remaining gates declare today's flags and options (A5)", () {
     expectOptions(<String>[
       'chain-gate',
+      'chain-lint',
+      'remote-tests',
+      'platform-builds',
+      'route-walk',
       'quick',
       'bench',
       't',
@@ -197,8 +216,6 @@ void main() {
       'feature-run',
       'gh-sync',
       'publish-milestone',
-      'env-check',
-      'dev-env',
     ]);
   });
 

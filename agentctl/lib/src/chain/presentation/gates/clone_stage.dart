@@ -21,6 +21,16 @@ import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
+// quality-ignore: dependency-fan-out — CloneStage needs the git diff, file store, records and fixer for one pass
+
+const List<String> _sourceDirs = <String>['lib', 'test', 'integration_test'];
+
+Map<String, String> _keyedByRelative(Map<String, String> byPath, String root) =>
+    <String, String>{
+      for (final MapEntry<String, String> e in byPath.entries)
+        p.posix.joinAll(p.split(p.relative(e.key, from: root))): e.value,
+    };
+
 @LazySingleton(scope: 'run')
 class CloneStage with RunAccess {
   CloneStage({
@@ -86,8 +96,14 @@ class CloneStage with RunAccess {
       ) &&
       inRunPackages(path);
 
-  Map<String, String> _sources(String package) => <String, String>{
-    for (final String dir in <String>['lib', 'test', 'integration_test'])
+  Map<String, String> _sources(String package) =>
+      _keyedByRelative(<String, String>{
+        for (final String path in _dartPaths(package))
+          path: ws.files.read(path).getOrElse((_) => ''),
+      }, ws.root);
+
+  List<String> _dartPaths(String package) => <String>[
+    for (final String dir in _sourceDirs)
       for (final FileEntry entry
           in ws.files
               .list(ws.abs('$package/$dir'), recursive: true)
@@ -95,10 +111,8 @@ class CloneStage with RunAccess {
         if (entry.type == EntryType.file &&
             entry.path.endsWith('.dart') &&
             !isGenerated(entry.path))
-          p.posix.relative(entry.path, from: ws.root): ws.files
-              .read(entry.path)
-              .getOrElse((_) => ''),
-  };
+          entry.path,
+  ];
 
   Finding _finding(CloneBlock b) {
     final String here = '${b.file}:${b.line}';

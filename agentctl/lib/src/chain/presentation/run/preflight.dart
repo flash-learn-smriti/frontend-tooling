@@ -36,8 +36,11 @@ import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
 import 'package:path/path.dart' as p;
 
+part 'preflight_branch.dart';
 part 'preflight_halt.dart';
 
+// quality-ignore: dependency-fan-out — preflight runs its start checks in order and each check uses one of its collaborators, so the constructor lists the sequence inputs
+// quality-ignore: weighted-methods — preflight is one ordered sequence of start checks, and its complexity is the number of those checks
 @LazySingleton(scope: 'run')
 class Preflight with RunAccess {
   Preflight({
@@ -108,6 +111,69 @@ class Preflight with RunAccess {
   };
 
   Future<bool> preflight() async {
+    await _loadChainPlan();
+    final String current = await git.branch().orThrow();
+    final InProgress? record = InProgress.load(
+      paths.inProgress,
+      files: ws.files,
+      clock: support.clock,
+    );
+    final bool resuming = record != null && record.chain == tag;
+    final List<Change> dirty = await repo.pending();
+    _guardStartState(current, dirty, resuming);
+
+    log('▶ preflight  $topic chain $tag (${chain.name})');
+    final String agentctl =
+        (selfHosting ? root?.ref : null) ?? await _agentctlCode();
+    await repo.fetch();
+    featureIssue = featureIssueNumber(ws.read(plan.requirements));
+
+    final bool started =
+        resuming || dirty.isNotEmpty || await _hasStepCommits();
+    final Map<String, PullRequest> stackPrs = await github
+        .findPrs(headPrefix: featBranch)
+        .orThrow();
+    for (final String line in await restack(
+      ws,
+      topic,
+      plan,
+      github,
+      prs: stackPrs,
+      running: started ? branch : null,
+      board: board,
+      repo: repo,
+    )) {
+      log('  $line');
+    }
+
+    _setStackBase(stackPrs);
+    _setStackLine(stackPrs);
+    await _switchToBranch(current);
+    await _catchUpBase(started);
+    await _ensureStartCommit();
+    await repo.push(branch);
+    final String after = await _agentctlCode();
+    if (after != agentctl) {
+      log(
+        selfHosting
+            ? '  the merge-base with origin/${HostProfile.current.baseBranch} moved from $agentctl to $after; '
+                  'restarting on a new trusted root'
+            : '  agentctl changed on $baseRef; restarting it',
+      );
+      return false;
+    }
+
+    try {
+      await dependencies.resolve('preflight');
+    } on Halt catch (h) {
+      throw GateError('${h.reason}:\n${h.details}');
+    }
+    await _openPr(stackPrs);
+    await _linkBoard();
+    return _finishPreflight(record);
+  }
+
+  Future<void> _loadChainPlan() async {
     plan = Plan.load(ws, topic);
     final List<String> issues = await planIssuesAtBase(
       ws,
@@ -137,14 +203,9 @@ class Preflight with RunAccess {
     await _checkHaltMemory();
     await board?.ensureReady().orThrow();
     paths.ensure();
+  }
 
-    final String current = await git.branch().orThrow();
-    final InProgress? record = InProgress.load(
-      paths.inProgress,
-      files: ws.files,
-      clock: support.clock,
-    );
-    final List<Change> dirty = await repo.pending();
+  void _guardStartState(String current, List<Change> dirty, bool resuming) {
     final bool onChainBranch = RegExp('^${RegExp.escape(featBranch)}--\\d+\$')
         .hasMatch(current);
     if (current != featBranch &&
@@ -156,7 +217,7 @@ class Preflight with RunAccess {
       );
     }
     if (dirty.isNotEmpty &&
-        (record == null || record.chain != tag) &&
+        !resuming &&
         retryUnit == null &&
         pendingOverride == null) {
       throw GateError(
@@ -166,159 +227,9 @@ class Preflight with RunAccess {
         'report template) or discard them.',
       );
     }
+  }
 
-    log('▶ preflight  $topic chain $tag (${chain.name})');
-    final String agentctl =
-        (selfHosting ? root?.ref : null) ?? await _agentctlCode();
-    await repo.fetch();
-    featureIssue = featureIssueNumber(ws.read(plan.requirements));
-
-    final bool started =
-        (record != null && record.chain == tag) ||
-        dirty.isNotEmpty ||
-        await _hasStepCommits();
-    final Map<String, PullRequest> stackPrs = await github
-        .findPrs(headPrefix: featBranch)
-        .orThrow();
-    for (final String line in await restack(
-      ws,
-      topic,
-      plan,
-      github,
-      prs: stackPrs,
-      running: started ? branch : null,
-      board: board,
-      repo: repo,
-    )) {
-      log('  $line');
-    }
-
-    if (chainNumber > 1) {
-      final String prevTag = (chainNumber - 1).toString().padLeft(2, '0');
-      final PullRequest? prev = stackPrs[chainBranch(topic, prevTag)];
-      final ({String baseRef, String prBase}) stack = stackBase(
-        topic,
-        tag,
-        prev,
-      );
-      baseRef = stack.baseRef;
-      prBase = stack.prBase;
-      if (prev != null && !prev.merged) {
-        stackLine = 'Stacked on chain $prevTag #${prev.number}';
-      }
-    }
-    final PullRequest? featurePr = switch (stackPrs[featBranch]) {
-      final PullRequest pr? when pr.base == HostProfile.current.baseBranch =>
-        pr,
-      _ => null,
-    };
-    stackLine = <String>[
-      if (stackLine.isEmpty) 'Targets `$prBase`' else stackLine,
-      if (featurePr != null) 'feature PR #${featurePr.number}',
-    ].join(' · ');
-
-    if (current != branch) {
-      if (await git.branchExists(branch).orThrow()) {
-        await git.out(<String>['switch', branch]).orThrow();
-      } else if (await repo.remoteBranchExists(branch)) {
-        await git.out(<String>[
-          'switch',
-          '--track',
-          'origin/$branch',
-        ]).orThrow();
-      } else {
-        await git.out(<String>['switch', '-c', branch, baseRef]).orThrow();
-      }
-    }
-    if (!await repo.isAncestor(baseRef, 'HEAD')) {
-      if (started) {
-        log('  $branch is behind $baseRef; the next restack merges it');
-      } else {
-        log('  merging $baseRef into $branch');
-        final MergeOutcome outcome = await repo.merge(
-          baseRef,
-          message: 'Merge $baseRef into $branch',
-        );
-        if (outcome == MergeOutcome.conflict) {
-          throw GateError(
-            'merging $baseRef into $branch conflicts. Agents never resolve '
-            'conflicts: merge by hand with an Agent-Phase: human commit, '
-            'push, and re-run.',
-          );
-        }
-      }
-    }
-    await committer.refreshCommits();
-    if (commits.isEmpty) {
-      // ponytail: GitHub won't open a PR without a commit between the branches.
-      await repo.commit(
-        subject: 'chore($topic): start chain $tag',
-        body: '${titleOfChain(chain)}: ${chain.steps.length} steps.',
-        trailers: trailersFor('start'),
-        scope: CommitScope(allowed: (_) => false),
-      );
-      await committer.refreshCommits();
-    }
-    await repo.push(branch);
-    final String after = await _agentctlCode();
-    if (after != agentctl) {
-      log(
-        selfHosting
-            ? '  the merge-base with origin/${HostProfile.current.baseBranch} moved from $agentctl to $after; '
-                  'restarting on a new trusted root'
-            : '  agentctl changed on $baseRef; restarting it',
-      );
-      return false;
-    }
-
-    try {
-      await dependencies.resolve('preflight');
-    } on Halt catch (h) {
-      throw GateError('${h.reason}:\n${h.details}');
-    }
-    chainIssue = await github
-        .findIssue(chainIssueTitle(topic, tag, ''))
-        .orThrow();
-    pr =
-        stackPrs[branch] ??
-        await github
-            .createPr(
-              head: branch,
-              base: prBase,
-              title: '$topic · chain $tag: ${titleOfChain(chain)}',
-              body: await reporter.renderBody('running'),
-            )
-            .orThrow();
-    if (pr!.base != prBase &&
-        pr!.base == await github.defaultBranch().orThrow()) {
-      await support.display(
-        'the PR base',
-        () => github.editPr(pr!.number, base: prBase).orThrow(),
-      );
-    }
-    await support.display(
-      'the PR labels',
-      () => github
-          .editPr(
-            pr!.number,
-            addLabels: <String>['agent:running'],
-            removeLabels: <String>['agent:halted', 'agent:ready'],
-          )
-          .orThrow(),
-    );
-    final int? feature = featureIssue;
-    if (feature != null) {
-      await support.display('the feature card', () async {
-        await board?.setStatus(feature, BoardStatus.inProgress).orThrow();
-      });
-    }
-    final Issue? issue = chainIssue;
-    if (issue != null) {
-      await support.display('the chain issue', () async {
-        await linkPr(github, pr!, issue.number, base: prBase);
-        await setCard(board, issue.number, BoardStatus.inProgress);
-      });
-    }
+  Future<bool> _finishPreflight(InProgress? record) async {
     if (haltStale || retryUnit != null || pendingOverride != null) {
       ws.files.delete(paths.halt(tag));
     }

@@ -56,7 +56,7 @@ extension GateCallPatterns on GateCall {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RedCall value)?  red,TResult Function( GreenCall value)?  green,TResult Function( SnapCall value)?  snap,TResult Function( PolishCall value)?  polish,TResult Function( CheckCall value)?  check,TResult Function( ChainGateCall value)?  chainGate,TResult Function( BenchCall value)?  bench,TResult Function( QuickCall value)?  quick,TResult Function( TestsCall value)?  tests,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( RedCall value)?  red,TResult Function( GreenCall value)?  green,TResult Function( SnapCall value)?  snap,TResult Function( PolishCall value)?  polish,TResult Function( CheckCall value)?  check,TResult Function( ChainGateCall value)?  chainGate,TResult Function( ChainLintCall value)?  chainLint,TResult Function( ChainTestsCall value)?  chainTests,TResult Function( PlatformBuildsCall value)?  platformBuilds,TResult Function( RouteWalkCall value)?  routeWalk,TResult Function( BenchCall value)?  bench,TResult Function( QuickCall value)?  quick,TResult Function( TestsCall value)?  tests,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case RedCall() when red != null:
@@ -65,7 +65,11 @@ return green(_that);case SnapCall() when snap != null:
 return snap(_that);case PolishCall() when polish != null:
 return polish(_that);case CheckCall() when check != null:
 return check(_that);case ChainGateCall() when chainGate != null:
-return chainGate(_that);case BenchCall() when bench != null:
+return chainGate(_that);case ChainLintCall() when chainLint != null:
+return chainLint(_that);case ChainTestsCall() when chainTests != null:
+return chainTests(_that);case PlatformBuildsCall() when platformBuilds != null:
+return platformBuilds(_that);case RouteWalkCall() when routeWalk != null:
+return routeWalk(_that);case BenchCall() when bench != null:
 return bench(_that);case QuickCall() when quick != null:
 return quick(_that);case TestsCall() when tests != null:
 return tests(_that);case _:
@@ -86,7 +90,7 @@ return tests(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RedCall value)  red,required TResult Function( GreenCall value)  green,required TResult Function( SnapCall value)  snap,required TResult Function( PolishCall value)  polish,required TResult Function( CheckCall value)  check,required TResult Function( ChainGateCall value)  chainGate,required TResult Function( BenchCall value)  bench,required TResult Function( QuickCall value)  quick,required TResult Function( TestsCall value)  tests,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( RedCall value)  red,required TResult Function( GreenCall value)  green,required TResult Function( SnapCall value)  snap,required TResult Function( PolishCall value)  polish,required TResult Function( CheckCall value)  check,required TResult Function( ChainGateCall value)  chainGate,required TResult Function( ChainLintCall value)  chainLint,required TResult Function( ChainTestsCall value)  chainTests,required TResult Function( PlatformBuildsCall value)  platformBuilds,required TResult Function( RouteWalkCall value)  routeWalk,required TResult Function( BenchCall value)  bench,required TResult Function( QuickCall value)  quick,required TResult Function( TestsCall value)  tests,}){
 final _that = this;
 switch (_that) {
 case RedCall():
@@ -95,7 +99,11 @@ return green(_that);case SnapCall():
 return snap(_that);case PolishCall():
 return polish(_that);case CheckCall():
 return check(_that);case ChainGateCall():
-return chainGate(_that);case BenchCall():
+return chainGate(_that);case ChainLintCall():
+return chainLint(_that);case ChainTestsCall():
+return chainTests(_that);case PlatformBuildsCall():
+return platformBuilds(_that);case RouteWalkCall():
+return routeWalk(_that);case BenchCall():
 return bench(_that);case QuickCall():
 return quick(_that);case TestsCall():
 return tests(_that);}
@@ -112,7 +120,7 @@ return tests(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RedCall value)?  red,TResult? Function( GreenCall value)?  green,TResult? Function( SnapCall value)?  snap,TResult? Function( PolishCall value)?  polish,TResult? Function( CheckCall value)?  check,TResult? Function( ChainGateCall value)?  chainGate,TResult? Function( BenchCall value)?  bench,TResult? Function( QuickCall value)?  quick,TResult? Function( TestsCall value)?  tests,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( RedCall value)?  red,TResult? Function( GreenCall value)?  green,TResult? Function( SnapCall value)?  snap,TResult? Function( PolishCall value)?  polish,TResult? Function( CheckCall value)?  check,TResult? Function( ChainGateCall value)?  chainGate,TResult? Function( ChainLintCall value)?  chainLint,TResult? Function( ChainTestsCall value)?  chainTests,TResult? Function( PlatformBuildsCall value)?  platformBuilds,TResult? Function( RouteWalkCall value)?  routeWalk,TResult? Function( BenchCall value)?  bench,TResult? Function( QuickCall value)?  quick,TResult? Function( TestsCall value)?  tests,}){
 final _that = this;
 switch (_that) {
 case RedCall() when red != null:
@@ -121,7 +129,11 @@ return green(_that);case SnapCall() when snap != null:
 return snap(_that);case PolishCall() when polish != null:
 return polish(_that);case CheckCall() when check != null:
 return check(_that);case ChainGateCall() when chainGate != null:
-return chainGate(_that);case BenchCall() when bench != null:
+return chainGate(_that);case ChainLintCall() when chainLint != null:
+return chainLint(_that);case ChainTestsCall() when chainTests != null:
+return chainTests(_that);case PlatformBuildsCall() when platformBuilds != null:
+return platformBuilds(_that);case RouteWalkCall() when routeWalk != null:
+return routeWalk(_that);case BenchCall() when bench != null:
 return bench(_that);case QuickCall() when quick != null:
 return quick(_that);case TestsCall() when tests != null:
 return tests(_that);case _:
@@ -141,7 +153,7 @@ return tests(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String topic,  String step,  bool fix)?  red,TResult Function( String topic,  String step,  String? config)?  green,TResult Function( String topic,  String step)?  snap,TResult Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult Function( String topic,  String step,  String? config)?  check,TResult Function( String topic,  String tag,  String base)?  chainGate,TResult Function( String topic)?  bench,TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult Function( List<String> files)?  tests,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( String topic,  String step,  bool fix)?  red,TResult Function( String topic,  String step,  String? config)?  green,TResult Function( String topic,  String step)?  snap,TResult Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult Function( String topic,  String step,  String? config)?  check,TResult Function( String topic,  String tag,  String base)?  chainGate,TResult Function( String topic,  String tag,  String base)?  chainLint,TResult Function( String topic,  String tag,  String base)?  chainTests,TResult Function( String topic,  String tag)?  platformBuilds,TResult Function( String topic,  String tag)?  routeWalk,TResult Function( String topic)?  bench,TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult Function( List<String> files)?  tests,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case RedCall() when red != null:
 return red(_that.topic,_that.step,_that.fix);case GreenCall() when green != null:
@@ -149,7 +161,11 @@ return green(_that.topic,_that.step,_that.config);case SnapCall() when snap != n
 return snap(_that.topic,_that.step);case PolishCall() when polish != null:
 return polish(_that.topic,_that.step,_that.verify,_that.thenVerify);case CheckCall() when check != null:
 return check(_that.topic,_that.step,_that.config);case ChainGateCall() when chainGate != null:
-return chainGate(_that.topic,_that.tag,_that.base);case BenchCall() when bench != null:
+return chainGate(_that.topic,_that.tag,_that.base);case ChainLintCall() when chainLint != null:
+return chainLint(_that.topic,_that.tag,_that.base);case ChainTestsCall() when chainTests != null:
+return chainTests(_that.topic,_that.tag,_that.base);case PlatformBuildsCall() when platformBuilds != null:
+return platformBuilds(_that.topic,_that.tag);case RouteWalkCall() when routeWalk != null:
+return routeWalk(_that.topic,_that.tag);case BenchCall() when bench != null:
 return bench(_that.topic);case QuickCall() when quick != null:
 return quick(_that.topic,_that.since,_that.requireNewTest,_that.allowRemoved);case TestsCall() when tests != null:
 return tests(_that.files);case _:
@@ -170,7 +186,7 @@ return tests(_that.files);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String topic,  String step,  bool fix)  red,required TResult Function( String topic,  String step,  String? config)  green,required TResult Function( String topic,  String step)  snap,required TResult Function( String topic,  String step,  bool verify,  bool thenVerify)  polish,required TResult Function( String topic,  String step,  String? config)  check,required TResult Function( String topic,  String tag,  String base)  chainGate,required TResult Function( String topic)  bench,required TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)  quick,required TResult Function( List<String> files)  tests,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( String topic,  String step,  bool fix)  red,required TResult Function( String topic,  String step,  String? config)  green,required TResult Function( String topic,  String step)  snap,required TResult Function( String topic,  String step,  bool verify,  bool thenVerify)  polish,required TResult Function( String topic,  String step,  String? config)  check,required TResult Function( String topic,  String tag,  String base)  chainGate,required TResult Function( String topic,  String tag,  String base)  chainLint,required TResult Function( String topic,  String tag,  String base)  chainTests,required TResult Function( String topic,  String tag)  platformBuilds,required TResult Function( String topic,  String tag)  routeWalk,required TResult Function( String topic)  bench,required TResult Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)  quick,required TResult Function( List<String> files)  tests,}) {final _that = this;
 switch (_that) {
 case RedCall():
 return red(_that.topic,_that.step,_that.fix);case GreenCall():
@@ -178,7 +194,11 @@ return green(_that.topic,_that.step,_that.config);case SnapCall():
 return snap(_that.topic,_that.step);case PolishCall():
 return polish(_that.topic,_that.step,_that.verify,_that.thenVerify);case CheckCall():
 return check(_that.topic,_that.step,_that.config);case ChainGateCall():
-return chainGate(_that.topic,_that.tag,_that.base);case BenchCall():
+return chainGate(_that.topic,_that.tag,_that.base);case ChainLintCall():
+return chainLint(_that.topic,_that.tag,_that.base);case ChainTestsCall():
+return chainTests(_that.topic,_that.tag,_that.base);case PlatformBuildsCall():
+return platformBuilds(_that.topic,_that.tag);case RouteWalkCall():
+return routeWalk(_that.topic,_that.tag);case BenchCall():
 return bench(_that.topic);case QuickCall():
 return quick(_that.topic,_that.since,_that.requireNewTest,_that.allowRemoved);case TestsCall():
 return tests(_that.files);}
@@ -195,7 +215,7 @@ return tests(_that.files);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String topic,  String step,  bool fix)?  red,TResult? Function( String topic,  String step,  String? config)?  green,TResult? Function( String topic,  String step)?  snap,TResult? Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult? Function( String topic,  String step,  String? config)?  check,TResult? Function( String topic,  String tag,  String base)?  chainGate,TResult? Function( String topic)?  bench,TResult? Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult? Function( List<String> files)?  tests,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( String topic,  String step,  bool fix)?  red,TResult? Function( String topic,  String step,  String? config)?  green,TResult? Function( String topic,  String step)?  snap,TResult? Function( String topic,  String step,  bool verify,  bool thenVerify)?  polish,TResult? Function( String topic,  String step,  String? config)?  check,TResult? Function( String topic,  String tag,  String base)?  chainGate,TResult? Function( String topic,  String tag,  String base)?  chainLint,TResult? Function( String topic,  String tag,  String base)?  chainTests,TResult? Function( String topic,  String tag)?  platformBuilds,TResult? Function( String topic,  String tag)?  routeWalk,TResult? Function( String topic)?  bench,TResult? Function( String topic,  String since,  String? requireNewTest,  String? allowRemoved)?  quick,TResult? Function( List<String> files)?  tests,}) {final _that = this;
 switch (_that) {
 case RedCall() when red != null:
 return red(_that.topic,_that.step,_that.fix);case GreenCall() when green != null:
@@ -203,7 +223,11 @@ return green(_that.topic,_that.step,_that.config);case SnapCall() when snap != n
 return snap(_that.topic,_that.step);case PolishCall() when polish != null:
 return polish(_that.topic,_that.step,_that.verify,_that.thenVerify);case CheckCall() when check != null:
 return check(_that.topic,_that.step,_that.config);case ChainGateCall() when chainGate != null:
-return chainGate(_that.topic,_that.tag,_that.base);case BenchCall() when bench != null:
+return chainGate(_that.topic,_that.tag,_that.base);case ChainLintCall() when chainLint != null:
+return chainLint(_that.topic,_that.tag,_that.base);case ChainTestsCall() when chainTests != null:
+return chainTests(_that.topic,_that.tag,_that.base);case PlatformBuildsCall() when platformBuilds != null:
+return platformBuilds(_that.topic,_that.tag);case RouteWalkCall() when routeWalk != null:
+return routeWalk(_that.topic,_that.tag);case BenchCall() when bench != null:
 return bench(_that.topic);case QuickCall() when quick != null:
 return quick(_that.topic,_that.since,_that.requireNewTest,_that.allowRemoved);case TestsCall() when tests != null:
 return tests(_that.files);case _:
@@ -639,6 +663,290 @@ class _$ChainGateCallCopyWithImpl<$Res>
 null == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
 as String,null == tag ? _self.tag : tag // ignore: cast_nullable_to_non_nullable
 as String,base: null == base ? _self.base : base // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class ChainLintCall extends GateCall {
+  const ChainLintCall(this.topic, this.tag, {required this.base}): super._();
+  
+
+ final  String topic;
+ final  String tag;
+ final  String base;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$ChainLintCallCopyWith<ChainLintCall> get copyWith => _$ChainLintCallCopyWithImpl<ChainLintCall>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ChainLintCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.tag, tag) || other.tag == tag)&&(identical(other.base, base) || other.base == base));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,topic,tag,base);
+}
+
+@override
+String toString() {
+    return 'GateCall.chainLint(topic: $topic, tag: $tag, base: $base)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $ChainLintCallCopyWith<$Res> implements $GateCallCopyWith<$Res> {
+  factory $ChainLintCallCopyWith(ChainLintCall value, $Res Function(ChainLintCall) _then) = _$ChainLintCallCopyWithImpl;
+@useResult
+$Res call({
+ String topic, String tag, String base
+});
+
+
+
+
+}
+/// @nodoc
+class _$ChainLintCallCopyWithImpl<$Res>
+    implements $ChainLintCallCopyWith<$Res> {
+  _$ChainLintCallCopyWithImpl(this._self, this._then);
+
+  final ChainLintCall _self;
+  final $Res Function(ChainLintCall) _then;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? topic = null,Object? tag = null,Object? base = null,}) {
+  return _then(ChainLintCall(
+null == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
+as String,null == tag ? _self.tag : tag // ignore: cast_nullable_to_non_nullable
+as String,base: null == base ? _self.base : base // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class ChainTestsCall extends GateCall {
+  const ChainTestsCall(this.topic, this.tag, {required this.base}): super._();
+  
+
+ final  String topic;
+ final  String tag;
+ final  String base;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$ChainTestsCallCopyWith<ChainTestsCall> get copyWith => _$ChainTestsCallCopyWithImpl<ChainTestsCall>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is ChainTestsCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.tag, tag) || other.tag == tag)&&(identical(other.base, base) || other.base == base));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,topic,tag,base);
+}
+
+@override
+String toString() {
+    return 'GateCall.chainTests(topic: $topic, tag: $tag, base: $base)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $ChainTestsCallCopyWith<$Res> implements $GateCallCopyWith<$Res> {
+  factory $ChainTestsCallCopyWith(ChainTestsCall value, $Res Function(ChainTestsCall) _then) = _$ChainTestsCallCopyWithImpl;
+@useResult
+$Res call({
+ String topic, String tag, String base
+});
+
+
+
+
+}
+/// @nodoc
+class _$ChainTestsCallCopyWithImpl<$Res>
+    implements $ChainTestsCallCopyWith<$Res> {
+  _$ChainTestsCallCopyWithImpl(this._self, this._then);
+
+  final ChainTestsCall _self;
+  final $Res Function(ChainTestsCall) _then;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? topic = null,Object? tag = null,Object? base = null,}) {
+  return _then(ChainTestsCall(
+null == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
+as String,null == tag ? _self.tag : tag // ignore: cast_nullable_to_non_nullable
+as String,base: null == base ? _self.base : base // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class PlatformBuildsCall extends GateCall {
+  const PlatformBuildsCall(this.topic, this.tag): super._();
+  
+
+ final  String topic;
+ final  String tag;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$PlatformBuildsCallCopyWith<PlatformBuildsCall> get copyWith => _$PlatformBuildsCallCopyWithImpl<PlatformBuildsCall>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is PlatformBuildsCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.tag, tag) || other.tag == tag));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,topic,tag);
+}
+
+@override
+String toString() {
+    return 'GateCall.platformBuilds(topic: $topic, tag: $tag)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $PlatformBuildsCallCopyWith<$Res> implements $GateCallCopyWith<$Res> {
+  factory $PlatformBuildsCallCopyWith(PlatformBuildsCall value, $Res Function(PlatformBuildsCall) _then) = _$PlatformBuildsCallCopyWithImpl;
+@useResult
+$Res call({
+ String topic, String tag
+});
+
+
+
+
+}
+/// @nodoc
+class _$PlatformBuildsCallCopyWithImpl<$Res>
+    implements $PlatformBuildsCallCopyWith<$Res> {
+  _$PlatformBuildsCallCopyWithImpl(this._self, this._then);
+
+  final PlatformBuildsCall _self;
+  final $Res Function(PlatformBuildsCall) _then;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? topic = null,Object? tag = null,}) {
+  return _then(PlatformBuildsCall(
+null == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
+as String,null == tag ? _self.tag : tag // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class RouteWalkCall extends GateCall {
+  const RouteWalkCall(this.topic, this.tag): super._();
+  
+
+ final  String topic;
+ final  String tag;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RouteWalkCallCopyWith<RouteWalkCall> get copyWith => _$RouteWalkCallCopyWithImpl<RouteWalkCall>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is RouteWalkCall&&(identical(other.topic, topic) || other.topic == topic)&&(identical(other.tag, tag) || other.tag == tag));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,topic,tag);
+}
+
+@override
+String toString() {
+    return 'GateCall.routeWalk(topic: $topic, tag: $tag)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $RouteWalkCallCopyWith<$Res> implements $GateCallCopyWith<$Res> {
+  factory $RouteWalkCallCopyWith(RouteWalkCall value, $Res Function(RouteWalkCall) _then) = _$RouteWalkCallCopyWithImpl;
+@useResult
+$Res call({
+ String topic, String tag
+});
+
+
+
+
+}
+/// @nodoc
+class _$RouteWalkCallCopyWithImpl<$Res>
+    implements $RouteWalkCallCopyWith<$Res> {
+  _$RouteWalkCallCopyWithImpl(this._self, this._then);
+
+  final RouteWalkCall _self;
+  final $Res Function(RouteWalkCall) _then;
+
+/// Create a copy of GateCall
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? topic = null,Object? tag = null,}) {
+  return _then(RouteWalkCall(
+null == topic ? _self.topic : topic // ignore: cast_nullable_to_non_nullable
+as String,null == tag ? _self.tag : tag // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

@@ -16,26 +16,36 @@ List<String> stepTestFiles(StepContext ctx) => <String>[
     if (ctx.ws.exists(file)) file,
 ];
 
+Map<String, String> _readStepTests(StepContext ctx) => <String, String>{
+  for (final String file in stepTestFiles(ctx)) file: ctx.ws.read(file),
+};
+
 List<({String file, SubjectDouble hit})> subjectDoubleHits(StepContext ctx) {
   final Set<String> subjects = subjectNames(ctx);
   if (subjects.isEmpty) {
     return const <({String file, SubjectDouble hit})>[];
   }
-  return <({String file, SubjectDouble hit})>[
-    for (final String file in stepTestFiles(ctx))
-      for (final SubjectDouble h in subjectDoubles(subjects, ctx.ws.read(file)))
-        (file: file, hit: h),
-  ];
+  return _doubleHits(subjects, _readStepTests(ctx));
 }
 
-List<String> casesMissingSubject(StepContext ctx) {
-  final Set<String> subjects = subjectNames(ctx);
-  return <String>[
-    for (final String file in stepTestFiles(ctx))
-      for (final String c in casesWithoutSubject(subjects, ctx.ws.read(file)))
-        'case $c never reaches the subject',
-  ];
-}
+List<({String file, SubjectDouble hit})> _doubleHits(
+  Set<String> subjects,
+  Map<String, String> sources,
+) => <({String file, SubjectDouble hit})>[
+  for (final MapEntry<String, String> e in sources.entries)
+    for (final SubjectDouble h in subjectDoubles(subjects, e.value))
+      (file: e.key, hit: h),
+];
+
+List<String> casesMissingSubject(StepContext ctx) =>
+    _casesMissing(subjectNames(ctx), _readStepTests(ctx));
+
+List<String> _casesMissing(Set<String> subjects, Map<String, String> sources) =>
+    <String>[
+      for (final String text in sources.values)
+        for (final String c in casesWithoutSubject(subjects, text))
+          'case $c never reaches the subject',
+    ];
 
 List<String> subjectDoubleProblems(
   List<({String file, SubjectDouble hit})> hits,

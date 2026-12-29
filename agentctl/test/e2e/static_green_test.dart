@@ -3,13 +3,14 @@ import 'dart:io';
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:test/test.dart';
 
 import '../_fixture.dart';
 import '../support/chain_run_harness.dart';
 import '../support/fake_github.dart';
 import '../support/fake_runner.dart';
+import '../support/posix_only.dart';
 
 void main() {
   late Fixture f;
@@ -48,6 +49,7 @@ void main() {
 
   test(
     'a green gate failing on an outside file is retried and passes',
+    skip: posixOnly('the step verify runs through zsh, which Windows lacks'),
     () async {
       final List<String> log = <String>[];
       final List<String> prompts = <String>[];

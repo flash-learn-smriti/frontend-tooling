@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'dart:io' show pid;
+import 'dart:io' show Platform, pid;
 
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
@@ -21,9 +21,18 @@ class StatePaths {
     required FileStore files,
   }) => StatePaths(p.join(_base(host), 'agentctl', topic), files: files);
 
-  static String _base(HostEnvironment host) {
-    final Map<String, String> env = host.all;
-    return env['XDG_STATE_HOME'] ?? p.join(_home(env), '.local', 'state');
+  static String _base(HostEnvironment host) => stateBase(host.all);
+
+  static String stateBase(Map<String, String> env, {bool? windows}) {
+    final String? xdg = env['XDG_STATE_HOME'];
+    if (xdg != null) {
+      return xdg;
+    }
+    if (windows ?? Platform.isWindows) {
+      return env['LOCALAPPDATA'] ??
+          (throw GateError('LOCALAPPDATA is not set'));
+    }
+    return p.join(_home(env), '.local', 'state');
   }
 
   static String history({required HostEnvironment host}) =>
@@ -38,32 +47,35 @@ class StatePaths {
   final String dir;
   final FileStore files;
 
-  String ledger(String chain) => p.join(dir, 'chain-$chain.jsonl');
+  String ledger(String chain) => p.posix.join(dir, 'chain-$chain.jsonl');
 
-  String runNote(String chain) => p.join(dir, 'runs', 'chain-$chain.md');
-  String get inProgress => p.join(dir, 'current.json');
-  String get runLock => p.join(dir, 'run.lock');
+  String runNote(String chain) => p.posix.join(dir, 'runs', 'chain-$chain.md');
+  String get inProgress => p.posix.join(dir, 'current.json');
+  String get runLock => p.posix.join(dir, 'run.lock');
 
-  String halt(String chain) => p.join(dir, 'halt-$chain.json');
+  String halt(String chain) => p.posix.join(dir, 'halt-$chain.json');
 
-  String get needsSync => p.join(dir, 'needs-sync');
+  String get needsSync => p.posix.join(dir, 'needs-sync');
 
-  String get status => p.join(dir, 'status.json');
-  String get binDir => p.join(dir, 'bin');
+  String get status => p.posix.join(dir, 'status.json');
+  String get binDir => p.posix.join(dir, 'bin');
 
-  String get gateCacheDir => p.join(dir, 'gate-cache');
-  String get agentctlBin => p.join(binDir, 'agentctl');
+  String get gateCacheDir => p.posix.join(dir, 'gate-cache');
+  String get agentctlBin => p.posix.join(binDir, _exe);
 
-  String get toolingDir => p.join(dir, 'tooling');
-  String get runSh => p.join(toolingDir, 'run.sh');
+  String get toolingDir => p.posix.join(dir, 'tooling');
+  String get runSh => p.posix.join(toolingDir, 'run.sh');
 
-  String get trustedDir => p.join(dir, 'trusted');
-  String get trustedBin => p.join(dir, 'trusted-bin', 'agentctl');
+  String get trustedDir => p.posix.join(dir, 'trusted');
+  String get trustedBin => p.posix.join(dir, 'trusted-bin', _exe);
 
-  String settings(String role) => p.join(dir, 'settings', '$role.json');
-  String brief(String session) => p.join(dir, 'briefs', '$session.md');
+  static String get _exe => Platform.isWindows ? 'agentctl.exe' : 'agentctl';
 
-  String inlined(String session) => p.join(dir, 'briefs', '$session.inlined');
+  String settings(String role) => p.posix.join(dir, 'settings', '$role.json');
+  String brief(String session) => p.posix.join(dir, 'briefs', '$session.md');
+
+  String inlined(String session) =>
+      p.posix.join(dir, 'briefs', '$session.inlined');
 
   void writeBrief(String session, String text, List<String> inlined) {
     writeAtomic(brief(session), text, files: files);
@@ -74,15 +86,14 @@ class StatePaths {
     );
   }
 
-  String log(String session) => p.join(dir, 'logs', '$session.jsonl');
-  String get stopDir => p.join(dir, 'stop');
+  String log(String session) => p.posix.join(dir, 'logs', '$session.jsonl');
   String review(String chain, String stage) =>
-      p.join(dir, 'review', 'chain-$chain-$stage.json');
-  String get disputes => p.join(dir, 'disputes.json');
+      p.posix.join(dir, 'review', 'chain-$chain-$stage.json');
+  String get disputes => p.posix.join(dir, 'disputes.json');
 
   String allowRemoved(String chain, String finding) =>
-      p.join(binDir, 'allow-removed-$chain-$finding.json');
-  String bench(String chain) => p.join(dir, 'bench', 'chain-$chain.json');
+      p.posix.join(binDir, 'allow-removed-$chain-$finding.json');
+  String bench(String chain) => p.posix.join(dir, 'bench', 'chain-$chain.json');
 
   void ensure() {
     for (final String d in <String>[
@@ -95,7 +106,7 @@ class StatePaths {
       'gate-cache',
       'tooling',
     ]) {
-      files.createDir(p.join(dir, d)).orThrow();
+      files.createDir(p.posix.join(dir, d)).orThrow();
     }
   }
 }
@@ -116,19 +127,27 @@ Future<String> resolveHostSdk(
   if (override != null && override.isNotEmpty) {
     root = override;
   } else {
-    final ProcResult r = await shell.run('bash', <String>[
-      '-c',
-      r'dirname "$(dirname "$(readlink -f "$(command -v dart)")")"',
-    ]);
+    final ProcResult r = Platform.isWindows
+        ? await shell.run('where.exe', <String>['dart'])
+        : await shell.run('zsh', <String>[
+            '-c',
+            r'dirname "$(dirname "$(readlink -f "$(command -v dart)")")"',
+          ]);
+    final String found = Platform.isWindows
+        ? p.posix.dirname(
+            p.posix.dirname(r.stdout.trim().split(RegExp(r'\r?\n')).first),
+          )
+        : r.stdout.trim();
     root = r.ok && r.stdout.trim().isNotEmpty
-        ? r.stdout.trim()
+        ? found
         : throw GateError(
             'could not locate the Dart SDK (is dart on PATH?):\n'
             '${tail(r.output, 10)}',
           );
   }
   final String resolved = files.resolveLinks(root).orThrow();
-  if (!files.exists(p.join(resolved, 'bin', 'dart'))) {
+  final String dartBin = Platform.isWindows ? 'dart.exe' : 'dart';
+  if (!files.exists(p.posix.join(resolved, 'bin', dartBin))) {
     throw GateError(
       'Dart SDK $resolved: no bin/dart; point AGENT_DART_SDK at one.',
     );
@@ -188,14 +207,16 @@ String? flutterRootFrom(String output) {
 /// ponytail: Flutter writes its own `bin/cache` on every call, so an SDK root
 /// that is read-only cannot serve the sandboxes.
 String? flutterSdkProblem(String root, {required FileStore files}) {
-  if (!files.exists(p.join(root, 'bin', 'flutter'))) {
+  if (!files.exists(
+    p.posix.join(root, 'bin', Platform.isWindows ? 'flutter.bat' : 'flutter'),
+  )) {
     return 'no bin/flutter';
   }
-  final String cache = p.join(root, 'bin', 'cache');
-  if (!files.exists(p.join(cache, 'dart-sdk'))) {
+  final String cache = p.posix.join(root, 'bin', 'cache');
+  if (!files.exists(p.posix.join(cache, 'dart-sdk'))) {
     return 'no bin/cache/dart-sdk (run flutter once)';
   }
-  final String probe = p.join(cache, '.agentctl-probe-$pid');
+  final String probe = p.posix.join(cache, '.agentctl-probe-$pid');
   final Either<Failure, Unit> probed = files
       .write(probe, '')
       .flatMap((_) => files.delete(probe));

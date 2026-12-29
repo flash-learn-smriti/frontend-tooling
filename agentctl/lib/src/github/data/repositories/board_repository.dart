@@ -4,11 +4,11 @@ import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/github/data/datasources/gh_command.dart';
 import 'package:agentctl/src/github/domain/entities/board_config.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
-import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
-import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
+
+// quality-ignore: dependency-fan-out — BoardRepository needs its workspace, board config and retry policy for each gh call, plus its cached project and field ids.
 
 const List<String> _priorities = <String>['P0', 'P1', 'P2'];
 const List<String> _sizes = <String>['XS', 'S', 'M', 'L', 'XL'];
@@ -89,14 +89,9 @@ class _Stop implements Exception {
 }
 
 class BoardRepository implements BoardRepositoryInterface {
-  BoardRepository(Workspace ws, this.config, {this.retry})
-    : shell = ws.shell,
-      cwd = ws.root,
-      files = ws.files;
+  BoardRepository(this.workspace, this.config, {this.retry});
 
-  final Shell shell;
-  final String cwd;
-  final FileStore files;
+  final Workspace workspace;
   final BoardConfig config;
 
   final InfraRetry? retry;
@@ -116,12 +111,10 @@ class BoardRepository implements BoardRepositoryInterface {
 
   Future<String> _gh(List<String> args, {String? input}) async =>
       (await ghCommand(
-        shell,
-        cwd,
+        workspace,
         args,
         input: input,
         retry: retry,
-        files: files,
       )).getOrElse((Failure f) => throw _Stop(f));
 
   Future<Map<String, Object?>> _graphql(

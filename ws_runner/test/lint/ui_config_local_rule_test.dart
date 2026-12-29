@@ -120,4 +120,72 @@ void main() {
       <String>[_kOtherLib],
     );
   });
+
+  test('sorts the unused member and unused @visibleForTesting const by line', () {
+    expect(
+      _run(<String, String>{
+        _kConfig:
+            "import 'package:meta/meta.dart';\n"
+            '\n'
+            '@visibleForTesting\n'
+            'const double tileGap = 1;\n'
+            '\n'
+            'abstract final class XUiConfig {\n'
+            '  static const double gap = 1;\n'
+            '}\n',
+      }),
+      <String>[
+        '$_kConfig:4 tileGap is @visibleForTesting, but no test of feature_x uses it: make it private',
+        '$_kConfig:7 XUiConfig.gap is unused: delete it',
+      ],
+    );
+  });
+
+  test('ignores package classes outside the config directory (A4)', () {
+    expect(
+      _run(<String, String>{'$_kPkg/lib/src/a.dart': _kConfigSource}),
+      isEmpty,
+    );
+  });
+
+  test(
+    'ignores classes not ending in the core name, and the core itself (A4)',
+    () {
+      expect(
+        _run(<String, String>{
+          _kConfig:
+              'abstract final class XThemeConfig {\n'
+              '  static const double gap = 1;\n'
+              '}\n'
+              'abstract final class UiConfig {\n'
+              '  static const double core = 1;\n'
+              '}\n',
+        }),
+        isEmpty,
+      );
+    },
+  );
+
+  test('reports nothing in test files, even an unused member or const', () {
+    expect(
+      _run(<String, String>{
+        '$_kPkg/test/src/a_test.dart':
+            '$_kConfigSource\n'
+            '@visibleForTesting\n'
+            'const double tileGap = 1;\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('ignores a non-const @visibleForTesting top-level variable (A9)', () {
+    expect(
+      _run(<String, String>{
+        '$_kPkg/lib/src/a.dart':
+            '@visibleForTesting\n'
+            'final double tileGap = 1;\n',
+      }),
+      isEmpty,
+    );
+  });
 }

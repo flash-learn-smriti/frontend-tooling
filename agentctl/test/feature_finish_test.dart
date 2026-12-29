@@ -4,7 +4,7 @@ import 'dart:io';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/feature/presentation/feature_finish.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 

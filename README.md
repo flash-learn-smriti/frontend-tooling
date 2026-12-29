@@ -20,11 +20,130 @@ at `../tooling`, or at `TOOLING_DIR` when set. CI clones this repo's `main`. The
 `<tooling>/ws_runner/ws.sh` and `dart run <tooling>/agentctl/bin/agentctl.dart` through its `just`
 recipes, and registers the marketplace from `../tooling/claude-marketplace`.
 
+## Quality reference
+
+Run the quality command from tooling against a host checkout with `ws_runner/ws.sh --root <host> quality`.
+Paths are relative to the host root (or absolute), and must stay inside it. With no scope, it checks
+handwritten Dart sources under `lib/`. Tests are not targets. Build outputs, hidden directories,
+and generated sources are excluded. A directory scope recursively selects its handwritten `lib/` Dart sources.
+A scope that selects none exits 2, except an excluded directory such as `test`.
+Cross-file rules may inspect the whole workspace, but findings remain limited to selected targets.
+Package imports use the `name` from each package's `pubspec.yaml` when available, so a package
+can live in a differently named directory.
+
+```sh
+ws_runner/ws.sh --root ../frontend quality
+ws_runner/ws.sh --root ../frontend quality --file packages/core
+ws_runner/ws.sh --root ../frontend quality --file packages/core/lib
+ws_runner/ws.sh --root ../frontend quality --file packages/core/lib/src/model.dart
+ws_runner/ws.sh --root ../frontend quality --file packages/core/lib/a.dart --file packages/core/lib/b.dart
+ws_runner/ws.sh --root ../frontend quality --rules cyclomatic-complexity,parameter-count
+ws_runner/ws.sh --root ../frontend quality --evidence quality.json --require-evidence
+ws_runner/ws.sh --root ../frontend quality --fatal-warnings
+```
+
+`--rules` accepts comma-separated rule IDs; omit it to run all rules. `--list` prints IDs.
+`--evidence <json>` supplies external evidence. Findings return 1 for hard rules, or any finding
+with `--fatal-warnings`; `--require-evidence` also returns 1 for missing evidence. Invalid paths,
+JSON, or rule IDs return 2. Without fatal flags, review-level findings and missing evidence are
+reported but do not fail the command.
+
+A file silences one rule with a directive on its own line, before the first declaration (imports and `part` lines may come first), for example
+`// quality-ignore: parameter-count — the callers share one fixed signature`. It covers the whole
+file for that rule, one directive per rule. The reason needs at least three words saying why the
+code is right as it is; placeholders (TODO, FIXME, TBD) and reasons citing the plan or step that
+produced them are rejected, as are unknown rule ids, malformed or duplicate directives, and
+trailing directives, and directives after the first declaration. Each of these is a hard `quality-ignore` finding and silences nothing. A
+valid directive whose rule ran and found nothing in its file is a hard `quality-ignore` finding
+too (`silences nothing`), except for the evidence rules, which may not have run. An ignore in a
+library file also silences cohesion, weighted-methods and dependency-fan-out findings in its
+parts. Silenced findings are counted in a final `<n> finding(s) ignored` line and never fail the run.
+The `smriti/quality-ignore` lint rule checks the directive text in every Dart file.
+
+Evidence object keys and paths below use host-root-relative source paths. Counts/line numbers are
+integers; branch hit arrays list each branch's execution count. The four external evidence rules:
+
+```json
+{
+  "branches": { "frontend/lib/a.dart": { "12": [3, 0] } },
+  "changedLines": { "frontend/lib/a.dart": [12] },
+  "mutations": {
+    "frontend/lib/a.dart": {
+      "killed": 8,
+      "survived": 2,
+      "equivalent": 0,
+      "invalid": 0
+    }
+  },
+  "lines": { "frontend/lib/a.dart": { "12": 3 } },
+  "critical": {
+    "frontend/lib/a.dart": [{ "name": "parse", "line": 12, "scales": true }]
+  },
+  "benchmarks": {
+    "frontend/lib/a.dart": [
+      {
+        "operation": "parse",
+        "name": "parse-large",
+        "sizes": [10, 100],
+        "deterministic": true,
+        "isolatedSetup": true,
+        "verified": true
+      }
+    ]
+  }
+}
+```
+
+`branch-coverage` needs `branches` (line-string keys to nonnegative hit-count arrays) and requires
+90% coverage; when `changedLines` is supplied, it evaluates only listed lines and skips files absent
+from that map. `mutation-score` needs `mutations` per target file and requires at least 80% of
+`killed / (killed + survived)`; `equivalent` and `invalid` are optional. `crap` needs `lines` per
+target with line-string keys and hit counts; CRAP over 30 is reported. `benchmark-coverage` needs
+`critical` entries (`name`, `line`, `scales`) and benchmark records with `operation`, `name`, nonnegative integer
+`sizes`, and true `deterministic`, `isolatedSetup`, and `verified`; each operation needs one valid
+named benchmark, with at least two distinct sizes when `scales` is true. A `critical` path that is not
+a scanned source, such as a renamed file, is reported as missing evidence. `changedLines` maps paths
+to lists of positive line numbers; files outside the scanned sources (tests, deletions) are ignored. Duplication flags a file when more than 3% of its distinct changed
+lines have both their first and last tokens in matches of at least 20 normalized tokens.
+The standard 80-token scan runs even if
+`changedLines` is absent or invalid. Invalid evidence is
+reported as missing/unavailable; `--require-evidence` makes that fatal.
+
+### Which check owns a finding?
+
+Run analysis, workspace lint, and quality together. `quality` does not run the other two.
+
+| Owner | Responsibility |
+| --- | --- |
+| Dart analyzer | Unreachable statements (`dead_code`), unused private declarations, imports, and locals. |
+| `ws lint` | Architecture and source conventions, including domain and IO imports, raw clocks in `apps/*/lib` and `packages/*/lib`, function length, and duplicate tests. |
+| `ws quality` | Public declaration reachability, production clones, complexity, dependency structure, and ambient dependencies. `hidden-dependencies` checks `DateTime.now()` and `DateTime.timestamp()` only outside `smriti/clock` paths. |
+| CI and evidence producers | Run tests, mutation checks, and benchmarks. Quality evaluates the supplied evidence against its thresholds. |
+
+`quality --rules dead-code` uses Dart analyzer bindings and fails with exit 1 when it finds a
+public function, class, method, or accessor unreachable from its workspace roots. Run the host's
+`pub get` and generate its Dart sources first. Even with `--file`, it resolves the visible
+workspace, including generated code and callers outside `lib/`. Only selected handwritten
+`lib/` files receive findings. Roots include `main`, explicit exports and their public members,
+entry-point annotations, and callers outside `lib/`. Private declarations are followed but are
+not reported by this rule.
+
+Every branch of a conditional import or export counts as reachable, limited to the names its `show`
+and `hide` let through, so unused public declarations there are not reported.
+
+Analyzer errors, conditional branches whose file is missing, and direct imports of
+`dart:mirrors` make this scan exit 2 rather than claim it completed; findings of the other selected
+rules are still printed. Dynamic calls conservatively
+keep possible targets, and the rule cannot see consumers outside the checkout. A passing scan
+means no unreachable declarations were found within this model, not that every declaration
+executes at runtime or that every finding can be deleted in isolation.
+
 ## Develop
 
-```bash
+```zsh
 just deps      # dart pub get
-just lint      # analyze --fatal-infos plus a format check
+just lint      # analyze --fatal-infos, ws quality --fatal-warnings, plus a format check
+just quality   # ws quality --fatal-warnings on this repo (lint runs it too)
 just test      # ws_runner then agentctl; PKG=agentctl just test for one (agentctl's suite is slow)
 just format
 just codegen   # build_runner in agentctl

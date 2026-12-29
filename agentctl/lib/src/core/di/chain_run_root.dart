@@ -20,17 +20,19 @@ import 'package:agentctl/src/core/di/run_scope.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/secrets.dart';
 import 'package:agentctl/src/gates/data/run_sh_launcher.dart';
+import 'package:agentctl/src/gates/domain/direct_gates.dart';
 import 'package:agentctl/src/gates/domain/gate_tooling.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/gates/domain/tiered_gates.dart';
 import 'package:agentctl/src/github/data/repositories/board_repository.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec.dart' show selfHostingAtHead;
-import 'package:agentctl/src/workspace/data/io_lock_store.dart';
-import 'package:agentctl/src/workspace/data/io_process_control.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_lock_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_process_control.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
 import 'package:agentctl/src/workspace/data/repositories/io_config_files.dart';
-import 'package:agentctl/src/workspace/data/system_clock.dart';
 import 'package:agentctl/src/workspace/domain/clock.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/host_tools.dart';
@@ -43,6 +45,8 @@ import 'package:agentctl/src/workspace/domain/supervisor.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:get_it/get_it.dart';
+
+// quality-ignore: parameter-count — runChainCommand and its inner _runChain take host, retry, gate override and state paths as independent named options of one command
 
 Future<int> runChainCommand(
   Workspace checkout,
@@ -139,7 +143,7 @@ Future<int> _runChain(
     files: ws.files,
     host: host,
   );
-  await requireSdkUnchanged(ws.shell, sdk, host: host, files: ws.files);
+  await requireSdkUnchanged(sdk, host: host, files: ws.files);
   await requireGateSandbox(ws, sdk, launcher);
   await compileAgentctl(ws, paths, root: root);
   writeSettings(
@@ -174,6 +178,9 @@ Future<int> _runChain(
     configFiles: IoConfigFiles(ws.files),
   );
   final SecretSet secrets = SecretSet.load(ws, environment: host.all);
+  if (secrets.warning case final String warning) {
+    stderr.writeln(warning);
+  }
   final GetIt getIt = GetIt.instance;
   configureDependencies(getIt);
   final Clock clock = getIt<Clock>();
@@ -200,6 +207,10 @@ Future<int> _runChain(
     log: stdout.writeln,
     record: ledger.record,
   );
+  final Map<String, String> gateEnv = <String, String>{
+    ...common,
+    'AGENT_CACHE_DIR': paths.gateCacheDir,
+  };
   return withRunScope(
     getIt,
     ws: ws,
@@ -261,15 +272,20 @@ Future<int> _runChain(
           supervisor: supervisor,
           onActivity: status.touch,
         ),
-        gates: SandboxedGates(
-          ws,
-          launcher: launcher,
-          bin: paths.agentctlBin,
-          env: <String, String>{
-            ...common,
-            'AGENT_CACHE_DIR': paths.gateCacheDir,
-          },
-          budgets: budgets,
+        gates: TieredGates(
+          sandboxed: SandboxedGates(
+            ws,
+            launcher: launcher,
+            bin: paths.agentctlBin,
+            env: gateEnv,
+            budgets: budgets,
+          ),
+          direct: DirectGates(
+            ws,
+            bin: paths.agentctlBin,
+            env: gateEnv,
+            budgets: budgets,
+          ),
         ),
         launcher: launcher,
         status: status,

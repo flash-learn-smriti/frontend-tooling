@@ -49,4 +49,75 @@ void main() {
     expect(r.appliesTo(path), isTrue);
     expect(r.appliesTo('packages/a/lib/src/domain/entities/a.dart'), isFalse);
   });
+
+  test('reports the exact public method message', () {
+    expect(
+      run(
+        'class A {\n'
+        '  Future<Either<Failure, int>> execute() => throw 0;\n'
+        '  void call() {}\n'
+        '}\n',
+      ),
+      <String>[
+        '3 A.call is public; a use case has one public method, `execute` — make it private or a use case of its own',
+      ],
+    );
+  });
+
+  test('reports each invalid execute return type with its exact message', () {
+    expect(
+      run(
+        'class A {\n'
+        '  Either<Failure> execute() => throw 0;\n'
+        '}\n'
+        'class B {\n'
+        '  Future<int> execute() => throw 0;\n'
+        '}\n'
+        'class C {\n'
+        '  execute() => throw 0;\n'
+        '}\n'
+        'class D {\n'
+        '  Either<int, Failure> execute() => throw 0;\n'
+        '}\n',
+      ),
+      <String>[
+        '2 A.execute returns `Either<Failure>`; return `Either<Failure, T>`, a Future/Stream of it, or `void`/`Future<void>`',
+        '5 B.execute returns `Future<int>`; return `Either<Failure, T>`, a Future/Stream of it, or `void`/`Future<void>`',
+        '8 C.execute returns `dynamic`; return `Either<Failure, T>`, a Future/Stream of it, or `void`/`Future<void>`',
+        '11 D.execute returns `Either<int, Failure>`; return `Either<Failure, T>`, a Future/Stream of it, or `void`/`Future<void>`',
+      ],
+    );
+  });
+
+  test('passes Future<void> and FutureOr of an Either', () {
+    for (final String type in <String>[
+      'Future<void>',
+      'FutureOr<Either<Failure, int>>',
+    ]) {
+      expect(
+        run('class A {\n  $type execute() => throw 0;\n}\n'),
+        isEmpty,
+        reason: type,
+      );
+    }
+  });
+
+  test('ignores getters, setters, operators, statics and private classes', () {
+    expect(
+      run(
+        'class A {\n'
+        '  Future<Either<Failure, int>> execute() => throw 0;\n'
+        '  int get value => 1;\n'
+        '  set value(int v) {}\n'
+        '  static int make() => 1;\n'
+        '  bool operator ==(Object o) => true;\n'
+        '  void _helper() {}\n'
+        '}\n'
+        'class _Hidden {\n'
+        '  void run() {}\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
 }

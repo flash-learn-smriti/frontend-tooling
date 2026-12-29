@@ -23,10 +23,12 @@ const List<String> _kCommands = <String>[
   'rollback',
   'feature-finish',
   'estimates',
-  'env-check',
-  'dev-env',
   'check',
   'chain-gate',
+  'chain-lint',
+  'remote-tests',
+  'platform-builds',
+  'route-walk',
   'quick',
   'new-spec',
   'plan-check',
@@ -90,6 +92,14 @@ void main() {
         isTrue,
         reason: name,
       );
+    }
+  });
+
+  test('dev-env and env-check are unknown commands (A3)', () async {
+    for (final String name in <String>['dev-env', 'env-check']) {
+      final Map<String, Object?> json = _error(await _run(<String>[name]));
+      expect(json['gate'], name);
+      expect(_firstLine(json), 'unknown command "$name"');
     }
   });
 

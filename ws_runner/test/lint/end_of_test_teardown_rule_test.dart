@@ -7,7 +7,7 @@ void main() {
   test('flags addTearDown disposing a SemanticsHandle', () {
     expect(
       violationLines(
-        EndOfTestTeardownRule(),
+        const EndOfTestTeardownRule(),
         'Future<void> f(WidgetTester tester) async {\n'
         '  final SemanticsHandle h = tester.ensureSemantics();\n'
         '  addTearDown(h.dispose);\n'
@@ -22,7 +22,7 @@ void main() {
   test('flags a debug override assigned outside withTargetPlatform', () {
     expect(
       violationLines(
-        EndOfTestTeardownRule(),
+        const EndOfTestTeardownRule(),
         'void f() {\n'
         '  debugDefaultTargetPlatformOverride = TargetPlatform.iOS;\n'
         '  foundation.debugDefaultTargetPlatformOverride = null;\n'
@@ -38,7 +38,7 @@ void main() {
   test('allows disposing at the end of the body and other teardowns', () {
     expect(
       violationLines(
-        EndOfTestTeardownRule(),
+        const EndOfTestTeardownRule(),
         'Future<void> f(WidgetTester tester) async {\n'
         '  final SemanticsHandle h = tester.ensureSemantics();\n'
         '  addTearDown(controller.dispose);\n'

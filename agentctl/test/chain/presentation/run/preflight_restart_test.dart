@@ -1,5 +1,5 @@
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
 import 'package:fpdart/fpdart.dart';

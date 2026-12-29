@@ -8,20 +8,17 @@ import 'package:ws_runner/src/lint/ui_rule.dart';
 /// `smriti/enum-suffix`: every enum under an app's or a package's `lib/`
 /// ends in `Enum`.
 class EnumSuffixRule extends StructureRule {
-  @override
-  String get id => 'smriti/enum-suffix';
-
-  @override
-  String get guide => namingLintGuide;
-  @override
-  List<String> get covers => const <String>[
-    'smriti/enum-suffix',
-    'enum suffix',
-    'ends in Enum',
-  ];
-
-  @override
-  bool get needsUnit => true;
+  EnumSuffixRule()
+    : super(
+        id: 'smriti/enum-suffix',
+        guide: namingLintGuide,
+        covers: const <String>[
+          'smriti/enum-suffix',
+          'enum suffix',
+          'ends in Enum',
+        ],
+        needsUnit: true,
+      );
 
   @override
   bool appliesTo(String path) => isAppLibSource(path);

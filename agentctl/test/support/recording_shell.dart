@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:mocktail/mocktail.dart';
 
@@ -70,7 +70,7 @@ class RecordingShell extends Fake implements Shell {
           bool Function(String, List<String>) matches,
           ProcResult Function(List<String>) reply,
         )
-        in _replies) {
+        in _replies.reversed) {
       if (matches(executable, args)) {
         return reply(args);
       }

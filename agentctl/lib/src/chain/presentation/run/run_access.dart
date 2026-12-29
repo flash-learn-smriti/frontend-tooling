@@ -1,4 +1,5 @@
 import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
+import 'package:agentctl/src/chain/domain/chain_tiers.dart';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
@@ -9,6 +10,7 @@ import 'package:agentctl/src/chain/domain/package_paths.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/board_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/supervisor.dart' show Supervisor;
 import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:agentctl/src/workspace/domain/trusted_root.dart';
@@ -123,6 +125,13 @@ mixin RunAccess {
             (finding == null || c.findings.contains(finding)),
       );
 
+  bool hasRung(String phase) => commits.any(
+    (TrailerCommit c) =>
+        c.chain == tag &&
+        c.phase == phase &&
+        (int.tryParse(c.trailers['Rung'] ?? '') ?? 0) > 0,
+  );
+
   TrailerCommit? lastFor(String step) =>
       commits.where((TrailerCommit c) => c.step == step).lastOrNull;
 
@@ -134,41 +143,57 @@ mixin RunAccess {
 
   String nextUnit() {
     for (final Step s in chain.steps) {
-      if (has('done', step: s.id)) {
-        continue;
+      final String? unit = _stepUnit(s);
+      if (unit != null) {
+        return unit;
       }
-      if (s.declaresDeps && !has('deps', step: s.id)) {
-        return '${s.id}/deps';
-      }
-      if (hasRed(s) && !has('red', step: s.id)) {
-        return '${s.id}/red';
-      }
-      if (s.tdd != 'characterize' && !has('green', step: s.id)) {
-        return '${s.id}/green';
-      }
-      if (hasRed(s) && has('green', step: s.id) && !_mutationDone(s)) {
-        return '${s.id}/mutation';
-      }
-      if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
-        return '${s.id}/snap';
-      }
-      if (!has('polish', step: s.id)) {
-        return '${s.id}/polish';
-      }
-      return '${s.id}/check';
     }
-    if (!has('chain-gate')) {
+    if (!chainTiersDone(HostProfile.current.platforms, has, hasRung)) {
       return 'chain-gate';
     }
+    return _reviewUnit();
+  }
+
+  String? _stepUnit(Step s) {
+    if (has('done', step: s.id)) {
+      return null;
+    }
+    return _beforeGreenUnit(s) ?? _fromGreenUnit(s);
+  }
+
+  String? _beforeGreenUnit(Step s) {
+    if (s.declaresDeps && !has('deps', step: s.id)) {
+      return '${s.id}/deps';
+    }
+    if (hasRed(s) && !has('red', step: s.id)) {
+      return '${s.id}/red';
+    }
+    if (s.tdd != 'characterize' && !has('green', step: s.id)) {
+      return '${s.id}/green';
+    }
+    return null;
+  }
+
+  String _fromGreenUnit(Step s) {
+    if (hasRed(s) && has('green', step: s.id) && !_mutationDone(s)) {
+      return '${s.id}/mutation';
+    }
+    if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
+      return '${s.id}/snap';
+    }
+    if (!has('polish', step: s.id)) {
+      return '${s.id}/polish';
+    }
+    return '${s.id}/check';
+  }
+
+  String _reviewUnit() {
     for (final String stage in <String>['spec', 'quality']) {
       if (!has('review', review: stage)) {
         return 'review/$stage';
       }
     }
-    if (!has('wrapup')) {
-      return 'wrapup';
-    }
-    return 'finished';
+    return has('wrapup') ? 'finished' : 'wrapup';
   }
 
   Map<String, String> trailersFor(

@@ -5,15 +5,27 @@ import 'package:agentctl/src/agents/domain/agent_settings.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/state_paths.dart';
 import 'package:agentctl/src/core/cli/agentctl_command.dart';
+import 'package:agentctl/src/core/provide.dart';
 import 'package:agentctl/src/workspace/domain/host_environment.dart';
 import 'package:agentctl/src/workspace/domain/process_control.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
-import 'package:get_it/get_it.dart';
 import 'package:injectable/injectable.dart';
 
 @Injectable(as: AgentctlCommand)
 class SandboxSettingsCommand extends AgentctlCommand {
+  SandboxSettingsCommand({
+    required this.workspaceOf,
+    required this.host,
+    required this.control,
+    required this.gitOf,
+  });
+
+  final Provide<Workspace> workspaceOf;
+  final HostEnvironment host;
+  final ProcessControl control;
+  final Provide<GitRepositoryInterface> gitOf;
+
   @override
   String get name => 'sandbox-settings';
 
@@ -23,14 +35,13 @@ class SandboxSettingsCommand extends AgentctlCommand {
 
   @override
   Future<int> run() async {
-    final Workspace ws = GetIt.instance<Workspace>();
-    final HostEnvironment host = GetIt.instance<HostEnvironment>();
+    final Workspace ws = workspaceOf();
     final SandboxLayout layout = await sandboxLayout(
       ws,
       await resolveHostSdk(ws.shell, files: ws.files, host: host),
-      control: GetIt.instance<ProcessControl>(),
+      control: control,
       host: host,
-      git: GetIt.instance<GitRepositoryInterface>(),
+      git: gitOf(),
     );
     out.writeln(
       const JsonEncoder.withIndent('  ').convert(

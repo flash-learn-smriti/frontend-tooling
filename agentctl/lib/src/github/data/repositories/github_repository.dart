@@ -25,22 +25,11 @@ class GitHubRepository with IssueForwards {
   @override
   final GitHubIssues issues;
 
-  Future<String> _gh(List<String> args, {String? input}) => ghCommand(
-    ws.shell,
-    ws.root,
-    args,
-    input: input,
-    retry: retry,
-    files: ws.files,
-  ).orThrow();
+  Future<String> _gh(List<String> args, {String? input}) =>
+      ghCommand(ws, args, input: input, retry: retry).orThrow();
 
-  Future<String> _once(List<String> args, {String? input}) => ghCommand(
-    ws.shell,
-    ws.root,
-    args,
-    input: input,
-    files: ws.files,
-  ).orThrow();
+  Future<String> _once(List<String> args, {String? input}) =>
+      ghCommand(ws, args, input: input).orThrow();
 
   Future<Either<Failure, T>> _guard<T>(Future<T> Function() body) async {
     try {

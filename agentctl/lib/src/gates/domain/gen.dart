@@ -29,50 +29,81 @@ Future<GenOutcome> generatePackage(
   required bool Function(String path) exists,
   required String Function(String path) read,
   required GenRun run,
-  String? env = 'dev',
   List<String> packageRoots = const <String>['packages/', 'apps/'],
 }) async {
-  final String dir =
-      <String>[
-        package,
-        for (final String root in packageRoots) '$root$package',
-      ].firstWhere(
-        (String d) => exists(p.posix.join(d, 'pubspec.yaml')),
-        orElse: () => throw GenUsageError('gen: no package $package'),
-      );
-  final List<String> ran = <String>[];
+  final String dir = _packageDir(package, packageRoots, exists);
+  final List<_GenStep> steps = _stepsFor(
+    dir,
+    pubspec: read('$dir/pubspec.yaml'),
+    hasL10n: exists('$dir/l10n.yaml'),
+  );
+  final List<String> errors = await _runSteps(steps, dir, run);
+  return (
+    ok: errors.isEmpty,
+    summary: _summary(dir, steps, errors),
+    errors: errors.take(30).toList(),
+  );
+}
+
+String _packageDir(
+  String package,
+  List<String> packageRoots,
+  bool Function(String path) exists,
+) => <String>[package, for (final String root in packageRoots) '$root$package']
+    .firstWhere(
+      (String d) => exists(p.posix.join(d, 'pubspec.yaml')),
+      orElse: () => throw GenUsageError('gen: no package $package'),
+    );
+
+Future<List<String>> _runSteps(
+  List<_GenStep> steps,
+  String dir,
+  GenRun run,
+) async {
   final List<String> errors = <String>[];
-  if (read('$dir/pubspec.yaml')
-      .contains(RegExp(r'^\s+build_runner:', multiLine: true))) {
-    final ({int exitCode, String output}) r = await run('dart', <String>[
+  for (final _GenStep step in steps) {
+    final ({int exitCode, String output}) r = await run(
+      step.exe,
+      step.args,
+      dir,
+    );
+    if (r.exitCode != 0) {
+      errors.addAll(_errorLines(r.output));
+    }
+  }
+  return errors;
+}
+
+class _GenStep {
+  const _GenStep(this.name, this.exe, this.args);
+
+  final String name;
+  final String exe;
+  final List<String> args;
+}
+
+List<_GenStep> _stepsFor(
+  String dir, {
+  required String pubspec,
+  required bool hasL10n,
+}) => <_GenStep>[
+  if (_buildRunnerRe.hasMatch(pubspec))
+    const _GenStep('build_runner', 'dart', <String>[
       'run',
       'build_runner',
       'build',
       '--delete-conflicting-outputs',
-      if (env != null) '--define=envied_generator:envied=path=env/.env.$env',
-    ], dir);
-    ran.add('build_runner');
-    if (r.exitCode != 0) {
-      errors.addAll(_errorLines(r.output));
-    }
-  }
-  if (exists('$dir/l10n.yaml')) {
-    final ({int exitCode, String output}) r = await run('flutter', <String>[
-      'gen-l10n',
-    ], dir);
-    ran.add('gen-l10n');
-    if (r.exitCode != 0) {
-      errors.addAll(_errorLines(r.output));
-    }
-  }
-  return (
-    ok: errors.isEmpty,
-    summary: ran.isEmpty
-        ? '$dir has nothing to generate'
-        : '${ran.join(' + ')} in $dir: ${errors.isEmpty ? 'ok' : 'failed'}',
-    errors: errors.take(30).toList(),
-  );
-}
+    ]),
+  if (hasL10n) const _GenStep('gen-l10n', 'flutter', <String>['gen-l10n']),
+];
+
+final RegExp _buildRunnerRe = RegExp(r'^\s+build_runner:', multiLine: true);
+
+String _summary(String dir, List<_GenStep> steps, List<String> errors) =>
+    steps.isEmpty
+    ? '$dir has nothing to generate'
+    : '${steps.map((_GenStep s) => s.name).join(' + ')} in $dir: '
+          '${errors.isEmpty ? 'ok' : 'failed'}';
 
 final RegExp _error = RegExp(r'SEVERE|\berror\b|Error:', caseSensitive: false);
 

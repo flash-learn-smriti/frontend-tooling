@@ -1,4 +1,7 @@
+import 'package:agentctl/src/workspace/domain/platforms.dart';
 import 'package:ws_runner/ws_runner.dart' show HostLayout, HostSdk;
+
+// quality-ignore: cohesion — HostProfile is one loaded configuration record, and its derived path helpers read the fields it was built from.
 
 class Recipe {
   const Recipe(this.words);
@@ -80,22 +83,6 @@ class Recipes {
   }
 }
 
-class EnvLayout {
-  const EnvLayout({
-    required this.dir,
-    this.tlsDir,
-    this.generated,
-    this.source,
-  });
-
-  final String dir;
-  final String? tlsDir;
-
-  final String? generated;
-
-  final String? source;
-}
-
 class HostProfile {
   const HostProfile({
     this.sdk = HostSdk.flutter,
@@ -112,22 +99,19 @@ class HostProfile {
     this.versionPubspec = 'apps/smriti/pubspec.yaml',
     this.protectedPaths = defaultProtectedPaths,
     this.assetDirs = const <String>['apps/smriti/assets'],
-    this.env = const EnvLayout(
-      dir: 'packages/core/env',
-      tlsDir: 'apps/smriti/tls',
-      generated: 'packages/core/lib/src/config/env/env.g.dart',
-      source: 'packages/core/lib/src/config/env/env.dart',
-    ),
+    this.tlsDir = 'apps/smriti/tls',
+    this.secretsManifest = 'secretspec.toml',
+    this.secretsProfile = 'dev',
     this.testSupportLib = 'packages/test_support/lib',
     this.testingGuide = 'docs/guides/testing.md',
     this.recipes,
     this.configOverrides = const <String, Object?>{},
-    this.codegenEnv = const <String, String>{},
     this.importBoundaries = 'tool/check_import_boundaries.sh',
     this.uiRoots = const <String>['packages/design/lib/'],
     this.nativeAssets,
     this.nativeAssetsHint,
     this.motionSkip = const <String>['apps/smriti/lib/dev/'],
+    this.platforms,
   });
 
   static const List<String> defaultProtectedPaths = <String>[
@@ -169,15 +153,15 @@ class HostProfile {
   final List<String> protectedPaths;
 
   final List<String> assetDirs;
-  final EnvLayout? env;
+  final String? tlsDir;
+  final String? secretsManifest;
+  final String? secretsProfile;
   final String? testSupportLib;
 
   final String? testingGuide;
   final Recipes? recipes;
 
   final Map<String, Object?> configOverrides;
-
-  final Map<String, String> codegenEnv;
 
   final String? importBoundaries;
 
@@ -189,6 +173,8 @@ class HostProfile {
   bool get seedsNativeAssets => nativeAssets ?? usesFlutter;
 
   final List<String> motionSkip;
+
+  final PlatformsConfig? platforms;
 
   Recipes get commands => recipes ?? Recipes.forSdk(sdk);
 
@@ -212,41 +198,6 @@ class HostProfile {
   bool inPackages(String path, {bool selfHosting = false}) =>
       HostLayout.codeRoots.any(path.startsWith) ||
       (selfHosting && path.startsWith('$agentctlDir/'));
-
-  HostProfile copyWith({
-    HostSdk? sdk,
-    String? baseBranch,
-    String? agentctlDir,
-    List<String>? protectedPaths,
-    bool? selfHosting,
-    Recipes? recipes,
-  }) => HostProfile(
-    sdk: sdk ?? this.sdk,
-    baseBranch: baseBranch ?? this.baseBranch,
-    branchPrefix: branchPrefix,
-    selfHosting: selfHosting ?? this.selfHosting,
-    agentctlDir: agentctlDir ?? this.agentctlDir,
-    specsDir: specsDir,
-    vaultDir: vaultDir,
-    vaultFolders: vaultFolders,
-    milestonesDir: milestonesDir,
-    lessonsDir: lessonsDir,
-    specTemplatesDir: specTemplatesDir,
-    versionPubspec: versionPubspec,
-    protectedPaths: protectedPaths ?? this.protectedPaths,
-    assetDirs: assetDirs,
-    env: env,
-    testSupportLib: testSupportLib,
-    testingGuide: testingGuide,
-    recipes: recipes ?? this.recipes,
-    configOverrides: configOverrides,
-    codegenEnv: codegenEnv,
-    importBoundaries: importBoundaries,
-    uiRoots: uiRoots,
-    nativeAssets: nativeAssets,
-    nativeAssetsHint: nativeAssetsHint,
-    motionSkip: motionSkip,
-  );
 }
 
 String _parent(String dir) {

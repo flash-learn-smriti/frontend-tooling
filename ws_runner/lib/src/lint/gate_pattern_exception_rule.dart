@@ -15,14 +15,14 @@ const Set<String> gatePatternExceptions = <String>{
 /// `smriti/gate-pattern-exception`: a test never throws a type whose name the
 /// gate classifier reads as a real failure.
 class GatePatternExceptionRule extends TestLintRule {
-  @override
-  String get id => 'smriti/gate-pattern-exception';
-
-  @override
-  List<String> get covers => const <String>[
-    'smriti/gate-pattern-exception',
-    'TimeoutException',
-  ];
+  const GatePatternExceptionRule()
+    : super(
+        id: 'smriti/gate-pattern-exception',
+        covers: const <String>[
+          'smriti/gate-pattern-exception',
+          'TimeoutException',
+        ],
+      );
 
   @override
   bool appliesTo(String path) =>

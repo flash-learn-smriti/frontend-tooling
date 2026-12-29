@@ -12,14 +12,15 @@ const Set<String> _wildcards = <String>{'any', 'captureAny'};
 /// arguments or matches every argument with `any`/`captureAny`.
 /// `clearInteractions`/`reset` on the receiver starts it afresh.
 class VerifyOnceRule extends TestLintRule {
-  @override
-  String get id => 'smriti/verify-once';
-  @override
-  List<String> get covers => const <String>[
-    'smriti/verify-once',
-    'already verified',
-    'verifyInOrder',
-  ];
+  const VerifyOnceRule()
+    : super(
+        id: 'smriti/verify-once',
+        covers: const <String>[
+          'smriti/verify-once',
+          'already verified',
+          'verifyInOrder',
+        ],
+      );
 
   @override
   List<LintViolation> check(
@@ -34,30 +35,40 @@ class VerifyOnceRule extends TestLintRule {
     unit!.accept(v);
     final List<LintViolation> out = <LintViolation>[];
     for (final List<_Event> events in v.bodies.values) {
-      final List<_Verified> seen = <_Verified>[];
-      for (final _Event e in events) {
-        switch (e) {
-          case _Reset(:final String receiver):
-            seen.removeWhere((_Verified s) => s.receiver == receiver);
-          case final _Verified s:
-            if (seen.any(s.overlaps)) {
-              out.add(
-                at(
-                  path,
-                  unit,
-                  s.node,
-                  '`${s.receiver}.${s.method}` is already verified in this '
-                  'test; merge into one verify with `.called(n)`, or one '
-                  'verifyInOrder',
-                ),
-              );
-            }
-            seen.add(s);
-        }
-      }
+      _scanBody(path, unit, events, out);
     }
     return out;
   }
+
+  void _scanBody(
+    String path,
+    CompilationUnit unit,
+    List<_Event> events,
+    List<LintViolation> out,
+  ) {
+    final List<_Verified> seen = <_Verified>[];
+    for (final _Event e in events) {
+      switch (e) {
+        case _Reset(:final String receiver):
+          seen.removeWhere((_Verified s) => s.receiver == receiver);
+        case final _Verified s:
+          if (seen.any(s.overlaps)) {
+            out.add(_duplicate(path, unit, s));
+          }
+          seen.add(s);
+      }
+    }
+  }
+
+  LintViolation _duplicate(String path, CompilationUnit unit, _Verified s) =>
+      at(
+        path,
+        unit,
+        s.node,
+        '`${s.receiver}.${s.method}` is already verified in this '
+        'test; merge into one verify with `.called(n)`, or one '
+        'verifyInOrder',
+      );
 }
 
 sealed class _Event {}
@@ -84,10 +95,24 @@ class _Verified extends _Event {
         _wildcards.contains(x.methodName.name);
   });
 
+  late final int _positional = args.arguments
+      .where((Argument a) => a is! NamedArgument)
+      .length;
+  late final Set<String> _names = <String>{
+    for (final Argument a in args.arguments)
+      if (a is NamedArgument) a.name.lexeme,
+  };
+
   bool overlaps(_Verified o) =>
-      o.receiver == receiver &&
-      o.method == method &&
-      (o._argsSource == _argsSource || _wild || o._wild);
+      _sameTarget(o) && (o._argsSource == _argsSource || _wild || o._wild);
+
+  bool _sameTarget(_Verified o) =>
+      o.receiver == receiver && o.method == method && _sameShape(o);
+
+  bool _sameShape(_Verified o) =>
+      o._positional == _positional &&
+      o._names.length == _names.length &&
+      o._names.containsAll(_names);
 }
 
 class _Bodies extends RecursiveAstVisitor<void> {
@@ -133,21 +158,35 @@ class _Bodies extends RecursiveAstVisitor<void> {
         ? positionalArguments(node)
         : const <Expression>[];
     if (args.isNotEmpty) {
-      if (name == 'verify') {
-        _verified(node, args.first);
-      } else if (name == 'verifyInOrder' && args.first is ListLiteral) {
-        for (final CollectionElement el
-            in (args.first as ListLiteral).elements) {
-          if (el is Expression) {
-            _verified(node, el);
-          }
-        }
-      } else if (name == 'clearInteractions' || name == 'reset') {
-        for (final Expression a in args) {
-          _add(node, _Reset(a.toSource()));
-        }
-      }
+      _record(node, name, args);
     }
     super.visitMethodInvocation(node);
+  }
+
+  void _record(MethodInvocation node, String name, List<Expression> args) {
+    if (name == 'verify') {
+      _verified(node, args.first);
+    } else if (name == 'verifyInOrder') {
+      _verifiedInOrder(node, args.first);
+    } else if (name == 'clearInteractions' || name == 'reset') {
+      _resets(node, args);
+    }
+  }
+
+  void _verifiedInOrder(MethodInvocation node, Expression first) {
+    if (first is! ListLiteral) {
+      return;
+    }
+    for (final CollectionElement el in first.elements) {
+      if (el is Expression) {
+        _verified(node, el);
+      }
+    }
+  }
+
+  void _resets(MethodInvocation node, List<Expression> args) {
+    for (final Expression a in args) {
+      _add(node, _Reset(a.toSource()));
+    }
   }
 }

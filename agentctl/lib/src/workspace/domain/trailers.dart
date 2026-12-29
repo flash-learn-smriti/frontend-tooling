@@ -1,5 +1,7 @@
 library;
 
+// quality-ignore: cohesion — TrailerCommit is a parsed git log record, and toString reads the sha and subject rather than the trailers.
+
 const String trailerPrefix = 'Agent-';
 
 const String trailer =
@@ -32,6 +34,9 @@ const Set<String> phases = <String>{
   'done',
   'goal',
   'chain-gate',
+  'chain-lint',
+  'platform-builds',
+  'route-walk',
   'review-pin',
   'review-fix',
   'review-defer',

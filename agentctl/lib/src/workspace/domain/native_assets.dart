@@ -19,15 +19,15 @@ Future<void> seedNativeAssets(Workspace ws, GitRepositoryInterface git) async {
   }
   final String? path = sqlite3mcDownload(ws.files, ws.root);
   bool holds(String root) => path == null
-      ? _hasDownloads(ws.files, p.join(root, _shared))
-      : ws.files.exists(p.join(root, path));
+      ? _hasDownloads(ws.files, p.posix.join(root, _shared))
+      : ws.files.exists(p.posix.join(root, path));
   if (holds(ws.root)) {
     return;
   }
   final String? source = (await mainCheckouts(
     ws,
     git,
-  )).where(holds).map((String root) => p.join(root, _shared)).firstOrNull;
+  )).where(holds).map((String root) => p.posix.join(root, _shared)).firstOrNull;
   if (source == null) {
     throw GateError(
       'no native-asset cache to seed the sandbox from. Run '
@@ -52,8 +52,10 @@ Future<List<String>> mainCheckouts(
       .getOrElse((_) => null);
   if (worktree != null && worktree.isNotEmpty) {
     out.add(
-      p.normalize(
-        p.isAbsolute(worktree) ? worktree : p.join(ws.abs(common), worktree),
+      p.posix.normalize(
+        p.posix.isAbsolute(worktree)
+            ? worktree
+            : p.posix.join(ws.abs(common), worktree),
       ),
     );
   }
@@ -77,7 +79,9 @@ bool _hasDownloads(FileStore files, String dir) {
 String? sqlite3mcDownload(FileStore files, String root) {
   try {
     final Object? config = jsonDecode(
-      files.read(p.join(root, '.dart_tool/package_config.json')).orThrow(),
+      files
+          .read(p.posix.join(root, '.dart_tool/package_config.json'))
+          .orThrow(),
     );
     if (config is! Map || config['packages'] is! List) {
       return null;
@@ -92,9 +96,9 @@ String? sqlite3mcDownload(FileStore files, String root) {
     if (rootUri == null) {
       return null;
     }
-    final String dir = Uri.parse(rootUri).toFilePath();
+    final String dir = Uri.parse(rootUri).toFilePath().replaceAll(r'\', '/');
     final String hashes = files
-        .read(p.join(dir, 'lib/src/hook/asset_hashes.dart'))
+        .read(p.posix.join(dir, 'lib/src/hook/asset_hashes.dart'))
         .orThrow();
     final String? hash = RegExp(
       r"'libsqlite3mc\.x64\.linux\.so':\s*'([0-9a-f]{64})'",
@@ -111,7 +115,15 @@ String? sqlite3mcDownload(FileStore files, String root) {
 void _copy(FileStore files, String from, String to) {
   for (final FileEntry e in files.list(from, recursive: true).orThrow()) {
     if (e.type == EntryType.file && p.basename(e.path) != '.lock') {
-      files.copy(e.path, p.join(to, p.relative(e.path, from: from))).orThrow();
+      files
+          .copy(
+            e.path,
+            p.posix.join(
+              to,
+              p.posix.joinAll(p.split(p.relative(e.path, from: from))),
+            ),
+          )
+          .orThrow();
     }
   }
 }

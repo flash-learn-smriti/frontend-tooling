@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:agentctl/src/chain/domain/entities/budgets.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
-import 'package:agentctl/src/workspace/data/io_file_store.dart';
-import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
+import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/data/repositories/config_repository.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:fpdart/fpdart.dart';
@@ -362,6 +362,63 @@ void main() {
       ) as YamlMap)['budgets'];
       expect((node! as YamlMap)['auto_amend_scope'], isTrue);
       expect(parseBudgets(node).orThrow().autoAmendScope, isTrue);
+    });
+  });
+
+  group('platform gates', () {
+    test('platform_gate_minutes defaults to 120 and parses', () {
+      expect(const Budgets().platformGateMinutes, 120);
+      expect(parseBudgets(null).orThrow().platformGateMinutes, 120);
+      expect(
+        parseBudgets(_budgets('budgets:\n  platform_gate_minutes: 90\n')),
+        const Right<Failure, Budgets>(Budgets(platformGateMinutes: 90)),
+      );
+    });
+
+    test('a non-positive platform_gate_minutes fails naming the key', () {
+      expect(
+        _failure(
+          parseBudgets(_budgets('budgets:\n  platform_gate_minutes: 0\n')),
+        )?.message,
+        'tool/agentctl/config.yaml: budgets.platform_gate_minutes must be a '
+        'positive int',
+      );
+    });
+
+    test(
+      'platform-builds, route-walk and chain-tests take platform_gate_minutes '
+      'whatever the step and workspace budgets',
+      () {
+        const Budgets b = Budgets(
+          stepGateMinutes: 20,
+          workspaceGateMinutes: 60,
+          platformGateMinutes: 90,
+        );
+        expect(b.gateTimeout('platform-builds'), const Duration(minutes: 90));
+        expect(b.gateTimeout('route-walk'), const Duration(minutes: 90));
+        expect(b.gateTimeout('chain-tests'), const Duration(minutes: 90));
+      },
+    );
+
+    test('chain-lint is a workspace gate; remote-tests is a platform gate, '
+        'since a Windows test run takes longer than the workspace budget', () {
+      const Budgets b = Budgets(
+        stepGateMinutes: 20,
+        workspaceGateMinutes: 60,
+        platformGateMinutes: 90,
+      );
+      expect(b.gateTimeout('chain-lint'), const Duration(minutes: 60));
+      expect(b.gateTimeout('remote-tests'), const Duration(minutes: 90));
+      expect(Budgets.platformGates, contains('remote-tests'));
+      expect(Budgets.workspaceGates, isNot(contains('remote-tests')));
+    });
+
+    test('config.yaml sets platform_gate_minutes to 120', () {
+      final Object? node = (loadYaml(
+        File('config.yaml').readAsStringSync(),
+      ) as YamlMap)['budgets'];
+      expect(parseBudgets(node).orThrow().platformGateMinutes, 120);
+      expect((node! as YamlMap)['platform_gate_minutes'], 120);
     });
   });
 }

@@ -123,25 +123,39 @@ Future<String> _treeHash(Workspace ws, GitRepositoryInterface git) async {
 }
 
 String _planHash(Workspace ws, Chain chain, String key) {
-  final String? id = RegExp(r'^(\d+-\d+)/').firstMatch(key)?[1];
-  final Step? step = chain.steps.where((Step s) => s.id == id).firstOrNull;
+  final Step? step = _stepOf(chain, key);
   if (step != null && ws.exists(step.path)) {
     return sha256OfText(ws.read(step.path));
   }
-  final String dir = ws.abs(chain.dir);
-  final List<String> files =
-      (ws.files.exists(dir)
-            ? <String>[
-                for (final FileEntry e
-                    in ws.files.list(dir, recursive: true).orThrow())
-                  if (e.type == EntryType.file) e.path,
-              ]
-            : <String>[])
-        ..sort();
-  return sha256Of(<List<int>>[
-    for (final String f in files) ...<List<int>>[
-      utf8.encode(p.relative(f, from: dir)),
-      ws.files.readBytes(f).orThrow(),
-    ],
+  return _chainHash(ws, ws.abs(chain.dir));
+}
+
+Step? _stepOf(Chain chain, String key) {
+  final String? id = RegExp(r'^(\d+-\d+)/').firstMatch(key)?[1];
+  return chain.steps.where((Step s) => s.id == id).firstOrNull;
+}
+
+String _chainHash(Workspace ws, String dir) {
+  final List<String> paths = _chainFilePaths(ws, dir);
+  return _chainDigest(dir, paths, <List<int>>[
+    for (final String f in paths) ws.files.readBytes(f).orThrow(),
   ]);
 }
+
+List<String> _chainFilePaths(Workspace ws, String dir) =>
+    (ws.files.exists(dir)
+          ? <String>[
+              for (final FileEntry e
+                  in ws.files.list(dir, recursive: true).orThrow())
+                if (e.type == EntryType.file) e.path,
+            ]
+          : <String>[])
+      ..sort();
+
+String _chainDigest(String dir, List<String> paths, List<List<int>> contents) =>
+    sha256Of(<List<int>>[
+      for (int i = 0; i < paths.length; i++) ...<List<int>>[
+        utf8.encode(p.relative(paths[i], from: dir)),
+        contents[i],
+      ],
+    ]);
