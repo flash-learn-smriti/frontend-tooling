@@ -52,7 +52,9 @@ quality:
     $PSNativeCommandUseErrorActionPreference = $true
     ws_runner/ws.ps1 --root . quality --fatal-warnings
 
-lint: analyze quality
+lint: lint-code quality
+
+lint-code: analyze
     dart format --set-exit-if-changed --output=none agentctl ws_runner
 
 codegen:
