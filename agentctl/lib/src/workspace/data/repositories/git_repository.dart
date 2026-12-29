@@ -10,6 +10,7 @@ import 'package:fpdart/fpdart.dart';
 import 'package:injectable/injectable.dart';
 
 part 'git_repository_remote.dart';
+part 'git_repository_added_lines.dart';
 
 @Injectable(as: GitRepositoryInterface)
 class GitRepository implements GitRepositoryInterface {
@@ -269,37 +270,12 @@ class GitRepository implements GitRepositoryInterface {
     ]);
     final Either<Failure, List<Change>> fresh = await untracked();
     return diff.flatMap(
-      (String text) => fresh.map((List<Change> files) {
-        final List<String> lines = <String>[];
-        bool skip = false;
-        for (final String line in text.split('\n')) {
-          if (line.startsWith('+++ ')) {
-            final String path = line
-                .substring(4)
-                .replaceFirst(RegExp('^b/'), '');
-            skip = isGenerated(path) || !inScope(path);
-            continue;
-          }
-          if (skip || !line.startsWith('+') || line.startsWith('+++')) {
-            continue;
-          }
-          lines.add(line.substring(1));
-        }
-        for (final Change change in files) {
-          if (isGateIgnored(change.path) ||
-              isGenerated(change.path) ||
-              !inScope(change.path) ||
-              !ws.exists(change.path)) {
-            continue;
-          }
-          final String text = ws.read(change.path);
-          lines.addAll(
-            (text.endsWith('\n') ? text.substring(0, text.length - 1) : text)
-                .split('\n'),
-          );
-        }
-        return lines;
-      }),
+      (String text) => fresh.map(
+        (List<Change> files) => <String>[
+          ..._addedDiffLines(text, inScope),
+          ..._untrackedLines(ws, files, inScope),
+        ],
+      ),
     );
   }
 

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
+import 'package:ws_runner/src/lint/doc_blocks.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/word_scan.dart';
@@ -11,8 +12,6 @@ import 'package:yaml/yaml.dart';
 RegExp get _docPath => HostLayout.packagePattern(r'(?:AGENTS|README)\.md$');
 final RegExp _memberPubspec = RegExp(r'^[^/]+/[^/]+/pubspec\.yaml$');
 final RegExp _backticked = RegExp('`([^`]+)`');
-final RegExp _generatedOpen = RegExp(r'^<!-- generated:[a-z]+ -->$');
-const String _generatedClose = '<!-- /generated -->';
 final RegExp _identifier = RegExp(r'^_?[A-Za-z]\w*(?:\.[A-Za-z_]\w*)*$');
 final RegExp _fileExtension = RegExp(
   r'\.(?:dart|yaml|yml|md|json|arb|sh|toml|proto|lock|js|drift)$',
@@ -91,64 +90,63 @@ class AgentsSymbolsRule extends LintRule {
     CompilationUnit? unit,
   ]) {
     final String dir = p.posix.dirname(path);
-    final List<(int, String?, LintViolation?)> items =
-        <(int, String?, LintViolation?)>[];
-    bool fenced = false;
-    bool generated = false;
-    final List<String> lines = source.split('\n');
-    for (int i = 0; i < lines.length; i++) {
-      final String line = lines[i];
-      final String trimmed = line.trim();
-      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-        fenced = !fenced;
-      } else if (fenced) {
-        continue;
-      } else if (_generatedOpen.hasMatch(trimmed)) {
-        generated = true;
-      } else if (trimmed == _generatedClose) {
-        generated = false;
-      } else if (generated) {
-        if (line.contains('TODO describe')) {
-          items.add((
-            i + 1,
-            null,
-            violation(
-              path,
-              i + 1,
-              'TODO describe left in a generated block: describe the file',
-            ),
-          ));
-        }
-      } else {
-        for (final RegExpMatch m in _backticked.allMatches(line)) {
-          items.add((i + 1, m.group(1)!, null));
-        }
-      }
-    }
+    final List<_Item> items = _scanLines(path, source);
     final Set<String> needed = <String>{
-      for (final (int, String?, LintViolation?) item in items)
-        if (item.$2 case final String token) ...?_segmentsOf(token),
+      for (final _Item item in items)
+        if (item case _Ref(:final String token)) ...?_segmentsOf(token),
     };
     final Set<String> present = needed.isEmpty
         ? const <String>{}
         : _presence(dir, needed);
-    final List<LintViolation> out = <LintViolation>[];
-    for (final (int, String?, LintViolation?) item in items) {
-      final LintViolation? ready = item.$3;
-      if (ready != null) {
-        out.add(ready);
-        continue;
-      }
-      final String token = item.$2!;
-      final LintViolation? v = token.startsWith('lib/')
-          ? _checkPath(path, dir, item.$1, token)
-          : _checkIdentifier(path, dir, item.$1, token, present);
-      if (v != null) {
-        out.add(v);
+    return <LintViolation>[
+      for (final _Item item in items)
+        if (_violationOf(path, dir, item, present) case final LintViolation v)
+          v,
+    ];
+  }
+
+  List<_Item> _scanLines(String path, String source) {
+    final List<_Item> items = <_Item>[];
+    final DocBlocks blocks = DocBlocks();
+    final List<String> lines = source.split('\n');
+    for (int i = 0; i < lines.length; i++) {
+      final String line = lines[i];
+      switch (blocks.region(line.trim())) {
+        case DocRegion.skipped:
+          break;
+        case DocRegion.generated:
+          if (line.contains('TODO describe')) {
+            items.add(
+              _Todo(
+                violation(
+                  path,
+                  i + 1,
+                  'TODO describe left in a generated block: describe the file',
+                ),
+              ),
+            );
+          }
+        case DocRegion.prose:
+          for (final RegExpMatch m in _backticked.allMatches(line)) {
+            items.add(_Ref(i + 1, m.group(1)!));
+          }
       }
     }
-    return out;
+    return items;
   }
+
+  LintViolation? _violationOf(
+    String path,
+    String dir,
+    _Item item,
+    Set<String> present,
+  ) => switch (item) {
+    _Todo(:final LintViolation violation) => violation,
+    _Ref(:final int line, :final String token) =>
+      token.startsWith('lib/')
+          ? _checkPath(path, dir, line, token)
+          : _checkIdentifier(path, dir, line, token, present),
+  };
 
   List<String>? _segmentsOf(String token) {
     if (token.startsWith('lib/')) {
@@ -323,4 +321,19 @@ class AgentsSymbolsRule extends LintRule {
       return null;
     }
   }
+}
+
+sealed class _Item {}
+
+final class _Ref extends _Item {
+  _Ref(this.line, this.token);
+
+  final int line;
+  final String token;
+}
+
+final class _Todo extends _Item {
+  _Todo(this.violation);
+
+  final LintViolation violation;
 }

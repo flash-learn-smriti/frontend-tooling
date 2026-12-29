@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/pubspec_sections.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 import 'package:yaml/yaml.dart';
 
@@ -30,9 +31,13 @@ const List<String> _devDirs = <String>[
   'tool',
 ];
 
+const Map<String, String> _sectionWhere = <String, String>{
+  'dependencies': 'lib/',
+  'dev_dependencies': 'test/ or tool/',
+};
+
 const int _maxIndexedName = 214;
 
-final RegExp _keyLine = RegExp(r'^  ([A-Za-z0-9_]+)\s*:');
 final RegExp _allowComment = RegExp(
   r'^\s*#\s*lint-allow:\s*smriti/unused-dependency\b',
 );
@@ -113,41 +118,31 @@ class UnusedDependencyRule extends LintRule {
     String section,
     List<String> dirs,
   ) {
-    final Object? deps = doc[section];
-    if (deps is! YamlMap) {
+    final List<PubspecKey>? keys = pubspecSectionKeys(doc, lines, section);
+    if (keys == null) {
       return const <LintViolation>[];
     }
-    final int start = lines.indexOf('$section:');
-    if (start < 0) {
-      return const <LintViolation>[];
-    }
-    final String where = section == 'dependencies' ? 'lib/' : 'test/ or tool/';
+    final String where = _sectionWhere[section]!;
     final List<LintViolation> out = <LintViolation>[];
-    for (int i = start + 1; i < lines.length; i++) {
-      final String line = lines[i];
-      if (line.isNotEmpty && !line.startsWith(' ') && !line.startsWith('#')) {
-        break;
-      }
-      final RegExpMatch? m = _keyLine.firstMatch(line);
-      if (m == null) {
-        continue;
-      }
-      final String name = m.group(1)!;
-      if (_exempt(name, deps[name]) ||
-          (i > 0 && _allowComment.hasMatch(lines[i - 1])) ||
-          _imported(dir, name, dirs)) {
+    for (final PubspecKey key in keys) {
+      if (_exempt(key.name, key.value) ||
+          _allowedAt(lines, key.line) ||
+          _imported(dir, key.name, dirs)) {
         continue;
       }
       out.add(
         violation(
           path,
-          i + 1,
-          'dependency "$name" is never imported under $where; remove it',
+          key.line + 1,
+          'dependency "${key.name}" is never imported under $where; remove it',
         ),
       );
     }
     return out;
   }
+
+  bool _allowedAt(List<String> lines, int i) =>
+      i > 0 && _allowComment.hasMatch(lines[i - 1]);
 
   bool _exempt(String name, Object? value) =>
       (_sdkExempt.contains(name) && value is YamlMap && value['sdk'] != null) ||

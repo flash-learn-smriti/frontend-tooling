@@ -10,41 +10,71 @@ const Set<String> flutterSdkPackages = <String>{
   'integration_test',
 };
 
+const Set<String> _depsKeys = <String>{'add', 'remove', 'upgrade'};
+
+final RegExp _bareName = RegExp(r'^[a-z_][a-z0-9_]*$');
+
 List<String> depsShapeIssues(
   Step step, {
   required Set<String> workspacePackages,
 }) {
   final Object? version = step.fields['version'];
   final Object? deps = step.fields['deps'];
-  final List<String> issues = <String>[];
   if (step.packages.length > 1) {
-    final Set<String> packages = step.packages.toSet();
-    bool misshapen = version != null && version is! Map;
-    if (version is Map) {
-      misshapen |= version.keys.any((Object? k) => !packages.contains('$k'));
-    }
-    if (deps != null) {
-      if (deps is! Map) {
-        misshapen = true;
-      } else {
-        for (final MapEntry<dynamic, dynamic> e in deps.entries) {
-          if (!packages.contains('${e.key}')) {
-            misshapen = true;
-          } else {
-            issues.addAll(_packageIssues(e.value, workspacePackages));
-          }
-        }
-      }
-    }
-    if (misshapen) {
-      issues.insert(0, _multiMessage);
-    }
-    return issues;
+    return _multiPackageIssues(
+      step.packages.toSet(),
+      version: version,
+      deps: deps,
+      workspacePackages: workspacePackages,
+    );
   }
-  if (deps != null) {
-    issues.addAll(_packageIssues(deps, workspacePackages));
+  if (deps == null) {
+    return <String>[];
+  }
+  return _packageIssues(deps, workspacePackages);
+}
+
+List<String> _multiPackageIssues(
+  Set<String> packages, {
+  required Object? version,
+  required Object? deps,
+  required Set<String> workspacePackages,
+}) {
+  final List<String> issues = <String>[];
+  final bool depsMisshapen =
+      deps != null &&
+      _collectDepsIssues(deps, packages, workspacePackages, issues);
+  if (_versionMisshapen(version, packages) || depsMisshapen) {
+    issues.insert(0, _multiMessage);
   }
   return issues;
+}
+
+bool _versionMisshapen(Object? version, Set<String> packages) {
+  if (version is Map) {
+    return version.keys.any((Object? k) => !packages.contains('$k'));
+  }
+  return version != null;
+}
+
+bool _collectDepsIssues(
+  Object? deps,
+  Set<String> packages,
+  Set<String> workspacePackages,
+  List<String> issues,
+) {
+  if (deps is! Map) {
+    return true;
+  }
+  bool misshapen = false;
+  for (final MapEntry<dynamic, dynamic> e in deps.entries) {
+    if (packages.contains('${e.key}')) {
+      issues.addAll(_packageIssues(e.value, workspacePackages));
+    } else {
+      misshapen = true;
+    }
+  }
+  return misshapen;
 }
 
 const String _multiMessage =
@@ -59,38 +89,45 @@ List<String> _packageIssues(Object? deps, Set<String> workspacePackages) {
   }
   final List<String> issues = <String>[];
   for (final MapEntry<dynamic, dynamic> e in deps.entries) {
-    final String key = '${e.key}';
-    final dynamic value = e.value;
-    if ((key != 'add' && key != 'remove' && key != 'upgrade') ||
-        value is! List ||
-        value.any((Object? v) => v is! String)) {
-      issues.add(
-        'deps: only add:, remove: and upgrade: lists of strings (found $key)',
-      );
-    } else if (key == 'upgrade') {
-      for (final String raw in value.cast<String>()) {
-        final String? issue = _upgradeIssue(raw, workspacePackages);
-        if (issue != null) {
-          issues.add(issue);
-        }
-      }
-    } else if (key == 'add') {
-      for (final String raw in value.cast<String>()) {
-        final String? issue = _addIssue(raw, workspacePackages);
-        if (issue != null) {
-          issues.add(issue);
-        }
-      }
-    } else {
-      for (final String raw in value.cast<String>()) {
-        if (!RegExp(r'^[a-z_][a-z0-9_]*$').hasMatch(raw)) {
-          issues.add('deps: remove: takes bare package names ("$raw")');
-        }
-      }
-    }
+    issues.addAll(_entryIssues('${e.key}', e.value, workspacePackages));
   }
-  final List<String> upgrade = _listOf(deps['upgrade']);
-  for (final String raw in upgrade) {
+  issues.addAll(_crossKeyIssues(deps));
+  return issues;
+}
+
+List<String> _entryIssues(String key, Object? value, Set<String> ws) {
+  if (!_isWellFormed(key, value)) {
+    return <String>[
+      'deps: only add:, remove: and upgrade: lists of strings (found $key)',
+    ];
+  }
+  final List<String> raws = (value! as List<Object?>).cast<String>();
+  return switch (key) {
+    'upgrade' => _issuesOf(raws, (String raw) => _upgradeIssue(raw, ws)),
+    'add' => _issuesOf(raws, (String raw) => _addIssue(raw, ws)),
+    _ => _removeIssues(raws),
+  };
+}
+
+bool _isWellFormed(String key, Object? value) =>
+    _depsKeys.contains(key) &&
+    value is List &&
+    value.every((Object? v) => v is String);
+
+List<String> _issuesOf(
+  Iterable<String> raws,
+  String? Function(String raw) check,
+) => <String>[for (final String raw in raws) ?check(raw)];
+
+List<String> _removeIssues(Iterable<String> raws) => <String>[
+  for (final String raw in raws)
+    if (!_bareName.hasMatch(raw))
+      'deps: remove: takes bare package names ("$raw")',
+];
+
+List<String> _crossKeyIssues(Map<Object?, Object?> deps) {
+  final List<String> issues = <String>[];
+  for (final String raw in _listOf(deps['upgrade'])) {
     final String? name = DepEntry.parse(raw)?.name;
     if (name == null) {
       continue;

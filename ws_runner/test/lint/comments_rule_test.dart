@@ -240,6 +240,56 @@ void main() {
     });
   });
 
+  test('allows every exported declaration kind and its members', () {
+    expect(
+      run(<String, String>{
+        barrel: "export 'src/a.dart';\n",
+        src:
+            '/// M.\nmixin M {}\n'
+            '/// E.\nenum E {\n  /// one.\n  one,\n}\n'
+            '/// X.\nextension type X(int v) {}\n'
+            '/// T.\ntypedef T = int;\n'
+            '/// V.\nconst int v = 1;\n'
+            '/// Ext.\nextension Ext on int {}\n'
+            '/// C.\nclass C {\n  /// named.\n  C.named();\n}\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('flags /// on a private named constructor of an exported class', () {
+    expect(
+      run(<String, String>{
+        barrel: "export 'src/a.dart';\n",
+        src: '/// C.\nclass C {\n  /// hidden.\n  C._();\n}\n',
+      }),
+      <String>['$src:3 `///` on a declaration no public library exports'],
+    );
+  });
+
+  test('ignores exports of missing files, dart: and foreign packages', () {
+    expect(
+      run(<String, String>{
+        barrel:
+            "export 'dart:async';\nexport 'src/missing.dart';\n"
+            "export 'package:bar/src/a.dart';\nexport 'package:foo';\n",
+        src: '/// A.\nclass A {}\n',
+      }),
+      <String>['$src:1 `///` on a declaration no public library exports'],
+    );
+  });
+
+  test('follows the uri of a conditional export configuration', () {
+    expect(
+      run(<String, String>{
+        barrel: "export 'src/a.dart' if (dart.library.io) 'src/b.dart';\n",
+        src: '/// A.\nclass A {}\n',
+        'packages/foo/lib/src/b.dart': '/// B.\nclass B {}\n',
+      }),
+      isEmpty,
+    );
+  });
+
   group('mayReport gate (needs the new hook)', () {
     final CommentsRule r = CommentsRule();
     test('true only when the source holds // or /*', () {

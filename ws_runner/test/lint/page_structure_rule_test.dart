@@ -52,4 +52,74 @@ void main() {
   test('skips part files', () {
     expect(run("part of 'a_page.dart';\nclass AView {}\n"), isEmpty);
   });
+
+  test('flags a second page and names it, with the exact message', () {
+    expect(
+      violationMessages(
+        PageStructureRule(),
+        'class APage extends StatelessWidget { Widget build(c) => BlocProvider(); }\n'
+        'class BPage extends StatelessWidget {}\n',
+        path: path,
+      ),
+      <String>['2 one `…Page` per file; move BPage out'],
+    );
+  });
+
+  test('reports all three kinds, sorted by line', () {
+    const String publicMsg =
+        'AView is public in a page file; make it private or move it to '
+        'presentation/widgets/';
+    const String noProviderMsg =
+        'APage builds no scope or provider; a page builds `FeatureScope`/'
+        '`BlocProvider` and hands a view the rest';
+    expect(
+      violationMessages(
+        PageStructureRule(),
+        'class AView {}\n'
+        'class APage extends StatelessWidget { Widget build(c) => Text(x); }\n'
+        'class BPage extends StatelessWidget {}\n',
+        path: path,
+      ),
+      <String>[
+        '1 $publicMsg',
+        '2 $noProviderMsg',
+        '3 one `…Page` per file; move BPage out',
+      ],
+    );
+  });
+
+  test('a provider outside the page and its state does not count', () {
+    expect(
+      run(
+        'class APage extends StatelessWidget { Widget build(c) => Text(x); }\n'
+        'class _V extends StatelessWidget { Widget build(c) => BlocProvider(); }\n',
+      ),
+      <int>[1],
+    );
+  });
+
+  test('a scope named as a method target or a method name counts', () {
+    expect(
+      run(
+        'class APage extends StatelessWidget { Widget build(c) => FeatureScope.of(c); }\n',
+      ),
+      isEmpty,
+    );
+    expect(
+      run(
+        'class APage extends StatelessWidget { Widget build(c) => makeScope(); }\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a private page-named class is not the page', () {
+    expect(
+      run(
+        'class _APage extends StatelessWidget {}\n'
+        'class APage extends StatelessWidget { Widget build(c) => BlocProvider(); }\n',
+      ),
+      isEmpty,
+    );
+  });
 }

@@ -5,7 +5,7 @@ import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/core/failure_bridge.dart';
 import 'package:agentctl/src/core/result.dart';
-import 'package:agentctl/src/feature/domain/local_env.dart' show tlsDir;
+import 'package:agentctl/src/feature/domain/tls_dir.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/file_store.dart';

@@ -234,4 +234,102 @@ void main() {
   test('a package without tests plans nothing', () {
     expect(plan().isEmpty, isTrue);
   });
+
+  test('plain packages keep golden files in test/ with the others', () {
+    write('test/a_test.dart');
+    write(
+      'test/goldens/w/b_test.dart',
+      'void main() { goldenTest("b", fileName: "b", builder: () {}); }\n',
+    );
+    final BundlePlan result = plan(parts: 1, flutter: false);
+    expect(result.bundles.map((TestBundle b) => b.path), <String>[
+      'test/.ws_bundle_0.dart',
+    ]);
+    expect(result.bundles.single.files, <String>[
+      'test/a_test.dart',
+      'test/goldens/w/b_test.dart',
+    ]);
+  });
+
+  test('zero parts still bundle every file into one entrypoint', () {
+    write('test/a_test.dart');
+    write('test/b_test.dart');
+    final BundlePlan result = plan(parts: 0);
+    expect(result.bundles.map((TestBundle b) => b.path), <String>[
+      'test/.ws_bundle_0.dart',
+    ]);
+    expect(result.bundles.single.files, <String>[
+      'test/a_test.dart',
+      'test/b_test.dart',
+    ]);
+  });
+
+  test('bundles are listed by directory, then by part', () {
+    write('test/flutter_test_config.dart');
+    write('test/a_test.dart');
+    write('test/b_test.dart');
+    write('test/golden/flutter_test_config.dart');
+    write('test/golden/c_test.dart');
+    final BundlePlan result = plan();
+    expect(result.bundles.map((TestBundle b) => b.path), <String>[
+      'test/.ws_bundle_0.dart',
+      'test/.ws_bundle_1.dart',
+      'test/golden/.ws_bundle_0.dart',
+    ]);
+    expect(result.bundles[0].files, <String>['test/a_test.dart']);
+    expect(result.bundles[1].files, <String>['test/b_test.dart']);
+    expect(result.bundles[2].files, <String>['test/golden/c_test.dart']);
+    expect(result.targets, <String>[
+      'test/.ws_bundle_0.dart',
+      'test/.ws_bundle_1.dart',
+      'test/golden/.ws_bundle_0.dart',
+    ]);
+  });
+
+  test(
+    'quotes and dollar signs in file names are escaped in the entrypoint',
+    () {
+      write("test/it's_test.dart");
+      write(r'test/a$b_test.dart');
+      final String source = plan(parts: 1).bundles.single.source;
+      expect(source, contains(r"import 'a\$b_test.dart' as t0;"));
+      expect(source, contains(r"import 'it\'s_test.dart' as t1;"));
+      expect(source, contains(r"group('test/a\$b_test.dart', t0.main);"));
+      expect(source, contains(r"group('test/it\'s_test.dart', t1.main);"));
+    },
+  );
+
+  test(
+    'other library annotations and an empty Tags list keep a file bundled',
+    () {
+      write(
+        'test/d_test.dart',
+        "@Deprecated('old')\nlibrary;\nvoid main() {}\n",
+      );
+      write('test/e_test.dart', '@Tags([])\nlibrary;\nvoid main() {}\n');
+      final BundlePlan result = plan(parts: 1, flutter: false);
+      expect(result.standalone, isEmpty);
+      final String source = result.bundles.single.source;
+      expect(source, contains("group('test/d_test.dart', t0.main);"));
+      expect(source, contains("group('test/e_test.dart', t1.main, tags: []);"));
+    },
+  );
+
+  test('a main with required named parameters, a Future return or only a getter runs standalone', () {
+    write('test/req_test.dart', 'void main({required int n}) {}\n');
+    write('test/fut_test.dart', 'Future<void> main() {}\n');
+    write('test/getter_test.dart', 'int get main => 1;\n');
+    write('test/named_test.dart', 'void main({int? n}) {}\n');
+    final BundlePlan result = plan(parts: 1);
+    expect(result.standalone, <String>[
+      'test/fut_test.dart',
+      'test/getter_test.dart',
+      'test/req_test.dart',
+    ]);
+    expect(result.bundles.single.files, <String>['test/named_test.dart']);
+  });
+
+  test('deleteBundles tolerates a package without a test directory', () {
+    expect(() => deleteBundles(pkg), returnsNormally);
+  });
 }

@@ -15,29 +15,41 @@ String baselineOf(String dir) => '$dir/benchmark/baseline.json';
 Map<String, List<String>> benchmarkFiles(Workspace ws) {
   final Map<String, List<String>> out = <String, List<String>>{};
   for (final String parent in <String>['packages', 'apps']) {
-    final String root = ws.abs(parent);
-    if (ws.files.type(root) != EntryType.directory) {
-      continue;
-    }
-    for (final FileEntry pkg in ws.files.list(root).orThrow()) {
-      if (pkg.type != EntryType.directory) {
-        continue;
-      }
-      final String dir = p.join(pkg.path, 'benchmark');
-      if (ws.files.type(dir) != EntryType.directory) {
-        continue;
-      }
-      final List<String> files = <String>[
-        for (final FileEntry f in ws.files.list(dir, recursive: true).orThrow())
-          if (f.type == EntryType.file && f.path.endsWith('_benchmark.dart'))
-            p.relative(f.path, from: pkg.path).replaceAll(r'\', '/'),
-      ]..sort();
-      if (files.isNotEmpty) {
-        out['$parent/${p.basename(pkg.path)}'] = files;
-      }
-    }
+    _collectBenchPackages(ws, parent, out);
   }
   return out;
+}
+
+void _collectBenchPackages(
+  Workspace ws,
+  String parent,
+  Map<String, List<String>> out,
+) {
+  final String root = ws.abs(parent);
+  if (ws.files.type(root) != EntryType.directory) {
+    return;
+  }
+  for (final FileEntry pkg in ws.files.list(root).orThrow()) {
+    if (pkg.type != EntryType.directory) {
+      continue;
+    }
+    final List<String> files = _benchFiles(ws, pkg.path);
+    if (files.isNotEmpty) {
+      out['$parent/${p.basename(pkg.path)}'] = files;
+    }
+  }
+}
+
+List<String> _benchFiles(Workspace ws, String pkgPath) {
+  final String dir = p.join(pkgPath, 'benchmark');
+  if (ws.files.type(dir) != EntryType.directory) {
+    return <String>[];
+  }
+  return <String>[
+    for (final FileEntry f in ws.files.list(dir, recursive: true).orThrow())
+      if (f.type == EntryType.file && f.path.endsWith('_benchmark.dart'))
+        p.relative(f.path, from: pkgPath).replaceAll(r'\', '/'),
+  ]..sort();
 }
 
 Future<Map<String, String>> benchMachine(Workspace ws) async {
@@ -176,19 +188,12 @@ GateResult _compare(
         value: Map<String, BenchMetrics> benchmarks,
       )
       in now.entries) {
-    final BenchBaseline baseline = ws.exists(baselineOf(dir))
-        ? BenchBaseline.fromJson(
-            jsonDecode(ws.read(baselineOf(dir))) as Map<String, Object?>,
-          )
-        : const BenchBaseline();
+    final BenchBaseline baseline = _baselineAt(ws, dir);
     if (!baseline.isFrom(machine)) {
       otherMachine.add(dir);
     }
     if (!errors.containsKey(dir)) {
-      missing.addAll(<String>[
-        for (final String name in baseline.benchmarks.keys)
-          if (!benchmarks.containsKey(name)) '$dir: $name',
-      ]);
+      missing.addAll(_missingBenchmarks(dir, baseline, benchmarks));
     }
     for (final MapEntry<String, BenchMetrics>(
           key: String name,
@@ -198,21 +203,10 @@ GateResult _compare(
       rows.add(benchRow(dir, name, metrics, baseline.benchmarks[name]));
     }
   }
-  int worse(String metric) => rows
-      .where(
-        (Map<String, Object?> r) =>
-            (r['worse']! as List<String>).contains(metric),
-      )
-      .length;
   return GateResult(
     'bench',
     ok: errors.isEmpty,
-    summary:
-        '${rows.length} benchmark(s) against the baseline: '
-        '${worse(micros)} slower, ${worse(instructions)} run more instructions, '
-        '${worse(peakRssKb)} use more memory'
-        '${missing.isEmpty ? '' : ', ${missing.length} missing'}$failed'
-        '${otherMachine.isEmpty ? '' : '; baselines from another machine or SDK: ${otherMachine.join(', ')}'}',
+    summary: _compareSummary(rows, missing, otherMachine, failed),
     data: <String, Object?>{
       'rows': rows,
       'missing': missing,
@@ -223,3 +217,38 @@ GateResult _compare(
     details: errors,
   );
 }
+
+BenchBaseline _baselineAt(Workspace ws, String dir) =>
+    ws.exists(baselineOf(dir))
+    ? BenchBaseline.fromJson(
+        jsonDecode(ws.read(baselineOf(dir))) as Map<String, Object?>,
+      )
+    : const BenchBaseline();
+
+List<String> _missingBenchmarks(
+  String dir,
+  BenchBaseline baseline,
+  Map<String, BenchMetrics> benchmarks,
+) => <String>[
+  for (final String name in baseline.benchmarks.keys)
+    if (!benchmarks.containsKey(name)) '$dir: $name',
+];
+
+int _worse(List<Map<String, Object?>> rows, String metric) => rows
+    .where(
+      (Map<String, Object?> r) =>
+          (r['worse']! as List<String>).contains(metric),
+    )
+    .length;
+
+String _compareSummary(
+  List<Map<String, Object?>> rows,
+  List<String> missing,
+  List<String> otherMachine,
+  String failed,
+) =>
+    '${rows.length} benchmark(s) against the baseline: '
+    '${_worse(rows, micros)} slower, ${_worse(rows, instructions)} run more instructions, '
+    '${_worse(rows, peakRssKb)} use more memory'
+    '${missing.isEmpty ? '' : ', ${missing.length} missing'}$failed'
+    '${otherMachine.isEmpty ? '' : '; baselines from another machine or SDK: ${otherMachine.join(', ')}'}';

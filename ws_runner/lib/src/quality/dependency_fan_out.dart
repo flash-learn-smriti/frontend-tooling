@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/ast/ast.dart';
 
 import 'package:ws_runner/src/quality/context.dart';
+import 'package:ws_runner/src/quality/helper_extensions.dart';
 
 const String _rule = 'dependency-fan-out';
 const int _limit = 6;
@@ -14,7 +15,7 @@ void checkDependencyFanOut(QualityContext context) {
 
 void _checkLibrary(QualityContext context, List<String> parts) {
   final Map<String, List<MapEntry<String, ExtensionDeclaration>>> extensions =
-      _indexExtensions(context, parts);
+      indexHelperExtensions(context, parts);
   for (final String path in parts) {
     for (final CompilationUnitMember declaration
         in context.unit(path).declarations) {
@@ -23,32 +24,6 @@ void _checkLibrary(QualityContext context, List<String> parts) {
       }
     }
   }
-}
-
-Map<String, List<MapEntry<String, ExtensionDeclaration>>> _indexExtensions(
-  QualityContext context,
-  List<String> parts,
-) {
-  final Map<String, List<MapEntry<String, ExtensionDeclaration>>> result =
-      <String, List<MapEntry<String, ExtensionDeclaration>>>{};
-  for (final String path in parts) {
-    for (final ExtensionDeclaration extension
-        in context.unit(path).declarations.whereType<ExtensionDeclaration>()) {
-      final TypeAnnotation? extendedType = extension.onClause?.extendedType;
-      if (extension.name?.lexeme.startsWith('_') == false ||
-          extendedType is! NamedType ||
-          extendedType.importPrefix != null) {
-        continue;
-      }
-      result
-          .putIfAbsent(
-            extendedType.name.lexeme,
-            () => <MapEntry<String, ExtensionDeclaration>>[],
-          )
-          .add(MapEntry<String, ExtensionDeclaration>(path, extension));
-    }
-  }
-  return result;
 }
 
 void _checkClass(

@@ -162,41 +162,58 @@ class _Known {
 
   factory _Known.parse(List<String> lines) {
     final _Known out = _Known();
-    int? level;
-    _Gap? open;
+    final _KnownParser parser = _KnownParser(out);
     for (int i = 0; i < lines.length; i++) {
-      final String line = lines[i];
-      final RegExpMatch? h = _heading.firstMatch(line);
-      if (h != null) {
-        open = null;
-        if (level != null && h.group(1)!.length <= level) {
-          level = null;
-        }
-        final RegExpMatch? known = _knownHeading.firstMatch(line);
-        if (known != null && level == null) {
-          level = known.group(1)!.length;
-          out.heading ??= i + 1;
-        }
-        continue;
-      }
-      if (level == null) {
-        continue;
-      }
-      if (line.trim().isEmpty) {
-        open = null;
-      } else if (_bullet.hasMatch(line)) {
-        final _Gap gap = _Gap(i + 1, line.replaceFirst(_bullet, ''));
-        out.gaps.add(gap);
-        open = gap;
-      } else if (open != null && line.startsWith(RegExp(r'\s'))) {
-        open.text = '${open.text} ${line.trim()}';
-      } else {
-        open = null;
-      }
+      parser.feed(i, lines[i]);
     }
     return out;
   }
 
   int? heading;
   final List<_Gap> gaps = <_Gap>[];
+}
+
+class _KnownParser {
+  _KnownParser(this._out);
+
+  final _Known _out;
+  int? _level;
+  _Gap? _open;
+
+  void feed(int index, String line) {
+    final RegExpMatch? h = _heading.firstMatch(line);
+    if (h != null) {
+      _onHeading(index, line, h);
+    } else if (_level != null) {
+      _onBody(index, line);
+    }
+  }
+
+  void _onHeading(int index, String line, RegExpMatch h) {
+    _open = null;
+    final int? level = _level;
+    if (level != null && h.group(1)!.length <= level) {
+      _level = null;
+    }
+    final RegExpMatch? known = _knownHeading.firstMatch(line);
+    if (known != null && _level == null) {
+      _level = known.group(1)!.length;
+      _out.heading ??= index + 1;
+    }
+  }
+
+  void _onBody(int index, String line) {
+    final _Gap? open = _open;
+    if (line.trim().isEmpty) {
+      _open = null;
+    } else if (_bullet.hasMatch(line)) {
+      final _Gap gap = _Gap(index + 1, line.replaceFirst(_bullet, ''));
+      _out.gaps.add(gap);
+      _open = gap;
+    } else if (open != null && line.startsWith(RegExp(r'\s'))) {
+      open.text = '${open.text} ${line.trim()}';
+    } else {
+      _open = null;
+    }
+  }
 }

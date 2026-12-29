@@ -26,6 +26,8 @@ import 'package:ws_runner/src/quality/weighted_methods.dart';
 import 'package:ws_runner/src/quality/widget_complexity.dart';
 import 'package:yaml/yaml.dart';
 
+typedef _RuleCheck = FutureOr<void> Function(QualityContext context);
+
 Future<int> runQuality(
   String root, {
   required StringSink out,
@@ -37,35 +39,7 @@ Future<int> runQuality(
   bool fatalWarnings = false,
   bool list = false,
 }) async {
-  final Map<String, FutureOr<void> Function(QualityContext)> all =
-      <String, FutureOr<void> Function(QualityContext)>{
-        'benchmark-coverage': checkBenchmarkCoverage,
-        'boolean-complexity': checkBooleanComplexity,
-        'branch-coverage': checkBranchCoverage,
-        'cognitive-complexity': checkCognitiveComplexity,
-        'cohesion': checkCohesion,
-        'computational-isolation': checkComputationalIsolation,
-        'crap': checkCrap,
-        'cyclomatic-complexity': checkCyclomaticComplexity,
-        'dead-code': (QualityContext context) => checkDeadCode(
-          context,
-          root: root,
-          inputs: <String, bool>{
-            for (final String path in _dartFiles(root, allSources: true))
-              path: !_inLib(path) || _excludedCollectionPath(path),
-          },
-        ),
-        'dependency-cycles': checkDependencyCycles,
-        'dependency-fan-out': checkDependencyFanOut,
-        'duplication': checkDuplication,
-        'hidden-dependencies': checkHiddenDependencies,
-        'inheritance-depth': checkInheritanceDepth,
-        'mutation-score': checkMutationScore,
-        'nesting-depth': checkNestingDepth,
-        'parameter-count': checkParameterCount,
-        'weighted-methods': checkWeightedMethods,
-        'widget-complexity': checkWidgetComplexity,
-      };
+  final Map<String, _RuleCheck> all = _registry(root);
   if (list) {
     for (final String id in all.keys.toList()..sort()) {
       out.writeln(id);
@@ -82,36 +56,23 @@ Future<int> runQuality(
     err.writeln('unknown quality rule(s): ${unknown.join(', ')}');
     return 2;
   }
-  final Map<String, String> sources = <String, String>{};
   try {
     final (Set<String> targets, List<String>? wholeRoot) = _selectTargets(
       root,
       files,
     );
-    final bool needsWorkspace = selected.any(_crossFile.contains);
-    for (final String path
-        in needsWorkspace
-            ? (wholeRoot ?? _dartFiles(root).toList())
-            : targets) {
-      sources[path] = File(p.join(root, path)).readAsStringSync();
-    }
-    Map<String, Object?> evidenceData = <String, Object?>{};
-    if (evidence != null) {
-      final String evidencePath = p.isAbsolute(evidence)
-          ? evidence
-          : p.join(root, evidence);
-      final Object? decoded = jsonDecode(File(evidencePath).readAsStringSync());
-      if (decoded is! Map<String, Object?>) {
-        throw const FormatException('evidence must be a JSON object');
-      }
-      evidenceData = decoded;
-    }
+    final Map<String, String> sources = _readSources(
+      root,
+      targets,
+      wholeRoot,
+      selected,
+    );
     final QualityContext context = QualityContext(
       sources,
       targets: targets,
       packageName: (String dir) => _packageName(root, dir),
       isSource: (String path) => _isScannedSource(root, path),
-      evidence: evidenceData,
+      evidence: _readEvidence(root, evidence),
     );
     if (targets.difference(sources.keys.toSet()).isNotEmpty) {
       throw const FormatException('quality targets are missing source files');
@@ -119,34 +80,17 @@ Future<int> runQuality(
     for (final String path in targets) {
       context.unit(path);
     }
-    final List<String> incomplete = <String>[];
-    for (final String id in selected) {
-      try {
-        await all[id]!(context);
-      } on FormatException catch (error) {
-        incomplete.add(error.message);
-      }
-    }
-    context.findings.sort(_compareFindings);
-    for (final QualityFinding finding in context.findings) {
-      out.writeln(
-        '${finding.rule}: ${finding.path}:${finding.line}: ${finding.message}',
-      );
-    }
-    for (final String id in context.missing.keys.toList()..sort()) {
-      out.writeln('$id: missing evidence: ${context.missing[id]}');
-    }
+    final List<String> incomplete = await _runRules(selected, all, context);
+    _writeFindings(out, context);
     if (incomplete.isNotEmpty) {
       incomplete.forEach(err.writeln);
       return 2;
     }
-    final bool hasFatalFinding =
-        context.findings.isNotEmpty &&
-        (fatalWarnings ||
-            context.findings.any((QualityFinding f) => _hard.contains(f.rule)));
-    final bool hasRequiredMissingEvidence =
-        requireEvidence && context.missing.isNotEmpty;
-    return hasFatalFinding || hasRequiredMissingEvidence ? 1 : 0;
+    return _exitCode(
+      context,
+      fatalWarnings: fatalWarnings,
+      requireEvidence: requireEvidence,
+    );
   } on FormatException catch (error) {
     err.writeln(error.message);
     return 2;
@@ -154,6 +98,105 @@ Future<int> runQuality(
     err.writeln(error.message);
     return 2;
   }
+}
+
+Map<String, _RuleCheck> _registry(String root) => <String, _RuleCheck>{
+  'benchmark-coverage': checkBenchmarkCoverage,
+  'boolean-complexity': checkBooleanComplexity,
+  'branch-coverage': checkBranchCoverage,
+  'cognitive-complexity': checkCognitiveComplexity,
+  'cohesion': checkCohesion,
+  'computational-isolation': checkComputationalIsolation,
+  'crap': checkCrap,
+  'cyclomatic-complexity': checkCyclomaticComplexity,
+  'dead-code': (QualityContext context) =>
+      checkDeadCode(context, root: root, inputs: _deadCodeInputs(root)),
+  'dependency-cycles': checkDependencyCycles,
+  'dependency-fan-out': checkDependencyFanOut,
+  'duplication': checkDuplication,
+  'hidden-dependencies': checkHiddenDependencies,
+  'inheritance-depth': checkInheritanceDepth,
+  'mutation-score': checkMutationScore,
+  'nesting-depth': checkNestingDepth,
+  'parameter-count': checkParameterCount,
+  'weighted-methods': checkWeightedMethods,
+  'widget-complexity': checkWidgetComplexity,
+};
+
+Map<String, bool> _deadCodeInputs(String root) => <String, bool>{
+  for (final String path in _dartFiles(root, allSources: true))
+    path: !_inLib(path) || _excludedCollectionPath(path),
+};
+
+Map<String, String> _readSources(
+  String root,
+  Set<String> targets,
+  List<String>? wholeRoot,
+  List<String> selected,
+) {
+  final bool needsWorkspace = selected.any(_crossFile.contains);
+  final Map<String, String> sources = <String, String>{};
+  for (final String path
+      in needsWorkspace ? (wholeRoot ?? _dartFiles(root).toList()) : targets) {
+    sources[path] = File(p.join(root, path)).readAsStringSync();
+  }
+  return sources;
+}
+
+Map<String, Object?> _readEvidence(String root, String? evidence) {
+  if (evidence == null) {
+    return <String, Object?>{};
+  }
+  final String evidencePath = p.isAbsolute(evidence)
+      ? evidence
+      : p.join(root, evidence);
+  final Object? decoded = jsonDecode(File(evidencePath).readAsStringSync());
+  if (decoded is! Map<String, Object?>) {
+    throw const FormatException('evidence must be a JSON object');
+  }
+  return decoded;
+}
+
+Future<List<String>> _runRules(
+  List<String> selected,
+  Map<String, _RuleCheck> all,
+  QualityContext context,
+) async {
+  final List<String> incomplete = <String>[];
+  for (final String id in selected) {
+    try {
+      await all[id]!(context);
+    } on FormatException catch (error) {
+      incomplete.add(error.message);
+    }
+  }
+  return incomplete;
+}
+
+void _writeFindings(StringSink out, QualityContext context) {
+  context.findings.sort(_compareFindings);
+  for (final QualityFinding finding in context.findings) {
+    out.writeln(
+      '${finding.rule}: ${finding.path}:${finding.line}: ${finding.message}',
+    );
+  }
+  for (final String id in context.missing.keys.toList()..sort()) {
+    out.writeln('$id: missing evidence: ${context.missing[id]}');
+  }
+}
+
+int _exitCode(
+  QualityContext context, {
+  required bool fatalWarnings,
+  required bool requireEvidence,
+}) {
+  final bool hasFatalFinding =
+      context.findings.isNotEmpty &&
+      (fatalWarnings ||
+          context.findings.any((QualityFinding f) => _hard.contains(f.rule)));
+  final bool hasRequiredMissingEvidence =
+      requireEvidence && context.missing.isNotEmpty;
+  return hasFatalFinding || hasRequiredMissingEvidence ? 1 : 0;
 }
 
 int _compareFindings(QualityFinding a, QualityFinding b) {
@@ -223,22 +266,36 @@ String? _packageName(String root, String directory) {
   if (atRoot || relative!.isEmpty) {
     return (absolute, null);
   }
+  _checkWithinRoot(root, absolute, scope);
+  _checkNoHiddenSegments(relative, scope);
+  _checkHandwrittenScope(absolute, relative, scope);
+  return (absolute, relative);
+}
+
+void _checkWithinRoot(String root, String absolute, String scope) {
   if (!p.isWithin(
     Directory(root).resolveSymbolicLinksSync(),
     File(absolute).resolveSymbolicLinksSync(),
   )) {
     throw FormatException('path outside root: $scope');
   }
+}
+
+void _checkNoHiddenSegments(String relative, String scope) {
   if (relative.split('/').any((String segment) => segment.startsWith('.'))) {
     throw FormatException('hidden paths are not valid quality scopes: $scope');
   }
-  if (!FileSystemEntity.isDirectorySync(absolute) &&
-      (!isDartSource(relative) ||
-          !_inLib(relative) ||
-          _excludedCollectionPath(relative))) {
+}
+
+void _checkHandwrittenScope(String absolute, String relative, String scope) {
+  if (FileSystemEntity.isDirectorySync(absolute)) {
+    return;
+  }
+  if (!isDartSource(relative) ||
+      !_inLib(relative) ||
+      _excludedCollectionPath(relative)) {
     throw FormatException('not a handwritten Dart source: $scope');
   }
-  return (absolute, relative);
 }
 
 Set<String> _targetsForScope(String root, String scope, String relative) {

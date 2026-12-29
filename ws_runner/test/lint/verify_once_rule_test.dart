@@ -3,6 +3,10 @@ import 'package:ws_runner/ws_runner.dart';
 
 import 'support/run_rule.dart';
 
+const String _alreadyVerified =
+    '4 `m.save` is already verified in this test; merge into one verify '
+    'with `.called(n)`, or one verifyInOrder';
+
 void main() {
   test('flags a call verified twice with the same arguments', () {
     expect(
@@ -128,5 +132,164 @@ void main() {
       ),
       isEmpty,
     );
+  });
+
+  test('a verify without an expression closure or with a block body is not tracked', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verify(m.save(1));\n'
+        '    verify(m.save(1));\n'
+        '    verify(() {\n'
+        '      m.save(1);\n'
+        '    });\n'
+        '    verify(() {\n'
+        '      m.save(1);\n'
+        '    });\n'
+        '  });\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('an expression closure without a receiver call is not tracked', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verify(() => save(1));\n'
+        '    verify(() => save(1));\n'
+        '    verify(() => m.count);\n'
+        '    verify(() => m.count);\n'
+        '  });\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('verifyInOrder skips spreads and non-list arguments', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verifyInOrder(calls);\n'
+        '    verifyInOrder(calls);\n'
+        '    verifyInOrder(<void Function()>[...calls, () => m.save(1), () => m.save(1)]);\n'
+        '    verify(() => m.save(1));\n'
+        '  });\n'
+        '}\n',
+      ),
+      <int>[5, 6],
+    );
+  });
+
+  test('a verify outside any function body is not tracked', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'final Object a = verify(() => m.save(1));\n'
+        'final Object b = verify(() => m.save(1));\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a nested closure keeps its verifies apart from the enclosing test', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    run(() {\n'
+        '      verify(() => m.save(1));\n'
+        '      verify(() => m.save(1));\n'
+        '    });\n'
+        '    verify(() => m.save(1));\n'
+        '  });\n'
+        '}\n',
+      ),
+      <int>[5],
+    );
+  });
+
+  test(
+    'a different method or receiver with the same arguments is not a repeat',
+    () {
+      expect(
+        violationLines(
+          VerifyOnceRule(),
+          'void main() {\n'
+          '  test("a", () {\n'
+          '    verify(() => m.save(1));\n'
+          '    verify(() => m.load(1));\n'
+          '    verify(() => o.save(1));\n'
+          '  });\n'
+          '}\n',
+        ),
+        isEmpty,
+      );
+    },
+  );
+
+  test('two zero-argument verifies of one method overlap', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verify(() => m.close()).called(1);\n'
+        '    verify(() => m.close());\n'
+        '  });\n'
+        '}\n',
+      ),
+      <int>[4],
+    );
+  });
+
+  test('clearInteractions and reset clear every receiver argument only', () {
+    expect(
+      violationLines(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verify(() => m.save(1));\n'
+        '    verify(() => o.save(1));\n'
+        '    clearInteractions(m, o);\n'
+        '    verify(() => m.save(1));\n'
+        '    verify(() => o.save(1));\n'
+        '    x.reset(m);\n'
+        '    verify(() => m.save(1));\n'
+        '    reset();\n'
+        '    verify(() => m.save(1));\n'
+        '  });\n'
+        '}\n',
+      ),
+      <int>[9, 11],
+    );
+  });
+
+  test('the violation message names the receiver and method', () {
+    expect(
+      violationMessages(
+        VerifyOnceRule(),
+        'void main() {\n'
+        '  test("a", () {\n'
+        '    verify(() => m.save(1));\n'
+        '    verify(() => m.save(1));\n'
+        '  });\n'
+        '}\n',
+      ),
+      <String>[_alreadyVerified],
+    );
+  });
+
+  test('check skips a source without verify and needs no unit', () {
+    expect(VerifyOnceRule().check(kTestPath, 'void main() {}'), isEmpty);
   });
 }

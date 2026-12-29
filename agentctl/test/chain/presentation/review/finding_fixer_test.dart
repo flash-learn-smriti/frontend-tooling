@@ -3,11 +3,14 @@ import 'dart:convert';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/entities/ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
+import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/presentation/review/finding_fixer.dart';
 import 'package:agentctl/src/chain/presentation/review/review_book.dart';
 import 'package:agentctl/src/core/failure.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
+import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
@@ -370,5 +373,132 @@ void main() {
     )..called(1);
     expect(v.captured[0], 'fix(topic): review finding S1');
     expect((v.captured[1] as Map<String, String>)['Finding'], 'S1');
+  });
+
+  test('a two-finding batch names both ids in the subject and the brief, '
+      'with each finding under its own heading (A15)', () async {
+    final List<Finding> batch = <Finding>[_finding(), second()];
+
+    await fixer.fixBatch(
+      'spec',
+      batch,
+      ReviewBook(ReviewState(findings: batch)),
+      saves.add,
+    );
+
+    final String brief = climbs.single.brief(1, const <GateOutcome>[], null);
+    expect(brief, contains('review findings S1, S2 of chain'));
+    expect(brief, contains('Fix exactly these findings, together'));
+    expect(brief, contains('### S1: off by one'));
+    expect(brief, contains('### S2: second copy'));
+
+    final VerificationResult v = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: any(named: 'trailers'),
+        scope: any(named: 'scope'),
+        body: captureAny(named: 'body'),
+      ),
+    )..called(1);
+    expect(v.captured[0], 'fix(topic): review findings S1, S2');
+    expect(v.captured[1], 'S1: off by one\nS2: second copy');
+  });
+
+  test(
+    'a single-finding brief fixes this finding and gives it no heading (A15)',
+    () async {
+      await fix(_finding());
+
+      final String brief = climbs.single.brief(1, const <GateOutcome>[], null);
+      expect(brief, contains('review finding S1 of chain'));
+      expect(brief, contains('Fix exactly this finding, in the'));
+      expect(brief, contains('"title": "off by one"'));
+      expect(brief, isNot(contains('### S1')));
+    },
+  );
+
+  test('a deferrable batch Halt discards the attempt, commits one defer chore '
+      'for both ids, and defers, labels and replies to each (A15)', () async {
+    u.store.update(
+      (RunState s) =>
+          s.copyWith(pr: const PullRequest(7, 'https://pr/7', 'OPEN')),
+    );
+    when(() => git.out(any()))
+        .thenAnswer((_) async => const Right<Failure, String>(''));
+    when(() => git.out(any(that: contains('ls-tree'))))
+        .thenAnswer((_) async => const Right<Failure, String>('packages\n'));
+    when(() => reporter.ensureLabel(any())).thenAnswer((_) async {});
+    stubClimb(() => throw Halt('fixer', 'still failing', deferrable: true));
+    final List<Finding> batch = <Finding>[_finding(), second()];
+    final ReviewBook book = ReviewBook(ReviewState(findings: batch));
+
+    await fixer.fixBatch('spec', batch, book, saves.add);
+
+    verifyInOrder(<Future<Either<Failure, String>> Function()>[
+      () => git.out(<String>[
+        'ls-tree',
+        '--name-only',
+        'HEAD',
+        '--',
+        'packages',
+        'apps',
+        'pubspec.lock',
+      ]),
+      () => git.out(<String>[
+        'restore',
+        '--staged',
+        '--worktree',
+        '--source=HEAD',
+        '--',
+        'packages',
+      ]),
+      () => git.out(<String>['clean', '-fd', '--', 'packages', 'apps']),
+    ]);
+
+    final VerificationResult v = verify(
+      () => committer.commitPhase(
+        subject: captureAny(named: 'subject'),
+        trailers: captureAny(named: 'trailers'),
+        scope: any(named: 'scope'),
+        body: captureAny(named: 'body'),
+      ),
+    )..called(1);
+    expect(v.captured[0], 'chore(topic): defer review findings S1, S2');
+    expect(v.captured[1], <String, String>{
+      'Topic': 'topic',
+      'Chain': '01',
+      'Step': '',
+      'Phase': 'review-defer',
+      'Review': 'spec',
+      'Finding': 'S1, S2',
+    });
+    expect(v.captured[2], 'S1: off by one\nS2: second copy\n\nstill failing');
+
+    final List<DeferredRow> rows = u.ledger
+        .rows()
+        .whereType<DeferredRow>()
+        .toList();
+    expect(rows.map((DeferredRow r) => r.id), <String>['S1', 'S2']);
+    expect(rows.map((DeferredRow r) => r.reason), <String>[
+      'still failing',
+      'still failing',
+    ]);
+    expect(book.state.findings.map((Finding f) => f.deferred), <bool>[
+      true,
+      true,
+    ]);
+    expect(book.state.findings.map((Finding f) => f.deferReason), <String>[
+      'still failing',
+      'still failing',
+    ]);
+    expect(book.state.findings.map((Finding f) => f.replied), <bool>[
+      true,
+      true,
+    ]);
+    verify(() => reporter.ensureLabel('agent:deferred')).called(2);
+    expect(github.replies.map(((String, String) r) => r.$1), <String>[
+      'S1',
+      'S2',
+    ]);
   });
 }

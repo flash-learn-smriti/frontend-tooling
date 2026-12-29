@@ -28,36 +28,13 @@ Future<MachineResources> probeMachine({
   Future<String> Function(String path)? readFile,
   WindowsMemory? Function()? windowsMemory,
 }) async {
-  Future<int?> sysctl(String key) async {
-    try {
-      final ProcessOutput r = await runner.run('sysctl', <String>[
-        '-n',
-        key,
-      ], workingDirectory: workingDirectory);
-      return r.exitCode == 0 ? int.tryParse(r.output.trim()) : null;
-    } on Object {
-      return null;
-    }
-  }
-
   if (operatingSystem == 'macos') {
-    final int? memory = await sysctl('hw.memsize');
-    int cores = fallbackCores;
-    final int? levels = await sysctl('hw.nperflevels');
-    if (levels != null && levels > 1) {
-      int sum = 0;
-      for (int i = 0; i < levels - 1; i++) {
-        final int? n = await sysctl('hw.perflevel$i.physicalcpu');
-        if (n == null) {
-          sum = 0;
-          break;
-        }
-        sum += n;
-      }
-      if (sum > 0) {
-        cores = sum;
-      }
-    }
+    final int? memory = await _sysctl(runner, workingDirectory, 'hw.memsize');
+    final int cores = await _macosCores(
+      runner,
+      workingDirectory,
+      fallbackCores,
+    );
     return MachineResources(cores: cores, memoryBytes: memory);
   }
   if (operatingSystem == 'linux') {
@@ -81,6 +58,59 @@ Future<MachineResources> probeMachine({
     );
   }
   return MachineResources(cores: fallbackCores);
+}
+
+Future<int?> _sysctl(
+  ProcessRunner runner,
+  String workingDirectory,
+  String key,
+) async {
+  try {
+    final ProcessOutput r = await runner.run('sysctl', <String>[
+      '-n',
+      key,
+    ], workingDirectory: workingDirectory);
+    return r.exitCode == 0 ? int.tryParse(r.output.trim()) : null;
+  } on Object {
+    return null;
+  }
+}
+
+Future<int> _macosCores(
+  ProcessRunner runner,
+  String workingDirectory,
+  int fallbackCores,
+) async {
+  final int? levels = await _sysctl(runner, workingDirectory, 'hw.nperflevels');
+  if (levels == null || levels <= 1) {
+    return fallbackCores;
+  }
+  final int? performance = await _performanceCores(
+    runner,
+    workingDirectory,
+    levels,
+  );
+  return performance != null && performance > 0 ? performance : fallbackCores;
+}
+
+Future<int?> _performanceCores(
+  ProcessRunner runner,
+  String workingDirectory,
+  int levels,
+) async {
+  int sum = 0;
+  for (int i = 0; i < levels - 1; i++) {
+    final int? n = await _sysctl(
+      runner,
+      workingDirectory,
+      'hw.perflevel$i.physicalcpu',
+    );
+    if (n == null) {
+      return null;
+    }
+    sum += n;
+  }
+  return sum;
 }
 
 /// The memory a new process can take right now, or `null` where it is not

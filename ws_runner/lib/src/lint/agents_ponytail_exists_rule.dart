@@ -1,6 +1,7 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
+import 'package:ws_runner/src/lint/doc_blocks.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
@@ -8,8 +9,6 @@ bool _isDocPath(String path) =>
     HostLayout.packagePattern(r'(?:AGENTS|README)\.md$').hasMatch(path) ||
     HostLayout.appPattern(r'AGENTS\.md$').hasMatch(path);
 final RegExp _citation = RegExp('`ponytail:` (in|on) `([^`]+)`');
-final RegExp _generatedOpen = RegExp(r'^<!-- generated:[a-z]+ -->$');
-const String _generatedClose = '<!-- /generated -->';
 final RegExp _symbol = RegExp(r'^_?[A-Za-z]\w*(?:\.[A-Za-z_]\w*)?$');
 const String _marker = 'ponytail:';
 
@@ -62,30 +61,33 @@ class AgentsPonytailExistsRule extends LintRule {
     }
     final String pkg = _packageOf(path);
     final List<LintViolation> out = <LintViolation>[];
-    bool fenced = false;
-    bool generated = false;
+    final DocBlocks blocks = DocBlocks();
     final List<String> lines = source.split('\n');
     for (int i = 0; i < lines.length; i++) {
       final String line = lines[i];
-      final String trimmed = line.trim();
-      if (trimmed.startsWith('```') || trimmed.startsWith('~~~')) {
-        fenced = !fenced;
-      } else if (fenced) {
+      if (blocks.region(line.trim()) != DocRegion.prose ||
+          !line.contains(_marker)) {
         continue;
-      } else if (_generatedOpen.hasMatch(trimmed)) {
-        generated = true;
-      } else if (trimmed == _generatedClose) {
-        generated = false;
-      } else if (!generated && line.contains(_marker)) {
-        for (final RegExpMatch m in _citation.allMatches(line)) {
-          final String token = m.group(2)!;
-          final LintViolation? v = m.group(1) == 'in'
-              ? _checkFile(path, pkg, i + 1, token)
-              : _checkSymbol(path, pkg, i + 1, token);
-          if (v != null) {
-            out.add(v);
-          }
-        }
+      }
+      out.addAll(_citationViolations(path, pkg, i + 1, line));
+    }
+    return out;
+  }
+
+  List<LintViolation> _citationViolations(
+    String path,
+    String pkg,
+    int line,
+    String text,
+  ) {
+    final List<LintViolation> out = <LintViolation>[];
+    for (final RegExpMatch m in _citation.allMatches(text)) {
+      final String token = m.group(2)!;
+      final LintViolation? v = m.group(1) == 'in'
+          ? _checkFile(path, pkg, line, token)
+          : _checkSymbol(path, pkg, line, token);
+      if (v != null) {
+        out.add(v);
       }
     }
     return out;

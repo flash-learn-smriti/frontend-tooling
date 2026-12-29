@@ -36,63 +36,75 @@ class HardCodedLayoutRule extends UiLintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    final List<LintViolation> out = <LintViolation>[];
-    void flag(Expression value, String where) {
-      if (isNonZeroNumber(value)) {
-        out.add(
-          at(
-            path,
-            unit!,
-            value,
-            'literal ${bareExpression(value).toSource()} in $where; use a '
-            '`UiConfig` constant or a purpose-named top-level const '
-            '(placement: design_system#Non-negotiables)',
-          ),
-        );
-      }
-    }
-
-    unit!.accept(
+    final CompilationUnit compilation = unit!;
+    final _LayoutScan scan = _LayoutScan(this, path, compilation);
+    compilation.accept(
       CallVisitor((AstNode node, String? callee, ArgumentList args) {
-        if (inTopLevelConst(node)) {
-          return;
-        }
-        final Map<String, Expression> named = namedOf(args);
-        if (callee != null &&
-            (callee.startsWith('EdgeInsets.') ||
-                callee.startsWith('EdgeInsetsDirectional.') ||
-                _radii.contains(callee))) {
-          for (final Expression a in positionalOf(args)) {
-            flag(a, '`$callee(`');
-          }
-          for (final MapEntry<String, Expression> e in named.entries) {
-            flag(e.value, '`$callee(${e.key}:)`');
-          }
-        }
-        if (callee == 'Duration') {
-          for (final String unit in _motionUnits) {
-            final Expression? v = named[unit];
-            if (v != null) {
-              flag(v, '`Duration($unit:)`');
-            }
-          }
-        }
-        if (callee == 'SizedBox') {
-          for (final String name in _boxNames) {
-            final Expression? v = named[name];
-            if (v != null) {
-              flag(v, '`SizedBox($name:)`');
-            }
-          }
-        }
-        for (final String name in _anyCallNames) {
-          final Expression? v = named[name];
-          if (v != null) {
-            flag(v, '`$name:`');
-          }
+        if (!inTopLevelConst(node)) {
+          scan.visitCall(callee, args);
         }
       }),
     );
-    return out;
+    return scan.out;
   }
 }
+
+class _LayoutScan {
+  _LayoutScan(this._rule, this._path, this._unit);
+
+  final UiLintRule _rule;
+  final String _path;
+  final CompilationUnit _unit;
+  final List<LintViolation> out = <LintViolation>[];
+
+  void visitCall(String? callee, ArgumentList args) {
+    final Map<String, Expression> named = namedOf(args);
+    if (callee != null && _isPaddingOrRadius(callee)) {
+      for (final Expression a in positionalOf(args)) {
+        _flag(a, '`$callee(`');
+      }
+      _flagNamed(named, named.keys, (String key) => '`$callee($key:)`');
+    }
+    if (callee == 'Duration') {
+      _flagNamed(named, _motionUnits, (String unit) => '`Duration($unit:)`');
+    }
+    if (callee == 'SizedBox') {
+      _flagNamed(named, _boxNames, (String name) => '`SizedBox($name:)`');
+    }
+    _flagNamed(named, _anyCallNames, (String name) => '`$name:`');
+  }
+
+  void _flag(Expression value, String where) {
+    if (!isNonZeroNumber(value)) {
+      return;
+    }
+    out.add(
+      _rule.at(
+        _path,
+        _unit,
+        value,
+        'literal ${bareExpression(value).toSource()} in $where; use a '
+        '`UiConfig` constant or a purpose-named top-level const '
+        '(placement: design_system#Non-negotiables)',
+      ),
+    );
+  }
+
+  void _flagNamed(
+    Map<String, Expression> named,
+    Iterable<String> names,
+    String Function(String name) where,
+  ) {
+    for (final String name in names) {
+      final Expression? value = named[name];
+      if (value != null) {
+        _flag(value, where(name));
+      }
+    }
+  }
+}
+
+bool _isPaddingOrRadius(String callee) =>
+    callee.startsWith('EdgeInsets.') ||
+    callee.startsWith('EdgeInsetsDirectional.') ||
+    _radii.contains(callee);

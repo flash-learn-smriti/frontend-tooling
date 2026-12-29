@@ -45,30 +45,13 @@ class PageStructureRule extends StructureRule {
         .toList();
     final List<ClassDeclaration> public = <ClassDeclaration>[
       for (final ClassDeclaration c in classes)
-        if (!c.namePart.typeName.lexeme.startsWith('_')) c,
+        if (!_isPrivate(c)) c,
     ];
     final List<ClassDeclaration> pages = <ClassDeclaration>[
       for (final ClassDeclaration c in public)
-        if (c.namePart.typeName.lexeme.endsWith('Page')) c,
+        if (_nameOf(c).endsWith('Page')) c,
     ];
-    final List<LintViolation> out = <LintViolation>[
-      for (final ClassDeclaration c in public)
-        if (!c.namePart.typeName.lexeme.endsWith('Page'))
-          at(
-            path,
-            unit,
-            c,
-            '${c.namePart.typeName.lexeme} is public in a page file; make it private or '
-            'move it to presentation/widgets/',
-          ),
-      for (final ClassDeclaration c in pages.skip(1))
-        at(
-          path,
-          unit,
-          c,
-          'one `…Page` per file; move ${c.namePart.typeName.lexeme} out',
-        ),
-    ];
+    final List<LintViolation> out = _shapeViolations(path, unit, public, pages);
     if (pages.isEmpty) {
       return <LintViolation>[
         ...out,
@@ -76,26 +59,53 @@ class PageStructureRule extends StructureRule {
       ];
     }
     final ClassDeclaration page = pages.first;
-    final String state = '_${page.namePart.typeName.lexeme}State';
-    final _Providers v = _Providers();
-    for (final ClassDeclaration c in classes) {
-      if (c == page || c.namePart.typeName.lexeme == state) {
-        c.accept(v);
-      }
-    }
-    if (!v.found) {
+    if (!_buildsProvider(page, classes)) {
       out.add(
         at(
           path,
           unit,
           page,
-          '${page.namePart.typeName.lexeme} builds no scope or provider; a page builds '
+          '${_nameOf(page)} builds no scope or provider; a page builds '
           '`FeatureScope`/`BlocProvider` and hands a view the rest',
         ),
       );
     }
     return out;
   }
+
+  List<LintViolation> _shapeViolations(
+    String path,
+    CompilationUnit unit,
+    List<ClassDeclaration> public,
+    List<ClassDeclaration> pages,
+  ) => <LintViolation>[
+    for (final ClassDeclaration c in public)
+      if (!_nameOf(c).endsWith('Page'))
+        at(
+          path,
+          unit,
+          c,
+          '${_nameOf(c)} is public in a page file; make it private or '
+          'move it to presentation/widgets/',
+        ),
+    for (final ClassDeclaration c in pages.skip(1))
+      at(path, unit, c, 'one `…Page` per file; move ${_nameOf(c)} out'),
+  ];
+}
+
+String _nameOf(ClassDeclaration c) => c.namePart.typeName.lexeme;
+
+bool _isPrivate(ClassDeclaration c) => _nameOf(c).startsWith('_');
+
+bool _buildsProvider(ClassDeclaration page, List<ClassDeclaration> classes) {
+  final String state = '_${_nameOf(page)}State';
+  final _Providers v = _Providers();
+  for (final ClassDeclaration c in classes) {
+    if (c == page || _nameOf(c) == state) {
+      c.accept(v);
+    }
+  }
+  return v.found;
 }
 
 class _Providers extends RecursiveAstVisitor<void> {

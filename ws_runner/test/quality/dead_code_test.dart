@@ -206,4 +206,61 @@ void main() { print(jsonEncode(Model())); }
     });
     expect(status, 0, reason: '$err$out');
   });
+
+  test('retains members reached through dynamic property accesses', () async {
+    final (int status, String out, String err) = await scan(<String, String>{
+      'lib/main.dart': '''
+class Box {
+  int get size => 1;
+  int get weight => 2;
+}
+dynamic makeBox() => Box();
+void main() {
+  dynamic value = Box();
+  print(value.size);
+  print(makeBox().weight);
+}
+''',
+    });
+    expect(status, 0, reason: '$err$out');
+    expect(out, isEmpty);
+  });
+
+  test(
+    'retains index operators used only through compound assignment',
+    () async {
+      final (int status, String out, String err) = await scan(<String, String>{
+        'lib/main.dart': '''
+class Grid {
+  int operator [](int index) => index;
+  void operator []=(int index, int value) {}
+}
+void main() {
+  final Grid grid = Grid();
+  grid[0] += 1;
+}
+''',
+      });
+      expect(status, 0, reason: '$err$out');
+      expect(out, isEmpty);
+    },
+  );
+
+  test('retains getters referenced only by object patterns', () async {
+    final (int status, String out, String err) = await scan(<String, String>{
+      'lib/main.dart': '''
+class Pair {
+  int get first => 1;
+}
+void main() {
+  final Object value = Pair();
+  if (value case Pair(first: var first)) {
+    print(first);
+  }
+}
+''',
+    });
+    expect(status, 0, reason: '$err$out');
+    expect(out, isEmpty);
+  });
 }

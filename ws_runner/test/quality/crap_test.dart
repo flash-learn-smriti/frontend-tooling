@@ -2,6 +2,15 @@ import 'package:test/test.dart';
 import 'package:ws_runner/src/quality/context.dart';
 import 'package:ws_runner/src/quality/crap.dart';
 
+String? _crapReason(Object? lines) {
+  final QualityContext context = QualityContext(
+    <String, String>{'lib/service.dart': 'void run() { if (true) {} }'},
+    evidence: <String, Object?>{'lines': lines},
+  );
+  checkCrap(context);
+  return context.missing['crap'];
+}
+
 void main() {
   group('crap', () {
     test('reports a high-complexity function below the coverage threshold', () {
@@ -347,6 +356,261 @@ void risky(int value) {
       checkCrap(context);
       expect(context.findings, isEmpty);
       expect(context.missing, isEmpty);
+    });
+
+    test('scores exactly at the limit without reporting', () {
+      const String source = '''
+void risky(int v) {
+  if (v > 0) {}
+  if (v > 1) {}
+  if (v > 2) {}
+  if (v > 3) {}
+}
+''';
+      final QualityContext context = QualityContext(
+        <String, String>{'lib/risky.dart': source},
+        evidence: <String, Object?>{
+          'lines': <String, Map<String, int>>{
+            'lib/risky.dart': <String, int>{'2': 0, '3': 0, '4': 0, '5': 0},
+          },
+        },
+      );
+
+      checkCrap(context);
+
+      expect(context.findings, isEmpty);
+      expect(context.missing, isEmpty);
+    });
+
+    test('reports an uncovered function one step over the limit exactly', () {
+      const String source = '''
+void risky(int v) {
+  if (v > 0) {}
+  if (v > 1) {}
+  if (v > 2) {}
+  if (v > 3) {}
+  if (v > 4) {}
+}
+''';
+      final QualityContext context = QualityContext(
+        <String, String>{'lib/risky.dart': source},
+        evidence: <String, Object?>{
+          'lines': <String, Map<String, int>>{
+            'lib/risky.dart': <String, int>{
+              '2': 0,
+              '3': 0,
+              '4': 0,
+              '5': 0,
+              '6': 0,
+            },
+          },
+        },
+      );
+
+      checkCrap(context);
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>['risky has CRAP 42.0 (limit 30).'],
+      );
+    });
+
+    test('names methods, unnamed and named constructors, and closures', () {
+      const String source = '''
+class Svc {
+  void run(int v) {
+    if (v > 0) {}
+    if (v > 1) {}
+    if (v > 2) {}
+    if (v > 3) {}
+    if (v > 4) {}
+  }
+  Svc(int v) {
+    if (v > 0) {}
+    if (v > 1) {}
+    if (v > 2) {}
+    if (v > 3) {}
+    if (v > 4) {}
+  }
+  Svc.named(int v) {
+    if (v > 0) {}
+    if (v > 1) {}
+    if (v > 2) {}
+    if (v > 3) {}
+    if (v > 4) {}
+  }
+}
+final Function closure = (int v) {
+  if (v > 0) {}
+  if (v > 1) {}
+  if (v > 2) {}
+  if (v > 3) {}
+  if (v > 4) {}
+};
+''';
+      final QualityContext context = QualityContext(
+        <String, String>{'lib/svc.dart': source},
+        evidence: <String, Object?>{
+          'lines': <String, Map<String, int>>{
+            'lib/svc.dart': <String, int>{
+              for (final int line in <int>[3, 4, 5, 6, 7]) '$line': 0,
+              for (final int line in <int>[10, 11, 12, 13, 14]) '$line': 0,
+              for (final int line in <int>[17, 18, 19, 20, 21]) '$line': 0,
+              for (final int line in <int>[25, 26, 27, 28, 29]) '$line': 0,
+            },
+          },
+        },
+      );
+
+      checkCrap(context);
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>[
+          'run has CRAP 42.0 (limit 30).',
+          '<constructor> has CRAP 42.0 (limit 30).',
+          'named has CRAP 42.0 (limit 30).',
+          '<closure> has CRAP 42.0 (limit 30).',
+        ],
+      );
+    });
+
+    test('reports findings in source order and only for targets', () {
+      const String source = '''
+void first(int v) {
+  if (v > 0) {}
+  if (v > 1) {}
+  if (v > 2) {}
+  if (v > 3) {}
+  if (v > 4) {}
+}
+void second(int v) {
+  if (v > 0) {}
+  if (v > 1) {}
+  if (v > 2) {}
+  if (v > 3) {}
+  if (v > 4) {}
+}
+''';
+      final QualityContext context = QualityContext(
+        <String, String>{'lib/a.dart': source, 'lib/b.dart': source},
+        targets: <String>{'lib/a.dart'},
+        evidence: <String, Object?>{
+          'lines': <String, Map<String, int>>{
+            'lib/a.dart': <String, int>{
+              for (int line = 2; line <= 6; line++) '$line': 0,
+              for (int line = 9; line <= 13; line++) '$line': 0,
+            },
+          },
+        },
+      );
+
+      checkCrap(context);
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>[
+          'first has CRAP 42.0 (limit 30).',
+          'second has CRAP 42.0 (limit 30).',
+        ],
+      );
+      expect(
+        context.findings.every(
+          (QualityFinding finding) => finding.path == 'lib/a.dart',
+        ),
+        isTrue,
+      );
+    });
+
+    test('reports exact unavailable reasons for missing coverage', () {
+      final QualityContext absent = QualityContext(<String, String>{
+        'lib/service.dart': 'void run() {}',
+      });
+      checkCrap(absent);
+      expect(
+        absent.missing['crap'],
+        'Coverage line evidence is missing or invalid.',
+      );
+
+      final QualityContext other = QualityContext(
+        <String, String>{'lib/service.dart': 'void run() {}'},
+        evidence: <String, Object?>{
+          'lines': <String, Map<String, int>>{
+            'lib/other.dart': <String, int>{'1': 1},
+          },
+        },
+      );
+      checkCrap(other);
+      expect(
+        other.missing['crap'],
+        'Coverage is missing for lib/service.dart.',
+      );
+
+      expect(
+        _crapReason(<String, Map<String, int>>{
+          'lib/service.dart': <String, int>{},
+        }),
+        'Coverage line evidence is empty for lib/service.dart.',
+      );
+    });
+
+    test('reports an uninstrumented callable with its exact reason', () {
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'lib/service.dart':
+              'void covered() { print(1); }\n'
+              'void uncovered() { print(2); }\n',
+        },
+        evidence: <String, Object?>{
+          'lines': <String, Map<String, int>>{
+            'lib/service.dart': <String, int>{'1': 1},
+          },
+        },
+      );
+
+      checkCrap(context);
+
+      expect(context.findings, isEmpty);
+      expect(
+        context.missing['crap'],
+        'Coverage is missing for a callable in lib/service.dart.',
+      );
+    });
+
+    test('rejects malformed line evidence with the invalid reason', () {
+      const String invalid = 'Coverage line evidence is invalid.';
+
+      expect(_crapReason(<String, Object?>{'lib/service.dart': 'x'}), invalid);
+      expect(
+        _crapReason(<int, Object?>{
+          1: <String, int>{'1': 1},
+        }),
+        invalid,
+      );
+      expect(
+        _crapReason(<String, Object?>{
+          'lib/service.dart': <String, int>{'abc': 1},
+        }),
+        invalid,
+      );
+      expect(
+        _crapReason(<String, Object?>{
+          'lib/service.dart': <String, int>{'0': 1},
+        }),
+        invalid,
+      );
+      expect(
+        _crapReason(<String, Object?>{
+          'lib/service.dart': <String, int>{'1': -1},
+        }),
+        invalid,
+      );
+      expect(
+        _crapReason(<String, Object?>{
+          'lib/service.dart': <String, Object?>{'1': 'x'},
+        }),
+        invalid,
+      );
     });
   });
 }

@@ -1,5 +1,5 @@
 import 'package:agentctl/src/core/dart_source.dart';
-import 'package:agentctl/src/gates/domain/flutter_tests.dart';
+import 'package:agentctl/src/gates/domain/test_run.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';

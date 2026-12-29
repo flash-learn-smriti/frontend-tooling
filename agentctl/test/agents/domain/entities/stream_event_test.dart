@@ -119,4 +119,153 @@ void main() {
     expect(StreamEvent.fromLine('[1, 2]'), isNull);
     expect(StreamEvent.fromLine(''), isNull);
   });
+
+  test('an init line without its lists has empty lists (A5)', () {
+    final String line = jsonEncode(<String, Object>{
+      'type': 'system',
+      'subtype': 'init',
+    });
+    expect(
+      StreamEvent.fromLine(line),
+      const StreamEvent.init(
+        tools: <String>[],
+        agents: <String>[],
+        skills: <String>[],
+        slashCommands: <String>[],
+      ),
+    );
+  });
+
+  test(
+    'an unknown system subtype and an unknown type are other events (A5)',
+    () {
+      expect(
+        StreamEvent.fromLine(
+          jsonEncode(<String, Object>{'type': 'system', 'subtype': 'status'}),
+        ),
+        const StreamEvent.other('system'),
+      );
+      expect(
+        StreamEvent.fromLine(jsonEncode(<String, Object>{'type': 'user'})),
+        const StreamEvent.other('user'),
+      );
+    },
+  );
+
+  test('a line with no type is an other event named null (A5)', () {
+    expect(StreamEvent.fromLine('{"x":1}'), const StreamEvent.other('null'));
+  });
+
+  test(
+    'a compact_boundary without metadata has no trigger or token count (A5)',
+    () {
+      final String line = jsonEncode(<String, Object>{
+        'type': 'system',
+        'subtype': 'compact_boundary',
+      });
+      expect(StreamEvent.fromLine(line), const StreamEvent.compactBoundary());
+    },
+  );
+
+  test('a rate_limit_event without info is an other event (A5)', () {
+    expect(
+      StreamEvent.fromLine(
+        jsonEncode(<String, Object>{'type': 'rate_limit_event'}),
+      ),
+      const StreamEvent.other('rate_limit_event'),
+    );
+  });
+
+  test('a rate_limit_event without a reset time has a null resetsAt (A5)', () {
+    final String line = jsonEncode(<String, Object>{
+      'type': 'rate_limit_event',
+      'rate_limit_info': <String, Object>{'status': 'allowed'},
+    });
+    expect(
+      StreamEvent.fromLine(line),
+      const StreamEvent.rateLimit(status: 'allowed'),
+    );
+  });
+
+  test('an assistant line without a message is an other event (A5)', () {
+    expect(
+      StreamEvent.fromLine(jsonEncode(<String, Object>{'type': 'assistant'})),
+      const StreamEvent.other('assistant'),
+    );
+  });
+
+  test(
+    'an assistant message without usage counts zero and has no ids (A5)',
+    () {
+      final String line = jsonEncode(<String, Object>{
+        'type': 'assistant',
+        'message': <String, Object>{'content': <Object>[]},
+      });
+      final AssistantEvent event =
+          StreamEvent.fromLine(line)! as AssistantEvent;
+      expect(event.messageId, '');
+      expect(event.model, '');
+      expect(event.cacheWrite1h, 0);
+      expect(event.usage.input, 0);
+      expect(event.usage.output, 0);
+      expect(event.usage.cacheRead, 0);
+      expect(event.usage.cacheWrite, 0);
+      expect(event.toolUses, isEmpty);
+    },
+  );
+
+  test('the one-hour cache write is read from cache_creation (A5)', () {
+    final String line = jsonEncode(<String, Object>{
+      'type': 'assistant',
+      'message': <String, Object>{
+        'model': 'claude-x',
+        'usage': <String, Object>{
+          'input_tokens': 1,
+          'cache_creation': <String, int>{
+            'ephemeral_1h_input_tokens': 4,
+            'ephemeral_5m_input_tokens': 9,
+          },
+        },
+      },
+    });
+    final AssistantEvent event = StreamEvent.fromLine(line)! as AssistantEvent;
+    expect(event.cacheWrite1h, 4);
+    expect(event.model, 'claude-x');
+    expect(event.usage.input, 1);
+  });
+
+  test('only tool_use blocks are tool uses, in order, and a missing input is empty (A5)', () {
+    final String line = jsonEncode(<String, Object>{
+      'type': 'assistant',
+      'message': <String, Object>{
+        'content': <Map<String, Object>>[
+          <String, Object>{'type': 'tool_use', 'name': 'Bash'},
+          <String, String>{'type': 'text', 'text': 'x'},
+          <String, Object>{
+            'type': 'tool_use',
+            'name': 'Edit',
+            'input': <String, String>{'file_path': 'b'},
+          },
+        ],
+      },
+    });
+    final AssistantEvent event = StreamEvent.fromLine(line)! as AssistantEvent;
+    expect(
+      event.toolUses
+          .map((({String name, Map<String, Object?> input}) u) => u.name)
+          .toList(),
+      <String>['Bash', 'Edit'],
+    );
+    expect(event.toolUses.first.input, <String, Object?>{});
+    expect(event.toolUses.last.input, <String, Object?>{'file_path': 'b'});
+  });
+
+  test('non-list content gives no tool uses (A5)', () {
+    final String line = jsonEncode(<String, Object>{
+      'type': 'assistant',
+      'message': <String, Object>{'content': 'text'},
+    });
+    final AssistantEvent event = StreamEvent.fromLine(line)! as AssistantEvent;
+    expect(event.toolUses, isEmpty);
+  });
 }

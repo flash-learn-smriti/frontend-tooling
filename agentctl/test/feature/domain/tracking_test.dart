@@ -406,4 +406,137 @@ void main() {
       expect(board.statuses[11], BoardStatus.done);
     });
   });
+
+  group('syncChain', () {
+    late FakeGitHub gh;
+    late FakeBoard board;
+
+    setUp(() {
+      gh = FakeGitHub()
+        ..issues[12] = const Issue(
+          12,
+          'u',
+          'OPEN',
+          title: '[topic] Chain 02: Second',
+          body: '- [ ] [`02-01`](u) c (G2)\n',
+        );
+      board = FakeBoard();
+    });
+
+    Future<List<String>> sync({
+      PullRequest? pr,
+      int? blocker,
+      ChainSlot? slot,
+      String? priority,
+      Set<String>? done,
+      bool onBoard = true,
+    }) => syncChain(
+      gh,
+      onBoard ? board : null,
+      tag: '02',
+      feature: 7,
+      issue: gh.issues[12]!,
+      pr: pr,
+      blocker: blocker,
+      slot: slot,
+      priority: priority,
+      done: done,
+    );
+
+    test(
+      'reports each change in order and writes the card and fields',
+      () async {
+        final List<String> lines = await sync(
+          pr: const PullRequest(
+            2,
+            'https://pr/2',
+            'OPEN',
+            base: 'feat-topic--01',
+          ),
+          blocker: 11,
+          slot: (
+            start: DateTime.utc(2026, 10),
+            target: DateTime.utc(2026, 10, 2),
+            days: 2,
+            size: 'S',
+          ),
+          priority: 'P1',
+          done: <String>{'02-01'},
+        );
+
+        expect(lines, <String>[
+          'chain 02: #12 blocked by #11',
+          'chain 02: https://pr/2 linked to #12',
+          'chain 02: #12 → inReview',
+          'chain 02: #12 checklist 1 done',
+        ]);
+        expect(gh.subIssues[7], <int>{12});
+        expect(board.statuses[12], BoardStatus.inReview);
+        expect(board.fields[12], <String, Object>{
+          'priority': 'P1',
+          'size': 'S',
+          'estimate': 2,
+          'start': DateTime.utc(2026, 10),
+          'target': DateTime.utc(2026, 10, 2),
+        });
+        expect(gh.issues[12]!.body, '- [x] [`02-01`](u) c (G2)\n');
+      },
+    );
+
+    test('a closed PR that is not linked is named for a hand link', () async {
+      final List<String> lines = await sync(
+        pr: const PullRequest(
+          2,
+          'https://pr/2',
+          'CLOSED',
+          base: 'feat-topic--01',
+        ),
+      );
+
+      expect(lines, <String>[
+        'chain 02: https://pr/2 is closed and unlinked — link #12 by hand in its Development panel',
+        'chain 02: #12 → ready',
+      ]);
+      expect(gh.events, isEmpty);
+      expect(board.statuses[12], BoardStatus.ready);
+    });
+
+    test('a closed issue with no PR goes to Done', () async {
+      gh.issues[12] = const Issue(12, 'u', 'CLOSED');
+
+      expect(await sync(), <String>['chain 02: #12 → done']);
+      expect(board.statuses[12], BoardStatus.done);
+    });
+
+    test(
+      'already blocked, already on the card: no lines and no writes',
+      () async {
+        gh.blockedByLinks[12] = <int>{11};
+        board.statuses[12] = BoardStatus.ready;
+
+        expect(await sync(blocker: 11), isEmpty);
+        expect(gh.events, isEmpty);
+        expect(board.events, isEmpty);
+        expect(gh.issues[12]!.body, '- [ ] [`02-01`](u) c (G2)\n');
+      },
+    );
+
+    test('without a board it reports no card and writes no fields', () async {
+      expect(
+        await sync(
+          blocker: 11,
+          priority: 'P1',
+          slot: (
+            start: DateTime.utc(2026, 10),
+            target: DateTime.utc(2026, 10),
+            days: 1,
+            size: 'XS',
+          ),
+          onBoard: false,
+        ),
+        <String>['chain 02: #12 blocked by #11'],
+      );
+      expect(board.events, isEmpty);
+    });
+  });
 }

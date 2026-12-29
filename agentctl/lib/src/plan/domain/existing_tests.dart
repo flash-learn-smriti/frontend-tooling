@@ -88,14 +88,22 @@ List<ExistingTestHit> existingTestHits(
     if (text == null) {
       continue;
     }
-    final List<String> lines = text.split('\n');
-    for (int i = 0; i < lines.length; i++) {
-      for (final (String, RegExp) matcher in matchers) {
-        if (matcher.$2.hasMatch(lines[i])) {
-          hits.add(
-            ExistingTestHit(file: file, line: i + 1, symbol: matcher.$1),
-          );
-        }
+    hits.addAll(_fileHits(file, text, matchers));
+  }
+  return hits;
+}
+
+List<ExistingTestHit> _fileHits(
+  String file,
+  String text,
+  List<(String, RegExp)> matchers,
+) {
+  final List<ExistingTestHit> hits = <ExistingTestHit>[];
+  final List<String> lines = text.split('\n');
+  for (int i = 0; i < lines.length; i++) {
+    for (final (String, RegExp) matcher in matchers) {
+      if (matcher.$2.hasMatch(lines[i])) {
+        hits.add(ExistingTestHit(file: file, line: i + 1, symbol: matcher.$1));
       }
     }
   }
@@ -139,20 +147,22 @@ List<String> testFilesIn(Workspace ws, Iterable<String> packageDirs) {
   final Set<String> out = <String>{};
   for (final String dir in packageDirs.toSet()) {
     for (final String root in _testRoots) {
-      final List<FileEntry> entries = ws.files
-          .list(ws.abs(p.posix.join(dir, root)), recursive: true)
-          .fold<List<FileEntry>>(
-            (_) => const <FileEntry>[],
-            (List<FileEntry> e) => e,
-          );
-      for (final FileEntry entry in entries) {
-        if (entry.type == EntryType.file && entry.path.endsWith('.dart')) {
-          out.add(
-            p.posix.joinAll(p.split(p.relative(entry.path, from: ws.root))),
-          );
-        }
-      }
+      out.addAll(_dartFilesUnder(ws, p.posix.join(dir, root)));
     }
   }
   return out.toList()..sort();
+}
+
+Iterable<String> _dartFilesUnder(Workspace ws, String root) {
+  final List<FileEntry> entries = ws.files
+      .list(ws.abs(root), recursive: true)
+      .fold<List<FileEntry>>(
+        (_) => const <FileEntry>[],
+        (List<FileEntry> e) => e,
+      );
+  return <String>[
+    for (final FileEntry entry in entries)
+      if (entry.type == EntryType.file && entry.path.endsWith('.dart'))
+        p.posix.joinAll(p.split(p.relative(entry.path, from: ws.root))),
+  ];
 }

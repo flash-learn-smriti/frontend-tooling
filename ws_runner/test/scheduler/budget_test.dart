@@ -200,5 +200,48 @@ void main() {
         const TestBudget(jobs: 5, concurrency: 5),
       );
     });
+
+    test('--jobs drops concurrency to one when no tester count fits', () {
+      expect(
+        testBudget(20, availableBytes: gib(3), jobs: 2),
+        const TestBudget(jobs: 2, concurrency: 1),
+      );
+    });
+
+    test('--concurrency alone keeps the most jobs that fit', () {
+      expect(
+        testBudget(16, memoryBytes: gib(8), concurrency: 2),
+        const TestBudget(jobs: 2, concurrency: 2),
+      );
+      expect(
+        testBudget(16, concurrency: 2),
+        const TestBudget(jobs: 8, concurrency: 2),
+      );
+    });
+
+    test('--concurrency falls back to one job when none fits', () {
+      expect(
+        testBudget(16, availableBytes: gib(1), concurrency: 4),
+        const TestBudget(jobs: 1, concurrency: 4),
+      );
+      expect(
+        testBudget(2, concurrency: 4),
+        const TestBudget(jobs: 1, concurrency: 4),
+      );
+    });
+
+    test('the default never picks a second tester for several jobs', () {
+      expect(
+        testBudget(8, availableBytes: 5905580032),
+        const TestBudget(jobs: 1, concurrency: 4),
+      );
+    });
+
+    test('the default caps concurrency at four per package', () {
+      expect(
+        testBudget(20, memoryBytes: gib(7)),
+        const TestBudget(jobs: 1, concurrency: 4),
+      );
+    });
   });
 }

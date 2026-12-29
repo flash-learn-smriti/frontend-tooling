@@ -53,13 +53,7 @@ class ArbParityRule extends LintRule {
     final String? siblingSource = _sources[siblingPath];
     if (siblingSource == null) {
       return <LintViolation>[
-        violation(
-          path,
-          1,
-          isEn
-              ? 'the Bengali file $siblingPath does not exist'
-              : 'the English file $siblingPath does not exist',
-        ),
+        violation(path, 1, _missingFileMessage(isEn, siblingPath)),
       ];
     }
     final ArbSource? sibling = ArbSource.parse(siblingSource);
@@ -74,26 +68,50 @@ class ArbParityRule extends LintRule {
           violation(
             path,
             self.lineOf(key),
-            isEn
-                ? '"$key" is missing from $siblingPath'
-                : '"$key" is not in $siblingPath',
+            _missingKeyMessage(isEn, key, siblingPath),
           ),
         );
       } else if (!isEn) {
-        final List<String> own = _names(self.message(key));
-        final List<String> other = _names(sibling.message(key));
-        if (own.join(',') != other.join(',')) {
-          found.add(
-            violation(
-              path,
-              self.lineOf(key),
-              '"$key" placeholders differ: $siblingPath has {${other.join(', ')}}, this file has {${own.join(', ')}}',
-            ),
-          );
+        final LintViolation? drift = _placeholderDrift(
+          path,
+          self,
+          sibling,
+          key,
+          siblingPath,
+        );
+        if (drift != null) {
+          found.add(drift);
         }
       }
     }
     return found;
+  }
+
+  String _missingFileMessage(bool isEn, String siblingPath) => isEn
+      ? 'the Bengali file $siblingPath does not exist'
+      : 'the English file $siblingPath does not exist';
+
+  String _missingKeyMessage(bool isEn, String key, String siblingPath) => isEn
+      ? '"$key" is missing from $siblingPath'
+      : '"$key" is not in $siblingPath';
+
+  LintViolation? _placeholderDrift(
+    String path,
+    ArbSource self,
+    ArbSource sibling,
+    String key,
+    String siblingPath,
+  ) {
+    final List<String> own = _names(self.message(key));
+    final List<String> other = _names(sibling.message(key));
+    if (own.join(',') == other.join(',')) {
+      return null;
+    }
+    return violation(
+      path,
+      self.lineOf(key),
+      '"$key" placeholders differ: $siblingPath has {${other.join(', ')}}, this file has {${own.join(', ')}}',
+    );
   }
 
   List<String> _names(String? message) =>

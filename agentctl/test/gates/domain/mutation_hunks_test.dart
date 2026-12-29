@@ -97,4 +97,80 @@ void main() {
   test('an empty diff yields no hunks', () {
     expect(mutationHunks(''), isEmpty);
   });
+
+  test('a deleted file (+++ /dev/null) yields no hunks', () {
+    expect(
+      mutationHunks(
+        'diff --git a/$_kA b/$_kA\n'
+        'deleted file mode 100644\n'
+        '--- a/$_kA\n'
+        '+++ /dev/null\n'
+        '@@ -1,1 +0,0 @@\n'
+        '-int a() => 1;\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a hunk outside packages/ or apps/ lib is dropped', () {
+    expect(
+      mutationHunks(
+        _file('tool/agentctl/lib/a.dart', _kSwap) +
+            _file('packages/core/test/a_test.dart', _kSwap) +
+            _file('apps/smriti/lib/src/b.dart', _kSwap),
+      ).map((MutationHunk h) => h.file),
+      <String>['apps/smriti/lib/src/b.dart'],
+    );
+  });
+
+  test('an enum value hunk is dropped when the enum is named in the hunk '
+      'header', () {
+    const String en = 'packages/core/lib/src/mode.dart';
+    expect(
+      mutationHunks(
+        _file(
+          en,
+          '@@ -1,3 +1,4 @@ enum Mode {\n'
+          '   a,\n'
+          '+  b,\n'
+          ' }\n',
+        ),
+      ),
+      isEmpty,
+    );
+  });
+
+  test('a non-value line inside an enum keeps the hunk', () {
+    const String en = 'packages/core/lib/src/mode.dart';
+    final List<MutationHunk> hunks = mutationHunks(
+      _file(
+        en,
+        '@@ -1,3 +1,4 @@\n'
+        ' enum Mode {\n'
+        '   a,\n'
+        '+  int get label => 1;\n'
+        ' }\n',
+      ),
+    );
+    expect(hunks.map((MutationHunk h) => h.file), <String>[en]);
+    expect(hunks.single.added, <String>['  int get label => 1;']);
+  });
+
+  test('a const line mixed with a code line keeps the hunk', () {
+    const String cn = 'packages/core/lib/src/limits.dart';
+    final List<MutationHunk> hunks = mutationHunks(
+      _file(
+        cn,
+        '@@ -1,2 +1,3 @@\n'
+        '-const int maxRetries = 3;\n'
+        '+const int maxRetries = 4;\n'
+        '+int twice(int x) => x * 2;\n',
+      ),
+    );
+    expect(hunks, hasLength(1));
+    expect(hunks.single.added, <String>[
+      'const int maxRetries = 4;',
+      'int twice(int x) => x * 2;',
+    ]);
+  });
 }

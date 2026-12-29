@@ -21,61 +21,12 @@ List<FileChange> parseUnifiedDiff(
   String diff, {
   String? Function(String path)? baseSource,
 }) {
-  final List<_FileBuilder> files = <_FileBuilder>[];
-  _FileBuilder? file;
-  bool inHunk = false;
-  int hunk = -1;
-  int oldLine = 0;
-  int newLine = 0;
+  final _DiffParser parser = _DiffParser();
   for (final String line in diff.split('\n')) {
-    final RegExpMatch? header = _fileHeader.firstMatch(line);
-    if (header != null) {
-      file = _FileBuilder(header.group(2)!);
-      if (header.group(1) != header.group(2)) {
-        file.oldPath = header.group(1);
-      }
-      files.add(file);
-      inHunk = false;
-      hunk = -1;
-      continue;
-    }
-    if (file == null) {
-      continue;
-    }
-    final RegExpMatch? at = _hunkHeader.firstMatch(line);
-    if (at != null) {
-      inHunk = true;
-      hunk++;
-      oldLine = int.parse(at.group(1)!);
-      newLine = int.parse(at.group(2)!);
-      continue;
-    }
-    if (!inHunk) {
-      if (line.startsWith('new file mode')) {
-        file.created = true;
-      } else if (line.startsWith('deleted file mode')) {
-        file.deleted = true;
-      } else if (line.startsWith('Binary files ')) {
-        file.binary = true;
-      } else if (line.startsWith('rename from ')) {
-        file.oldPath = line.substring('rename from '.length);
-      } else if (line.startsWith('rename to ')) {
-        file.path = line.substring('rename to '.length);
-      }
-      continue;
-    }
-    if (line.startsWith('+')) {
-      file.added.add(
-        ChangedLine(line: newLine++, text: line.substring(1), hunk: hunk),
-      );
-    } else if (line.startsWith('-')) {
-      file.removed.add(
-        ChangedLine(line: oldLine++, text: line.substring(1), hunk: hunk),
-      );
-    }
+    parser.consume(line);
   }
   return <FileChange>[
-    for (final _FileBuilder f in files)
+    for (final _FileBuilder f in parser.files)
       FileChange(
         path: f.path,
         oldPath: f.oldPath,
@@ -89,4 +40,82 @@ List<FileChange> parseUnifiedDiff(
             : baseSource(f.oldPath ?? f.path),
       ),
   ];
+}
+
+class _DiffParser {
+  final List<_FileBuilder> files = <_FileBuilder>[];
+  _FileBuilder? _file;
+  bool _inHunk = false;
+  int _hunk = -1;
+  int _oldLine = 0;
+  int _newLine = 0;
+
+  void consume(String line) {
+    if (_startFile(line)) {
+      return;
+    }
+    final _FileBuilder? file = _file;
+    if (file == null || _startHunk(line)) {
+      return;
+    }
+    if (_inHunk) {
+      _readHunkLine(file, line);
+    } else {
+      _readMetaLine(file, line);
+    }
+  }
+
+  bool _startFile(String line) {
+    final RegExpMatch? header = _fileHeader.firstMatch(line);
+    if (header == null) {
+      return false;
+    }
+    final _FileBuilder file = _FileBuilder(header.group(2)!);
+    if (header.group(1) != header.group(2)) {
+      file.oldPath = header.group(1);
+    }
+    files.add(file);
+    _file = file;
+    _inHunk = false;
+    _hunk = -1;
+    return true;
+  }
+
+  bool _startHunk(String line) {
+    final RegExpMatch? at = _hunkHeader.firstMatch(line);
+    if (at == null) {
+      return false;
+    }
+    _inHunk = true;
+    _hunk++;
+    _oldLine = int.parse(at.group(1)!);
+    _newLine = int.parse(at.group(2)!);
+    return true;
+  }
+
+  void _readMetaLine(_FileBuilder file, String line) {
+    if (line.startsWith('new file mode')) {
+      file.created = true;
+    } else if (line.startsWith('deleted file mode')) {
+      file.deleted = true;
+    } else if (line.startsWith('Binary files ')) {
+      file.binary = true;
+    } else if (line.startsWith('rename from ')) {
+      file.oldPath = line.substring('rename from '.length);
+    } else if (line.startsWith('rename to ')) {
+      file.path = line.substring('rename to '.length);
+    }
+  }
+
+  void _readHunkLine(_FileBuilder file, String line) {
+    if (line.startsWith('+')) {
+      file.added.add(
+        ChangedLine(line: _newLine++, text: line.substring(1), hunk: _hunk),
+      );
+    } else if (line.startsWith('-')) {
+      file.removed.add(
+        ChangedLine(line: _oldLine++, text: line.substring(1), hunk: _hunk),
+      );
+    }
+  }
 }

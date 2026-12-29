@@ -107,15 +107,26 @@ Map<String, Set<int>> _changedDuplicateOffsets(
       continue;
     }
     for (final _Occurrence occurrence in exact) {
-      final Set<int> lines = changedByPath[occurrence.path] ?? <int>{};
-      for (final _Token token in occurrence.window) {
-        if (lines.contains(token.line)) {
-          result.putIfAbsent(occurrence.path, () => <int>{}).add(token.offset);
-        }
-      }
+      _markChangedTokens(
+        result,
+        occurrence,
+        changedByPath[occurrence.path] ?? <int>{},
+      );
     }
   }
   return result;
+}
+
+void _markChangedTokens(
+  Map<String, Set<int>> result,
+  _Occurrence occurrence,
+  Set<int> lines,
+) {
+  for (final _Token token in occurrence.window) {
+    if (lines.contains(token.line)) {
+      result.putIfAbsent(occurrence.path, () => <int>{}).add(token.offset);
+    }
+  }
 }
 
 void _reportChangedDuplicates(
@@ -129,22 +140,12 @@ void _reportChangedDuplicates(
     if (changedLines.isEmpty) {
       continue;
     }
-    final Set<int> duplicated = duplicatedOffsets[entry.key] ?? <int>{};
-    final Map<int, List<_Token>> tokensByLine = <int, List<_Token>>{};
-    for (final _Token token in entry.value) {
-      if (changedLines.contains(token.line)) {
-        tokensByLine.putIfAbsent(token.line, () => <_Token>[]).add(token);
-      }
-    }
-    final Set<int> duplicatedLines = <int>{};
-    for (final MapEntry<int, List<_Token>> line in tokensByLine.entries) {
-      if (duplicated.contains(line.value.first.offset) &&
-          duplicated.contains(line.value.last.offset)) {
-        duplicatedLines.add(line.key);
-      }
-    }
-    if (tokensByLine.isNotEmpty &&
-        duplicatedLines.length / changedLines.length > 0.03) {
+    final Set<int> duplicatedLines = _duplicatedChangedLines(
+      entry.value,
+      changedLines,
+      duplicatedOffsets[entry.key] ?? <int>{},
+    );
+    if (duplicatedLines.length / changedLines.length > 0.03) {
       context.report(
         'duplication',
         entry.key,
@@ -155,6 +156,34 @@ void _reportChangedDuplicates(
       );
     }
   }
+}
+
+Set<int> _duplicatedChangedLines(
+  List<_Token> tokens,
+  Set<int> changedLines,
+  Set<int> duplicated,
+) {
+  final Set<int> result = <int>{};
+  for (final MapEntry<int, List<_Token>> line in _tokensOnLines(
+    tokens,
+    changedLines,
+  ).entries) {
+    if (duplicated.contains(line.value.first.offset) &&
+        duplicated.contains(line.value.last.offset)) {
+      result.add(line.key);
+    }
+  }
+  return result;
+}
+
+Map<int, List<_Token>> _tokensOnLines(List<_Token> tokens, Set<int> lines) {
+  final Map<int, List<_Token>> result = <int, List<_Token>>{};
+  for (final _Token token in tokens) {
+    if (lines.contains(token.line)) {
+      result.putIfAbsent(token.line, () => <_Token>[]).add(token);
+    }
+  }
+  return result;
 }
 
 bool _sameWindow(_Occurrence a, _Occurrence b) {
@@ -189,6 +218,15 @@ void _reportRuns(
   Map<int, List<_Occurrence>> index,
   String message,
 ) {
+  final Map<String, List<_Occurrence>> ranges = _distinctRanges(index);
+  for (final MapEntry<String, List<_Occurrence>> entry in ranges.entries) {
+    _reportPathRuns(context, entry.key, entry.value, message);
+  }
+}
+
+Map<String, List<_Occurrence>> _distinctRanges(
+  Map<int, List<_Occurrence>> index,
+) {
   final Map<String, List<_Occurrence>> ranges = <String, List<_Occurrence>>{};
   for (final List<_Occurrence> matches in index.values) {
     if (!_hasDistinct(matches)) {
@@ -200,26 +238,38 @@ void _reportRuns(
           .add(occurrence);
     }
   }
-  for (final MapEntry<String, List<_Occurrence>> entry in ranges.entries) {
-    final List<_Occurrence> sorted = entry.value
-      ..sort((_Occurrence a, _Occurrence b) => a.start.compareTo(b.start));
-    int? runStart;
-    int runEnd = -1;
-    for (final _Occurrence occurrence in sorted) {
-      if (runStart == null || occurrence.start > runEnd) {
-        if (runStart != null && context.targets.contains(entry.key)) {
-          context.report('duplication', entry.key, runStart, message);
-        }
-        runStart = occurrence.start;
-        runEnd = occurrence.end;
-      } else if (occurrence.end > runEnd) {
-        runEnd = occurrence.end;
-      }
-    }
-    if (runStart != null && context.targets.contains(entry.key)) {
-      context.report('duplication', entry.key, runStart, message);
+  return ranges;
+}
+
+void _reportPathRuns(
+  QualityContext context,
+  String path,
+  List<_Occurrence> occurrences,
+  String message,
+) {
+  if (!context.targets.contains(path)) {
+    return;
+  }
+  occurrences.sort(
+    (_Occurrence a, _Occurrence b) => a.start.compareTo(b.start),
+  );
+  for (final int start in _runStarts(occurrences)) {
+    context.report('duplication', path, start, message);
+  }
+}
+
+List<int> _runStarts(List<_Occurrence> sorted) {
+  final List<int> starts = <int>[];
+  int runEnd = -1;
+  for (final _Occurrence occurrence in sorted) {
+    if (starts.isEmpty || occurrence.start > runEnd) {
+      starts.add(occurrence.start);
+      runEnd = occurrence.end;
+    } else if (occurrence.end > runEnd) {
+      runEnd = occurrence.end;
     }
   }
+  return starts;
 }
 
 List<_Token> _tokens(AstNode node, LineInfo lineInfo) {

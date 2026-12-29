@@ -91,15 +91,10 @@ String _window(List<_Line> lines, int start, int length) =>
     <String>[for (int n = start; n < start + length; n++) lines[n].text]
         .join('\n');
 
-List<CloneBlock> cloneBlocks({
-  required Map<String, String> sources,
-  required Map<String, Set<int>> added,
-  required int minLines,
-}) {
-  final Map<String, List<_Line>> files = <String, List<_Line>>{
-    for (final String path in sources.keys.toList()..sort())
-      path: _normalise(sources[path]!),
-  };
+Map<String, List<_Position>> _indexWindows(
+  Map<String, List<_Line>> files,
+  int minLines,
+) {
   final Map<String, List<_Position>> index = <String, List<_Position>>{};
   for (final MapEntry<String, List<_Line>> f in files.entries) {
     for (int i = 0; i + minLines <= f.value.length; i++) {
@@ -108,6 +103,17 @@ List<CloneBlock> cloneBlocks({
       );
     }
   }
+  return index;
+}
+
+final class _CloneScan {
+  _CloneScan({required this.files, required this.added, required this.minLines})
+    : index = _indexWindows(files, minLines);
+
+  final Map<String, List<_Line>> files;
+  final Map<String, Set<int>> added;
+  final int minLines;
+  final Map<String, List<_Position>> index;
 
   bool isAdded(String file, int i, int length) {
     final Set<int> numbers = added[file] ?? const <int>{};
@@ -116,47 +122,89 @@ List<CloneBlock> cloneBlocks({
         .every((_Line l) => numbers.contains(l.raw));
   }
 
+  _Position? matchAt(String file, int i) {
+    if (!isAdded(file, i, minLines)) {
+      return null;
+    }
+    return index[_window(files[file]!, i, minLines)]!
+        .where((_Position p) => _isEligible(file, i, p))
+        .firstOrNull;
+  }
+
+  bool _isEligible(String file, int i, _Position p) {
+    if (p.file == file && (i - p.index).abs() < minLines) {
+      return false;
+    }
+    final int order = p.file.compareTo(file);
+    if (order != 0) {
+      return order < 0 || !isAdded(p.file, p.index, minLines);
+    }
+    return p.index < i || !isAdded(p.file, p.index, minLines);
+  }
+
+  CloneBlock blockAt(String file, int i, _Position match) {
+    final List<_Line> lines = files[file]!;
+    final List<_Line> other = files[match.file]!;
+    final int k = _blockLength(file, i, match);
+    return CloneBlock(
+      file: file,
+      line: lines[i].raw,
+      otherFile: match.file,
+      otherLine: other[match.index].raw,
+      lines: k,
+      text: _window(lines, i, k),
+    );
+  }
+
+  int _blockLength(String file, int i, _Position match) {
+    int k = minLines;
+    while (_extends(file, i, match, k)) {
+      k++;
+    }
+    return k;
+  }
+
+  bool _extends(String file, int i, _Position match, int k) {
+    final List<_Line> lines = files[file]!;
+    final List<_Line> other = files[match.file]!;
+    final int j = match.index;
+    final bool inBounds = i + k < lines.length && j + k < other.length;
+    if (!inBounds) {
+      return false;
+    }
+    final bool sameText =
+        isAdded(file, i + k, 1) && lines[i + k].text == other[j + k].text;
+    return sameText && (match.file != file || k < (i - j).abs());
+  }
+}
+
+List<CloneBlock> cloneBlocks({
+  required Map<String, String> sources,
+  required Map<String, Set<int>> added,
+  required int minLines,
+}) {
+  final _CloneScan scan = _CloneScan(
+    files: <String, List<_Line>>{
+      for (final String path in sources.keys.toList()..sort())
+        path: _normalise(sources[path]!),
+    },
+    added: added,
+    minLines: minLines,
+  );
   final Map<String, CloneBlock> blocks = <String, CloneBlock>{};
-  for (final MapEntry<String, List<_Line>> f in files.entries) {
+  for (final MapEntry<String, List<_Line>> f in scan.files.entries) {
     final String file = f.key;
     final List<_Line> lines = f.value;
     int i = 0;
     while (i + minLines <= lines.length) {
-      final _Position? match = !isAdded(file, i, minLines)
-          ? null
-          : index[_window(lines, i, minLines)]!.where((_Position p) {
-              if (p.file == file && (i - p.index).abs() < minLines) {
-                return false;
-              }
-              final int order = p.file.compareTo(file);
-              return order < 0 ||
-                  (order == 0 && p.index < i) ||
-                  !isAdded(p.file, p.index, minLines);
-            }).firstOrNull;
+      final _Position? match = scan.matchAt(file, i);
       if (match == null) {
         i++;
         continue;
       }
-      final List<_Line> other = files[match.file]!;
-      final int j = match.index;
-      int k = minLines;
-      while (i + k < lines.length &&
-          j + k < other.length &&
-          isAdded(file, i + k, 1) &&
-          lines[i + k].text == other[j + k].text &&
-          (match.file != file || k < (i - j).abs())) {
-        k++;
-      }
-      final CloneBlock block = CloneBlock(
-        file: file,
-        line: lines[i].raw,
-        otherFile: match.file,
-        otherLine: other[j].raw,
-        lines: k,
-        text: _window(lines, i, k),
-      );
+      final CloneBlock block = scan.blockAt(file, i, match);
       blocks.putIfAbsent(block.id, () => block);
-      i += k;
+      i += block.lines;
     }
   }
   return blocks.values.toList();

@@ -308,6 +308,81 @@ void main() {
     verifyNever(() => guard.tooBig(any(), any(), any(), any()));
   });
 
+  test('a blocked agent with notes records them as agent_blocked on the '
+      'failure (A12)', () async {
+    launches(
+      const AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{
+          'status': 'blocked',
+          'notes': 'the schema file is missing',
+        },
+      ),
+    );
+    gate(1);
+
+    expect(await run(), isNull);
+    expect(failures.single.json['agent_blocked'], 'the schema file is missing');
+  });
+
+  test('a blocked agent without notes records its text as agent_blocked '
+      '(A12)', () async {
+    launches(
+      const AgentOutcome(
+        sessionId: 's',
+        text: 'stuck on the lookup',
+        structured: <String, Object?>{'status': 'blocked'},
+      ),
+    );
+    gate(1);
+
+    expect(await run(), isNull);
+    expect(failures.single.json['agent_blocked'], 'stuck on the lookup');
+  });
+
+  test('a test_dispute with only a summary records the summary alone as '
+      'agent_dispute (A12)', () async {
+    launches(
+      const AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{
+          'status': 'test_dispute',
+          'summary': 'the test is wrong',
+        },
+      ),
+    );
+    gate(1);
+
+    expect(await run(), isNull);
+    expect(failures.single.json[Ladder.disputeKey], 'the test is wrong');
+  });
+
+  test('a test_dispute with no summary or notes records an empty '
+      'agent_dispute (A12)', () async {
+    launches(
+      const AgentOutcome(
+        sessionId: 's',
+        structured: <String, Object?>{'status': 'test_dispute'},
+      ),
+    );
+    gate(1);
+
+    expect(await run(), isNull);
+    expect(failures.single.json[Ladder.disputeKey], '');
+  });
+
+  test('a passing gate with no earlier failure records a pass with a null '
+      'lastFailure (A12)', () async {
+    launches(const AgentOutcome(sessionId: 's', subtype: 'success'));
+    gate(0);
+
+    final LadderResult? result = await run();
+
+    expect(result, const LadderResult(rung: 2));
+    final PassRow pass = u.ledger.rows().single as PassRow;
+    expect(pass.lastFailure, isNull);
+  });
+
   group('a gate that could not run (G5)', () {
     Future<Halt> halted(GateOutcome g) async {
       launches(const AgentOutcome(sessionId: 's', subtype: 'success'));

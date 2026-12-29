@@ -70,7 +70,7 @@ void main() {
   late Directory dir;
   late Workspace ws;
 
-  Future<List<String>> issues([
+  Future<GateResult> gate([
     Map<String, String?> changes = const <String, String?>{},
   ]) async {
     for (final MapEntry<String, String?> e in <String, String?>{
@@ -88,10 +88,16 @@ void main() {
           ..writeAsStringSync(e.value!);
       }
     }
-    final GateResult r = await docsCheck(
+    return docsCheck(
       ws,
       GitRepository(ws, InfraRetry(clock: const SystemClock())),
     );
+  }
+
+  Future<List<String>> issues([
+    Map<String, String?> changes = const <String, String?>{},
+  ]) async {
+    final GateResult r = await gate(changes);
     final List<String> list = (r.details['issues']! as List<dynamic>)
         .cast<String>();
     expect(r.ok, list.isEmpty);
@@ -229,6 +235,230 @@ void main() {
     expect(
       await issues(<String, String?>{
         'tool/x.dart': "const link = 'specs/topic/notes/foo_bar';\n",
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a missing vault is clean with no files', () async {
+    final GateResult r = await docsCheck(
+      ws,
+      GitRepository(ws, InfraRetry(clock: const SystemClock())),
+    );
+    expect(r.ok, isTrue);
+    expect(r.summary, 'docs vault clean (0 files)');
+    expect(r.details['issues'], <String>[]);
+  });
+
+  test('a clean vault reports its file count in the summary', () async {
+    final GateResult r = await gate();
+    expect(r.ok, isTrue);
+    expect(r.summary, 'docs vault clean (16 files)');
+  });
+
+  test('issue summary counts all issues but data keeps the first 20', () async {
+    final GateResult r = await gate(<String, String?>{
+      'docs/guides/b.md':
+          '# B\n## Second heading\n${<String>[for (int i = 1; i <= 21; i++) '[[gone$i]]'].join('\n')}\n',
+    });
+    expect(r.ok, isFalse);
+    expect(r.summary, '21 docs issue(s)');
+    final List<dynamic> shown = r.data['issues']! as List<dynamic>;
+    expect(shown, hasLength(20));
+    expect(shown.last, 'docs/guides/b.md: [[gone20]] does not resolve');
+    expect(r.details['issues'], hasLength(21));
+  });
+
+  test('hidden files and folders are ignored at any depth', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/.stray.png': 'png',
+        'docs/guides/.draft.png': 'png',
+        'docs/guides/.cache/x.md': '[[nothing]] [[gone]]\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('templates may hold drawings and attachments', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/_templates/y.excalidraw.md': '# Excalidraw Data\n',
+        'docs/_templates/pic.png': 'png',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a drawing with its exported svg beside it passes', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/guides/assets/y.excalidraw.md': '# Excalidraw Data\n',
+        'docs/guides/assets/y.excalidraw.svg': '<svg/>',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('bases and canvases at the vault root break two rules', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/e.base': 'views: []\n',
+        'docs/f.canvas': '{"nodes":[]}',
+      }),
+      orderedEquals(<dynamic>[
+        'docs/e.base: only home.md may sit at the vault root',
+        'docs/e.base: .base files belong in bases/',
+        'docs/f.canvas: only home.md may sit at the vault root',
+        'docs/f.canvas: canvases belong in maps/',
+      ]),
+    );
+  });
+
+  test('chain folders only restrict files at exactly that depth', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/specs/t/chains/notes.md': '# Notes\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a note name shared with one spec note is not a duplicate', () async {
+    expect(
+      await issues(<String, String?>{'docs/guides/plan.md': '# Plan\n'}),
+      isEmpty,
+    );
+  });
+
+  test('canvas JSON must parse', () async {
+    expect(
+      await issues(<String, String?>{'docs/maps/m.canvas': '{not json'}),
+      <String>[
+        'docs/maps/m.canvas: not valid JSON Canvas (Unexpected character)',
+      ],
+    );
+  });
+
+  test('canvas nodes that are not a list of file nodes are skipped', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/maps/a.canvas': '[1,2]',
+        'docs/maps/b.canvas': '{"nodes":"none"}',
+        'docs/maps/c.canvas':
+            '{"nodes":[{"id":"1","type":"text","text":"hi"},5]}',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a source may use origin in place of url', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/sources/example.md': _kSource.replaceFirst(
+          'url: https://example.com',
+          'origin: Talk',
+        ),
+      }),
+      isEmpty,
+    );
+  });
+
+  test('a source without url, origin or informs names each gap', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/sources/example.md': _kSource
+            .replaceFirst('url: https://example.com\n', '')
+            .replaceFirst('informs:\n  - "[[a]]"\n', ''),
+      }),
+      orderedEquals(<dynamic>[
+        'docs/sources/example.md: frontmatter needs "url" or "origin"',
+        'docs/sources/example.md: frontmatter is missing "informs"',
+      ]),
+    );
+  });
+
+  test('a source without frontmatter fails every required field', () async {
+    expect(
+      await issues(<String, String?>{'docs/sources/example.md': '# Example\n'}),
+      orderedEquals(<dynamic>[
+        'docs/sources/example.md: frontmatter needs "url" or "origin"',
+        'docs/sources/example.md: frontmatter is missing "captured"',
+        'docs/sources/example.md: frontmatter is missing "kind"',
+        'docs/sources/example.md: frontmatter is missing "informs"',
+        'docs/sources/example.md: tags must include "source"',
+      ]),
+    );
+  });
+
+  test('broken frontmatter YAML is reported and stops the file', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/milestones/m.md': '---\nslug: [unclosed\n---\n# M\n',
+      }),
+      <String>[
+        "docs/milestones/m.md: frontmatter YAML: While parsing a flow sequence, expected ',' or ']'.",
+      ],
+    );
+  });
+
+  test('link anchors ignore fenced headings and normalise case', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/guides/b.md':
+            '# B\n## Second heading\n[[b#SECOND-heading]] [[c#Hidden]]\n',
+        'docs/guides/c.md': '```\n# Hidden\n```\n',
+      }),
+      <String>['docs/guides/b.md: [[c#Hidden]] has no heading "Hidden"'],
+    );
+  });
+
+  test(
+    'links resolve through escaped pipes, block anchors and extensions',
+    () async {
+      expect(
+        await issues(<String, String?>{
+          'docs/guides/b.md':
+              '# B\n## Second heading\n[[a\\|the a guide]] [[a#^blk]] [[a.md]] [[a.md#A]] '
+              '[[guides/a#A]] [[a#x#A]]\n',
+        }),
+        isEmpty,
+      );
+    },
+  );
+
+  test('a self link checks headings in the note itself', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/guides/b.md': '# B\n## Second heading\n[[#Nope]] [[#B]]\n',
+      }),
+      <String>['docs/guides/b.md: [[#Nope]] has no heading "Nope"'],
+    );
+  });
+
+  test('links inside tilde fences and inline code are ignored', () async {
+    expect(
+      await issues(<String, String?>{
+        'docs/guides/b.md':
+            '# B\n## Second heading\n~~~\n[[gone]]\n~~~\n`[[gone2]]`\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('retired folder names need a word boundary and a slash', () async {
+    expect(
+      await issues(<String, String?>{
+        'README.md': 'x_agent_docs/ and a/agent_docs/ and agent_docs\n',
+      }),
+      isEmpty,
+    );
+  });
+
+  test('specs paths after a bracket or colon are not retired', () async {
+    expect(
+      await issues(<String, String?>{
+        'tool/y.txt': 'see [specs/a/b](x) and https:specs/c/d\n',
       }),
       isEmpty,
     );

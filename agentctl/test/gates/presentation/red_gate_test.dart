@@ -1,6 +1,7 @@
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/red_gate.dart';
+import 'package:agentctl/src/plan/domain/existing_tests.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
@@ -81,6 +82,49 @@ void main() {
     final GateResult r = await run();
     expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
     expect(r.data['golden_setup'], isEmpty);
+  });
+
+  test('a declared golden test that is never written is missing', () async {
+    f.write(
+      'docs/specs/topic/chains/01-first/01-01-a.md',
+      stepFile(id: '01-01', extra: 'goldens: [$_kGoldenTest]\n'),
+    );
+    await f.git(<String>['add', 'docs']);
+    await f.git(<String>['commit', '-qm', 'goldens']);
+    final GateResult r = await run();
+    expect(r.ok, isFalse);
+    expect(r.data['missing_cases'], <String>[
+      '$_kGoldenTest (golden test missing)',
+    ]);
+    expect(r.summary, contains('1 planned case(s) not found'));
+  });
+
+  test('a declared golden test that is written is not missing', () async {
+    await declareGoldens();
+    final GateResult r = await run();
+    expect(r.data['missing_cases'], isEmpty);
+  });
+
+  group('the lib changes a red step reports', () {
+    test('a deleted, generated, test or non-Dart file is left out', () async {
+      f
+        ..write('packages/demo/lib/old.dart', 'int old() => 1;\n')
+        ..write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(fields: <String, String>{'stubs': ''}),
+        );
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-qm', 'baseline']);
+      f
+        ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
+        ..delete('packages/demo/lib/old.dart')
+        ..write('packages/demo/lib/demo.g.dart', 'int generated() => 1;\n')
+        ..write('packages/demo/lib/notes.txt', 'notes\n')
+        ..write('packages/demo/test/extra_test.dart', 'void main() {}\n');
+      final GateResult r = await run();
+      expect(r.data['lib_changes'], <String>['packages/demo/lib/demo.dart']);
+      expect(r.data['stubs'], 0);
+    });
   });
 
   group('every planned case fails, for the right reason', () {
@@ -291,6 +335,107 @@ void main() {
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(r.data['wrong_reason'], isEmpty);
       expect(r.data['already_passing'], hasLength(1));
+    });
+
+    Future<GateResult> runTwin({String? passingError}) async {
+      final Workspace ws = Workspace(
+        f.dir.path,
+        FlutterShell(
+          <String>[
+            'answers 42',
+            'group answers 42',
+            'keeps the order',
+            'rejects a negative',
+          ],
+          failing: true,
+          passing: <String>{'answers 42'},
+          errors: <String, String>{
+            'answers 42': ?passingError,
+            'group answers 42': 'Expected: <1>\n  Actual: <0>',
+            'keeps the order': stub,
+            'rejects a negative': stub,
+          },
+        ),
+        files: const IoFileStore(),
+      );
+      return red(await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)));
+    }
+
+    test(
+      'a case with a passing and a failing hit fails when any hit fails',
+      () async {
+        await plan();
+        final GateResult r = await runTwin();
+        expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+        expect(r.data['failing'], 3);
+        expect(r.data['already_passing'], isEmpty);
+      },
+    );
+
+    test(
+      'only the failing hit of such a case is classified for its reason',
+      () async {
+        await plan();
+        final GateResult r = await runTwin(
+          passingError: 'registerFallbackValue was not called',
+        );
+        expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+        expect(r.data['failing'], 3);
+        expect(r.data['wrong_reason'], isEmpty);
+        expect(r.data['unclassified'], isEmpty);
+      },
+    );
+
+    test('tests that do not compile leave their cases unjudged', () async {
+      await plan();
+      final Workspace ws = Workspace(
+        f.dir.path,
+        FlutterShell(
+          <String>['loading answer_01_01_test.dart'],
+          failing: true,
+          errors: <String, String>{
+            'loading answer_01_01_test.dart': 'Compilation failed',
+          },
+        ),
+        files: const IoFileStore(),
+      );
+      final GateResult r = await red(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
+      expect(r.ok, isFalse);
+      expect(r.summary, contains('packages/demo: tests do not compile'));
+      expect(r.details['packages/demo.load_errors'], <String>[
+        'loading answer_01_01_test.dart: Compilation failed',
+      ]);
+      expect(r.data['missing_cases'], isEmpty);
+      expect(r.data['failing'], 0);
+    });
+
+    test('characterize does not judge the reason of a failing case', () async {
+      await plan(tdd: 'characterize');
+      final Workspace ws = Workspace(
+        f.dir.path,
+        FlutterShell(
+          cases,
+          failing: true,
+          errors: <String, String>{
+            'answers 42': 'registerFallbackValue was not called',
+          },
+        ),
+        files: const IoFileStore(),
+      );
+      final GateResult r = await red(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
+      expect(r.ok, isFalse);
+      expect(r.summary, startsWith('characterize: 3 planned case(s) fail'));
+      expect(r.data['wrong_reason'], isEmpty);
+      expect(r.data['unclassified'], isEmpty);
+      expect(r.data['characterize_failing'], <String>[
+        'packages/demo/test/answer_01_01_test.dart: "answers 42"',
+        'packages/demo/test/answer_01_01_test.dart: "keeps the order"',
+        'packages/demo/test/answer_01_01_test.dart: "rejects a negative"',
+      ]);
     });
 
     test('characterize still requires every case to pass', () async {
@@ -949,6 +1094,17 @@ void main() {
       expect(r.data['missing_cases'], isEmpty);
     });
 
+    test(
+      'characterize lists a failing planned integration case as planned',
+      () async {
+        await plan('characterize');
+        final GateResult r = await runDevice(null);
+        expect(r.data['characterize_planned'], <String>[
+          '$_kIntegrationTest: "$caseName"',
+        ]);
+      },
+    );
+
     test("a strict step's integration case that fails on an expect counts "
         'as failing for the right reason (A7)', () async {
       await plan('strict');
@@ -1381,6 +1537,172 @@ void main() {
       expect(r.ok, isFalse, reason: '${r.summary} ${r.data}');
       expect(r.summary, contains('answers 42'));
       expect(r.summary, isNot(contains('builds a deck')));
+    });
+  });
+
+  group('the pure parts of the red verdict', () {
+    test('analyzer flags come from the first dart analyze command', () {
+      expect(
+        analyzerFlags(<String>[
+          'cd packages/demo && dart analyze --fatal-infos --fatal-warnings',
+          'dart analyze --no-fatal-infos',
+        ]),
+        <String>['--fatal-infos', '--fatal-warnings'],
+      );
+    });
+
+    test('analyzer flags stop at a shell operator', () {
+      expect(
+        analyzerFlags(<String>[
+          'dart analyze --fatal-warnings && dart format --set-exit-if-changed',
+        ]),
+        <String>['--fatal-warnings'],
+      );
+    });
+
+    test('verify without dart analyze defaults to fatal infos', () {
+      expect(analyzerFlags(<String>['flutter test --no-pub']), <String>[
+        '--fatal-infos',
+      ]);
+      expect(analyzerFlags(const <String>[]), <String>['--fatal-infos']);
+    });
+
+    test('analyzer findings keep file, line and rule of each diagnostic', () {
+      const String output =
+          'Analyzing 2 items...\n'
+          "  error - packages/demo/test/a_test.dart:3:5 - Undefined name 'x'. "
+          '- undefined_identifier\n'
+          '  info - packages/demo/test/b_test.dart:10:1 - Prefer const. '
+          '- prefer_const_constructors\n'
+          'No issues found!\n';
+      expect(analyzerFindings(output), <String>[
+        'packages/demo/test/a_test.dart:3 undefined_identifier',
+        'packages/demo/test/b_test.dart:10 prefer_const_constructors',
+      ]);
+      expect(analyzerFindings('No issues found!\n'), isEmpty);
+    });
+
+    test('analyzer problems name every finding in order', () {
+      expect(analyzerProblems(const <String>[]), isEmpty);
+      expect(
+        analyzerProblems(<String>[
+          'a_test.dart:3 undefined_identifier',
+          'b_test.dart:10 prefer_const_constructors',
+        ]),
+        <String>[
+          '2 analyzer finding(s) in test files: a_test.dart:3 undefined_identifier, b_test.dart:10 prefer_const_constructors',
+        ],
+      );
+    });
+
+    test('a test that still names a deleted symbol is a problem', () {
+      expect(
+        deletedSymbolProblems(const <ExistingTestHit>[
+          ExistingTestHit(
+            file: 'packages/demo/test/a_test.dart',
+            line: 4,
+            symbol: 'OldShell',
+          ),
+        ]),
+        <String>[
+          'packages/demo/test/a_test.dart:4 still names deleted OldShell',
+        ],
+      );
+      expect(deletedSymbolProblems(const <ExistingTestHit>[]), isEmpty);
+    });
+
+    List<String> problems({
+      String tdd = 'strict',
+      bool fix = false,
+      List<String> missing = const <String>[],
+      List<String> failing = const <String>[],
+      List<String> passing = const <String>[],
+      List<String> libChanges = const <String>[],
+      bool stubsDeclared = false,
+      int stubs = 0,
+      int wrongReason = 0,
+    }) => redProblems(
+      tdd: tdd,
+      fix: fix,
+      missing: missing,
+      failing: failing,
+      passing: passing,
+      libChanges: libChanges,
+      stubsDeclared: stubsDeclared,
+      stubs: stubs,
+      wrongReason: wrongReason,
+    );
+
+    test('a missing planned case is reported even under --fix', () {
+      expect(
+        problems(missing: <String>['a_test.dart: "m"'], fix: true),
+        <String>['1 planned case(s) not found'],
+      );
+    });
+
+    test('strict red lists every problem in order', () {
+      expect(
+        problems(
+          missing: <String>['a_test.dart: "m"'],
+          passing: <String>['a_test.dart: "p"'],
+          wrongReason: 1,
+          stubsDeclared: true,
+        ),
+        <String>[
+          '1 planned case(s) not found',
+          '1 planned case(s) pass before any implementation',
+          '1 case(s) fail on test setup, not on the behaviour',
+          "step declares stubs but no UnimplementedError('tdd-stub') was found",
+        ],
+      );
+    });
+
+    test('declared stubs must throw the stub marker, and --fix skips the check', () {
+      expect(
+        problems(failing: <String>['a_test.dart: "x"'], stubsDeclared: true),
+        <String>[
+          "step declares stubs but no UnimplementedError('tdd-stub') was found",
+        ],
+      );
+      expect(
+        problems(
+          failing: <String>['a_test.dart: "x"'],
+          stubsDeclared: true,
+          stubs: 1,
+        ),
+        isEmpty,
+      );
+      expect(problems(fix: true, stubsDeclared: true), isEmpty);
+    });
+
+    test('--fix skips the pinning checks', () {
+      expect(
+        problems(
+          fix: true,
+          passing: <String>['a_test.dart: "p"'],
+          wrongReason: 2,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('characterize reports only its own problems', () {
+      expect(
+        problems(
+          tdd: 'characterize',
+          missing: <String>['a_test.dart: "m"'],
+          failing: <String>['a_test.dart: "f"'],
+          passing: <String>['a_test.dart: "p"'],
+          libChanges: <String>['packages/demo/lib/a.dart'],
+          stubsDeclared: true,
+          wrongReason: 1,
+        ),
+        <String>[
+          '1 planned case(s) not found',
+          'characterize: 1 planned case(s) fail: a_test.dart: "f"',
+          'characterize: lib file(s) changed: packages/demo/lib/a.dart',
+        ],
+      );
     });
   });
 

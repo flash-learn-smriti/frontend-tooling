@@ -104,4 +104,32 @@ void main() {
       isEmpty,
     );
   });
+
+  test(
+    'Link( and File.fromUri are reported; MyLink( and Linked( are not (A7)',
+    () {
+      expect(
+        directIoIssues(<String, String>{
+          'lib/src/legacy/e.dart':
+              'final l = Link(p);\n'
+              'final u = File.fromUri(x);\n'
+              'final m = MyLink(p);\n'
+              'final k = Linked(p);\n',
+        }),
+        <String>[
+          'lib/src/legacy/e.dart:1: direct io (Link()',
+          'lib/src/legacy/e.dart:2: direct io (File.)',
+        ],
+      );
+    },
+  );
+
+  test('a line reports only its first matching pattern (A7)', () {
+    expect(
+      directIoIssues(<String, String>{
+        'lib/src/legacy/f.dart': 'final a = [DateTime.now(), File(p)];\n',
+      }),
+      <String>['lib/src/legacy/f.dart:1: direct io (File()'],
+    );
+  });
 }

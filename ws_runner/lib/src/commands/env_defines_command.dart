@@ -50,6 +50,35 @@ Future<int> runEnvDefines(
     err.writeln('ENV must be letters, digits, _ or -: ${options.env}');
     return 1;
   }
+  final Map<String, String>? values = await _exportValues(
+    options,
+    runner: runner,
+    err: err,
+  );
+  if (values == null) {
+    return 1;
+  }
+  final String path = p.joinAll(<String>[
+    options.root,
+    ...p.posix.split(outDir),
+    '${options.env}.json',
+  ]);
+  final File file = File(path)
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('');
+  if (!await _restrictToOwner(path, err)) {
+    return 1;
+  }
+  file.writeAsStringSync(jsonEncode(values));
+  out.writeln(p.normalize(p.absolute(path)));
+  return 0;
+}
+
+Future<Map<String, String>?> _exportValues(
+  EnvDefinesOptions options, {
+  required ProcessRunner runner,
+  required StringSink err,
+}) async {
   final ProcessOutput r;
   try {
     r = await runner.run('secretspec', <String>[
@@ -63,11 +92,11 @@ Future<int> runEnvDefines(
     ], workingDirectory: options.root);
   } on ProcessException {
     err.writeln(_missingBinary);
-    return 1;
+    return null;
   }
   if (r.exitCode == _cmdNotFound) {
     err.writeln(_missingBinary);
-    return 1;
+    return null;
   }
   if (r.exitCode != 0) {
     err
@@ -76,47 +105,43 @@ Future<int> runEnvDefines(
         'secretspec export failed (exit ${r.exitCode}); fix the keys it names, '
         'then run `just env-check` to see what is missing',
       );
-    return 1;
+    return null;
   }
-  final Map<String, String> values = <String, String>{};
+  return _parseValues(r.stdout, err);
+}
+
+Map<String, String>? _parseValues(String stdout, StringSink err) {
   final Object? decoded;
   try {
-    decoded = jsonDecode(r.stdout);
+    decoded = jsonDecode(stdout);
   } on FormatException {
     err.writeln('secretspec export did not print JSON');
-    return 1;
+    return null;
   }
   if (decoded is! Map<String, Object?>) {
     err.writeln('secretspec export did not print a JSON object');
-    return 1;
+    return null;
   }
+  final Map<String, String> values = <String, String>{};
   for (final MapEntry<String, Object?> entry in decoded.entries) {
     final Object? value = entry.value;
     if (value is! String) {
       err.writeln('secretspec export value for ${entry.key} is not a string');
-      return 1;
+      return null;
     }
     values[entry.key] = value;
   }
-  final String path = p.joinAll(<String>[
-    options.root,
-    ...p.posix.split(outDir),
-    '${options.env}.json',
-  ]);
-  final File file = File(path)
-    ..parent.createSync(recursive: true)
-    ..writeAsStringSync('');
-  if (!Platform.isWindows) {
-    final ProcessResult chmod = await Process.run('chmod', <String>[
-      '600',
-      path,
-    ]);
-    if (chmod.exitCode != 0) {
-      err.writeln('chmod 600 failed for $path');
-      return 1;
-    }
+  return values;
+}
+
+Future<bool> _restrictToOwner(String path, StringSink err) async {
+  if (Platform.isWindows) {
+    return true;
   }
-  file.writeAsStringSync(jsonEncode(values));
-  out.writeln(p.normalize(p.absolute(path)));
-  return 0;
+  final ProcessResult chmod = await Process.run('chmod', <String>['600', path]);
+  if (chmod.exitCode != 0) {
+    err.writeln('chmod 600 failed for $path');
+    return false;
+  }
+  return true;
 }

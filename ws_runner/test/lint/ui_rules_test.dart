@@ -1,3 +1,5 @@
+import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:test/test.dart';
 import 'package:ws_runner/ws_runner.dart';
 
@@ -337,6 +339,62 @@ void main() {
           'void f() { repo.create(n); }\n',
         ),
         isEmpty,
+      );
+    });
+  });
+
+  group('uiCallee', () {
+    List<String?> calleesOf(String source) {
+      final List<String?> out = <String?>[];
+      parseString(content: source, throwIfDiagnostics: false).unit.accept(
+        CallVisitor((AstNode node, String? callee, ArgumentList args) {
+          out.add(callee);
+        }),
+      );
+      return out;
+    }
+
+    test('names an unqualified call or constructor by its function name', () {
+      expect(calleesOf('final x = render(1);\n'), <String?>['render']);
+      expect(calleesOf('final x = Foo(1);\n'), <String?>['Foo']);
+      expect(calleesOf('final x = const Foo(1);\n'), <String?>['Foo']);
+    });
+
+    test('joins a named constructor to its type', () {
+      expect(calleesOf('final x = const Foo.named(1);\n'), <String?>[
+        'Foo.named',
+      ]);
+    });
+
+    test('joins a type-named static call to its type', () {
+      expect(calleesOf('final x = Foo.of(1);\n'), <String?>['Foo.of']);
+      expect(calleesOf('final x = m.Foo.of(1);\n'), <String?>['Foo.of']);
+    });
+
+    test('drops a lowercase or private owner of a call', () {
+      expect(calleesOf('final x = foo.bar(1);\n'), <String?>[null]);
+      expect(calleesOf('final x = m.foo.bar(1);\n'), <String?>[null]);
+      expect(calleesOf('final x = _Foo.of(1);\n'), <String?>[null]);
+      expect(calleesOf("final x = 'a'.trim();\n"), <String?>[null]);
+    });
+
+    test('drops a call on a call result, and still names the inner call', () {
+      expect(calleesOf('final x = get().bar(1);\n'), <String?>[null, 'get']);
+    });
+
+    test('drops the import prefix of a constructor call', () {
+      expect(calleesOf('final x = const m.Foo(1);\n'), <String?>['Foo']);
+    });
+
+    test('names nothing for a node that is not a call', () {
+      expect(
+        uiCallee(
+          parseString(
+            content: 'final x = 1;\n',
+            throwIfDiagnostics: false,
+          ).unit,
+        ),
+        isNull,
       );
     });
   });

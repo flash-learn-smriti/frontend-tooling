@@ -65,6 +65,12 @@ bool _flagged(List<String> sources) {
 }
 
 Iterable<String> _libFiles(Workspace ws) sync* {
+  for (final String root in _libRoots(ws)) {
+    yield* _checkableFiles(ws, root);
+  }
+}
+
+List<String> _libRoots(Workspace ws) {
   final List<String> roots = <String>[];
   for (final String top in <String>[
     for (final String r in HostLayout.codeRoots) r.substring(0, r.length - 1),
@@ -73,35 +79,35 @@ Iterable<String> _libFiles(Workspace ws) sync* {
       continue;
     }
     for (final FileEntry e in ws.files.list(ws.abs(top)).orThrow()) {
-      if (e.type != EntryType.directory) {
-        continue;
+      if (e.type == EntryType.directory) {
+        roots.add(p.posix.join(top, p.basename(e.path), 'lib'));
       }
-      roots.add(p.posix.join(top, p.basename(e.path), 'lib'));
     }
   }
-  for (final String root in roots..sort()) {
-    if (!ws.files.exists(ws.abs(root))) {
-      continue;
-    }
-    final List<String> files = <String>[
-      for (final FileEntry e
-          in ws.files.list(ws.abs(root), recursive: true).orThrow())
-        if (e.type == EntryType.file)
-          p.posix.joinAll(p.split(p.relative(e.path, from: ws.root))),
-    ]..sort();
-    for (final String f in files) {
-      if (!f.endsWith('.dart')) {
-        continue;
-      }
-      if (_generated.any(f.endsWith)) {
-        continue;
-      }
-      if (HostProfile.current.motionSkip.any(f.startsWith)) {
-        continue;
-      }
-      yield f;
-    }
+  return roots..sort();
+}
+
+List<String> _checkableFiles(Workspace ws, String root) {
+  if (!ws.files.exists(ws.abs(root))) {
+    return const <String>[];
   }
+  final List<String> files = <String>[
+    for (final FileEntry e
+        in ws.files.list(ws.abs(root), recursive: true).orThrow())
+      if (e.type == EntryType.file)
+        p.posix.joinAll(p.split(p.relative(e.path, from: ws.root))),
+  ]..sort();
+  return <String>[
+    for (final String f in files)
+      if (_isCheckable(f)) f,
+  ];
+}
+
+bool _isCheckable(String f) {
+  if (!f.endsWith('.dart') || _generated.any(f.endsWith)) {
+    return false;
+  }
+  return !HostProfile.current.motionSkip.any(f.startsWith);
 }
 
 GateResult motionCheckGate(Workspace ws) {

@@ -218,15 +218,12 @@ abstract class Step with _$Step {
     return <TestSpec>[
       for (final Object? t in raw)
         if (t is Map)
-          TestSpec(
-            file: '${t['file'] ?? ''}',
-            cases: <String>[
-              if (t['cases'] is List)
-                for (final Object? c in t['cases'] as List<Object?>) '$c',
-            ],
-          ),
+          TestSpec(file: '${t['file'] ?? ''}', cases: _casesOf(t['cases'])),
     ];
   }
+
+  static List<String> _casesOf(Object? raw) =>
+      raw is List ? <String>[for (final Object? c in raw) '$c'] : <String>[];
 
   String? get scope => RegExp(r'^\w+\(([^)]+)\)').firstMatch(commit)?.group(1);
 

@@ -115,11 +115,7 @@ class OnePublicTypeRule extends StructureRule {
     };
     final List<CompilationUnitMember> roots = <CompilationUnitMember>[
       for (final CompilationUnitMember d in unit.declarations)
-        if (typeNameOf(d) case final String name
-            when isPublicName(name) &&
-                supertypesOf(d).intersection(families).isEmpty &&
-                !_bindsLocalIntent(d, local))
-          d,
+        if (_isPublicRoot(d, families, local)) d,
     ];
     if (roots.length < 2) {
       return const <LintViolation>[];
@@ -136,6 +132,18 @@ class OnePublicTypeRule extends StructureRule {
         ),
     ];
   }
+}
+
+bool _isPublicRoot(
+  CompilationUnitMember d,
+  Set<String> families,
+  Set<String> local,
+) {
+  final String? name = typeNameOf(d);
+  return name != null &&
+      isPublicName(name) &&
+      supertypesOf(d).intersection(families).isEmpty &&
+      !_bindsLocalIntent(d, local);
 }
 
 bool _bindsLocalIntent(CompilationUnitMember d, Set<String> local) {

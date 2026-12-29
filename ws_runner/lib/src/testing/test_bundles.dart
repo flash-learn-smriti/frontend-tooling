@@ -66,8 +66,31 @@ BundlePlan planBundles(
   required int parts,
   required bool flutter,
 }) {
-  final Directory testDir = Directory(p.join(packageDir, 'test'));
   final List<String> standalone = <String>[];
+  final Map<String, List<_Member>> byConfigDir = _groupMembers(
+    packageDir,
+    flutter: flutter,
+    standalone: standalone,
+  );
+  final List<TestBundle> bundles = <TestBundle>[];
+  for (final String dir in byConfigDir.keys.toList()..sort()) {
+    bundles.addAll(
+      _bundlesFor(dir, byConfigDir[dir]!, parts: parts, flutter: flutter),
+    );
+  }
+  return BundlePlan(
+    packageDir: packageDir,
+    bundles: bundles,
+    standalone: standalone..sort(),
+  );
+}
+
+Map<String, List<_Member>> _groupMembers(
+  String packageDir, {
+  required bool flutter,
+  required List<String> standalone,
+}) {
+  final Directory testDir = Directory(p.join(packageDir, 'test'));
   final Map<String, List<_Member>> byConfigDir = <String, List<_Member>>{};
   for (final String rel in _testFiles(packageDir, testDir)) {
     final File file = File(p.join(packageDir, rel));
@@ -78,53 +101,89 @@ BundlePlan planBundles(
       continue;
     }
     final _Member m = _Member(rel, file.lengthSync(), verdict.groupArgs);
-    final String dir = !flutter
-        ? 'test'
-        : _golden.hasMatch(content)
-        ? p.posix.dirname(rel)
-        : _configDir(packageDir, rel);
+    final String dir = _bundleDir(packageDir, rel, content, flutter: flutter);
     (byConfigDir[dir] ??= <_Member>[]).add(m);
   }
-  final List<TestBundle> bundles = <TestBundle>[];
-  for (final String dir in byConfigDir.keys.toList()..sort()) {
-    final List<_Member> files = byConfigDir[dir]!;
-    final int k = parts < 1 ? 1 : (parts < files.length ? parts : files.length);
-    final List<List<_Member>> buckets = <List<_Member>>[
-      for (int i = 0; i < k; i++) <_Member>[],
-    ];
-    final List<int> sizes = List<int>.filled(k, 0);
-    final List<_Member> bySize = <_Member>[...files]
-      ..sort((_Member a, _Member b) {
-        final int c = b.size.compareTo(a.size);
-        return c != 0 ? c : a.path.compareTo(b.path);
-      });
-    for (final _Member m in bySize) {
-      int target = 0;
-      for (int i = 1; i < k; i++) {
-        if (sizes[i] < sizes[target]) {
-          target = i;
-        }
-      }
-      buckets[target].add(m);
-      sizes[target] += m.size;
-    }
-    for (int i = 0; i < k; i++) {
-      final List<_Member> bucket = buckets[i]
-        ..sort((_Member a, _Member b) => a.path.compareTo(b.path));
-      final String path = '$dir/.ws_bundle_$i.dart';
-      bundles.add(
-        TestBundle(
-          path: path,
-          files: <String>[for (final _Member m in bucket) m.path],
-          source: _source(dir, bucket, flutter: flutter),
-        ),
-      );
+  return byConfigDir;
+}
+
+String _bundleDir(
+  String packageDir,
+  String rel,
+  String content, {
+  required bool flutter,
+}) {
+  if (!flutter) {
+    return 'test';
+  }
+  if (_golden.hasMatch(content)) {
+    return p.posix.dirname(rel);
+  }
+  return _configDir(packageDir, rel);
+}
+
+List<TestBundle> _bundlesFor(
+  String dir,
+  List<_Member> files, {
+  required int parts,
+  required bool flutter,
+}) {
+  final int k = _bucketCount(parts, files.length);
+  final List<List<_Member>> buckets = _balance(files, k);
+  return <TestBundle>[
+    for (int i = 0; i < k; i++) _bundleOf(dir, i, buckets[i], flutter: flutter),
+  ];
+}
+
+int _bucketCount(int parts, int fileCount) {
+  if (parts < 1) {
+    return 1;
+  }
+  return parts < fileCount ? parts : fileCount;
+}
+
+List<List<_Member>> _balance(List<_Member> files, int k) {
+  final List<List<_Member>> buckets = <List<_Member>>[
+    for (int i = 0; i < k; i++) <_Member>[],
+  ];
+  final List<int> sizes = List<int>.filled(k, 0);
+  final List<_Member> bySize = <_Member>[...files]..sort(_largestFirst);
+  for (final _Member m in bySize) {
+    final int target = _lightest(sizes);
+    buckets[target].add(m);
+    sizes[target] += m.size;
+  }
+  return buckets;
+}
+
+int _lightest(List<int> sizes) {
+  int target = 0;
+  for (int i = 1; i < sizes.length; i++) {
+    if (sizes[i] < sizes[target]) {
+      target = i;
     }
   }
-  return BundlePlan(
-    packageDir: packageDir,
-    bundles: bundles,
-    standalone: standalone..sort(),
+  return target;
+}
+
+int _largestFirst(_Member a, _Member b) {
+  final int bySize = b.size.compareTo(a.size);
+  return bySize != 0 ? bySize : a.path.compareTo(b.path);
+}
+
+int _byPath(_Member a, _Member b) => a.path.compareTo(b.path);
+
+TestBundle _bundleOf(
+  String dir,
+  int index,
+  List<_Member> bucket, {
+  required bool flutter,
+}) {
+  bucket.sort(_byPath);
+  return TestBundle(
+    path: '$dir/.ws_bundle_$index.dart',
+    files: <String>[for (final _Member m in bucket) m.path],
+    source: _source(dir, bucket, flutter: flutter),
   );
 }
 
@@ -192,29 +251,37 @@ class _Verdict {
 }
 
 _Verdict? _classify(String content) {
-  final CompilationUnit unit;
+  final CompilationUnit? unit = _parse(content);
+  if (unit == null || _hasPartOf(unit) || !_hasBundleableMain(unit)) {
+    return null;
+  }
+  final List<String>? args = _libraryArgs(unit);
+  if (args == null) {
+    return null;
+  }
+  return _Verdict(args.map((String a) => ', $a').join());
+}
+
+CompilationUnit? _parse(String content) {
   try {
     final ParseStringResult parsed = parseString(
       content: content,
       throwIfDiagnostics: false,
     );
-    if (parsed.errors.isNotEmpty) {
-      return null;
-    }
-    unit = parsed.unit;
+    return parsed.errors.isEmpty ? parsed.unit : null;
   } on Object {
     return null;
   }
-  if (unit.directives.any((Directive d) => d is PartOfDirective)) {
-    return null;
-  }
-  if (!_hasBundleableMain(unit)) {
-    return null;
-  }
-  final List<String> args = <String>[];
+}
+
+bool _hasPartOf(CompilationUnit unit) =>
+    unit.directives.any((Directive d) => d is PartOfDirective);
+
+List<String>? _libraryArgs(CompilationUnit unit) {
   final LibraryDirective? library = unit.directives
       .whereType<LibraryDirective>()
       .firstOrNull;
+  final List<String> args = <String>[];
   for (final Annotation a in library?.metadata ?? const <Annotation>[]) {
     final String source = a.toSource();
     final String? name = _annotationName.firstMatch(source)?.group(1);
@@ -222,18 +289,23 @@ _Verdict? _classify(String content) {
       return null;
     }
     if (name == 'Tags') {
-      final String list = a.arguments?.arguments.firstOrNull?.toSource() ?? '';
-      if (_isolatedTag.hasMatch(list)) {
+      final String? tags = _tagsArg(a);
+      if (tags == null) {
         return null;
       }
-      if (list.isNotEmpty) {
-        args.add('tags: $list');
+      if (tags.isNotEmpty) {
+        args.add('tags: $tags');
       }
     } else if (name == 'Timeout') {
       args.add('timeout: ${source.substring(1)}');
     }
   }
-  return _Verdict(args.map((String a) => ', $a').join());
+  return args;
+}
+
+String? _tagsArg(Annotation a) {
+  final String list = a.arguments?.arguments.firstOrNull?.toSource() ?? '';
+  return _isolatedTag.hasMatch(list) ? null : list;
 }
 
 bool _hasBundleableMain(CompilationUnit unit) {

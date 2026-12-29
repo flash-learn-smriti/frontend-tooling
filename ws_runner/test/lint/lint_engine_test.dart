@@ -547,6 +547,88 @@ void main() {
     );
   });
 
+  group('run and lint-allow ordering', () {
+    List<String> lines(Map<String, String> targets, List<LintRule> rules) =>
+        <String>[
+          for (final LintViolation v in LintEngine(rules).run(targets))
+            '${v.line} ${v.rule}: ${v.message}',
+        ];
+
+    test('an empty target map reports nothing', () {
+      expect(lines(<String, String>{}, <LintRule>[_BadRule()]), isEmpty);
+    });
+
+    test('violations from different rules are merged in line order', () {
+      expect(
+        lines(
+          <String, String>{path: 'ok\nBAD\n'},
+          <LintRule>[
+            _Spy('smriti/aaa', emit: <String>['x']),
+            _BadRule(),
+          ],
+        ),
+        <String>['1 smriti/aaa: x', '2 smriti/bad: no BAD'],
+      );
+    });
+
+    test('one allow silences every matching violation on the line below', () {
+      expect(
+        lines(
+          <String, String>{path: '// lint-allow: smriti/bad — fixture\nBAD\n'},
+          <LintRule>[_BadRule(), _BadRule()],
+        ),
+        isEmpty,
+      );
+    });
+
+    test('an allow that is not the first thing on its line is ignored', () {
+      expect(run('var a = 1; // lint-allow: smriti/bad — why\nBAD\n'), <String>[
+        '2 smriti/bad: no BAD',
+      ]);
+    });
+
+    test('a comment that only mentions lint-allow is ignored', () {
+      expect(run('// see lint-allow docs\nBAD\n'), <String>[
+        '2 smriti/bad: no BAD',
+      ]);
+    });
+
+    test('en dash and single hyphen separators give a reason', () {
+      expect(run('// lint-allow: smriti/bad – fixture\nBAD\n'), isEmpty);
+      expect(run('// lint-allow: smriti/bad - fixture\nBAD\n'), isEmpty);
+    });
+
+    test('the unknown-rule message lists known ids sorted', () {
+      expect(
+        lines(
+          <String, String>{path: '// lint-allow: smriti/nope — why\n'},
+          <LintRule>[_Spy('smriti/zeta'), _Spy('smriti/alpha')],
+        ),
+        <String>[
+          '1 smriti/lint-allow: unknown rule `smriti/nope`; known: smriti/alpha, smriti/zeta',
+        ],
+      );
+    });
+
+    test(
+      'an allow problem and a rule violation on one line sort by rule id',
+      () {
+        expect(
+          lines(
+            <String, String>{path: '// lint-allow smriti/bad — why\n'},
+            <LintRule>[
+              _Spy('smriti/aaa', emit: <String>['x']),
+            ],
+          ),
+          <String>[
+            '1 smriti/aaa: x',
+            '1 smriti/lint-allow: write `// lint-allow: smriti/<rule> — <reason>`',
+          ],
+        );
+      },
+    );
+  });
+
   group('gating hooks (need LintRule.reportsOn / mayReport)', () {
     test('crossFile reportsOn false everywhere: not prepared, not checked, workspace unread', () {
       final _Spy cross = _Spy('smriti/cross', crossFile: true)

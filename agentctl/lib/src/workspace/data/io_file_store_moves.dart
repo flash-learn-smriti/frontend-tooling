@@ -1,54 +1,34 @@
 part of 'io_file_store.dart';
 
 extension on IoFileStore {
-  Either<Failure, Unit> _rename(String from, String to) {
-    try {
-      if (FileSystemEntity.typeSync(from, followLinks: false) ==
-          FileSystemEntityType.directory) {
-        Directory(from).renameSync(to);
-      } else {
-        File(from).renameSync(to);
-      }
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(from, e));
-    }
-  }
+  Either<Failure, Unit> _rename(String from, String to) =>
+      _guard<Unit>(from, () {
+        if (FileSystemEntity.typeSync(from, followLinks: false) ==
+            FileSystemEntityType.directory) {
+          Directory(from).renameSync(to);
+        } else {
+          File(from).renameSync(to);
+        }
+        return unit;
+      });
 
-  Either<Failure, Unit> _copy(String from, String to) {
-    try {
-      Directory(p.dirname(to)).createSync(recursive: true);
-      File(from).copySync(to);
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(from, e));
-    }
-  }
+  Either<Failure, Unit> _copy(String from, String to) => _guard<Unit>(from, () {
+    Directory(p.dirname(to)).createSync(recursive: true);
+    File(from).copySync(to);
+    return unit;
+  });
 
-  Either<Failure, Unit> _link(String target, String path) {
-    try {
-      Link(path).createSync(target);
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(path, e));
-    }
-  }
+  Either<Failure, Unit> _link(String target, String path) =>
+      _guard<Unit>(path, () {
+        Link(path).createSync(target);
+        return unit;
+      });
 
-  Either<Failure, String> _resolveLinks(String path) {
-    try {
-      return Right<Failure, String>(File(path).resolveSymbolicLinksSync());
-    } on FileSystemException catch (e) {
-      return Left<Failure, String>(_failure(path, e));
-    }
-  }
+  Either<Failure, String> _resolveLinks(String path) =>
+      _guard<String>(path, () => File(path).resolveSymbolicLinksSync());
 
-  Either<Failure, String> _createTemp(String prefix) {
-    try {
-      return Right<Failure, String>(
-        Directory.systemTemp.createTempSync(prefix).path,
-      );
-    } on FileSystemException catch (e) {
-      return Left<Failure, String>(_failure(prefix, e));
-    }
-  }
+  Either<Failure, String> _createTemp(String prefix) => _guard<String>(
+    prefix,
+    () => Directory.systemTemp.createTempSync(prefix).path,
+  );
 }

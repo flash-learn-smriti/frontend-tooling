@@ -39,4 +39,36 @@ void main() {
     expect(isVersion('v1.0.0', build: false), isFalse);
     expect(isVersion('1.0.0-dev', build: false), isFalse);
   });
+
+  test(
+    'isNextCore rejects a major step with a non-zero minor or patch (A13)',
+    () {
+      expect(isNextCore('0.1.0', '1.1.0'), isFalse);
+      expect(isNextCore('0.1.0', '1.0.1'), isFalse);
+    },
+  );
+
+  test('isNextCore ignores the build number and crosses 0.9 to 0.10 (A13)', () {
+    expect(isNextCore('0.1.0+3', '0.1.1+0'), isTrue);
+    expect(isNextCore('0.1.0+0', '0.1.0+1'), isFalse);
+    expect(isNextCore('0.9.0', '0.10.0'), isTrue);
+    expect(isNextCore('0.1.0', '0.2.0+1'), isTrue);
+  });
+
+  test('isNextCore rejects a malformed version on either side (A13)', () {
+    expect(isNextCore('0.1', '0.2.0'), isFalse);
+    expect(isNextCore('0.1.0', 'v0.2.0'), isFalse);
+  });
+
+  test('isNextBuild accepts a build step from 9 to 10 whatever the core, and '
+      'rejects a skipped build (A14)', () {
+    expect(isNextBuild('0.5.9+9', '0.5.10+10'), isTrue);
+    expect(isNextBuild('0.5.9+9', '0.5.10+11'), isFalse);
+    expect(isNextBuild('0.5.9+0', '0.6.0+1'), isTrue);
+  });
+
+  test('isNextBuild rejects a malformed version on either side (A14)', () {
+    expect(isNextBuild('0.5.9+0', '0.5.10+1x'), isFalse);
+    expect(isNextBuild('0.5.9+0', '0.5.10+1+2'), isFalse);
+  });
 }

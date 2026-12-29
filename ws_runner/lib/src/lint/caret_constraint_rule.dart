@@ -1,10 +1,10 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/pubspec_sections.dart';
 import 'package:yaml/yaml.dart';
 
 const List<String> _sections = <String>['dependencies', 'dev_dependencies'];
 
-final RegExp _keyLine = RegExp(r'^  ([A-Za-z0-9_]+)\s*:');
 final RegExp _allowComment = RegExp(
   r'^\s*#\s*lint-allow:\s*smriti/caret-constraint\b',
 );
@@ -55,38 +55,30 @@ class CaretConstraintRule extends LintRule {
     List<String> lines,
     String section,
   ) {
-    final Object? deps = doc[section];
-    final int start = lines.indexOf('$section:');
-    if (deps is! YamlMap || start < 0) {
-      return const <LintViolation>[];
-    }
+    final List<PubspecKey> keys =
+        pubspecSectionKeys(doc, lines, section) ?? const <PubspecKey>[];
     final List<LintViolation> out = <LintViolation>[];
-    for (int i = start + 1; i < lines.length; i++) {
-      final String line = lines[i];
-      if (line.isNotEmpty && !line.startsWith(' ') && !line.startsWith('#')) {
-        break;
-      }
-      final RegExpMatch? m = _keyLine.firstMatch(line);
-      if (m == null) {
-        continue;
-      }
-      final String name = m.group(1)!;
-      final Object? value = deps[name];
-      if (value == null ||
-          value is YamlMap ||
-          value is YamlList ||
-          '$value'.startsWith('^') ||
-          (i > 0 && _allowComment.hasMatch(lines[i - 1]))) {
+    for (final PubspecKey key in keys) {
+      if (!_isUnpinned(key.value) || _allowedBy(lines, key.line)) {
         continue;
       }
       out.add(
         violation(
           path,
-          i + 1,
-          '`$name: $value` needs a caret constraint (`^x.y.z`)',
+          key.line + 1,
+          '`${key.name}: ${key.value}` needs a caret constraint (`^x.y.z`)',
         ),
       );
     }
     return out;
   }
+
+  bool _isUnpinned(Object? value) =>
+      value != null &&
+      value is! YamlMap &&
+      value is! YamlList &&
+      !'$value'.startsWith('^');
+
+  bool _allowedBy(List<String> lines, int i) =>
+      i > 0 && _allowComment.hasMatch(lines[i - 1]);
 }

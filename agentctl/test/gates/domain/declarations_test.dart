@@ -485,4 +485,128 @@ void main() {
       expect(h[('E', 'f')], equals('Map<int, String> f()'));
     });
   });
+
+  group('declaration parser branches', () {
+    String headerNamed(String src, String name) =>
+        declarationsIn(src)
+            .firstWhere((Declaration d) => d.name == name)
+            .header;
+
+    List<String> ownedNames(String src) => <String>[
+      for (final Declaration d in declarationsIn(src)) '${d.owner}.${d.name}',
+    ];
+
+    test('a named extension is declared and owns its members', () {
+      const String src =
+          'extension Shout on String {\n'
+          '  String shout() => toUpperCase();\n'
+          '}\n';
+      expect(ownedNames(src), equals(<String>['null.Shout', 'Shout.shout']));
+      expect(headerNamed(src, 'Shout'), 'extension Shout on String');
+      expect(headerNamed(src, 'shout'), 'String shout()');
+    });
+
+    test('a forward class declaration does not capture the next member', () {
+      expect(
+        ownedNames('class Fwd;\nvoid g() {}\n'),
+        equals(<String>['null.Fwd', 'null.g']),
+      );
+    });
+
+    test('a typedef opens no body for the members after it', () {
+      expect(
+        ownedNames('typedef Cb = void Function();\nvoid g() {}\n'),
+        equals(<String>['null.Cb', 'null.g']),
+      );
+    });
+
+    test('a local variable inside a method body is not a member', () {
+      expect(
+        ownedNames('class A {\n  void f() {\n    int x = 1;\n  }\n}\n'),
+        equals(<String>['null.A', 'A.f']),
+      );
+    });
+
+    test('a parameter that wraps onto its own line is not a member', () {
+      expect(
+        ownedNames('void f(int a,\n    int b) {}\n'),
+        equals(<String>['null.f']),
+      );
+    });
+
+    test('an extension type keeps its header and owns its members', () {
+      const String src =
+          'extension type Id(int v) {\n'
+          '  int get raw => v;\n'
+          '}\n';
+      expect(ownedNames(src), equals(<String>['null.Id', 'Id.raw']));
+      expect(headerNamed(src, 'Id'), 'extension type Id(int v)');
+    });
+
+    test('annotations on several lines all stay in the header', () {
+      expect(
+        headerNamed('@freezed\n@JsonSerializable()\nclass Two {\n}\n', 'Two'),
+        '@freezed @JsonSerializable() class Two',
+      );
+    });
+
+    test('an annotation on its own line stays in the method header', () {
+      expect(
+        headerNamed('class A {\n  @override\n  void f() {}\n}\n', 'f'),
+        '@override void f()',
+      );
+    });
+
+    test('an annotation with nested parentheses is skipped whole', () {
+      expect(
+        headerNamed('@Foo(a(b), c) class Nested {}\n', 'Nested'),
+        '@Foo(a(b), c) class Nested',
+      );
+    });
+
+    test('a dotted annotation name is read as one annotation', () {
+      expect(
+        headerNamed('@json.Foo class Dotted {}\n', 'Dotted'),
+        '@json.Foo class Dotted',
+      );
+    });
+
+    test('two annotations on one line both stay in the header', () {
+      expect(headerNamed('@a @b class Two2 {}\n', 'Two2'), '@a @b class Two2');
+    });
+
+    test('tabs between an annotation and its declaration are skipped', () {
+      expect(
+        headerNamed('@freezed\t\tclass Spaced {}\n', 'Spaced'),
+        '@freezed class Spaced',
+      );
+    });
+
+    test('a parameter default with brackets is kept in the header', () {
+      expect(
+        headerNamed('void f([int a = 1]) {}\n', 'f'),
+        'void f([int a = 1])',
+      );
+    });
+
+    test('a comma inside an enum constant argument list does not end its '
+        'header', () {
+      final Map<DeclKey, String> h = headerIndex(<String, String>{
+        'lib/a.dart': 'enum E {\n  a(1, 2),\n  b;\n}\n',
+      });
+      expect(h[('E', 'a')], 'a(1, 2)');
+      expect(h[('E', 'b')], 'b');
+    });
+
+    test('the last enum constant before the closing brace is declared', () {
+      expect(
+        ownedNames('enum E {\n  a,\n  b\n}\n'),
+        equals(<String>['null.E', 'E.a', 'E.b']),
+      );
+    });
+
+    test('a top-level variable header stops at its initializer', () {
+      expect(headerNamed('int topLevel = 3;\n', 'topLevel'), 'int topLevel');
+    });
+  });
 }

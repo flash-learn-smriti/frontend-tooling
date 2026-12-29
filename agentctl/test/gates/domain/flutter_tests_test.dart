@@ -414,6 +414,168 @@ void main() {
     expect(t.matches('itles'), isFalse);
   });
 
+  group('TestRun.parse edges', () {
+    Map<String, Object?> start(int id, String name, {int suite = 0}) =>
+        <String, Object?>{
+          'type': 'testStart',
+          'test': <String, Object?>{'id': id, 'name': name, 'suiteID': suite},
+        };
+
+    Map<String, Object?> done(
+      int id,
+      String result, {
+      bool hidden = false,
+      bool skipped = false,
+    }) => <String, Object?>{
+      'type': 'testDone',
+      'testID': id,
+      'result': result,
+      'hidden': hidden,
+      'skipped': skipped,
+    };
+
+    Map<String, Object?> error(int id, String message) => <String, Object?>{
+      'type': 'error',
+      'testID': id,
+      'error': message,
+    };
+
+    final Map<String, Object?> doneSuccess = <String, Object?>{
+      'type': 'done',
+      'success': true,
+    };
+
+    test(
+      'a skipped case is neither failing nor blocking an all-passed run',
+      () {
+        final TestRun run = TestRun.parse(
+          ProcResult(
+            ProcResult.settledCode,
+            _events(<Map<String, Object?>>[
+              start(1, 'answers 42'),
+              done(1, 'error', skipped: true),
+              doneSuccess,
+            ]),
+            '',
+          ),
+        );
+        expect(run.tests.single.result, 'skipped');
+        expect(run.failing, isEmpty);
+        expect((run.exitCode, run.allPassed), (0, true));
+      },
+    );
+
+    test('an error over 600 characters is cut to 600 and marked', () {
+      final TestRun run = TestRun.parse(
+        ProcResult(
+          1,
+          _events(<Map<String, Object?>>[
+            start(1, 'answers 42'),
+            error(1, '${'x' * 600}yyy'),
+            done(1, 'failure'),
+          ]),
+          '',
+        ),
+      );
+      expect(run.failing.single.errors.single, '${'x' * 600}…');
+    });
+
+    test('a failed load names the file and joins its errors', () {
+      final TestRun run = TestRun.parse(
+        ProcResult(
+          1,
+          _events(<Map<String, Object?>>[
+            start(1, 'loading test/a_test.dart'),
+            error(1, 'Error: one'),
+            error(1, 'Error: two'),
+            done(1, 'error'),
+          ]),
+          '',
+        ),
+      );
+      expect(run.loadErrors, <String>[
+        'loading test/a_test.dart: Error: one\nError: two',
+      ]);
+    });
+
+    test('a case keeps its suite path, or none when the suite is unknown, in '
+        'start order', () {
+      final TestRun run = TestRun.parse(
+        ProcResult(
+          ProcResult.settledCode,
+          _events(<Map<String, Object?>>[
+            <String, Object?>{
+              'type': 'suite',
+              'suite': <String, Object>{
+                'id': 0,
+                'path': '/r/p/test/a_test.dart',
+              },
+            },
+            start(5, 'b'),
+            start(2, 'a', suite: 9),
+            done(5, 'success'),
+            done(2, 'success'),
+            doneSuccess,
+          ]),
+          '',
+        ),
+      );
+      expect(run.tests.map((TestOutcome t) => t.name), <String>['b', 'a']);
+      expect(run.tests.map((TestOutcome t) => t.file), <String>[
+        '/r/p/test/a_test.dart',
+        '',
+      ]);
+    });
+
+    test('lines that are not events, and events for unknown tests, are '
+        'ignored', () {
+      final String stdout =
+          '${_events(<Map<String, Object?>>[start(1, 'answers 42'), done(1, 'success'), error(7, 'boom'), done(7, 'failure')])}\n'
+          'not json\n'
+          '{broken\n'
+          '[1,2]\n'
+          '{"type":"mystery"}\n'
+          '${jsonEncode(doneSuccess)}';
+      final TestRun run = TestRun.parse(
+        ProcResult(ProcResult.settledCode, stdout, ''),
+      );
+      expect(run.tests.single.result, 'success');
+      expect(run.tests.single.errors, isEmpty);
+      expect(run.loadErrors, isEmpty);
+      expect((run.exitCode, run.allPassed), (0, true));
+    });
+
+    test('an unsettled run keeps its exit code over the reporter verdict', () {
+      final TestRun run = TestRun.parse(
+        ProcResult(
+          1,
+          _events(<Map<String, Object?>>[
+            start(1, 'answers 42'),
+            done(1, 'success'),
+            doneSuccess,
+          ]),
+          '',
+        ),
+      );
+      expect((run.exitCode, run.allPassed), (1, false));
+    });
+
+    test('a settled run with no done event keeps the settled code', () {
+      final TestRun run = TestRun.parse(
+        ProcResult(
+          ProcResult.settledCode,
+          _events(<Map<String, Object?>>[
+            start(1, 'answers 42'),
+            done(1, 'success'),
+          ]),
+          '',
+        ),
+      );
+      expect(run.exitCode, ProcResult.settledCode);
+      expect(run.allPassed, isFalse);
+    });
+  });
+
   test('runs with CI=false so the Linux goldens are checked too', () async {
     final RecordingShell shell = RecordingShell();
     await runFlutterTests(

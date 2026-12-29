@@ -137,6 +137,44 @@ void main() {
     ]);
   });
 
+  test('a green call adds --config=<path> only when it has one', () {
+    expect(
+      const GateCall.green('t', '01-02', config: '/b/c.yaml').toArgs(),
+      <String>['green', 't', '01-02', '--config=/b/c.yaml'],
+    );
+  });
+
+  test('a polish call with both flags gives --verify then --then-verify', () {
+    expect(
+      const GateCall.polish(
+        't',
+        '01-02',
+        verify: true,
+        thenVerify: true,
+      ).toArgs(),
+      <String>['polish', 't', '01-02', '--verify', '--then-verify'],
+    );
+  });
+
+  test('a quick call with only --require-new-test keeps its order', () {
+    expect(
+      const GateCall.quick(
+        't',
+        since: 'h',
+        requireNewTest: 'packages/x',
+      ).toArgs(),
+      <String>['quick', 't', '--since=h', '--require-new-test=packages/x'],
+    );
+  });
+
+  test('a tests call gives the files in order, and only t with none', () {
+    expect(const GateCall.tests(<String>[]).toArgs(), <String>['t']);
+    expect(
+      const GateCall.tests(<String>['a_test.dart', 'b_test.dart']).toArgs(),
+      <String>['t', 'a_test.dart', 'b_test.dart'],
+    );
+  });
+
   test("every call's argv parses through the runner to the command its first "
       'element names (A7)', () {
     final AgentctlRunner runner = AgentctlRunner(

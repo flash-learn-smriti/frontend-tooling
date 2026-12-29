@@ -196,43 +196,6 @@ class HostProfile {
   bool inPackages(String path, {bool selfHosting = false}) =>
       HostLayout.codeRoots.any(path.startsWith) ||
       (selfHosting && path.startsWith('$agentctlDir/'));
-
-  HostProfile copyWith({
-    HostSdk? sdk,
-    String? baseBranch,
-    String? agentctlDir,
-    List<String>? protectedPaths,
-    bool? selfHosting,
-    Recipes? recipes,
-  }) => HostProfile(
-    sdk: sdk ?? this.sdk,
-    baseBranch: baseBranch ?? this.baseBranch,
-    branchPrefix: branchPrefix,
-    selfHosting: selfHosting ?? this.selfHosting,
-    agentctlDir: agentctlDir ?? this.agentctlDir,
-    specsDir: specsDir,
-    vaultDir: vaultDir,
-    vaultFolders: vaultFolders,
-    milestonesDir: milestonesDir,
-    lessonsDir: lessonsDir,
-    specTemplatesDir: specTemplatesDir,
-    versionPubspec: versionPubspec,
-    protectedPaths: protectedPaths ?? this.protectedPaths,
-    assetDirs: assetDirs,
-    tlsDir: tlsDir,
-    secretsManifest: secretsManifest,
-    secretsProfile: secretsProfile,
-    testSupportLib: testSupportLib,
-    testingGuide: testingGuide,
-    recipes: recipes ?? this.recipes,
-    configOverrides: configOverrides,
-    importBoundaries: importBoundaries,
-    uiRoots: uiRoots,
-    nativeAssets: nativeAssets,
-    nativeAssetsHint: nativeAssetsHint,
-    motionSkip: motionSkip,
-    platforms: platforms,
-  );
 }
 
 String _parent(String dir) {

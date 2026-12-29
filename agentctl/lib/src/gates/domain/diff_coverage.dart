@@ -59,17 +59,21 @@ Map<String, Map<int, int>> parseLcov(String lcov) {
         line.substring(3).trim().replaceAll(r'\', '/'),
         () => <int, int>{},
       );
-    } else if (current != null && line.startsWith('DA:')) {
-      final List<String> parts = line.substring(3).split(',');
-      final int? n = int.tryParse(parts[0]);
-      if (n != null) {
-        current[n] = int.tryParse(parts[1]) ?? 0;
-      }
     } else if (line.startsWith('end_of_record')) {
       current = null;
+    } else if (current != null && line.startsWith('DA:')) {
+      _recordDaLine(current, line.substring(3));
     }
   }
   return out;
+}
+
+void _recordDaLine(Map<int, int> current, String body) {
+  final List<String> parts = body.split(',');
+  final int? n = int.tryParse(parts[0]);
+  if (n != null) {
+    current[n] = int.tryParse(parts[1]) ?? 0;
+  }
 }
 
 bool looksExecutable(String line) {
@@ -132,75 +136,106 @@ Set<String> touchedPackages(Map<String, Set<int>> changed) => <String>{
   for (final String f in changed.keys) Workspace.owningPackage(f)!,
 };
 
+class _CoverageTally {
+  int hit = 0;
+  int executable = 0;
+  final Map<String, List<int>> uncovered = <String, List<int>>{};
+  final List<String> failed = <String>[];
+
+  void addMeasured(String file, Set<int> lines, Map<int, int> hits) {
+    final List<int> missed = <int>[];
+    for (final int n in lines) {
+      final int? h = hits[n];
+      if (h == null) {
+        continue;
+      }
+      executable++;
+      if (h > 0) {
+        hit++;
+      } else {
+        missed.add(n);
+      }
+    }
+    _recordMissed(file, missed);
+  }
+
+  void addUnmeasured(String file, List<int> missed) {
+    executable += missed.length;
+    _recordMissed(file, missed);
+  }
+
+  void _recordMissed(String file, List<int> missed) {
+    if (missed.isNotEmpty) {
+      uncovered[file] = missed..sort();
+    }
+  }
+}
+
 DiffCoverage coverageFromLcov(
   Workspace ws,
   Map<String, Set<int>> changed,
   Map<String, String> lcovByPackage, {
   Map<String, String> failures = const <String, String>{},
 }) {
-  final Map<String, List<String>> byPackage = <String, List<String>>{};
-  for (final String f in changed.keys.toList()..sort()) {
-    byPackage.putIfAbsent(Workspace.owningPackage(f)!, () => <String>[]).add(f);
-  }
-
-  int hit = 0;
-  int executable = 0;
-  final Map<String, List<int>> uncovered = <String, List<int>>{};
-  final List<String> failed = <String>[];
+  final _CoverageTally tally = _CoverageTally();
   for (final MapEntry<String, List<String>>(
         key: String pkg,
         value: List<String> files,
       )
-      in byPackage.entries) {
+      in _filesByPackage(changed).entries) {
     final String? failure = failures[pkg];
     if (failure != null) {
-      failed.add('$pkg: tests failed\n$failure');
+      tally.failed.add('$pkg: tests failed\n$failure');
       continue;
     }
     final Map<String, Map<int, int>> lcov = parseLcov(lcovByPackage[pkg] ?? '');
     for (final String f in files) {
-      final String rel = p.posix.relative(f, from: pkg);
-      final Map<int, int>? hits = lcov.entries
-          .where(
-            (MapEntry<String, Map<int, int>> e) =>
-                e.key == rel || e.key.endsWith('/$rel'),
-          )
-          .map((MapEntry<String, Map<int, int>> e) => e.value)
-          .firstOrNull;
-      final Set<int> lines = changed[f]!;
-      final List<int> missed = <int>[];
+      final Map<int, int>? hits = _hitsFor(
+        lcov,
+        p.posix.relative(f, from: pkg),
+      );
       if (hits == null) {
-        final String src = ws.read(f);
-        if (!hasCode(src) || webOnly(src)) {
-          continue;
-        }
-        final List<String> text = src.split('\n');
-        for (final int n in lines) {
-          if (n <= text.length && looksExecutable(text[n - 1])) {
-            missed.add(n);
-          }
-        }
-        executable += missed.length;
+        tally.addUnmeasured(f, _unmeasuredMisses(ws, f, changed[f]!));
       } else {
-        for (final int n in lines) {
-          final int? h = hits[n];
-          if (h == null) {
-            continue;
-          }
-          executable++;
-          if (h > 0) {
-            hit++;
-          } else {
-            missed.add(n);
-          }
-        }
-      }
-      if (missed.isNotEmpty) {
-        uncovered[f] = missed..sort();
+        tally.addMeasured(f, changed[f]!, hits);
       }
     }
   }
-  return DiffCoverage(hit, executable, uncovered, failed);
+  return DiffCoverage(
+    tally.hit,
+    tally.executable,
+    tally.uncovered,
+    tally.failed,
+  );
+}
+
+Map<String, List<String>> _filesByPackage(Map<String, Set<int>> changed) {
+  final Map<String, List<String>> byPackage = <String, List<String>>{};
+  for (final String f in changed.keys.toList()..sort()) {
+    byPackage.putIfAbsent(Workspace.owningPackage(f)!, () => <String>[]).add(f);
+  }
+  return byPackage;
+}
+
+Map<int, int>? _hitsFor(Map<String, Map<int, int>> lcov, String rel) => lcov
+    .entries
+    .where(
+      (MapEntry<String, Map<int, int>> e) =>
+          e.key == rel || e.key.endsWith('/$rel'),
+    )
+    .map((MapEntry<String, Map<int, int>> e) => e.value)
+    .firstOrNull;
+
+List<int> _unmeasuredMisses(Workspace ws, String f, Set<int> lines) {
+  final String src = ws.read(f);
+  if (!hasCode(src) || webOnly(src)) {
+    return <int>[];
+  }
+  final List<String> text = src.split('\n');
+  return <int>[
+    for (final int n in lines)
+      if (n <= text.length && looksExecutable(text[n - 1])) n,
+  ];
 }
 
 String lineRanges(List<int> lines) {

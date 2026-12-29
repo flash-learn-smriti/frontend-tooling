@@ -13,20 +13,7 @@ void checkInheritanceDepth(QualityContext context) {
     final Map<String, _ClassInfo> declarations = <String, _ClassInfo>{};
     final List<LibraryImport> importedLibraries = <LibraryImport>[];
     for (final String path in library.value) {
-      final CompilationUnit unit = context.unit(path);
-      importedLibraries.addAll(context.imports(path, unit));
-      for (final Declaration declaration in unit.declarations) {
-        if (declaration is ClassDeclaration) {
-          declarations[declaration.namePart.typeName.lexeme] = _ClassInfo(
-            declaration,
-            path,
-            declaration.extendsClause?.superclass.toSource().replaceFirst(
-              RegExp(r'<.*$'),
-              '',
-            ),
-          );
-        }
-      }
+      _collectFile(context, path, declarations, importedLibraries);
     }
     classes[library.key] = declarations;
     imports[library.key] = importedLibraries;
@@ -116,6 +103,31 @@ void checkInheritanceDepth(QualityContext context) {
     }
   }
 }
+
+void _collectFile(
+  QualityContext context,
+  String path,
+  Map<String, _ClassInfo> declarations,
+  List<LibraryImport> importedLibraries,
+) {
+  final CompilationUnit unit = context.unit(path);
+  importedLibraries.addAll(context.imports(path, unit));
+  for (final Declaration declaration in unit.declarations) {
+    if (declaration is ClassDeclaration) {
+      declarations[declaration.namePart.typeName.lexeme] = _ClassInfo(
+        declaration,
+        path,
+        _parentName(declaration),
+      );
+    }
+  }
+}
+
+String? _parentName(ClassDeclaration declaration) => declaration
+    .extendsClause
+    ?.superclass
+    .toSource()
+    .replaceFirst(RegExp(r'<.*$'), '');
 
 class _ClassInfo {
   const _ClassInfo(this.node, this.path, this.parent);

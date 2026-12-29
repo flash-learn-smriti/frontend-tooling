@@ -118,5 +118,83 @@ void main() {
         isEmpty,
       );
     });
+
+    test('getOrElse with no arguments', () {
+      expect(
+        violationLines(
+          LeftToNullRule(),
+          'int? f(Either<Failure, int> e) => e.getOrElse();\n',
+          path: kDataPath,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('a method other than fold or getOrElse that returns null', () {
+      expect(
+        violationLines(
+          LeftToNullRule(),
+          'int? f(Either<Failure, int> e) =>\n'
+          '    e.map((_) => null).fold(() => 0, (r) => r);\n',
+          path: kDataPath,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('fold whose left argument is a named function, not a literal', () {
+      expect(
+        violationLines(
+          LeftToNullRule(),
+          'int? f(Either<Failure, int> e, int? Function(Failure) g) =>\n'
+          '    e.fold(g, (r) => r);\n',
+          path: kDataPath,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('block body with a null return after another statement', () {
+      expect(
+        violationLines(
+          LeftToNullRule(),
+          'int? f(Either<Failure, int> e) {\n'
+          '  return e.fold((_) {\n'
+          '    print(1);\n'
+          '    return null;\n'
+          '  }, (r) => r);\n'
+          '}\n',
+          path: kDataPath,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('block body returning a non-null value', () {
+      expect(
+        violationLines(
+          LeftToNullRule(),
+          'int? f(Either<Failure, int> e) {\n'
+          '  return e.fold((_) {\n'
+          '    return 0;\n'
+          '  }, (r) => r);\n'
+          '}\n',
+          path: kDataPath,
+        ),
+        isEmpty,
+      );
+    });
+
+    test('reports every flagged call, in source order', () {
+      expect(
+        violationLines(
+          LeftToNullRule(),
+          'int? f(Either<Failure, int> e) => e.fold((_) => null, (r) => r);\n'
+          'int? g(Either<Failure, int> e) => e.getOrElse((_) => null);\n',
+          path: kDataPath,
+        ),
+        <int>[1, 2],
+      );
+    });
   });
 }

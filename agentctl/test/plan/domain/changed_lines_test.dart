@@ -26,6 +26,37 @@ void main() {
     expect(changedLines('a\nb', 'b\na'), 2);
   });
 
+  test('two empty texts change 0 lines (A10)', () {
+    expect(changedLines('', ''), 0);
+  });
+
+  test('one deleted line changes 1 line (A10)', () {
+    expect(changedLines('a\nb\nc', 'a\nc'), 1);
+  });
+
+  test('a trailing newline does not add a line (A10)', () {
+    expect(changedLines('a\nb\n', 'a\nb'), 0);
+  });
+
+  test('CRLF line endings count like LF (A10)', () {
+    expect(changedLines('a\r\nb', 'a\nb'), 0);
+  });
+
+  test('a blank line counts as a line (A10)', () {
+    expect(changedLines('a\n\nb', 'a\nb'), 1);
+  });
+
+  test('an extra copy of a repeated line changes 1 line (A10)', () {
+    expect(changedLines('a\na', 'a'), 1);
+  });
+
+  test(
+    'a moved line counts the lines outside the longest common run (A10)',
+    () {
+      expect(changedLines('a\nb\nc', 'c\na\nb'), 2);
+    },
+  );
+
   test('seeded random pairs: count is symmetric, 0 against itself, at most both sizes summed (A10)', () {
     final Random random = Random(7);
     List<String> lines() => List<String>.generate(

@@ -143,41 +143,57 @@ mixin RunAccess {
 
   String nextUnit() {
     for (final Step s in chain.steps) {
-      if (has('done', step: s.id)) {
-        continue;
+      final String? unit = _stepUnit(s);
+      if (unit != null) {
+        return unit;
       }
-      if (s.declaresDeps && !has('deps', step: s.id)) {
-        return '${s.id}/deps';
-      }
-      if (hasRed(s) && !has('red', step: s.id)) {
-        return '${s.id}/red';
-      }
-      if (s.tdd != 'characterize' && !has('green', step: s.id)) {
-        return '${s.id}/green';
-      }
-      if (hasRed(s) && has('green', step: s.id) && !_mutationDone(s)) {
-        return '${s.id}/mutation';
-      }
-      if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
-        return '${s.id}/snap';
-      }
-      if (!has('polish', step: s.id)) {
-        return '${s.id}/polish';
-      }
-      return '${s.id}/check';
     }
     if (!chainTiersDone(HostProfile.current.platforms, has, hasRung)) {
       return 'chain-gate';
     }
+    return _reviewUnit();
+  }
+
+  String? _stepUnit(Step s) {
+    if (has('done', step: s.id)) {
+      return null;
+    }
+    return _beforeGreenUnit(s) ?? _fromGreenUnit(s);
+  }
+
+  String? _beforeGreenUnit(Step s) {
+    if (s.declaresDeps && !has('deps', step: s.id)) {
+      return '${s.id}/deps';
+    }
+    if (hasRed(s) && !has('red', step: s.id)) {
+      return '${s.id}/red';
+    }
+    if (s.tdd != 'characterize' && !has('green', step: s.id)) {
+      return '${s.id}/green';
+    }
+    return null;
+  }
+
+  String _fromGreenUnit(Step s) {
+    if (hasRed(s) && has('green', step: s.id) && !_mutationDone(s)) {
+      return '${s.id}/mutation';
+    }
+    if (s.goldens.isNotEmpty && !has('snap', step: s.id)) {
+      return '${s.id}/snap';
+    }
+    if (!has('polish', step: s.id)) {
+      return '${s.id}/polish';
+    }
+    return '${s.id}/check';
+  }
+
+  String _reviewUnit() {
     for (final String stage in <String>['spec', 'quality']) {
       if (!has('review', review: stage)) {
         return 'review/$stage';
       }
     }
-    if (!has('wrapup')) {
-      return 'wrapup';
-    }
-    return 'finished';
+    return has('wrapup') ? 'finished' : 'wrapup';
   }
 
   Map<String, String> trailersFor(

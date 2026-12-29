@@ -67,43 +67,12 @@ List<bool> _codeMask(String src) {
   int i = 0;
   while (i < src.length) {
     final int start = i;
-    final String c = src[i];
     if (src.startsWith('//', i)) {
-      i = src.indexOf('\n', i);
-      if (i < 0) {
-        i = src.length;
-      }
+      i = _lineCommentEnd(src, i);
     } else if (src.startsWith('/*', i)) {
-      int depth = 0;
-      while (i < src.length) {
-        if (src.startsWith('/*', i)) {
-          depth++;
-          i += 2;
-        } else if (src.startsWith('*/', i)) {
-          i += 2;
-          if (--depth == 0) {
-            break;
-          }
-        } else {
-          i++;
-        }
-      }
-    } else if (c == "'" || c == '"') {
-      final bool raw =
-          i > 0 &&
-          src[i - 1] == 'r' &&
-          (i < 2 || !_identChar.hasMatch(src[i - 2]));
-      final String quote = src.startsWith(c * 3, i) ? c * 3 : c;
-      i += quote.length;
-      while (i < src.length && !src.startsWith(quote, i)) {
-        if (quote.length == 1 && src[i] == '\n') {
-          break;
-        }
-        i += !raw && src[i] == r'\' ? 2 : 1;
-      }
-      if (src.startsWith(quote, i)) {
-        i += quote.length;
-      }
+      i = _blockCommentEnd(src, i);
+    } else if (src[i] == "'" || src[i] == '"') {
+      i = _stringEnd(src, i);
     } else {
       i++;
       continue;
@@ -111,6 +80,56 @@ List<bool> _codeMask(String src) {
     code.fillRange(start, i.clamp(start, src.length), false);
   }
   return code;
+}
+
+int _lineCommentEnd(String src, int start) {
+  final int newline = src.indexOf('\n', start);
+  return newline < 0 ? src.length : newline;
+}
+
+int _blockCommentEnd(String src, int start) {
+  int depth = 0;
+  int i = start;
+  while (i < src.length) {
+    if (src.startsWith('/*', i)) {
+      depth++;
+      i += 2;
+    } else if (src.startsWith('*/', i)) {
+      i += 2;
+      depth--;
+      if (depth == 0) {
+        break;
+      }
+    } else {
+      i++;
+    }
+  }
+  return i;
+}
+
+int _stringEnd(String src, int start) {
+  final String c = src[start];
+  final String quote = src.startsWith(c * 3, start) ? c * 3 : c;
+  final bool raw = _isRawStringStart(src, start);
+  int i = start + quote.length;
+  while (i < src.length && !src.startsWith(quote, i)) {
+    if (quote.length == 1 && src[i] == '\n') {
+      break;
+    }
+    final bool escaped = !raw && src[i] == r'\';
+    i += escaped ? 2 : 1;
+  }
+  if (src.startsWith(quote, i)) {
+    i += quote.length;
+  }
+  return i;
+}
+
+bool _isRawStringStart(String src, int quoteAt) {
+  if (quoteAt == 0 || src[quoteAt - 1] != 'r') {
+    return false;
+  }
+  return quoteAt < 2 || !_identChar.hasMatch(src[quoteAt - 2]);
 }
 
 /// ponytail: Judges one line at a time, so a line inside a multi-line string

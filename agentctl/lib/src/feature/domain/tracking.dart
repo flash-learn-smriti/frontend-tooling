@@ -63,6 +63,8 @@ Future<bool> linkPr(
   return true;
 }
 
+bool chainFinished(PullRequest? pr) => pr != null && (pr.ready || pr.merged);
+
 BoardStatus chainStatus(PullRequest? pr, {bool issueOpen = true}) {
   if (pr == null) {
     return issueOpen ? BoardStatus.ready : BoardStatus.done;
@@ -168,47 +170,76 @@ Future<List<String>> syncChain(
   final List<String> lines = <String>[];
   final int n = issue.number;
   await gh.addSubIssue(feature, n).orThrow();
-  if (blocker != null &&
-      !(await gh.blockedBy(n).orThrow()).any(
-        (Issue b) => b.number == blocker,
-      )) {
-    await gh.addBlockedBy(n, blocker).orThrow();
-    lines.add('chain $tag: #$n blocked by #$blocker');
-  }
+  lines.addAll(await _blockerLines(gh, tag, n, blocker));
   // ponytail: Links the PR to the issue before the card write, because the
   // board's own "PR linked" workflow moves the issue to In progress and would
   // overwrite the card.
   if (pr != null) {
-    if (await linkPr(gh, pr, n)) {
-      lines.add('chain $tag: ${pr.url} linked to #$n');
-    }
-    if (!pr.linkedIssues.contains(n) && pr.state != 'OPEN') {
-      lines.add(
-        'chain $tag: ${pr.url} is ${pr.state.toLowerCase()} and '
-        'unlinked — link #$n by hand in its Development panel',
-      );
-    }
+    lines.addAll(await _prLinkLines(gh, tag, pr, n));
   }
   final BoardStatus status = chainStatus(pr, issueOpen: issue.open);
   if (await setCard(board, n, status)) {
     lines.add('chain $tag: #$n → ${status.name}');
   }
-  if (board != null && (slot != null || priority != null)) {
-    await board
-        .setFields(
-          n,
-          priority: priority,
-          size: slot?.size,
-          estimate: slot?.days,
-          start: slot?.start,
-          target: slot?.target,
-        )
-        .orThrow();
+  final bool hasFields = slot != null || priority != null;
+  if (board != null && hasFields) {
+    await _setChainFields(board, n, priority, slot);
   }
   if (done != null && await syncChecklist(gh, n, done)) {
     lines.add('chain $tag: #$n checklist ${done.length} done');
   }
   return lines;
+}
+
+Future<List<String>> _blockerLines(
+  GitHubRepositoryInterface gh,
+  String tag,
+  int n,
+  int? blocker,
+) async {
+  if (blocker == null ||
+      (await gh.blockedBy(n).orThrow()).any((Issue b) => b.number == blocker)) {
+    return const <String>[];
+  }
+  await gh.addBlockedBy(n, blocker).orThrow();
+  return <String>['chain $tag: #$n blocked by #$blocker'];
+}
+
+Future<List<String>> _prLinkLines(
+  GitHubRepositoryInterface gh,
+  String tag,
+  PullRequest pr,
+  int n,
+) async {
+  final List<String> lines = <String>[];
+  if (await linkPr(gh, pr, n)) {
+    lines.add('chain $tag: ${pr.url} linked to #$n');
+  }
+  if (!pr.linkedIssues.contains(n) && pr.state != 'OPEN') {
+    lines.add(
+      'chain $tag: ${pr.url} is ${pr.state.toLowerCase()} and '
+      'unlinked — link #$n by hand in its Development panel',
+    );
+  }
+  return lines;
+}
+
+Future<void> _setChainFields(
+  BoardRepositoryInterface board,
+  int n,
+  String? priority,
+  ChainSlot? slot,
+) async {
+  await board
+      .setFields(
+        n,
+        priority: priority,
+        size: slot?.size,
+        estimate: slot?.days,
+        start: slot?.start,
+        target: slot?.target,
+      )
+      .orThrow();
 }
 
 Future<Set<String>> doneSteps(Repo repo, String topic, String tag) async {

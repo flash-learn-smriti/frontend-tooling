@@ -393,5 +393,30 @@ class BootstrapModule { final client = HttpClient(); }
       checkHiddenDependencies(context);
       expect(context.findings, isEmpty);
     });
+    test('ignores non-lookup members called on service locators', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'void f(Object a) { sl.isRegistered<A>(); getIt.registerSingleton(a); GetIt.instance.registerSingleton(a); }',
+      });
+      checkHiddenDependencies(context);
+      expect(context.findings, isEmpty);
+    });
+    test('names the locator in each service locator lookup message', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': 'void f() { sl<A>(); sl.call<A>(); sl.get<A>(); }',
+      });
+      checkHiddenDependencies(context);
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>[
+          'Service locator lookup via sl',
+          'Service locator lookup via sl',
+          'Service locator lookup via sl',
+        ],
+      );
+      expect(
+        context.findings.map((QualityFinding finding) => finding.line),
+        <int>[1, 1, 1],
+      );
+    });
   });
 }

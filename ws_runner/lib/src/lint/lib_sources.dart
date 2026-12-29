@@ -77,28 +77,28 @@ Map<String, String> readDartSources(String root, String dir) {
   if (prefix == null || !start.existsSync()) {
     return out;
   }
-  void walk(String path, String rel) {
-    for (final FileSystemEntity e in Directory(
-      path,
-    ).listSync(followLinks: false)) {
-      final String full = e.path;
-      final String name = p.basename(full);
-      if (e is Directory) {
-        if (name == 'build' || name.startsWith('.')) {
-          continue;
-        }
-        walk(full, rel.isEmpty ? name : '$rel/$name');
-      } else if (e is File) {
-        final String entry = rel.isEmpty ? name : '$rel/$name';
-        if (isLintSource(entry)) {
-          out[entry] = e.readAsStringSync();
-        }
+  _collectSources(start.path, prefix, out);
+  return out;
+}
+
+bool _isSkippedDir(String name) => name == 'build' || name.startsWith('.');
+
+String _joinRel(String rel, String name) => rel.isEmpty ? name : '$rel/$name';
+
+void _collectSources(String path, String rel, Map<String, String> out) {
+  for (final FileSystemEntity e in Directory(
+    path,
+  ).listSync(followLinks: false)) {
+    final String name = p.basename(e.path);
+    if (e is Directory && !_isSkippedDir(name)) {
+      _collectSources(e.path, _joinRel(rel, name), out);
+    } else if (e is File) {
+      final String entry = _joinRel(rel, name);
+      if (isLintSource(entry)) {
+        out[entry] = e.readAsStringSync();
       }
     }
   }
-
-  walk(start.path, prefix);
-  return out;
 }
 
 /// [readDartSources] over every workspace member listed in [root]'s

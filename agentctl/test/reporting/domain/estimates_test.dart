@@ -1,6 +1,9 @@
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/reporting/domain/estimates.dart';
+import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
+import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
@@ -161,5 +164,83 @@ void main() {
       expect(r.data['finished'], 1);
       expect(r.data['median'], 8.0);
     });
+
+    test('with no specs folder there are no finished features', () {
+      final Workspace bare = Workspace(
+        '/w',
+        const IoShell(),
+        files: MemoryFileStore(),
+      );
+      final GateResult r = estimates(bare, configured: 10);
+      expect(r.ok, isTrue);
+      expect(r.data, <String, Object?>{
+        'median': null,
+        'finished': 0,
+        'recommended': 10,
+      });
+      expect(r.summary, 'no finished features yet — keep 10');
+    });
+
+    test('a single finished feature is counted in the singular', () {
+      spec('a', '8.0');
+      final GateResult r = estimates(f.ws, configured: 10);
+      expect(
+        r.summary,
+        '1 finished feature, median 8 steps/day — keep 10 until 3 are finished',
+      );
+    });
+
+    test('once three are finished the summary gives the recommendation and '
+        'the configured value', () {
+      spec('a', '8.0');
+      spec('b', '9.4');
+      spec('c', '7.0');
+      final GateResult r = estimates(f.ws, configured: 10);
+      expect(
+        r.summary,
+        '3 finished features, median 8 steps/day — recommended 8.0 (configured 10)',
+      );
+    });
+
+    test(
+      'an even count takes the mean of the middle two and recommends it',
+      () {
+        spec('a', '7.0');
+        spec('b', '8.0');
+        spec('c', '9.0');
+        spec('d', '10.0');
+        final GateResult r = estimates(f.ws, configured: 10);
+        expect(r.data, <String, Object?>{
+          'median': 8.5,
+          'finished': 4,
+          'recommended': 8.5,
+        });
+        expect(
+          r.summary,
+          '4 finished features, median 8.5 steps/day — recommended 8.5 (configured 10)',
+        );
+      },
+    );
+
+    test('estimates skips loose files and folders without requirements.md', () {
+      spec('a', '8.0');
+      f
+        ..write('docs/specs/loose.md', 'x\n')
+        ..write('docs/specs/notes/todo.md', 'x\n');
+      final GateResult r = estimates(f.ws, configured: 10);
+      expect(r.data['finished'], 1);
+      expect(r.data['median'], 8.0);
+    });
+
+    test(
+      'estimates leaves out a steps_per_day_actual that is not a number',
+      () {
+        spec('a', '8.0');
+        spec('b', 'fast');
+        final GateResult r = estimates(f.ws, configured: 10);
+        expect(r.data['finished'], 1);
+        expect(r.data['median'], 8.0);
+      },
+    );
   });
 }

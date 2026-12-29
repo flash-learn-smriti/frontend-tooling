@@ -7,6 +7,7 @@ import 'package:agentctl/src/gates/domain/mutation_hunks.dart';
 import 'package:agentctl/src/workspace/data/cp_tree_copier.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io_shell.dart';
+import 'package:agentctl/src/workspace/domain/file_store.dart';
 import 'package:agentctl/src/workspace/domain/tree_copier.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:path/path.dart' as p;
@@ -62,6 +63,52 @@ class _NoGnuCopier implements TreeCopier {
     List<String> relPaths,
     String to,
   ) => throw StateError('cp is unavailable');
+}
+
+class _FaultStore extends IoFileStore {
+  _FaultStore({this.listAt, this.linkNamed, this.dirNamed});
+
+  final String? listAt;
+  final String? linkNamed;
+  final String? dirNamed;
+  final List<String> temps = <String>[];
+
+  @override
+  Either<Failure, String> createTemp(String prefix) {
+    final Either<Failure, String> made = super.createTemp(prefix);
+    return made.map((String path) {
+      temps.add(path);
+      return path;
+    });
+  }
+
+  @override
+  Either<Failure, List<FileEntry>> list(
+    String dir, {
+    bool recursive = false,
+    bool followLinks = true,
+  }) {
+    if (dir == listAt) {
+      return left(const Failure.fileSystem('LIST', 'no list'));
+    }
+    return super.list(dir, recursive: recursive, followLinks: followLinks);
+  }
+
+  @override
+  Either<Failure, Unit> link(String target, String path) {
+    if (p.basename(path) == linkNamed) {
+      return left(const Failure.fileSystem('LINK', 'no link'));
+    }
+    return super.link(target, path);
+  }
+
+  @override
+  Either<Failure, Unit> createDir(String path) {
+    if (p.basename(path) == dirNamed) {
+      return left(const Failure.fileSystem('DIR', 'no dir'));
+    }
+    return super.createDir(path);
+  }
 }
 
 class _TrackingStore extends IoFileStore {
@@ -268,4 +315,101 @@ void main() {
       await expectLater(reverter.revert(_kAbsentHunk), throwsA(anything));
     },
   );
+
+  group('workspace linking', () {
+    Future<Either<Failure, ScratchTree>> tryWith(_FaultStore store) =>
+        ScratchHunkReverter(
+          root: root.path,
+          package: _kPackage,
+          copier: CpTreeCopier(const IoShell(), store),
+          files: store,
+        ).tryRevert(_kClockHunk);
+
+    test('the scratch root skips the .git folder and the group folder at the '
+        'top level', () async {
+      File(p.join(root.path, '.git/config'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('[core]\n');
+      final ScratchTree t = await revert(_kClockHunk);
+      final String container = p.dirname(p.dirname(t.path));
+
+      expect(Directory(p.join(container, '.git')).existsSync(), isFalse);
+      expect(
+        FileSystemEntity.isLinkSync(p.join(container, 'packages')),
+        isFalse,
+      );
+      expect(Directory(p.join(container, 'packages')).existsSync(), isTrue);
+    });
+
+    test('a top-level entry that cannot be linked fails the revert and '
+        'removes the scratch root', () async {
+      final _FaultStore store = _FaultStore(linkNamed: 'pubspec.yaml');
+      File(p.join(root.path, 'pubspec.yaml')).writeAsStringSync('name: r\n');
+
+      final Either<Failure, ScratchTree> r = await tryWith(store);
+
+      expect(
+        r.fold((Failure f) => f.message, (ScratchTree _) => 'no failure'),
+        'LINK: no link',
+      );
+      expect(store.temps, hasLength(1));
+      expect(Directory(store.temps.single).existsSync(), isFalse);
+    });
+
+    test('a sibling package that cannot be linked fails the revert and '
+        'removes the scratch root', () async {
+      final _FaultStore store = _FaultStore(linkNamed: 'other');
+      File(p.join(root.path, 'packages/other/lib/o.dart'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('x');
+
+      final Either<Failure, ScratchTree> r = await tryWith(store);
+
+      expect(
+        r.fold((Failure f) => f.message, (ScratchTree _) => 'no failure'),
+        'LINK: no link',
+      );
+      expect(store.temps, hasLength(1));
+      expect(Directory(store.temps.single).existsSync(), isFalse);
+    });
+
+    test('a failed listing of the repository root fails the revert', () async {
+      final _FaultStore store = _FaultStore(listAt: root.path);
+
+      final Either<Failure, ScratchTree> r = await tryWith(store);
+
+      expect(
+        r.fold((Failure f) => f.message, (ScratchTree _) => 'no failure'),
+        'LIST: no list',
+      );
+      expect(Directory(store.temps.single).existsSync(), isFalse);
+    });
+
+    test('a failed listing of the group folder fails the revert', () async {
+      final _FaultStore store = _FaultStore(
+        listAt: p.join(root.path, 'packages'),
+      );
+
+      final Either<Failure, ScratchTree> r = await tryWith(store);
+
+      expect(
+        r.fold((Failure f) => f.message, (ScratchTree _) => 'no failure'),
+        'LIST: no list',
+      );
+      expect(Directory(store.temps.single).existsSync(), isFalse);
+    });
+
+    test('a failure to create the group folder fails the revert and removes '
+        'the scratch root', () async {
+      final _FaultStore store = _FaultStore(dirNamed: 'packages');
+
+      final Either<Failure, ScratchTree> r = await tryWith(store);
+
+      expect(
+        r.fold((Failure f) => f.message, (ScratchTree _) => 'no failure'),
+        'DIR: no dir',
+      );
+      expect(Directory(store.temps.single).existsSync(), isFalse);
+    });
+  });
 }

@@ -10,32 +10,34 @@ List<String> noteIdIssues(Workspace ws, Plan plan, List<LinkedNote> notes) {
   };
   final Set<String> decisions = declared('decision');
   final Set<String> behaviours = declared('behaviour');
-  int number(String id) => int.parse(id.substring(1));
   final List<String> issues = <String>[];
   for (final Chain chain in plan.chains) {
     for (final Step step in chain.steps) {
-      if (!ws.exists(step.path)) {
-        continue;
-      }
-      for (final String d in step.decisions) {
-        if (!decisions.contains(d)) {
-          issues.add(
-            '${step.path}: decision $d has no note under '
-            'specs/${plan.topic}/notes/',
-          );
-        }
-      }
-      final List<String> cited = citedExamples(ws.read(step.path)).toList()
-        ..sort((String a, String b) => number(a).compareTo(number(b)));
-      for (final String a in cited) {
-        if (!behaviours.contains(a)) {
-          issues.add(
-            '${step.path}: cites $a, which no behaviour note of this spec '
-            'declares',
-          );
-        }
+      if (ws.exists(step.path)) {
+        issues.addAll(_stepIssues(ws, plan.topic, step, decisions, behaviours));
       }
     }
   }
   return issues;
 }
+
+List<String> _stepIssues(
+  Workspace ws,
+  String topic,
+  Step step,
+  Set<String> decisions,
+  Set<String> behaviours,
+) => <String>[
+  for (final String d in step.decisions)
+    if (!decisions.contains(d))
+      '${step.path}: decision $d has no note under specs/$topic/notes/',
+  for (final String a in _citedInOrder(ws.read(step.path)))
+    if (!behaviours.contains(a))
+      '${step.path}: cites $a, which no behaviour note of this spec declares',
+];
+
+List<String> _citedInOrder(String text) =>
+    citedExamples(text).toList()
+      ..sort((String a, String b) => _number(a).compareTo(_number(b)));
+
+int _number(String id) => int.parse(id.substring(1));

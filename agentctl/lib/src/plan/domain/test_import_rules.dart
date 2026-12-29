@@ -20,31 +20,46 @@ List<String> testImportIssues(
       if (done.contains(step.id) || step.isHuman) {
         continue;
       }
-      final Set<String> seen = <String>{};
-      for (final String test in stepPaths(ws, step, <String>[
-        for (final TestSpec t in step.tests) t.file,
-      ])) {
-        if (!ws.exists(test)) {
-          continue;
-        }
-        for (final RegExpMatch m in _kPackageImport.allMatches(ws.read(test))) {
-          final String? dir = step.packages.contains(m.group(1))
-              ? ws.packageDir(m.group(1)!)
-              : null;
-          if (dir == null) {
-            continue;
-          }
-          final String lib = '$dir/lib/${m.group(2)}';
-          if (!ws.exists(lib) && !listed.contains(lib) && seen.add(lib)) {
-            issues.add(
-              '${step.path}: tests: $test imports $lib, which does not '
-              'exist and is in no files: of this or an earlier step; add '
-              '$lib to files: of this or an earlier step',
-            );
-          }
-        }
-      }
+      issues.addAll(_stepImportIssues(ws, step, listed));
     }
   }
   return issues;
+}
+
+List<String> _stepImportIssues(Workspace ws, Step step, Set<String> listed) {
+  final List<String> issues = <String>[];
+  final Set<String> seen = <String>{};
+  for (final String test in _testPaths(ws, step)) {
+    if (!ws.exists(test)) {
+      continue;
+    }
+    for (final RegExpMatch m in _kPackageImport.allMatches(ws.read(test))) {
+      final String? lib = _importedLib(ws, step, m);
+      if (lib == null ||
+          ws.exists(lib) ||
+          listed.contains(lib) ||
+          !seen.add(lib)) {
+        continue;
+      }
+      issues.add(
+        '${step.path}: tests: $test imports $lib, which does not '
+        'exist and is in no files: of this or an earlier step; add '
+        '$lib to files: of this or an earlier step',
+      );
+    }
+  }
+  return issues;
+}
+
+List<String> _testPaths(Workspace ws, Step step) =>
+    stepPaths(ws, step, <String>[for (final TestSpec t in step.tests) t.file]);
+
+String? _importedLib(Workspace ws, Step step, RegExpMatch m) {
+  final String? dir = step.packages.contains(m.group(1))
+      ? ws.packageDir(m.group(1)!)
+      : null;
+  if (dir == null) {
+    return null;
+  }
+  return '$dir/lib/${m.group(2)}';
 }

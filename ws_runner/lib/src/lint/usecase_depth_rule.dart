@@ -98,22 +98,34 @@ String? _forwardMessage(
   }
   final Set<String> params = _paramNames(execute);
   for (final Argument a in e.argumentList.arguments) {
-    final Expression? v = a is NamedArgument
-        ? a.argumentExpression
-        : a as Expression?;
-    final bool passes =
-        v is Literal ||
-        (v is InstanceCreationExpression && v.isConst) ||
-        (v is SimpleIdentifier && params.contains(v.name)) ||
-        (v is MethodInvocation &&
-            v.argumentList.arguments.isEmpty &&
-            _fieldOf(v.target, fields) != null);
-    if (!passes) {
+    if (!_passesThrough(_argumentValue(a), params, fields)) {
       return null;
     }
   }
   return '$name.execute only forwards to $field.${e.methodName.name}; call '
       'it from the bloc or cubit and delete the use case';
+}
+
+Expression? _argumentValue(Argument a) =>
+    a is NamedArgument ? a.argumentExpression : a as Expression?;
+
+bool _passesThrough(
+  Expression? v,
+  Set<String> params,
+  Map<String, String?> fields,
+) {
+  if (v is Literal) {
+    return true;
+  }
+  if (v is InstanceCreationExpression) {
+    return v.isConst;
+  }
+  if (v is SimpleIdentifier) {
+    return params.contains(v.name);
+  }
+  return v is MethodInvocation &&
+      v.argumentList.arguments.isEmpty &&
+      _fieldOf(v.target, fields) != null;
 }
 
 String? _analyticsMessage(

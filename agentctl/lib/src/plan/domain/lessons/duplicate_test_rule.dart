@@ -10,24 +10,32 @@ List<String> duplicateTestIssues(Workspace ws, Step step) {
   if (dir == null) {
     return const <String>[];
   }
-  final List<String> existing = <String>[
-    for (final FileEntry e
-        in ws.files
-            .list(ws.abs(dir), recursive: true)
-            .getOrElse((_) => <FileEntry>[]))
-      if (e.type == EntryType.file && e.path.endsWith('_test.dart'))
-        p.posix.relative(e.path, from: ws.root),
-  ];
+  final List<String> existing = _existingTestFiles(ws, dir);
   return <String>[
     for (final TestSpec test in step.tests)
-      if (!ws.exists(test.file))
-        for (final String other in existing)
-          if (p.posix.basename(other) == p.posix.basename(test.file) &&
-              other != test.file &&
-              !step.body.contains(other))
-            _message(step, test.file, other),
+      if (!ws.exists(test.file)) ..._duplicatesOf(step, test.file, existing),
   ];
 }
+
+List<String> _existingTestFiles(Workspace ws, String dir) => <String>[
+  for (final FileEntry e
+      in ws.files
+          .list(ws.abs(dir), recursive: true)
+          .getOrElse((_) => <FileEntry>[]))
+    if (e.type == EntryType.file && e.path.endsWith('_test.dart'))
+      p.posix.relative(e.path, from: ws.root),
+];
+
+List<String> _duplicatesOf(Step step, String file, List<String> existing) =>
+    <String>[
+      for (final String other in existing)
+        if (_isDuplicate(step, file, other)) _message(step, file, other),
+    ];
+
+bool _isDuplicate(Step step, String file, String other) =>
+    p.posix.basename(other) == p.posix.basename(file) &&
+    other != file &&
+    !step.body.contains(other);
 
 String _message(Step step, String file, String other) =>
     '${step.path}: tests: $file duplicates the existing $other: '

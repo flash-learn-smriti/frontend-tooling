@@ -6,7 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/agent_launcher.dart';
 import 'package:agentctl/src/chain/presentation/agents/budget_guard.dart';
-import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
+import 'package:agentctl/src/chain/presentation/agents/ladder_climb.dart';
 import 'package:agentctl/src/chain/presentation/gates/gate_runner.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
@@ -71,49 +71,59 @@ class LadderAttempt with RunAccess {
       throw halt;
     }
     if (g.broken) {
-      throw Halt(
-        key,
-        <String>[
-          'the gate could not run (exit code ${g.exitCode})',
-          g.summary,
-          tail(g.raw, 10),
-        ].where((String p) => p.trim().isNotEmpty).join(': '),
-        details: tail(g.raw, 30),
-        step: step,
-      );
+      throw _brokenHalt(key, g, step);
     }
     if (g.failingErrors.isNotEmpty) {
       return LadderResult(rung: rung.number, testFailure: g);
     }
     if (o.subtype == 'budget_exceeded') {
-      final Iterable<AgentRow> overruns = budgetGuard
-          .runs(key)
-          .where((AgentRow r) => r.subtype == 'budget_exceeded');
-      if (overruns.length >= budgets.overruns) {
-        throw budgetGuard.tooBig(
-          key,
-          step,
-          '${overruns.length} runs went over the ${budgets.runTokens}-token '
-          'run limit',
-          g,
-        );
-      }
+      _checkOverruns(key, step, g);
       g.json['agent_budget'] =
           'The previous attempt was stopped at its ${budgets.runTokens}-token '
           'limit before it finished.';
     }
+    _noteAgentState(o, g, disputes);
+    failures.add(g);
+    return null;
+  }
+
+  void _checkOverruns(String key, String step, GateOutcome g) {
+    final Iterable<AgentRow> overruns = budgetGuard
+        .runs(key)
+        .where((AgentRow r) => r.subtype == 'budget_exceeded');
+    if (overruns.length >= budgets.overruns) {
+      throw budgetGuard.tooBig(
+        key,
+        step,
+        '${overruns.length} runs went over the ${budgets.runTokens}-token '
+        'run limit',
+        g,
+      );
+    }
+  }
+
+  static void _noteAgentState(AgentOutcome o, GateOutcome g, bool disputes) {
     if (o.status == 'blocked') {
       g.json['agent_blocked'] = o.structured?['notes'] ?? o.text;
     }
     if (disputes) {
-      g.json[Ladder.disputeKey] = <Object?>[
+      g.json[LadderClimb.disputeKey] = <Object?>[
         o.structured?['summary'],
         o.structured?['notes'],
       ].whereType<String>().join('\n\n');
     }
-    failures.add(g);
-    return null;
   }
+
+  static Halt _brokenHalt(String key, GateOutcome g, String step) => Halt(
+    key,
+    <String>[
+      'the gate could not run (exit code ${g.exitCode})',
+      g.summary,
+      tail(g.raw, 10),
+    ].where((String p) => p.trim().isNotEmpty).join(': '),
+    details: tail(g.raw, 30),
+    step: step,
+  );
 
   LadderResult passed(String key, int rung, List<GateOutcome> failures) {
     ledger.record(

@@ -48,34 +48,48 @@ class SpacingTokenRule extends UiLintRule {
     if (scale.isEmpty) {
       return const <LintViolation>[];
     }
-    final List<LintViolation> out = <LintViolation>[];
-    for (final VariableDeclarationList list in _constLists(unit!)) {
-      if (list.type != null && !_isNumericType(list.type!)) {
-        continue;
-      }
-      for (final VariableDeclaration v in list.variables) {
-        final String name = v.name.lexeme;
-        final Expression? init = v.initializer;
-        if (!name.startsWith('_') || !_nameWords.hasMatch(name)) {
-          continue;
-        }
-        final double? value = _literalValue(init);
-        final String? token = value == null ? null : scale[value];
-        if (token != null) {
-          out.add(
-            at(
-              path,
-              unit,
-              v,
-              '$name = ${init!.toSource()} duplicates $_tokenClass.$token; use '
-              'the token',
-            ),
-          );
-        }
+    final CompilationUnit u = unit!;
+    return <LintViolation>[
+      for (final VariableDeclaration v in _candidates(u))
+        if (_duplicateToken(v, scale) case final String token)
+          _duplicate(path, u, v, token),
+    ];
+  }
+
+  LintViolation _duplicate(
+    String path,
+    CompilationUnit unit,
+    VariableDeclaration v,
+    String token,
+  ) => at(
+    path,
+    unit,
+    v,
+    '${v.name.lexeme} = ${v.initializer!.toSource()} duplicates '
+    '$_tokenClass.$token; use the token',
+  );
+}
+
+Iterable<VariableDeclaration> _candidates(CompilationUnit unit) sync* {
+  for (final VariableDeclarationList list in _constLists(unit)) {
+    final TypeAnnotation? type = list.type;
+    if (type != null && !_isNumericType(type)) {
+      continue;
+    }
+    for (final VariableDeclaration v in list.variables) {
+      if (_isPrivateSpacingName(v.name.lexeme)) {
+        yield v;
       }
     }
-    return out;
   }
+}
+
+bool _isPrivateSpacingName(String name) =>
+    name.startsWith('_') && _nameWords.hasMatch(name);
+
+String? _duplicateToken(VariableDeclaration v, Map<double, String> scale) {
+  final double? value = _literalValue(v.initializer);
+  return value == null ? null : scale[value];
 }
 
 Iterable<VariableDeclarationList> _constLists(CompilationUnit unit) sync* {
@@ -83,11 +97,17 @@ Iterable<VariableDeclarationList> _constLists(CompilationUnit unit) sync* {
     if (d is TopLevelVariableDeclaration && d.variables.isConst) {
       yield d.variables;
     } else if (d is ClassDeclaration) {
-      for (final ClassMember m in d.body.members) {
-        if (m is FieldDeclaration && m.isStatic && m.fields.isConst) {
-          yield m.fields;
-        }
-      }
+      yield* _staticConstLists(d);
+    }
+  }
+}
+
+Iterable<VariableDeclarationList> _staticConstLists(
+  ClassDeclaration decl,
+) sync* {
+  for (final ClassMember m in decl.body.members) {
+    if (m is FieldDeclaration && m.isStatic && m.fields.isConst) {
+      yield m.fields;
     }
   }
 }

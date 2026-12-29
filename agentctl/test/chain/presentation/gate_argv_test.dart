@@ -10,6 +10,7 @@ const Set<String> _kPassThrough = <String>{
   'gates/gate_runner.dart',
   'agents/ladder.dart',
   'agents/ladder_attempt.dart',
+  'agents/ladder_climb.dart',
 };
 
 final RegExp _kArgvLiteral = RegExp(

@@ -43,6 +43,7 @@ export 'src/lint/claude_symlink_check.dart';
 export 'src/lint/clock_rule.dart';
 export 'src/lint/comments_rule.dart';
 export 'src/lint/const_alias_rule.dart';
+export 'src/lint/default_change_rules.dart';
 export 'src/lint/deleted_tests_rule.dart';
 export 'src/lint/do_deletions_rule.dart';
 export 'src/lint/domain_pure_rule.dart';

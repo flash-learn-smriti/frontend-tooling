@@ -270,4 +270,144 @@ void main() {
       expect(ws.read('pubspec.lock'), lock);
     });
   });
+
+  test("a package the workspace does not know fails with 'no package <name>' "
+      'before any pub call (A1)', () async {
+    final Either<Failure, Unit> r = await DepsApplier(
+      ws,
+      host: _kHost,
+    ).apply(step('packages: [nope]\ndeps: {add: ["collection:^1.19.0"]}'));
+    expect(r.getLeft().toNullable()!.message, 'no package nope');
+    expect(shell.calls, isEmpty);
+  });
+
+  test(
+    'a remove-only step runs pub remove alone and no pub add (A1)',
+    () async {
+      final Either<Failure, Unit> r = await DepsApplier(
+        ws,
+        host: _kHost,
+      ).apply(step('packages: [demo]\ndeps: {remove: [equatable]}'));
+      expect(r.isRight(), isTrue);
+      expect(cmds(), <String>['flutter pub remove equatable']);
+    },
+  );
+
+  test('a failing pub remove, with no solver conflict, fails naming remove '
+      "and the package dir with pub's last lines (A6)", () async {
+    shell.on(
+      (_, List<String> a) => a.contains('remove'),
+      const ProcResult(1, 'boom', ''),
+    );
+    final Either<Failure, Unit> r = await DepsApplier(
+      ws,
+      host: _kHost,
+    ).apply(step(_kDeclared));
+    final Failure? failure = r.getLeft().toNullable();
+    expect(failure!.message, startsWith('flutter pub remove failed in '));
+    expect(failure.message, endsWith(':\nboom'));
+    expect(failure, isA<GateFailure>());
+    expect(cmds(), <String>['flutter pub remove equatable']);
+  });
+
+  const String conflictOutput =
+      'Resolving dependencies...\n'
+      'Because demo depends on x that does not exist.\n'
+      'version solving failed\n';
+
+  test('a version-solving failure on pub add is not retried: pubspecs are '
+      'restored, version is not rewritten, and the failure names the '
+      'transitive conflict (A6)', () async {
+    f.write('pubspec.lock', '# lock\npackages: {}\n');
+    final String pubspec = ws.read('packages/demo/pubspec.yaml');
+    final String lock = ws.read('pubspec.lock');
+    shell
+      ..onCall((_, List<String> a) => a.contains('remove'), (_) {
+        f
+          ..write('packages/demo/pubspec.yaml', 'name: demo\n# removed\n')
+          ..write('pubspec.lock', '# changed lock\n');
+        return const ProcResult(0, '', '');
+      })
+      ..on(
+        (_, List<String> a) => a.contains('add'),
+        const ProcResult(1, conflictOutput, ''),
+      );
+
+    final Either<Failure, Unit> r = await DepsApplier(
+      ws,
+      host: _kHost,
+    ).apply(step('version: 0.2.0\n$_kDeclared'));
+
+    final Failure? failure = r.getLeft().toNullable();
+    expect(failure, isA<GateFailure>());
+    expect(
+      failure!.message,
+      'flutter pub add failed in packages/demo: version solving failed (a plan '
+      'defect, not an outage)\nNo other pubspec lists collection, fuzz_support; '
+      "the conflict is transitive: see pub's output.\npub:\n"
+      'Because demo depends on x that does not exist.\n'
+      'version solving failed\n',
+    );
+    expect((failure as GateFailure).isTransient, isFalse);
+    expect(cmds(), <String>[
+      'flutter pub remove equatable',
+      'flutter pub add collection:^1.19.0 dev:fuzz_support:any',
+    ]);
+    expect(ws.read('packages/demo/pubspec.yaml'), pubspec);
+    expect(ws.read('packages/demo/pubspec.yaml'), contains('version: 0.1.0'));
+    expect(ws.read('pubspec.lock'), lock);
+  });
+
+  test('a version-solving failure lists the other pubspecs that pin the '
+      'names, and no transitive note (A6)', () async {
+    f
+      ..write(
+        'pubspec.yaml',
+        'name: root\nworkspace:\n  - packages/demo\n  - packages/b\n',
+      )
+      ..write(
+        'packages/b/pubspec.yaml',
+        'name: b\nversion: 0.1.0\ndependencies:\n  collection: ^1.0.0\n',
+      );
+    shell.on(
+      (_, List<String> a) => a.contains('add'),
+      const ProcResult(1, conflictOutput, ''),
+    );
+
+    final Either<Failure, Unit> r = await DepsApplier(
+      ws,
+      host: _kHost,
+    ).apply(step(_kDeclared));
+
+    expect(
+      r.getLeft().toNullable()!.message,
+      'flutter pub add failed in packages/demo: version solving failed (a plan '
+      'defect, not an outage)\nOther pubspecs that list collection, '
+      'fuzz_support:\n- packages/b/pubspec.yaml: collection ^1.0.0\npub:\n'
+      'Because demo depends on x that does not exist.\n'
+      'version solving failed\n',
+    );
+  });
+
+  test('a version-solving failure with no Because line quotes the last 15 '
+      'lines of pub output (A6)', () async {
+    final String output = <String>[
+      for (int i = 1; i <= 20; i++) 'line $i',
+      'version solving failed',
+    ].join('\n');
+    shell.on(
+      (_, List<String> a) => a.contains('add'),
+      ProcResult(1, output, ''),
+    );
+
+    final Either<Failure, Unit> r = await DepsApplier(
+      ws,
+      host: _kHost,
+    ).apply(step(_kDeclared));
+
+    final String message = r.getLeft().toNullable()!.message;
+    expect(message, contains('\npub:\nline 7\nline 8\n'));
+    expect(message, isNot(contains('line 6')));
+    expect(message, endsWith('line 20\nversion solving failed'));
+  });
 }

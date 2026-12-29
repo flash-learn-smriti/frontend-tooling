@@ -19,37 +19,10 @@ void checkMutationScore(QualityContext context) {
 
   bool unavailable = false;
   for (final String path in context.targets) {
-    final Object? entry = raw[path];
-    if (entry is! Map<Object?, Object?>) {
+    final int? percent = _mutationPercent(raw[path]);
+    if (percent == null) {
       unavailable = true;
-      continue;
-    }
-    final Object? killedValue = entry['killed'];
-    final Object? survivedValue = entry['survived'];
-    final Object? equivalentValue = entry['equivalent'];
-    final Object? invalidValue = entry['invalid'];
-    if (killedValue is! int ||
-        survivedValue is! int ||
-        killedValue < 0 ||
-        survivedValue < 0) {
-      unavailable = true;
-      continue;
-    }
-    if (!_hasValidOptionalMutationCounts(
-      entry,
-      equivalentValue,
-      invalidValue,
-    )) {
-      unavailable = true;
-      continue;
-    }
-    final int eligible = killedValue + survivedValue;
-    if (eligible == 0) {
-      unavailable = true;
-      continue;
-    }
-    final int percent = (killedValue * 100 / eligible).floor();
-    if (percent < 80) {
+    } else if (percent < 80) {
       context.report(
         'mutation-score',
         path,
@@ -64,4 +37,30 @@ void checkMutationScore(QualityContext context) {
       'mutation evidence is incomplete or has no eligible mutants',
     );
   }
+}
+
+int? _mutationPercent(Object? entry) {
+  if (entry is! Map<Object?, Object?>) {
+    return null;
+  }
+  final Object? killedValue = entry['killed'];
+  final Object? survivedValue = entry['survived'];
+  if (killedValue is! int ||
+      survivedValue is! int ||
+      killedValue < 0 ||
+      survivedValue < 0) {
+    return null;
+  }
+  if (!_hasValidOptionalMutationCounts(
+    entry,
+    entry['equivalent'],
+    entry['invalid'],
+  )) {
+    return null;
+  }
+  final int eligible = killedValue + survivedValue;
+  if (eligible == 0) {
+    return null;
+  }
+  return (killedValue * 100 / eligible).floor();
 }

@@ -352,5 +352,384 @@ void update(List<int> values, Store store) {
       expect(context.findings, hasLength(1));
       expect(context.findings.single.path, 'lib/b.dart');
     });
+
+    test('names constructors by their name before the parameter list', () {
+      const String source = '''
+class Service {
+  Service(List<int> values, Store store) {
+    for (final value in values) {
+      for (var i = 0; i < value; i++) {
+        store.save(i);
+      }
+    }
+  }
+  Service.load(List<int> values, Store store) {
+    for (final value in values) {
+      for (var i = 0; i < value; i++) {
+        store.save(i);
+      }
+    }
+  }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(2));
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>[
+          'Service mixes substantial computation with external effects',
+          'Service.load mixes substantial computation with external effects',
+        ],
+      );
+    });
+
+    test('counts two collection operations as substantial without a loop', () {
+      const String source = '''
+void update(List<int> values, Store store) {
+  final doubled = values.map((value) => value * 2);
+  final kept = doubled.where((value) => value > 2);
+  store.save(kept);
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/update.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'update mixes substantial computation with external effects',
+      );
+    });
+
+    test('does not treat a single collection operation as substantial', () {
+      const String source = '''
+void update(List<int> values, Store store) {
+  store.save(values.where((value) => value > 2).length);
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/update.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('does not report heavy computation without an external effect', () {
+      const String source = '''
+List<int> build(List<int> values) {
+  final result = <int>[];
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      result.add(value * i);
+    }
+  }
+  return result.map((int value) => value + 1).toList();
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/build.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('reports one loop combined with one collection operation', () {
+      const String source = '''
+void update(List<int> values, Store store) {
+  for (final value in values) {
+    store.save(values.where((other) => other > value));
+  }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/update.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.message, contains('update'));
+    });
+
+    test('recognises each effect call family', () {
+      for (final String name in <String>[
+        'save',
+        'write',
+        'read',
+        'fetch',
+        'get',
+        'load',
+        'post',
+        'put',
+        'delete',
+        'setState',
+        'emit',
+        'send',
+        'listen',
+      ]) {
+        final QualityContext context = QualityContext(<String, String>{
+          'lib/update.dart':
+              '''
+void update(List<int> values, Store store) {
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      store.$name(i);
+    }
+  }
+}
+''',
+        });
+
+        checkComputationalIsolation(context);
+
+        expect(context.findings, hasLength(1), reason: name);
+      }
+    });
+
+    test('does not treat longer names as effect calls', () {
+      for (final String name in <String>[
+        'getItem',
+        'sendNothing',
+        'emitted',
+        'listenTo',
+        'setStateless',
+      ]) {
+        final QualityContext context = QualityContext(<String, String>{
+          'lib/update.dart':
+              '''
+void update(List<int> values, Store store) {
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      store.$name(i);
+    }
+  }
+}
+''',
+        });
+
+        checkComputationalIsolation(context);
+
+        expect(context.findings, isEmpty, reason: name);
+      }
+    });
+
+    test('reports writes to a non-final local buffer', () {
+      const String source = '''
+String build(List<int> values) {
+  var buffer = StringBuffer();
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      buffer.write(value + i);
+    }
+  }
+  return buffer.toString();
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/buffer.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'build mixes substantial computation with external effects',
+      );
+    });
+
+    test('reports writes to a buffer passed in as a parameter', () {
+      const String source = '''
+void build(List<int> values, StringBuffer buffer) {
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      buffer.write(value + i);
+    }
+  }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/buffer.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+    });
+
+    test('reports writes to a catch parameter that shadows a local buffer', () {
+      const String source = '''
+String build(List<int> values) {
+  final buffer = StringBuffer();
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      try {
+        values.length;
+      } catch (buffer) {
+        buffer.write(value + i);
+      }
+    }
+  }
+  return buffer.toString();
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/buffer.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+    });
+
+    test('reports putIfAbsent on a non-final local map', () {
+      const String source = '''
+Map<int, int> transform(List<int> values, Store store) {
+  var result = <int, int>{};
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      result.putIfAbsent(value, () => value * i);
+    }
+  }
+  return result;
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/map.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.message, contains('transform'));
+    });
+
+    test(
+      'does not report putIfAbsent on local maps built from entries or Map()',
+      () {
+        const String source = '''
+void literal(List<int> values) {
+  final result = {1: 2};
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      result.putIfAbsent(value, () => value * i);
+    }
+  }
+}
+void constructed(List<int> values) {
+  final result = Map<int, int>();
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      result.putIfAbsent(value, () => value * i);
+    }
+  }
+}
+''';
+        final QualityContext context = QualityContext(<String, String>{
+          'lib/map.dart': source,
+        });
+
+        checkComputationalIsolation(context);
+
+        expect(context.findings, isEmpty);
+      },
+    );
+
+    test('counts while and do loops toward substantial work', () {
+      const String source = '''
+void drain(List<int> values, Store store) {
+  var index = 0;
+  while (index < 3) {
+    index++;
+  }
+  do {
+    index++;
+  } while (index < 5);
+  store.save(index);
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/drain.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'drain mixes substantial computation with external effects',
+      );
+    });
+
+    test('scores a nested local function on its own rather than its enclosing function', () {
+      const String source = '''
+void update(List<int> values, Store store) {
+  void helper(int value) {
+    for (var i = 0; i < value; i++) {
+      for (var j = 0; j < i; j++) {
+        store.save(i + j);
+      }
+    }
+  }
+  store.save(values.length);
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/helper.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'helper mixes substantial computation with external effects',
+      );
+    });
+
+    test('reports findings in source order across several functions', () {
+      const String source = '''
+void alpha(List<int> values, Store store) {
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      store.save(i);
+    }
+  }
+}
+void quiet() {}
+void beta(List<int> values, Store store) {
+  for (final value in values) {
+    for (var i = 0; i < value; i++) {
+      store.save(i);
+    }
+  }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/order.dart': source,
+      });
+
+      checkComputationalIsolation(context);
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>[
+          'alpha mixes substantial computation with external effects',
+          'beta mixes substantial computation with external effects',
+        ],
+      );
+    });
   });
 }

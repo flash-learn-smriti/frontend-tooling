@@ -24,13 +24,7 @@ List<String> get _sharedInputs {
 }
 
 List<String> dependencyClosure(Workspace ws, String packageDir) {
-  final Map<String, String> dirByName = <String, String>{};
-  for (final String dir in ws.members()) {
-    final Object? name = _pubspec(ws, dir)?['name'];
-    if (name is String) {
-      dirByName[name] = dir;
-    }
-  }
+  final Map<String, String> dirByName = _memberDirsByName(ws);
   final Set<String> seen = <String>{};
   final List<String> pending = <String>[packageDir];
   while (pending.isNotEmpty) {
@@ -38,20 +32,41 @@ List<String> dependencyClosure(Workspace ws, String packageDir) {
     if (spec == null) {
       continue;
     }
-    for (final String section in <String>['dependencies', 'dev_dependencies']) {
-      final Object? deps = spec[section];
-      if (deps is! YamlMap) {
-        continue;
-      }
-      for (final Object? name in deps.keys) {
-        final String? dir = dirByName['$name'];
-        if (dir != null && dir != packageDir && seen.add(dir)) {
-          pending.add(dir);
-        }
+    for (final String dir in _declaredDirs(spec, dirByName)) {
+      if (dir != packageDir && seen.add(dir)) {
+        pending.add(dir);
       }
     }
   }
   return seen.toList()..sort();
+}
+
+Map<String, String> _memberDirsByName(Workspace ws) {
+  final Map<String, String> dirByName = <String, String>{};
+  for (final String dir in ws.members()) {
+    final Object? name = _pubspec(ws, dir)?['name'];
+    if (name is String) {
+      dirByName[name] = dir;
+    }
+  }
+  return dirByName;
+}
+
+List<String> _declaredDirs(YamlMap spec, Map<String, String> dirByName) {
+  final List<String> dirs = <String>[];
+  for (final String section in <String>['dependencies', 'dev_dependencies']) {
+    final Object? deps = spec[section];
+    if (deps is! YamlMap) {
+      continue;
+    }
+    for (final Object? name in deps.keys) {
+      final String? dir = dirByName['$name'];
+      if (dir != null) {
+        dirs.add(dir);
+      }
+    }
+  }
+  return dirs;
 }
 
 YamlMap? _pubspec(Workspace ws, String dir) {

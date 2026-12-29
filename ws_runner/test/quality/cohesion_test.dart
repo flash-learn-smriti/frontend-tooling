@@ -409,5 +409,206 @@ class GeneratedData {
       checkCohesion(context);
       expect(context.findings, isEmpty);
     });
+
+    test('reports the exact message and line for two disconnected groups', () {
+      const String source = '''
+class Service {
+  int first = 0;
+  int second = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { second++; }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.line, 1);
+      expect(
+        context.findings.single.message,
+        'Class Service has 2 disconnected method groups (limit: 1)',
+      );
+    });
+
+    test('counts three disconnected method groups exactly', () {
+      const String source = '''
+class Trio {
+  int first = 0;
+  int second = 0;
+  int third = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { third++; }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/trio.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'Class Trio has 3 disconnected method groups (limit: 1)',
+      );
+    });
+
+    test('does not count abstract methods toward the method minimum', () {
+      const String source = '''
+abstract class Service {
+  int first = 0;
+  int second = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five();
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('treats a getter as a method that can connect groups', () {
+      const String source = '''
+class Service {
+  int first = 0;
+  int second = 0;
+  int third = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { third++; }
+  int get both => first + second;
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'Class Service has 2 disconnected method groups (limit: 1)',
+      );
+    });
+
+    test('ignores static fields when deciding whether a class has state', () {
+      const String source = '''
+class Counter {
+  static int first = 0;
+  static int second = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { second++; }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/counter.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('excludes DTO-named classes regardless of name casing', () {
+      const String source = '''
+class UserDTO {
+  int first = 0;
+  int second = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { second++; }
+}
+class OrderDto {
+  int first = 0;
+  int second = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { second++; }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/dto.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('ignores direct Widget subclasses with disconnected fields', () {
+      const String source = '''
+class ExampleWidget extends Widget {
+  int first = 0;
+  int second = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { second++; }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/widget.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('lets a same-file private extension bridge method groups', () {
+      const String source = '''
+class Service {
+  int first = 0;
+  int second = 0;
+  int third = 0;
+  void one() { first++; }
+  void two() { first++; }
+  void three() { second++; }
+  void four() { second++; }
+  void five() { third++; }
+}
+extension _ServiceBridge on Service {
+  void six() { first++; second++; }
+}
+''';
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': source,
+      });
+
+      checkCohesion(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'Class Service has 2 disconnected method groups (limit: 1)',
+      );
+    });
   });
 }

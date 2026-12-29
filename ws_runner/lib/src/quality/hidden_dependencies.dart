@@ -233,13 +233,19 @@ class _DependencyVisitor extends RecursiveAstVisitor<void> {
     String targetName,
     String name,
   ) =>
-      (targetName == 'GetIt' &&
-          (name == 'instance' || name == 'I' || _lookups.contains(name))) ||
+      _isGetItLookup(targetName, name) ||
       (target?.toSource().startsWith('GetIt.') == true &&
           _lookups.contains(name)) ||
-      (_locators.contains(targetName) &&
-          (name == 'call' || _lookups.contains(name))) ||
+      _isLocatorLookup(targetName, name) ||
       (target == null && _locators.contains(name));
+
+  bool _isGetItLookup(String targetName, String name) =>
+      targetName == 'GetIt' &&
+      (name == 'instance' || name == 'I' || _lookups.contains(name));
+
+  bool _isLocatorLookup(String targetName, String name) =>
+      _locators.contains(targetName) &&
+      (name == 'call' || _lookups.contains(name));
 
   bool _isUiCompositionPath(String path) =>
       RegExp(r'(^|/)presentation/(pages|widgets)(/|$)').hasMatch(path) ||

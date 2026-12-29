@@ -32,15 +32,24 @@ class PromptStubRule extends ChangeRule {
     }
     return <LintViolation>[
       for (final FileChange file in change.files)
-        if (file.path.startsWith(promptDir) && !step.files.contains(file.path))
-          for (final ChangedLine line in file.added)
-            if (line.text.contains(_stubMarker))
-              violation(
-                file.path,
-                line.line,
-                'a literal stub marker in `${file.path}` trips the green '
-                "gate's stub scan; list the prompt in the step's files:",
-              ),
+        if (_isUnlistedPrompt(file, step, promptDir)) ..._stubViolations(file),
     ];
   }
+
+  bool _isUnlistedPrompt(
+    FileChange file,
+    StepAllowances step,
+    String promptDir,
+  ) => file.path.startsWith(promptDir) && !step.files.contains(file.path);
+
+  List<LintViolation> _stubViolations(FileChange file) => <LintViolation>[
+    for (final ChangedLine line in file.added)
+      if (line.text.contains(_stubMarker))
+        violation(
+          file.path,
+          line.line,
+          'a literal stub marker in `${file.path}` trips the green '
+          "gate's stub scan; list the prompt in the step's files:",
+        ),
+  ];
 }

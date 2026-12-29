@@ -290,4 +290,90 @@ void main() {
 
     expect(found, isEmpty);
   });
+
+  test('flags only the literal whose answer setUp also returns', () {
+    expect(
+      lines(
+        '  setUp(() {\n'
+        '    when(() => repo.find(any())).thenReturn(route);\n'
+        '    when(() => repo.find(any())).thenReturn(other);\n'
+        '  });\n'
+        "  test('a', () {\n"
+        '    when(() => repo.find(7)).thenReturn(other);\n'
+        '    when(() => repo.find(8)).thenReturn(third);\n'
+        '  });\n',
+      ),
+      <int>[7],
+    );
+  });
+
+  test('does not flag a literal stub whose closure has a block body', () {
+    expect(
+      lines(
+        '  setUp(() {\n'
+        '    when(() => repo.find(any())).thenReturn(route);\n'
+        '  });\n'
+        "  test('a', () {\n"
+        '    when(() { return repo.find(7); }).thenReturn(route);\n'
+        '  });\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('does not flag a literal stub whose call has no target', () {
+    expect(
+      lines(
+        '  setUp(() {\n'
+        '    when(() => repo.find(any())).thenReturn(route);\n'
+        '  });\n'
+        "  test('a', () {\n"
+        '    when(() => find(7)).thenReturn(route);\n'
+        '  });\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('does not flag a literal stub that throws', () {
+    expect(
+      lines(
+        '  setUp(() {\n'
+        '    when(() => repo.find(any())).thenReturn(route);\n'
+        '  });\n'
+        "  test('a', () {\n"
+        "    when(() => repo.find(7)).thenThrow(StateError('x'));\n"
+        '  });\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('does not flag a literal stub outside a test or setUp body', () {
+    expect(
+      lines(
+        '  setUp(() {\n'
+        '    when(() => repo.find(any())).thenReturn(route);\n'
+        '  });\n'
+        '  void helper() {\n'
+        '    when(() => repo.find(7)).thenReturn(route);\n'
+        '  }\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('does not flag a literal stub inside a group body', () {
+    expect(
+      lines(
+        '  setUp(() {\n'
+        '    when(() => repo.find(any())).thenReturn(route);\n'
+        '  });\n'
+        "  group('g', () {\n"
+        '    when(() => repo.find(7)).thenReturn(route);\n'
+        '  });\n',
+      ),
+      isEmpty,
+    );
+  });
 }

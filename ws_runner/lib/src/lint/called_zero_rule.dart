@@ -57,14 +57,20 @@ class _CalledZero extends RecursiveAstVisitor<void> {
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
-    final NodeList<Argument> args = node.argumentList.arguments;
-    if (node.methodName.name == 'called' &&
-        node.target != null &&
-        args.length == 1 &&
-        args.first is Expression &&
-        _zero(args.first as Expression)) {
+    if (_isCalledZero(node)) {
       found.add(node.methodName);
     }
     super.visitMethodInvocation(node);
+  }
+
+  bool _isCalledZero(MethodInvocation node) {
+    final NodeList<Argument> args = node.argumentList.arguments;
+    final bool isCalled =
+        node.methodName.name == 'called' && node.target != null;
+    if (!isCalled || args.length != 1) {
+      return false;
+    }
+    final Argument arg = args.first;
+    return arg is Expression && _zero(arg);
   }
 }

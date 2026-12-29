@@ -113,4 +113,108 @@ void main() {
 
     expect(r.data['other_machine'], <String>['packages/a']);
   });
+
+  test('benchmarkFiles lists each package and app with its benchmark files, '
+      'sorted and without helpers', () async {
+    File('${dir.path}/packages/a/benchmark/z/b_benchmark.dart')
+        .createSync(recursive: true);
+    File('${dir.path}/packages/a/benchmark/notes.md').writeAsStringSync('x');
+    File('${dir.path}/packages/c/benchmark/helper.dart')
+        .createSync(recursive: true);
+    File('${dir.path}/packages/d/lib/x.dart').createSync(recursive: true);
+    File('${dir.path}/apps/app/benchmark/x_benchmark.dart')
+        .createSync(recursive: true);
+
+    expect(benchmarkFiles(ws), <String, List<String>>{
+      'packages/a': <String>[
+        'benchmark/a_benchmark.dart',
+        'benchmark/z/b_benchmark.dart',
+      ],
+      'apps/app': <String>['benchmark/x_benchmark.dart'],
+    });
+  });
+
+  group('the summary and rows', () {
+    test('exactly 25% slower is not worse', () async {
+      baseline().writeAsStringSync('{"sort": 100}');
+      shell.on(isTest, _printed(<String, double>{'sort': 125}));
+      final GateResult r = await bench(ws);
+
+      expect(
+        r.summary,
+        '1 benchmark(s) against the baseline: 0 slower, 0 run more '
+        'instructions, 0 use more memory',
+      );
+    });
+
+    test('past 25% slower is worse', () async {
+      baseline().writeAsStringSync('{"sort": 100}');
+      shell.on(isTest, _printed(<String, double>{'sort': 126}));
+      final GateResult r = await bench(ws);
+
+      expect(
+        r.summary,
+        '1 benchmark(s) against the baseline: 1 slower, 0 run more '
+        'instructions, 0 use more memory',
+      );
+    });
+
+    test('the baseline spread widens the limit', () async {
+      baseline().writeAsStringSync(
+        '{"benchmarks": {"sort": {"us": 100, "us_spread_percent": 60}}}',
+      );
+      shell.on(isTest, _printed(<String, double>{'sort': 150}));
+      final GateResult r = await bench(ws);
+
+      expect(r.summary, contains(' 0 slower,'));
+    });
+
+    test('a row carries the baseline, the measured time and the rounded '
+        'delta', () async {
+      baseline().writeAsStringSync('{"sort": 100}');
+      shell.on(isTest, _printed(<String, double>{'sort': 150}));
+      final GateResult r = await bench(ws);
+
+      final Object? rowValue = (r.data['rows']! as List<Object?>).single;
+      final Map<String, Object?> row = rowValue! as Map<String, Object?>;
+      expect(row['package'], 'packages/a');
+      expect(row['name'], 'sort');
+      expect(row['baseline_us'], 100);
+      expect(row['us'], 150);
+      expect(row['delta_percent'], 50);
+      expect(row['worse'], <String>[micros]);
+    });
+
+    test('a failed package is named in the summary and details and is not '
+        'reported missing', () async {
+      baseline().writeAsStringSync('{"gone": 5}');
+      shell.on(isTest, const ProcResult(1, '', 'boom'));
+      final GateResult r = await bench(ws);
+
+      expect(r.ok, isFalse);
+      expect(
+        r.summary,
+        '0 benchmark(s) against the baseline: 0 slower, 0 run more '
+        'instructions, 0 use more memory, 1 package(s) failed',
+      );
+      expect(r.data['missing'], isEmpty);
+      expect(r.data['failed'], <String>['packages/a']);
+      expect(r.details, contains('packages/a'));
+    });
+
+    test(
+      'a clean baseline write reports the run count and fails nothing',
+      () async {
+        shell.onEach(isTest, <ProcResult>[
+          _printed(<String, double>{'sort': 100}),
+          _printed(<String, double>{'sort': 100}),
+        ]);
+        final GateResult r = await bench(ws, writeBaseline: true, runs: 2);
+
+        expect(r.ok, isTrue);
+        expect(r.summary, 'baselines written, median of 2 run(s)');
+        expect(r.data['failed'], <String>[]);
+      },
+    );
+  });
 }

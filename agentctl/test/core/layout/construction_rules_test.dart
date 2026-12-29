@@ -124,4 +124,70 @@ void main() {
       isEmpty,
     );
   });
+
+  test('issues follow the listed type order, then line order (A8)', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/o.dart':
+            'final g = Git(a);\nfinal r = Repo(b);\nfinal s = Repo(c);\n',
+      }),
+      <String>[
+        'lib/src/legacy/o.dart:2: constructs Repo',
+        'lib/src/legacy/o.dart:3: constructs Repo',
+        'lib/src/legacy/o.dart:1: constructs Git',
+      ],
+    );
+  });
+
+  test(
+    'every listed system type is reported outside the exempt places (A4)',
+    () {
+      const List<String> types = <String>[
+        'Repo',
+        'Git',
+        'GhCli',
+        'GhBoard',
+        'ClaudeCli',
+        'IoShell',
+        'GitRepository',
+        'GitHubRepository',
+        'BoardRepository',
+        'RunShLauncher',
+        'IoFileStore',
+        'SystemClock',
+        'IoProcessControl',
+        'IoLockStore',
+        'IoConfigFiles',
+        'IoHostEnvironment',
+      ];
+      for (final String type in types) {
+        expect(
+          constructionIssues(<String, String>{
+            'lib/src/gates/domain/x.dart': 'final f = $type();\n',
+          }),
+          <String>['lib/src/gates/domain/x.dart:1: constructs $type'],
+          reason: type,
+        );
+      }
+    },
+  );
+
+  test('a file that does not declare the type reports a line starting with '
+      'its call (A8)', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/e.dart': 'Repo(a).go();\n',
+      }),
+      <String>['lib/src/legacy/e.dart:1: constructs Repo'],
+    );
+  });
+
+  test('a constructor name after code on the same line is a comment (A8)', () {
+    expect(
+      constructionIssues(<String, String>{
+        'lib/src/legacy/f.dart': 'final s = 1; // Repo(a)\n',
+      }),
+      isEmpty,
+    );
+  });
 }

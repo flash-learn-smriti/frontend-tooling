@@ -391,6 +391,53 @@ void main() {
     });
   });
 
+  group('DeletedTestsRule scope and joins', () {
+    test('flags a removed test under a top-level test/ directory', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(6, "test('top', () {"),
+          ], path: 'test/a_test.dart'),
+        ]),
+        <String>['test/a_test.dart:6 ${_message('top')}'],
+      );
+    });
+
+    test('a test re-added in a library file does not keep its name', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[_line(4, "  test('adds', () {")]),
+          FileChange(
+            path: 'packages/foo/lib/src/a.dart',
+            added: <ChangedLine>[_line(1, "test('adds', () {")],
+          ),
+        ]),
+        <String>['$_kPath:4 ${_message('adds')}'],
+      );
+    });
+
+    test('a call whose literal is not on the next line reads no name', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[_line(1, '  test('), _line(3, "    'adds',")]),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('a split name stops at a gap between its literal lines', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(4, "  test('adds two '"),
+            _line(9, "      'numbers', () {"),
+          ]),
+        ]),
+        <String>['$_kPath:4 ${_message('adds two ')}'],
+      );
+    });
+  });
+
   group('spec tags', () {
     test('a rename that only drops a spec tag is no deletion', () {
       expect(

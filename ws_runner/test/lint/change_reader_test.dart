@@ -321,6 +321,128 @@ void main() {
       );
       expect(a.dontPaths, <String>['packages/a/lib/x.dart']);
     });
+
+    test('ignore tests entries without a file in testFiles', () {
+      final StepAllowances a = stepAllowances(
+        step(
+          'tests:\n'
+          '  - cases: [ghost]\n'
+          '  - file: packages/a/test/x_test.dart\n'
+          '    cases: [one]\n',
+        ),
+      );
+      expect(a.testFiles, <String>['packages/a/test/x_test.dart']);
+    });
+
+    test('read no files from a files value that is not a list', () {
+      expect(
+        stepAllowances(step('files: packages/a/lib/x.dart\n')).files,
+        isEmpty,
+      );
+    });
+
+    test('read no removes from a removes value that is a list', () {
+      final StepAllowances a = stepAllowances(step('removes: [tests]\n'));
+      expect(a.tests, isEmpty);
+      expect(a.removesFiles, isEmpty);
+    });
+
+    test('read nothing from frontmatter that is not a map', () {
+      final StepAllowances a = stepAllowances(step('- a\n- b\n'));
+      expect(a.tests, isEmpty);
+      expect(a.files, isEmpty);
+      expect(a.refactor, isFalse);
+    });
+
+    test('read nothing from unparseable frontmatter yaml', () {
+      final StepAllowances a = stepAllowances(step('removes:\n  tests: [a\n'));
+      expect(a.tests, isEmpty);
+      expect(a.ponytails, isEmpty);
+    });
+
+    test('pass chainTests through unchanged', () {
+      final StepAllowances a = stepAllowances(
+        '---\ntitle: s\n---\n',
+        chainTests: <String, List<String>>{
+          'packages/a/test/x_test.dart': <String>['old case'],
+        },
+      );
+      expect(a.chainTests, <String, List<String>>{
+        'packages/a/test/x_test.dart': <String>['old case'],
+      });
+    });
+
+    test("read no dontPaths from bullets outside the Don't section", () {
+      final StepAllowances a = stepAllowances(
+        step(
+          'title: s\n',
+          '## Do\n'
+              '- Delete `packages/a/lib/x.dart`\n'
+              '## Notes\n'
+              '- Touch `packages/a/lib/y.dart`\n',
+        ),
+      );
+      expect(a.dontPaths, isEmpty);
+    });
+
+    test('a shallower heading ends the Do section', () {
+      final StepAllowances a = stepAllowances(
+        step(
+          'title: s\n',
+          '## Do\n'
+              '- Delete `packages/a/lib/x.dart`\n'
+              '# Notes\n'
+              '- Delete `packages/a/lib/y.dart`\n',
+        ),
+      );
+      expect(a.doDeletes, <String>['packages/a/lib/x.dart']);
+    });
+
+    test('a second Do heading reopens the section', () {
+      final StepAllowances a = stepAllowances(
+        step(
+          'title: s\n',
+          '## Do\n'
+              '- Delete `packages/a/lib/x.dart`\n'
+              '## Verify\n'
+              '## Do\n'
+              '- Delete `packages/a/lib/y.dart`\n',
+        ),
+      );
+      expect(a.doDeletes, <String>[
+        'packages/a/lib/x.dart',
+        'packages/a/lib/y.dart',
+      ]);
+    });
+
+    test('read indented Do bullets', () {
+      final StepAllowances a = stepAllowances(
+        step('title: s\n', '## Do\n  - Delete `packages/a/lib/x.dart`\n'),
+      );
+      expect(a.doDeletes, <String>['packages/a/lib/x.dart']);
+    });
+
+    test('match the delete verb in any case', () {
+      final StepAllowances a = stepAllowances(
+        step(
+          'title: s\n',
+          '## Do\n'
+              '- DELETE `packages/a/lib/x.dart`\n'
+              '- Drop `packages/a/lib/y.dart`\n',
+        ),
+      );
+      expect(a.doDeletes, <String>[
+        'packages/a/lib/x.dart',
+        'packages/a/lib/y.dart',
+      ]);
+    });
+
+    test('match a Do heading with closing hashes', () {
+      final StepAllowances a = stepAllowances(
+        step('title: s\n', '## Do ##\n- Delete `packages/a/lib/x.dart`\n'),
+      );
+      expect(a.doDeletes, <String>['packages/a/lib/x.dart']);
+    });
   });
 
   group('innerTests', () {
@@ -365,6 +487,28 @@ void main() {
         '---\n',
       );
       expect(a.innerTests, isEmpty);
+    });
+
+    test('ignores an inner entry without a file', () {
+      expect(
+        stepAllowances(
+          '---\ntests:\n  - inner: a reason\n    cases: [x]\n---\n',
+        ).innerTests,
+        isEmpty,
+      );
+    });
+
+    test('ignores an inner reason that is only spaces', () {
+      expect(
+        stepAllowances(
+          '---\ntests:\n'
+          '  - file: packages/a/test/data/a_repository_test.dart\n'
+          '    inner: "   "\n'
+          '    cases: [x]\n'
+          '---\n',
+        ).innerTests,
+        isEmpty,
+      );
     });
 
     test('keeps testFiles listing inner entries too', () {
@@ -597,6 +741,133 @@ void main() {
       expect(c.step!.ponytails, isEmpty);
     });
 
+    test('skips untracked paths that no longer exist', () async {
+      final ChangeSet c = await readChangeSet(
+        root,
+        'main',
+        runner: GitRunner(untracked: 'packages/a/lib/gone.dart\n'),
+      );
+      expect(c.files, isEmpty);
+    });
+
+    test('reads an empty untracked file as created with no lines', () async {
+      File(p.join(root, 'packages', 'a', 'lib', 'e.dart'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync('');
+      final ChangeSet c = await readChangeSet(
+        root,
+        'main',
+        runner: GitRunner(untracked: 'packages/a/lib/e.dart\n'),
+      );
+      expect(c.files.single.created, isTrue);
+      expect(c.files.single.added, isEmpty);
+    });
+
+    test(
+      'keeps the last line of an untracked file without a newline',
+      () async {
+        File(p.join(root, 'packages', 'a', 'lib', 'n.dart'))
+          ..createSync(recursive: true)
+          ..writeAsStringSync('one\ntwo');
+        final ChangeSet c = await readChangeSet(
+          root,
+          'main',
+          runner: GitRunner(untracked: 'packages/a/lib/n.dart\n'),
+        );
+        expect(
+          c.files.single.added.map((ChangedLine l) => (l.line, l.text)),
+          <(int, String)>[(1, 'one'), (2, 'two')],
+        );
+      },
+    );
+
+    test('marks an untracked file that is not text as binary', () async {
+      File(p.join(root, 'packages', 'a', 'lib', 'b.bin'))
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(<int>[0xff, 0xfe, 0x00]);
+      final ChangeSet c = await readChangeSet(
+        root,
+        'main',
+        runner: GitRunner(untracked: 'packages/a/lib/b.bin\n'),
+      );
+      expect(c.files.single.binary, isTrue);
+      expect(c.files.single.created, isTrue);
+      expect(c.files.single.added, isEmpty);
+    });
+
+    test('reads no base source for a file the diff creates', () async {
+      final GitRunner r = GitRunner(
+        diff:
+            'diff --git a/packages/a/lib/n.dart b/packages/a/lib/n.dart\n'
+            'new file mode 100644\n'
+            'index 0000000..1111111\n'
+            '--- /dev/null\n'
+            '+++ b/packages/a/lib/n.dart\n'
+            '@@ -0,0 +1 @@\n'
+            '+new\n',
+      );
+      final ChangeSet c = await readChangeSet(root, 'main', runner: r);
+      expect(c.files.single.created, isTrue);
+      expect(c.files.single.baseSource, isNull);
+      expect(
+        r.calls.any(((List<String>, String) c) => c.$1.contains('show')),
+        isFalse,
+      );
+    });
+
+    test(
+      'reads the base source of a deleted file from its base path',
+      () async {
+        final ChangeSet c = await readChangeSet(
+          root,
+          'main',
+          runner: GitRunner(
+            diff:
+                'diff --git a/packages/a/lib/d.dart b/packages/a/lib/d.dart\n'
+                'deleted file mode 100644\n'
+                'index 1111111..0000000\n'
+                '--- a/packages/a/lib/d.dart\n'
+                '+++ /dev/null\n'
+                '@@ -1 +0,0 @@\n'
+                '-gone\n',
+            shown: <String, String>{'main:packages/a/lib/d.dart': 'gone\n'},
+          ),
+        );
+        expect(c.files.single.deleted, isTrue);
+        expect(c.files.single.baseSource, 'gone\n');
+      },
+    );
+
+    test('passes the earlier steps of the chain into the step', () async {
+      File(p.join(root, 'plan', '01-01-first.md'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '---\n'
+          'tests:\n'
+          '  - file: packages/a/test/x_test.dart\n'
+          '    cases: [alpha]\n'
+          '---\n',
+        );
+      File(p.join(root, 'plan', '01-02-own.md'))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(
+          '---\n'
+          'tests:\n'
+          '  - file: packages/a/test/x_test.dart\n'
+          '    cases: [beta]\n'
+          '---\n',
+        );
+      final ChangeSet c = await readChangeSet(
+        root,
+        'main',
+        runner: GitRunner(),
+        stepPath: 'plan/01-02-own.md',
+      );
+      expect(c.step!.chainTests, <String, List<String>>{
+        'packages/a/test/x_test.dart': <String>['alpha'],
+      });
+    });
+
     test('reads refactor true from a tdd: refactor step file', () async {
       final File step = File(p.join(root, 'refactor.md'))
         ..writeAsStringSync('---\ntdd: refactor\n---\n');
@@ -608,6 +879,100 @@ void main() {
       );
       expect(c.step, isNotNull);
       expect(c.step!.refactor, isTrue);
+    });
+  });
+
+  group('earlierChainTests', () {
+    late Directory tmp;
+    late String root;
+
+    void writeStep(String name, String body) {
+      File(p.join(root, 'plan', name))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(body);
+    }
+
+    setUp(() {
+      tmp = Directory.systemTemp.createTempSync('chain_tests_');
+      root = tmp.path;
+      writeStep(
+        '01-01-a.md',
+        '---\ntests:\n  - file: packages/a/test/x_test.dart\n    cases: [alpha]\n---\n',
+      );
+      writeStep(
+        '01-01-ghosts.md',
+        '---\ntests:\n  - cases: [ghost]\n  - file: packages/a/test/z_test.dart\n---\n',
+      );
+      writeStep(
+        '01-02-b.md',
+        '---\n'
+            'tests:\n'
+            '  - file: packages/a/test/x_test.dart\n'
+            '    cases: [beta]\n'
+            '  - file: packages/a/test/y_test.dart\n'
+            '    cases: [gamma]\n'
+            '---\n',
+      );
+      writeStep(
+        '01-03-own.md',
+        '---\ntests:\n  - file: packages/a/test/x_test.dart\n    cases: [own]\n---\n',
+      );
+      writeStep(
+        '01-04-later.md',
+        '---\ntests:\n  - file: packages/a/test/x_test.dart\n    cases: [delta]\n---\n',
+      );
+      writeStep(
+        '02-01-other.md',
+        '---\ntests:\n  - file: packages/a/test/x_test.dart\n    cases: [epsilon]\n---\n',
+      );
+      writeStep(
+        'notes.md',
+        '---\ntests:\n  - file: x\n    cases: [hidden]\n---\n',
+      );
+      Directory(p.join(root, 'plan', '01-02-dir.md')).createSync();
+    });
+    tearDown(() => tmp.deleteSync(recursive: true));
+
+    test('returns the cases of earlier steps in the same chain by file', () {
+      final Map<String, List<String>> out = earlierChainTests(
+        root,
+        'plan/01-03-own.md',
+      );
+      expect(
+        out['packages/a/test/x_test.dart'],
+        unorderedEquals(<String>['alpha', 'beta']),
+      );
+      expect(out['packages/a/test/y_test.dart'], <String>['gamma']);
+    });
+
+    test('leaves out the step itself, later steps and other chains', () {
+      final Map<String, List<String>> out = earlierChainTests(
+        root,
+        'plan/01-03-own.md',
+      );
+      expect(
+        out.values.expand((List<String> c) => c),
+        unorderedEquals(<String>['alpha', 'beta', 'gamma']),
+      );
+    });
+
+    test('keeps a file listed without cases as an empty list', () {
+      expect(
+        earlierChainTests(root, 'plan/01-03-own.md'),
+        containsPair('packages/a/test/z_test.dart', isEmpty),
+      );
+    });
+
+    test('returns nothing for the first step of a chain', () {
+      expect(earlierChainTests(root, 'plan/01-01-a.md'), isEmpty);
+    });
+
+    test('returns nothing when the step name is not NN-NN-*.md', () {
+      expect(earlierChainTests(root, 'plan/notes.md'), isEmpty);
+    });
+
+    test('returns nothing when the chain directory does not exist', () {
+      expect(earlierChainTests(root, 'missing/01-01-x.md'), isEmpty);
     });
   });
 

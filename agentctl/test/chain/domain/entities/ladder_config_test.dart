@@ -164,6 +164,69 @@ void main() {
     expect(config.maxRung('implementer'), 2);
   });
 
+  test('parseRoles accepts rung bounds at 1 and at the rung count, and both '
+      'fields on one role', () {
+    expect(
+      _value(
+        parseRoles(
+          _node('roles: {fixer: {start_rung: 1, max_rung: 3}}', 'roles'),
+          3,
+        ),
+      ),
+      <String, RoleRungs>{'fixer': const RoleRungs(start: 1, max: 3)},
+    );
+    expect(
+      _value(
+        parseRoles(
+          _node('roles: {fixer: {start_rung: 3, max_rung: 3}}', 'roles'),
+          3,
+        ),
+      ),
+      <String, RoleRungs>{'fixer': const RoleRungs(start: 3, max: 3)},
+    );
+  });
+
+  test('parseRoles names an unknown role as not a ladder role', () {
+    expect(
+      _failure(parseRoles(_node('roles: {nobody: {max_rung: 1}}', 'roles'), 5)),
+      Failure.parse(_kP, 'roles.nobody is not a ladder role ($_kLadderRoles)'),
+    );
+  });
+
+  test('parseRoles reports the start rung before the max rung when both are '
+      'bad', () {
+    expect(
+      _failure(
+        parseRoles(
+          _node('roles: {fixer: {start_rung: 0, max_rung: 9}}', 'roles'),
+          3,
+        ),
+      ),
+      const Failure.parse(
+        _kP,
+        'roles.fixer.start_rung must be a rung from 1 to 3',
+      ),
+    );
+  });
+
+  test('parseRoles keeps every valid role of the map', () {
+    expect(
+      _value(
+        parseRoles(
+          _node(
+            'roles: {fixer: {start_rung: 2}, lint-fixer: {max_rung: 2}}',
+            'roles',
+          ),
+          3,
+        ),
+      ),
+      <String, RoleRungs>{
+        'fixer': const RoleRungs(start: 2),
+        'lint-fixer': const RoleRungs(max: 2),
+      },
+    );
+  });
+
   test('LadderConfig.load reads the worktree file through the shim (A11)', () {
     final Directory dir = Directory.systemTemp.createTempSync(
       'agentctl_ladder_',

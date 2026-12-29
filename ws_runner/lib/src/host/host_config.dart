@@ -237,42 +237,15 @@ class HostConfig {
     final YamlMap? agents = _optMap(map, 'agents_sync');
     return HostConfig(
       root: root,
-      sdk: switch (sdk) {
-        'flutter' => HostSdk.flutter,
-        'dart' => HostSdk.dart,
-        null => _detectSdk(root),
-        _ => throw const FormatException(
-          '$hostConfigFile: sdk is flutter or dart',
-        ),
-      },
+      sdk: _sdk(sdk, root),
       memberRoots: _strings(map, 'member_roots'),
       packageRoots: _strings(map, 'package_roots'),
       appRoots: _strings(map, 'app_roots'),
-      secretsManifest: secrets == null ? null : _string(secrets, 'manifest'),
-      secretsOutDir: secrets == null ? null : _string(secrets, 'out_dir'),
-      codegenCwdMember: codegen == null ? null : _string(codegen, 'cwd_member'),
-      analytics: analytics == null
-          ? null
-          : AnalyticsConfig(
-              catalogue: _required(analytics, 'catalogue', 'analytics'),
-              frozen: _required(analytics, 'frozen', 'analytics'),
-              app: _required(analytics, 'app', 'analytics'),
-              catalogueTest:
-                  _string(analytics, 'catalogue_test') ??
-                  const AnalyticsConfig(
-                    catalogue: '',
-                    frozen: '',
-                    app: '',
-                  ).catalogueTest,
-            ),
-      agentsSync: agents == null
-          ? null
-          : AgentsSyncConfig(
-              packagesDir: _dir(
-                _required(agents, 'packages_dir', 'agents_sync'),
-              ),
-              designDir: _string(agents, 'design_dir'),
-            ),
+      secretsManifest: _optString(secrets, 'manifest'),
+      secretsOutDir: _optString(secrets, 'out_dir'),
+      codegenCwdMember: _optString(codegen, 'cwd_member'),
+      analytics: _analytics(analytics),
+      agentsSync: _agentsSync(agents),
       timings: _string(map, 'timings'),
       lint: _lint(_optMap(map, 'lint')),
     );
@@ -325,6 +298,34 @@ class HostConfig {
   String resolve(String path) => p.join(root, path);
 }
 
+HostSdk _sdk(String? sdk, String root) => switch (sdk) {
+  'flutter' => HostSdk.flutter,
+  'dart' => HostSdk.dart,
+  null => _detectSdk(root),
+  _ => throw const FormatException('$hostConfigFile: sdk is flutter or dart'),
+};
+
+AnalyticsConfig? _analytics(YamlMap? m) {
+  if (m == null) {
+    return null;
+  }
+  return AnalyticsConfig(
+    catalogue: _required(m, 'catalogue', 'analytics'),
+    frozen: _required(m, 'frozen', 'analytics'),
+    app: _required(m, 'app', 'analytics'),
+    catalogueTest:
+        _string(m, 'catalogue_test') ??
+        const AnalyticsConfig(catalogue: '', frozen: '', app: '').catalogueTest,
+  );
+}
+
+AgentsSyncConfig? _agentsSync(YamlMap? m) => m == null
+    ? null
+    : AgentsSyncConfig(
+        packagesDir: _dir(_required(m, 'packages_dir', 'agents_sync')),
+        designDir: _string(m, 'design_dir'),
+      );
+
 HostSdk _detectSdk(String root) {
   if (root.isEmpty) {
     return HostSdk.dart;
@@ -335,25 +336,35 @@ HostSdk _detectSdk(String root) {
   }
   try {
     final Object? doc = loadYaml(pubspec.readAsStringSync());
-    if (doc is YamlMap) {
-      final Object? workspace = doc['workspace'];
-      final List<String> pubspecs = <String>[
-        pubspec.path,
-        if (workspace is YamlList)
-          for (final Object? d in workspace) p.join(root, '$d', 'pubspec.yaml'),
-      ];
-      final RegExp flutterSdk = RegExp(r'sdk:\s*flutter\b');
-      for (final String path in pubspecs) {
-        final File f = File(path);
-        if (f.existsSync() && flutterSdk.hasMatch(f.readAsStringSync())) {
-          return HostSdk.flutter;
-        }
-      }
+    if (doc is! YamlMap) {
+      return HostSdk.dart;
     }
+    final List<String> pubspecs = _pubspecPaths(
+      root,
+      pubspec.path,
+      doc['workspace'],
+    );
+    return pubspecs.any(_declaresFlutter) ? HostSdk.flutter : HostSdk.dart;
   } on YamlException {
     return HostSdk.dart;
   }
-  return HostSdk.dart;
+}
+
+List<String> _pubspecPaths(
+  String root,
+  String rootPubspec,
+  Object? workspace,
+) => <String>[
+  rootPubspec,
+  if (workspace is YamlList)
+    for (final Object? d in workspace) p.join(root, '$d', 'pubspec.yaml'),
+];
+
+final RegExp _flutterSdk = RegExp(r'sdk:\s*flutter\b');
+
+bool _declaresFlutter(String path) {
+  final File file = File(path);
+  return file.existsSync() && _flutterSdk.hasMatch(file.readAsStringSync());
 }
 
 LintConfig _lint(YamlMap? map) {
@@ -377,66 +388,57 @@ LintConfig _lint(YamlMap? map) {
       for (final Object? c in _list(map, 'checks'))
         _check(_map(c, 'lint.checks entry')),
     ],
-    disabled: (_strings(map, 'disabled') ?? const <String>[]).toSet(),
+    disabled: _listOf(map, 'disabled').toSet(),
     designWidgets: _string(map, 'design_widgets'),
-    featureAnatomy: anatomy == null
-        ? null
-        : FeatureAnatomyConfig(
-            glob: _required(anatomy, 'glob', 'lint.feature_anatomy'),
-            requiredFiles:
-                _strings(anatomy, 'required_files') ?? const <String>[],
-            scopeFile: _required(anatomy, 'scope_file', 'lint.feature_anatomy'),
-          ),
-    uiConfig: ui == null
-        ? null
-        : UiConfigSettings(
-            file: _required(ui, 'file', 'lint.ui_config'),
-            className: _required(ui, 'class', 'lint.ui_config'),
-          ),
-    l10nAppFile: l10n == null ? null : _string(l10n, 'app_file'),
-    testSupport: support == null ? null : _string(support, 'package'),
-    pureEntry: pure == null
-        ? null
-        : PureEntryConfig(
-            entryPoints: _strings(pure, 'entry_points') ?? const <String>[],
-            pureRoots: (_strings(pure, 'pure_roots') ?? const <String>[])
-                .map(_dir)
-                .toList(),
-          ),
-    promptDir: prompt == null ? null : _string(prompt, 'dir'),
-    toolOnlyDependencies: unused == null
-        ? const <String>{}
-        : (_strings(unused, 'tool_only') ?? const <String>[]).toSet(),
-    notificationBypass: bypass == null
-        ? null
-        : NotificationBypassConfig(
-            owners: _strings(bypass, 'owners') ?? const <String>[],
-            repositoryClass: _required(
-              bypass,
-              'repository_class',
-              'lint.notification_bypass',
-            ),
-            overlayClass: _required(
-              bypass,
-              'overlay_class',
-              'lint.notification_bypass',
-            ),
-            notifier: _required(bypass, 'notifier', 'lint.notification_bypass'),
-          ),
-    rawExceptionExempt: raw == null
-        ? const <String>[]
-        : _strings(raw, 'exempt') ?? const <String>[],
-    narrowEntryBarrels: narrow == null
-        ? const <String>[]
-        : _strings(narrow, 'barrels') ?? const <String>[],
-    ioNativeOnly: io == null
-        ? const <String>{}
-        : (_strings(io, 'native_only') ?? const <String>[]).toSet(),
-    analysisIncludeExempt: include == null
-        ? const <String>[]
-        : _strings(include, 'exempt') ?? const <String>[],
+    featureAnatomy: _featureAnatomy(anatomy),
+    uiConfig: _uiConfig(ui),
+    l10nAppFile: _optString(l10n, 'app_file'),
+    testSupport: _optString(support, 'package'),
+    pureEntry: _pureEntry(pure),
+    promptDir: _optString(prompt, 'dir'),
+    toolOnlyDependencies: _setOf(unused, 'tool_only'),
+    notificationBypass: _notificationBypass(bypass),
+    rawExceptionExempt: _listOf(raw, 'exempt'),
+    narrowEntryBarrels: _listOf(narrow, 'barrels'),
+    ioNativeOnly: _setOf(io, 'native_only'),
+    analysisIncludeExempt: _listOf(include, 'exempt'),
   );
 }
+
+FeatureAnatomyConfig? _featureAnatomy(YamlMap? m) => m == null
+    ? null
+    : FeatureAnatomyConfig(
+        glob: _required(m, 'glob', 'lint.feature_anatomy'),
+        requiredFiles: _listOf(m, 'required_files'),
+        scopeFile: _required(m, 'scope_file', 'lint.feature_anatomy'),
+      );
+
+UiConfigSettings? _uiConfig(YamlMap? m) => m == null
+    ? null
+    : UiConfigSettings(
+        file: _required(m, 'file', 'lint.ui_config'),
+        className: _required(m, 'class', 'lint.ui_config'),
+      );
+
+PureEntryConfig? _pureEntry(YamlMap? m) => m == null
+    ? null
+    : PureEntryConfig(
+        entryPoints: _listOf(m, 'entry_points'),
+        pureRoots: _listOf(m, 'pure_roots').map(_dir).toList(),
+      );
+
+NotificationBypassConfig? _notificationBypass(YamlMap? m) => m == null
+    ? null
+    : NotificationBypassConfig(
+        owners: _listOf(m, 'owners'),
+        repositoryClass: _required(
+          m,
+          'repository_class',
+          'lint.notification_bypass',
+        ),
+        overlayClass: _required(m, 'overlay_class', 'lint.notification_bypass'),
+        notifier: _required(m, 'notifier', 'lint.notification_bypass'),
+      );
 
 LintCheck _check(YamlMap m) {
   final String name = _required(m, 'name', 'lint.checks entry');
@@ -492,3 +494,12 @@ List<Object?> _list(YamlMap m, String key) {
 List<String>? _strings(YamlMap m, String key) => m[key] == null
     ? null
     : <String>[for (final Object? e in _list(m, key)) '$e'];
+
+String? _optString(YamlMap? m, String key) =>
+    m == null ? null : _string(m, key);
+
+List<String> _listOf(YamlMap? m, String key) =>
+    m == null ? const <String>[] : _strings(m, key) ?? const <String>[];
+
+Set<String> _setOf(YamlMap? m, String key) =>
+    m == null ? const <String>{} : _listOf(m, key).toSet();

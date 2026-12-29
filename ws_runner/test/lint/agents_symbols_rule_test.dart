@@ -133,6 +133,64 @@ void main() {
     });
   });
 
+  group('check branches', () {
+    test('names inside a ~~~ fenced block are skipped', () {
+      expect(_lines(_ws('~~~\n`Gone`\n~~~\n')), isEmpty);
+    });
+
+    test('a generated block ends and later lines are checked again', () {
+      expect(
+        _lines(
+          _ws('<!-- generated:x -->\n`Gone`\n<!-- /generated -->\n`Gone2`\n'),
+        ),
+        <int>[4],
+      );
+    });
+
+    test('TODO describe and undeclared names report in source order', () {
+      expect(
+        _lines(
+          _ws(
+            '`Gone`\n'
+            '<!-- generated:map -->\n'
+            '- x.dart — TODO describe\n'
+            '<!-- /generated -->\n'
+            '`Nope`\n',
+          ),
+        ),
+        <int>[1, 3, 5],
+      );
+    });
+
+    test('a lib path with whitespace or a glob is skipped, a directory and '
+        'an app file resolve', () {
+      expect(
+        _lines(
+          _ws(
+            '`lib/src/x y.dart` `lib/src/*.dart` `lib/app.dart` `lib/nodir/`\n',
+          ),
+        ),
+        <int>[1],
+      );
+    });
+
+    test('every brace alternative of a lib path must exist', () {
+      expect(
+        _lines(
+          _ws(
+            '`lib/l10n/a_{en,fr}.arb`\n',
+            extra: <String, String>{'packages/a/lib/l10n/a_en.arb': '{}\n'},
+          ),
+        ),
+        <int>[1],
+      );
+    });
+
+    test('a call name is checked even when lowercase, a plain word is not', () {
+      expect(_lines(_ws('`plainword` `gone()`\n')), <int>[1]);
+    });
+  });
+
   group('call and member names', () {
     final Map<String, String> foo = <String, String>{
       'packages/a/lib/foo.dart': 'class Foo {\n  void bar() {}\n}\n',

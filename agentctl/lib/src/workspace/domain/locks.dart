@@ -19,8 +19,6 @@ class RunLock {
 
   final HeldLock _held;
 
-  String get path => _held.path;
-
   static List<RunLock> acquireAll(
     List<String> paths, {
     required LockStore locks,

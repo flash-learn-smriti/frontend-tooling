@@ -56,21 +56,27 @@ class IoConditionalRule extends StructureRule {
     final Set<String> targets = <String>{};
     for (final MapEntry<String, String>(key: String path, value: String src)
         in _sources.entries) {
-      if (!_dartLibrary.hasMatch(src)) {
-        continue;
+      if (_dartLibrary.hasMatch(src)) {
+        targets.addAll(_targetsIn(path, src, packages));
       }
-      for (final NamespaceDirective d in parseDart(
-        path,
-        src,
-      ).directives.whereType<NamespaceDirective>()) {
-        for (final Configuration c in d.configurations) {
-          final String? uri = c.uri.stringValue;
-          final String? target = uri == null
-              ? null
-              : resolveUri(path, uri, packageDirs: packages);
-          if (target != null) {
-            targets.add(target);
-          }
+    }
+    return targets;
+  }
+
+  List<String> _targetsIn(
+    String path,
+    String src,
+    Map<String, String> packages,
+  ) {
+    final List<String> targets = <String>[];
+    for (final NamespaceDirective d in parseDart(
+      path,
+      src,
+    ).directives.whereType<NamespaceDirective>()) {
+      for (final Configuration c in d.configurations) {
+        final String? target = _resolveConfiguration(path, c, packages);
+        if (target != null) {
+          targets.add(target);
         }
       }
     }
@@ -109,4 +115,13 @@ class IoConditionalRule extends StructureRule {
             ),
     ];
   }
+}
+
+String? _resolveConfiguration(
+  String path,
+  Configuration c,
+  Map<String, String> packages,
+) {
+  final String? uri = c.uri.stringValue;
+  return uri == null ? null : resolveUri(path, uri, packageDirs: packages);
 }

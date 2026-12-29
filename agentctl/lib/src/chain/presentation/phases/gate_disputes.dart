@@ -6,6 +6,7 @@ import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/arbiter.dart';
+import 'package:agentctl/src/chain/presentation/phases/record_ruling.dart';
 import 'package:agentctl/src/chain/presentation/phases/ruling_text.dart';
 import 'package:agentctl/src/chain/presentation/phases/spec_disputes.dart';
 import 'package:agentctl/src/chain/presentation/run/run_access.dart';
@@ -76,18 +77,14 @@ class GateDisputes with RunAccess {
       phase: phase,
       gate: gate,
     );
-    ledger.record(
-      LedgerRow.ruling(step: s.id, verdict: '${verdict['verdict']}'),
+    final Map<String, Object?> saved = recordRuling(
+      ledger: ledger,
+      records: records,
+      disputes: disputes,
+      step: s.id,
+      dispute: dispute,
+      verdict: verdict,
     );
-    final Map<String, Object?> saved = <String, Object?>{
-      'dispute': dispute,
-      'ruling': verdict,
-    };
-    disputes[s.id] = <dynamic>[
-      ...((disputes[s.id] as List<Object?>?) ?? const <dynamic>[]),
-      saved,
-    ];
-    records.saveDisputes(disputes);
     if (verdict['verdict'] == 'spec_wrong') {
       await specDisputes.amend(s, dispute, verdict, phase: phase);
       return null;

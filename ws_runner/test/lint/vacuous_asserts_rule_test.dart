@@ -229,4 +229,77 @@ void main() {
   test('covers names lessThanOrEqualTo(1)', () {
     expect(VacuousAssertsRule().covers, contains('lessThanOrEqualTo(1)'));
   });
+
+  test('reports the exact message for each vacuous shape, in order', () {
+    expect(
+      violationMessages(
+        VacuousAssertsRule(),
+        'void main() {\n'
+        '  expect(x, x);\n'
+        '  expect(1, isTrue);\n'
+        '  expect(s, isA<Loaded>());\n'
+        '  expect(f(a), f(b));\n'
+        '  expect(t, DateTime.now());\n'
+        '  final DateTime before = DateTime.now();\n'
+        '  expect(t.isAfter(before), isTrue);\n'
+        '  test("a", () { expect(loadResult.isLeft(), isTrue); });\n'
+        '  verify(() => reporter.captureException(any(), stackTrace: any()));\n'
+        '  verify(() => bloc.emit(any())).called(lessThanOrEqualTo(1));\n'
+        '}\n',
+      ),
+      <String>[
+        '2 compares `x` with itself',
+        '3 asserts the literal `1`, not the code under test',
+        '4 a bare `isA<Loaded>()` checks only the type; add `.having(…)` for the fields that matter, or compare with the expected value',
+        '5 both sides call `f`, so the expected value comes from the code under test; write the expected value out',
+        '6 reads the wall clock; inject `Clock.fixed(…)` and assert the exact instant',
+        '8 brackets a value with a DateTime.now() local; inject `Clock.fixed(…)` and assert the exact instant',
+        '9 `isLeft()` is the only check on `loadResult`; unwrap it and assert the failure type or the value',
+        '10 verify(captureException(any(), …)) passes for any error; match the thrown instance: `captureException(same(error), stackTrace: …)`',
+        '11 $kUpperBoundMessage',
+      ],
+    );
+  });
+
+  test('reports a literal null, string or double as the actual value', () {
+    expect(
+      lines(
+        '  expect(null, isNull);\n'
+        "  expect('ok', isNotEmpty);\n"
+        '  expect(1.5, closeTo(1.5, 0.1));\n',
+      ),
+      <int>[2, 3, 4],
+    );
+  });
+
+  test('does not flag a bare isA on a closure actual', () {
+    expect(lines('  expect(() => f(), isA<E>());\n'), isEmpty);
+  });
+
+  test('flags a count read through a call result', () {
+    expect(
+      lines(
+        '  expect(getItems().length, lessThanOrEqualTo(1));\n'
+        '  expect(getItems().length, lessThan(2));\n',
+      ),
+      <int>[2, 3],
+    );
+  });
+
+  test('flags DateTime.timestamp() in an assertion', () {
+    expect(lines('  expect(stamp, equals(DateTime.timestamp()));\n'), <int>[2]);
+  });
+
+  test(
+    'passes captureException verify with a named error or many statements',
+    () {
+      expect(
+        lines(
+          '  verify(() => r.captureException(error));\n'
+          '  verify(() { r.captureException(any()); r.log(); });\n',
+        ),
+        isEmpty,
+      );
+    },
+  );
 }

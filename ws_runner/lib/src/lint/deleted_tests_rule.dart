@@ -37,26 +37,33 @@ class DeletedTestsRule extends ChangeRule {
 
   @override
   List<LintViolation> check(ChangeSet change) {
-    final Set<String> kept = <String>{
-      for (final String name in change.step?.tests ?? const <String>[])
-        _untagged(name),
-      for (final FileChange file in change.files)
-        if (_isTestFile(file.path))
-          for (final (_, String name) in _names(file.added)) _untagged(name),
-    };
+    final Set<String> kept = _keptNames(change);
     return <LintViolation>[
       for (final FileChange file in change.files)
         if (_isTestFile(file.path) && !_wholeFileRemoved(file, change.step))
-          for (final (int line, String name) in _names(file.removed))
-            if (!kept.contains(_untagged(name)))
-              violation(
-                file.path,
-                line,
-                'test "$name" was deleted; restore it, or list it under the '
-                "step's removes.tests",
-              ),
+          ..._deletedIn(file, kept),
     ];
   }
+
+  static Set<String> _keptNames(ChangeSet change) => <String>{
+    for (final String name in change.step?.tests ?? const <String>[])
+      _untagged(name),
+    for (final FileChange file in change.files)
+      if (_isTestFile(file.path))
+        for (final (_, String name) in _names(file.added)) _untagged(name),
+  };
+
+  List<LintViolation> _deletedIn(FileChange file, Set<String> kept) =>
+      <LintViolation>[
+        for (final (int line, String name) in _names(file.removed))
+          if (!kept.contains(_untagged(name)))
+            violation(
+              file.path,
+              line,
+              'test "$name" was deleted; restore it, or list it under the '
+              "step's removes.tests",
+            ),
+      ];
 
   static String _untagged(String name) =>
       name.replaceAll(_specTag, '').replaceAll(RegExp(r'\s+'), ' ').trim();

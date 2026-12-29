@@ -30,48 +30,54 @@ class _Case {
 /// edit cannot weaken a test that stays.
 bool onlyRemovesListedTests(FileChange file, List<String> listed) {
   final String? base = file.baseSource;
-  if (base == null || file.removed.isEmpty || listed.isEmpty) {
+  if (base == null ||
+      file.removed.isEmpty ||
+      listed.isEmpty ||
+      _addsCode(file)) {
     return false;
   }
-  if (file.added.any((ChangedLine l) => l.text.trim().isNotEmpty)) {
-    return false;
-  }
-  final CompilationUnit unit = parseString(
-    content: base,
-    throwIfDiagnostics: false,
-  ).unit;
-  final _CaseCollector collector = _CaseCollector(unit);
-  unit.accept(collector);
+  return _onlyRemovesListed(_casesIn(base), file.removed, listed.toSet());
+}
+
+bool _onlyRemovesListed(
+  List<_Case> cases,
+  List<ChangedLine> removed,
+  Set<String> names,
+) {
   final Set<int> removedLines = <int>{
-    for (final ChangedLine l in file.removed) l.line,
+    for (final ChangedLine l in removed) l.line,
   };
-  final Set<String> names = listed.toSet();
   bool removesListed = false;
-  for (final ChangedLine l in file.removed) {
-    if (l.text.trim().isEmpty) {
-      continue;
-    }
+  final Iterable<ChangedLine> codeLines = removed.where(
+    (ChangedLine l) => l.text.trim().isNotEmpty,
+  );
+  for (final ChangedLine l in codeLines) {
     final List<_Case> around = <_Case>[
-      for (final _Case c in collector.cases)
+      for (final _Case c in cases)
         if (c.encloses(l.line)) c,
     ];
-    final List<_Case> removedListed = <_Case>[
-      for (final _Case c in around)
-        if (names.contains(c.name) && removedLines.contains(c.line)) c,
-    ];
-    if (removedListed.isNotEmpty) {
+    if (_removesListedDeclaration(around, names, removedLines)) {
       removesListed = true;
-      continue;
-    }
-    if (around.any((_Case c) => !c.isGroup)) {
-      return false;
-    }
-    if (around.any((_Case c) => names.contains(c.name))) {
+    } else if (_touchesKeptCase(around, names)) {
       return false;
     }
   }
   return removesListed;
 }
+
+bool _addsCode(FileChange file) =>
+    file.added.any((ChangedLine l) => l.text.trim().isNotEmpty);
+
+bool _removesListedDeclaration(
+  List<_Case> around,
+  Set<String> names,
+  Set<int> removedLines,
+) => around.any(
+  (_Case c) => names.contains(c.name) && removedLines.contains(c.line),
+);
+
+bool _touchesKeptCase(List<_Case> around, Set<String> names) =>
+    around.any((_Case c) => !c.isGroup || names.contains(c.name));
 
 /// Whether [file] leaves every case or group named in [names] untouched: no
 /// removed line falls inside one of their spans in the base source.
@@ -80,18 +86,22 @@ bool keepsNamedCases(FileChange file, List<String> names) {
   if (base == null || names.isEmpty) {
     return false;
   }
+  final List<_Case> cases = _casesIn(base);
+  final Set<String> wanted = names.toSet();
+  return !file.removed.any(
+    (ChangedLine l) =>
+        cases.any((_Case c) => wanted.contains(c.name) && c.encloses(l.line)),
+  );
+}
+
+List<_Case> _casesIn(String source) {
   final CompilationUnit unit = parseString(
-    content: base,
+    content: source,
     throwIfDiagnostics: false,
   ).unit;
   final _CaseCollector collector = _CaseCollector(unit);
   unit.accept(collector);
-  final Set<String> wanted = names.toSet();
-  return !file.removed.any(
-    (ChangedLine l) => collector.cases.any(
-      (_Case c) => wanted.contains(c.name) && c.encloses(l.line),
-    ),
-  );
+  return collector.cases;
 }
 
 class _CaseCollector extends RecursiveAstVisitor<void> {

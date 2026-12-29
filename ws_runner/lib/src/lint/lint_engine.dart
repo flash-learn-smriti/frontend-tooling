@@ -269,23 +269,44 @@ class LintEngine {
     Map<String, String> targets, {
     Map<String, String> Function()? workspace,
   }) {
-    final Map<String, List<LintRule>> checked = <String, List<LintRule>>{
-      for (final MapEntry<String, String>(
-            key: String path,
-            value: String source,
-          )
-          in targets.entries)
-        path: <LintRule>[
-          for (final LintRule r in rules)
-            if (r.appliesTo(path) &&
-                r.reportsOn(path) &&
-                r.mayReport(path, source))
-              r,
-        ],
-    };
+    final Map<String, List<LintRule>> checked = _applicableRules(targets);
     final Set<LintRule> active = <LintRule>{
       for (final List<LintRule> list in checked.values) ...list,
     };
+    _prepareAll(active, targets, workspace);
+
+    final List<LintViolation> out = <LintViolation>[];
+    for (final MapEntry<String, String>(key: String path, value: String source)
+        in targets.entries) {
+      final List<LintViolation> found = _checkFile(
+        path,
+        source,
+        checked[path]!,
+      );
+      out.addAll(_suppress(path, source, found));
+    }
+    return out..sort(_compareViolations);
+  }
+
+  Map<String, List<LintRule>> _applicableRules(
+    Map<String, String> targets,
+  ) => <String, List<LintRule>>{
+    for (final MapEntry<String, String>(key: String path, value: String source)
+        in targets.entries)
+      path: <LintRule>[
+        for (final LintRule r in rules)
+          if (r.appliesTo(path) &&
+              r.reportsOn(path) &&
+              r.mayReport(path, source))
+            r,
+      ],
+  };
+
+  void _prepareAll(
+    Set<LintRule> active,
+    Map<String, String> targets,
+    Map<String, String> Function()? workspace,
+  ) {
     Map<String, String>? all;
     for (final LintRule r in rules) {
       if (!active.contains(r)) {
@@ -302,31 +323,23 @@ class LintEngine {
           if (r.appliesTo(e.key)) e.key: e.value,
       });
     }
+  }
 
-    final List<LintViolation> out = <LintViolation>[];
-    for (final MapEntry<String, String>(key: String path, value: String source)
-        in targets.entries) {
-      final List<LintRule> applicable = checked[path]!;
-      CompilationUnit? unit;
-      if (applicable.any((LintRule r) => r.needsUnit)) {
-        unit = parseString(
-          content: source,
-          path: path,
-          throwIfDiagnostics: false,
-        ).unit;
-      }
-      final List<LintViolation> found = <LintViolation>[
-        for (final LintRule r in applicable) ...r.check(path, source, unit),
-      ];
-      out.addAll(_suppress(path, source, found));
-    }
-    return out..sort(
-      (LintViolation a, LintViolation b) => a.path != b.path
-          ? a.path.compareTo(b.path)
-          : a.line != b.line
-          ? a.line.compareTo(b.line)
-          : a.rule.compareTo(b.rule),
-    );
+  List<LintViolation> _checkFile(
+    String path,
+    String source,
+    List<LintRule> applicable,
+  ) {
+    final CompilationUnit? unit = applicable.any((LintRule r) => r.needsUnit)
+        ? parseString(
+            content: source,
+            path: path,
+            throwIfDiagnostics: false,
+          ).unit
+        : null;
+    return <LintViolation>[
+      for (final LintRule r in applicable) ...r.check(path, source, unit),
+    ];
   }
 
   List<LintViolation> _suppress(
@@ -337,17 +350,8 @@ class LintEngine {
     if (!source.contains('lint-allow')) {
       return found;
     }
-    final Set<String> known = _known;
     final List<LintViolation> kept = <LintViolation>[...found];
     final List<LintViolation> problems = <LintViolation>[];
-    LintViolation problem(int line, String message) => LintViolation(
-      rule: lintAllowId,
-      path: path,
-      line: line,
-      message: message,
-      guide: lintAllowGuide,
-    );
-
     final List<String> lines = source.split('\n');
     for (int i = 0; i < lines.length; i++) {
       if (!lines[i].contains('lint-allow')) {
@@ -358,54 +362,85 @@ class LintEngine {
         continue;
       }
       final int line = i + 1;
-      final String rest = m.group(1)!;
-      if (!rest.startsWith(':')) {
-        problems.add(
-          problem(line, 'write `// lint-allow: smriti/<rule> — <reason>`'),
-        );
-        continue;
-      }
-      final String body = rest.substring(1).trim();
-      final int space = body.indexOf(_whitespace);
-      final String rule = space < 0 ? body : body.substring(0, space);
-      final String reason = space < 0
-          ? ''
-          : body.substring(space).trim().replaceFirst(_separator, '').trim();
-      if (rule == lintAllowId) {
-        problems.add(problem(line, '$lintAllowId cannot be silenced'));
-      } else if (!known.contains(rule)) {
-        problems.add(
-          problem(
-            line,
-            'unknown rule `$rule`; known: ${(known.toList()..sort()).join(', ')}',
-          ),
-        );
-      } else if (reason.isEmpty) {
-        problems.add(
-          problem(line, 'needs a reason: `// lint-allow: $rule — <reason>`'),
-        );
-      } else if (_workflowCitation.hasMatch(reason)) {
-        problems.add(
-          problem(
-            line,
-            "a lint-allow reason names the code's real limitation, not the plan or step that produced it",
-          ),
-        );
-      } else {
-        final int before = kept.length;
-        kept.removeWhere(
-          (LintViolation v) => v.rule == rule && v.line == line + 1,
-        );
-        if (kept.length == before) {
-          problems.add(
-            problem(
-              line,
-              'silences nothing: no $rule violation on line ${line + 1}',
-            ),
-          );
-        }
+      final String? message = _applyAllow(m.group(1)!, line, kept);
+      if (message != null) {
+        problems.add(_allowProblem(path, line, message));
       }
     }
     return <LintViolation>[...kept, ...problems];
   }
+
+  String? _applyAllow(String rest, int line, List<LintViolation> kept) {
+    if (!rest.startsWith(':')) {
+      return 'write `// lint-allow: smriti/<rule> — <reason>`';
+    }
+    final _Allow allow = _parseAllow(rest.substring(1).trim());
+    final String? issue = _allowIssue(allow);
+    if (issue != null) {
+      return issue;
+    }
+    final int before = kept.length;
+    kept.removeWhere(
+      (LintViolation v) => v.rule == allow.rule && v.line == line + 1,
+    );
+    if (kept.length == before) {
+      return 'silences nothing: no ${allow.rule} violation on line ${line + 1}';
+    }
+    return null;
+  }
+
+  String? _allowIssue(_Allow allow) {
+    final String rule = allow.rule;
+    if (rule == lintAllowId) {
+      return '$lintAllowId cannot be silenced';
+    }
+    if (!_known.contains(rule)) {
+      final List<String> known = _known.toList()..sort();
+      return 'unknown rule `$rule`; known: ${known.join(', ')}';
+    }
+    if (allow.reason.isEmpty) {
+      return 'needs a reason: `// lint-allow: $rule — <reason>`';
+    }
+    if (_workflowCitation.hasMatch(allow.reason)) {
+      return "a lint-allow reason names the code's real limitation, not the plan or step that produced it";
+    }
+    return null;
+  }
+}
+
+class _Allow {
+  const _Allow(this.rule, this.reason);
+
+  final String rule;
+  final String reason;
+}
+
+_Allow _parseAllow(String body) {
+  final int space = body.indexOf(_whitespace);
+  if (space < 0) {
+    return _Allow(body, '');
+  }
+  return _Allow(
+    body.substring(0, space),
+    body.substring(space).trim().replaceFirst(_separator, '').trim(),
+  );
+}
+
+LintViolation _allowProblem(String path, int line, String message) =>
+    LintViolation(
+      rule: lintAllowId,
+      path: path,
+      line: line,
+      message: message,
+      guide: lintAllowGuide,
+    );
+
+int _compareViolations(LintViolation a, LintViolation b) {
+  if (a.path != b.path) {
+    return a.path.compareTo(b.path);
+  }
+  if (a.line != b.line) {
+    return a.line.compareTo(b.line);
+  }
+  return a.rule.compareTo(b.rule);
 }

@@ -100,28 +100,38 @@ TestBudget testBudget(
   );
   bool fits(int j, int c) => usable == null || j * jobGiB(c) <= usable;
   if (jobs != null) {
-    int c = perPackageConcurrency(cores, jobs);
-    while (c > 1 && !fits(jobs, c)) {
-      c--;
-    }
-    return TestBudget(jobs: jobs, concurrency: c);
+    return _budgetForJobs(cores, jobs, fits);
   }
   if (concurrency != null) {
-    for (
-      int j = cores ~/ concurrency < 1 ? 1 : cores ~/ concurrency;
-      j > 1;
-      j--
-    ) {
-      if (fits(j, concurrency)) {
-        return TestBudget(jobs: j, concurrency: concurrency);
-      }
-    }
-    return TestBudget(jobs: 1, concurrency: concurrency);
+    return _budgetForConcurrency(cores, concurrency, fits);
   }
+  return _budgetByDefault(cores, fits);
+}
+
+TestBudget _budgetForJobs(int cores, int jobs, bool Function(int, int) fits) {
+  int c = perPackageConcurrency(cores, jobs);
+  while (c > 1 && !fits(jobs, c)) {
+    c--;
+  }
+  return TestBudget(jobs: jobs, concurrency: c);
+}
+
+TestBudget _budgetForConcurrency(
+  int cores,
+  int concurrency,
+  bool Function(int, int) fits,
+) {
+  for (int j = _atLeastOne(cores ~/ concurrency); j > 1; j--) {
+    if (fits(j, concurrency)) {
+      return TestBudget(jobs: j, concurrency: concurrency);
+    }
+  }
+  return TestBudget(jobs: 1, concurrency: concurrency);
+}
+
+TestBudget _budgetByDefault(int cores, bool Function(int, int) fits) {
   for (int j = defaultJobs(cores); j >= 1; j--) {
-    final int top = perPackageConcurrency(cores, j) < maxDefaultConcurrency
-        ? perPackageConcurrency(cores, j)
-        : maxDefaultConcurrency;
+    final int top = _topConcurrency(cores, j);
     final int floor = j == 1 || top < 2 ? 1 : 2;
     for (int c = top; c >= floor; c--) {
       if (fits(j, c)) {
@@ -131,3 +141,10 @@ TestBudget testBudget(
   }
   return const TestBudget(jobs: 1, concurrency: 1);
 }
+
+int _topConcurrency(int cores, int jobs) {
+  final int share = perPackageConcurrency(cores, jobs);
+  return share < maxDefaultConcurrency ? share : maxDefaultConcurrency;
+}
+
+int _atLeastOne(int n) => n < 1 ? 1 : n;

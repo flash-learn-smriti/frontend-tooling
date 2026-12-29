@@ -7,14 +7,18 @@ Future<List<String>> touchedDartFiles(
   bool tests = true,
 }) async => <String>[
   for (final Change c in await ctx.changesSinceBase())
-    if (c.status != 'D' &&
-        (tests || !c.isTest) &&
-        c.isDart &&
-        !isGenerated(c.path) &&
-        ctx.inStepPackages(c.path) &&
-        ctx.ws.exists(c.path))
-      c.path,
+    if (_isTouched(ctx, c, tests: tests)) c.path,
 ];
+
+bool _isTouched(StepContext ctx, Change c, {required bool tests}) {
+  if (c.status == 'D') {
+    return false;
+  }
+  final bool kindWanted = tests || !c.isTest;
+  final bool inScope =
+      c.isDart && !isGenerated(c.path) && ctx.inStepPackages(c.path);
+  return kindWanted && inScope && ctx.ws.exists(c.path);
+}
 
 Future<void> fixAndFormat(StepContext ctx, {bool tests = true}) async {
   final List<String> touched = await touchedDartFiles(ctx, tests: tests);

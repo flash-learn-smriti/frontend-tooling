@@ -55,6 +55,20 @@ class ScratchHunkReverter implements HunkReverter {
   Either<Failure, Unit> _linkWorkspace(String container) {
     final List<String> parts = p.split(package);
     final String group = parts.first;
+    final Either<Failure, Unit> linkedRoot = _linkRootEntries(container, group);
+    if (linkedRoot.isLeft()) {
+      return linkedRoot;
+    }
+    final Either<Failure, Unit> made = files.createDir(
+      p.join(container, group),
+    );
+    if (made.isLeft()) {
+      return made;
+    }
+    return _linkSiblings(container, group, parts);
+  }
+
+  Either<Failure, Unit> _linkRootEntries(String container, String group) {
     final Either<Failure, List<FileEntry>> entries = files.list(root);
     if (entries.isLeft()) {
       return left(entries.getLeft().toNullable()!);
@@ -72,12 +86,14 @@ class ScratchHunkReverter implements HunkReverter {
         return linked;
       }
     }
-    final Either<Failure, Unit> made = files.createDir(
-      p.join(container, group),
-    );
-    if (made.isLeft()) {
-      return made;
-    }
+    return right(unit);
+  }
+
+  Either<Failure, Unit> _linkSiblings(
+    String container,
+    String group,
+    List<String> parts,
+  ) {
     final Either<Failure, List<FileEntry>> siblings = files.list(
       p.join(root, group),
     );

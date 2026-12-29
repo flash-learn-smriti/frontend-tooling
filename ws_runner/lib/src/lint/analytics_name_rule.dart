@@ -23,33 +23,42 @@ bool _isLineBreak(int c) =>
 /// at the line starts whose first non-blank character can open a header.
 List<RegExpMatch> classHeaderMatches(String src) {
   final List<RegExpMatch> found = <RegExpMatch>[];
-  final int length = src.length;
   int from = 0;
   int i = 0;
-  while (i < length) {
-    int j = i;
-    while (j < length) {
-      final int c = src.codeUnitAt(j);
-      if (c != 0x20 && c != 0x09) {
-        break;
-      }
-      j++;
+  while (i < src.length) {
+    final int firstChar = _skipBlanks(src, i);
+    final RegExpMatch? m = i >= from && _canHeaderAt(src, firstChar)
+        ? _classHeader.matchAsPrefix(src, i) as RegExpMatch?
+        : null;
+    if (m != null) {
+      found.add(m);
+      from = m.end;
     }
-    if (i >= from && j < length && _canOpenHeader(src.codeUnitAt(j))) {
-      final RegExpMatch? m = _classHeader.matchAsPrefix(src, i) as RegExpMatch?;
-      if (m != null) {
-        found.add(m);
-        from = m.end;
-        j = m.end;
-      }
-    }
-    while (j < length && !_isLineBreak(src.codeUnitAt(j))) {
-      j++;
-    }
-    i = j + 1;
+    i = _lineBreakFrom(src, m?.end ?? firstChar) + 1;
   }
   return found;
 }
+
+bool _canHeaderAt(String src, int index) =>
+    index < src.length && _canOpenHeader(src.codeUnitAt(index));
+
+int _skipBlanks(String src, int from) {
+  int j = from;
+  while (j < src.length && _isBlank(src.codeUnitAt(j))) {
+    j++;
+  }
+  return j;
+}
+
+int _lineBreakFrom(String src, int from) {
+  int j = from;
+  while (j < src.length && !_isLineBreak(src.codeUnitAt(j))) {
+    j++;
+  }
+  return j;
+}
+
+bool _isBlank(int c) => c == 0x20 || c == 0x09;
 
 class _Decl {
   _Decl(
@@ -144,73 +153,93 @@ int _lineAt(String source, int offset) {
 }
 
 List<_Decl> _unnamed(Map<String, String> sourcesByPath) {
-  final List<_Decl> decls = <_Decl>[];
-  for (final MapEntry<String, String> e in sourcesByPath.entries) {
-    final String src = e.value;
-    if (!_mentionsExtends.hasMatch(src)) {
-      continue;
-    }
-    final List<RegExpMatch> matches = classHeaderMatches(src);
-    for (int i = 0; i < matches.length; i++) {
-      final RegExpMatch m = matches[i];
-      final int end = i + 1 < matches.length
-          ? matches[i + 1].start
-          : src.length;
-      decls.add(
-        _Decl(
-          e.key,
-          m.group(2)!,
-          m.group(1) != null,
-          m.group(3)!,
-          m.start,
-          src,
-          m.end,
-          end,
-        ),
-      );
-    }
-  }
-
+  final List<_Decl> decls = _declarations(sourcesByPath);
   final Map<String, _Decl> byName = <String, _Decl>{
     for (final _Decl d in decls) d.name: d,
   };
+  final Set<String> collected = _blocCollected(decls);
+  return <_Decl>[
+    for (final _Decl d in decls)
+      if (collected.contains(d.name) && _isUnnamed(d, byName)) d,
+  ];
+}
+
+List<_Decl> _declarations(Map<String, String> sourcesByPath) {
+  final List<_Decl> decls = <_Decl>[];
+  for (final MapEntry<String, String> e in sourcesByPath.entries) {
+    if (_mentionsExtends.hasMatch(e.value)) {
+      decls.addAll(_declarationsIn(e.key, e.value));
+    }
+  }
+  return decls;
+}
+
+List<_Decl> _declarationsIn(String path, String src) {
+  final List<RegExpMatch> matches = classHeaderMatches(src);
+  final List<_Decl> decls = <_Decl>[];
+  for (int i = 0; i < matches.length; i++) {
+    final RegExpMatch m = matches[i];
+    final int end = i + 1 < matches.length ? matches[i + 1].start : src.length;
+    decls.add(
+      _Decl(
+        path,
+        m.group(2)!,
+        m.group(1) != null,
+        m.group(3)!,
+        m.start,
+        src,
+        m.end,
+        end,
+      ),
+    );
+  }
+  return decls;
+}
+
+Set<String> _blocCollected(List<_Decl> decls) {
   final Set<String> collected = <String>{};
   bool grew = true;
   while (grew) {
     grew = false;
     for (final _Decl d in decls) {
-      final String? parent = d.parent;
-      if (parent == null || collected.contains(d.name)) {
-        continue;
-      }
-      if (_roots.contains(parent) || collected.contains(parent)) {
-        collected.add(d.name);
+      if (_extendsBloc(d, collected) && collected.add(d.name)) {
         grew = true;
       }
     }
   }
+  return collected;
+}
 
-  bool named(_Decl d, Set<String> seen) {
-    if (d.ownsInterface) {
-      return true;
-    }
-    final String? parent = d.parent;
-    final _Decl? pd = parent == null ? null : byName[parent];
-    if (pd == null || !seen.add(pd.name)) {
-      return false;
-    }
-    return named(pd, seen);
+bool _extendsBloc(_Decl d, Set<String> collected) {
+  final String? parent = d.parent;
+  return parent != null &&
+      !collected.contains(d.name) &&
+      (_roots.contains(parent) || collected.contains(parent));
+}
+
+bool _isUnnamed(_Decl d, Map<String, _Decl> byName) =>
+    !d.isAbstract && (!_isNamed(d, byName) || !_returnsOwnName(d));
+
+bool _returnsOwnName(_Decl d) =>
+    d.body.contains('analyticsName') &&
+    RegExp(
+      '\\bget\\s+analyticsName\\s*(?:=>|\\{\\s*return)\\s*[\'"]${d.name}[\'"]',
+    ).hasMatch(d.body);
+
+bool _isNamed(_Decl d, Map<String, _Decl> byName) =>
+    _implementsInterface(d, byName, <String>{d.name});
+
+bool _implementsInterface(
+  _Decl d,
+  Map<String, _Decl> byName,
+  Set<String> seen,
+) {
+  if (d.ownsInterface) {
+    return true;
   }
-
-  return <_Decl>[
-    for (final _Decl d in decls)
-      if (collected.contains(d.name) &&
-          !d.isAbstract &&
-          (!named(d, <String>{d.name}) ||
-              !d.body.contains('analyticsName') ||
-              !RegExp(
-                '\\bget\\s+analyticsName\\s*(?:=>|\\{\\s*return)\\s*[\'"]${d.name}[\'"]',
-              ).hasMatch(d.body)))
-        d,
-  ];
+  final _Decl? parent = d.parent == null ? null : byName[d.parent];
+  if (parent == null || !seen.add(parent.name)) {
+    return false;
+  }
+  return _implementsInterface(parent, byName, seen);
 }

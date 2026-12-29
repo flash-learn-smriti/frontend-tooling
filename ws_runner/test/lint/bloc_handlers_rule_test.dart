@@ -46,4 +46,111 @@ void main() {
       ],
     );
   });
+
+  test('handlerNames lists every accepted name in order', () {
+    expect(handlerNames('DeckFormBloc', 'DeckFormInsertEvent'), <String>[
+      '_onInsert',
+      '_onDeckFormInsertEvent',
+      '_onDeckFormInsert',
+      '_onFormInsert',
+      '_onInsert',
+    ]);
+  });
+
+  test('handlerNames keeps the event name when it lacks the bloc prefix', () {
+    expect(handlerNames('DeckFormBloc', 'InsertEvent').first, '_onInsert');
+    expect(handlerNames('XBloc', 'xevent'), <String>['_onxevent', '_onxevent']);
+  });
+
+  test('handlerNames drops the prefix only when a name remains', () {
+    expect(handlerNames('DeckFormBloc', 'DeckFormEvent').first, '_onDeckForm');
+    expect(handlerNames('DeckFormBloc', 'DeckFormInsert').first, '_onInsert');
+  });
+
+  test('accepts the event-suffixed, prefix-free and trailing-word names', () {
+    expect(
+      run(
+        '    on<DeckFormInsertEvent>(_onDeckFormInsertEvent);\n'
+        '    on<DeckFormInsertEvent>(_onFormInsert);\n'
+        '    on<DeckFormInsertEvent>(_onInsert);\n'
+        '    on<DeckFormTagAddEvent>(_onAdd);\n'
+        '    on<DeckFormTagAddEvent>(_onTagAdd);\n'
+        '    on<DeckFormInsert>(_onInsert);\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('names an event without the bloc prefix by its bare name', () {
+    expect(run('    on<InsertEvent>(_onX);\n'), <String>[
+      '3 on<InsertEvent> registers `_onX`; name it `_onInsert`',
+    ]);
+  });
+
+  test('names an event equal to the bloc prefix as _onDeckForm', () {
+    expect(run('    on<DeckFormEvent>(_onX);\n'), <String>[
+      '3 on<DeckFormEvent> registers `_onX`; name it `_onDeckForm`',
+    ]);
+  });
+
+  test('reports across constructors in source order', () {
+    expect(
+      violationMessages(
+        BlocHandlersRule(),
+        'class DeckFormBloc extends Bloc<E, S> {\n'
+        '  DeckFormBloc() : super(S()) {\n'
+        '    on<InsertEvent>(_onX);\n'
+        '  }\n'
+        '  DeckFormBloc.named() : super(S()) {\n'
+        '    on<CancelEvent>((e, emit) {});\n'
+        '  }\n'
+        '}\n',
+        path: path,
+      ),
+      <String>[
+        '3 on<InsertEvent> registers `_onX`; name it `_onInsert`',
+        '6 on<CancelEvent> registers an inline handler; register a method `_onCancel`',
+      ],
+    );
+  });
+
+  test('ignores non-bloc classes, methods and other on calls', () {
+    expect(
+      violationMessages(
+        BlocHandlersRule(),
+        'class Helper {\n'
+        '  Helper() {\n'
+        '    on<InsertEvent>(_onX);\n'
+        '  }\n'
+        '}\n',
+        path: path,
+      ),
+      isEmpty,
+    );
+    expect(
+      violationMessages(
+        BlocHandlersRule(),
+        'class DeckFormBloc extends Bloc<E, S> {\n'
+        '  void wire() {\n'
+        '    on<InsertEvent>(_onX);\n'
+        '  }\n'
+        '}\n',
+        path: path,
+      ),
+      isEmpty,
+    );
+    expect(
+      run(
+        '    this.on<InsertEvent>(_onX);\n'
+        '    foo.on<InsertEvent>(_onX);\n'
+        '    on<InsertEvent, DeckFormTagAddEvent>(_onX);\n'
+        '    on(_onX);\n',
+      ),
+      isEmpty,
+    );
+  });
+
+  test('passes a source without any on< text', () {
+    expect(run('    add(X());\n'), isEmpty);
+  });
 }

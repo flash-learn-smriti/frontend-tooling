@@ -2,6 +2,7 @@ import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_config.dart';
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/agents/ladder.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart' show Halt;
@@ -21,12 +22,25 @@ void main() {
   late MockAgentLauncher agents;
   late List<int> rungs;
   late List<AgentSpec> specs;
+  late MockGateRunner gates;
 
   setUpAll(() {
     registerFallbackValue(roles['implementer']);
     registerFallbackValue(const Rung(1, 'sonnet', 'low'));
     registerFallbackValue(GateOutcome(1, <String, Object?>{}, ''));
     registerFallbackValue(const LadderResult(rung: 0));
+    registerFallbackValue(
+      const InProgress(
+        chain: '01',
+        key: 'k',
+        role: 'r',
+        rung: 1,
+        attempt: 1,
+        session: 's',
+        model: 'm',
+        effort: 'e',
+      ),
+    );
     registerFallbackValue(
       const AgentSpec(
         role: 'r',
@@ -45,6 +59,7 @@ void main() {
     attempts = MockLadderAttempt();
     arbiter = MockArbiter();
     agents = MockAgentLauncher();
+    gates = MockGateRunner();
     when(() => agents.clock).thenReturn(u.clock);
     when(
       () => agents.spec(any(), any(), any(), any(), any(), any(), any(), any()),
@@ -76,7 +91,7 @@ void main() {
       arbiter: arbiter,
       budgetGuard: MockBudgetGuard(),
       agents: agents,
-      gateRunner: MockGateRunner(),
+      gateRunner: gates,
     );
   }
 
@@ -346,5 +361,195 @@ void main() {
     });
 
     expect(asked, 0);
+  });
+
+  test(
+    'a second dispute after prior failures asks settleDispute with the '
+    'last failure, and the next rung brief sees every failure (A3)',
+    () async {
+      script(disputing);
+      final List<GateOutcome> prior = <GateOutcome>[
+        GateOutcome(1, <String, Object?>{
+          'summary': 'old',
+          'failure_no': 'p',
+        }, ''),
+      ];
+      final List<GateOutcome> asked = <GateOutcome>[];
+      final List<String> briefed = <String>[];
+
+      final LadderResult result = await build(u).climb(
+        key: '01-01/green',
+        role: roles['implementer']!,
+        gate: <String>['green'],
+        phase: 'green',
+        step: '01-01',
+        brief: (int r, List<GateOutcome> f, String? n) {
+          briefed.add('BRIEF rung $r with ${f.length} failures');
+          return briefed.last;
+        },
+        prior: prior,
+        settleDispute: (GateOutcome last) async {
+          asked.add(last);
+          return const LadderResult(rung: 7);
+        },
+      );
+
+      expect(result, const LadderResult(rung: 7));
+      expect(rungs, <int>[1, 2]);
+      expect(briefed, <String>[
+        'BRIEF rung 1 with 1 failures',
+        'BRIEF rung 2 with 2 failures',
+      ]);
+      expect(
+        specs[1].prompt,
+        startsWith('BRIEF rung 2 with 2 failures\n\nWORK'),
+      );
+      expect(asked, hasLength(1));
+      expect(asked.single.json[Ladder.disputeKey], 'the gate misreads it');
+      expect(u.ledger.rows(), isEmpty);
+      expect(prior.single.json['summary'], 'old');
+    },
+  );
+
+  test('a warm record whose resumed attempt fails climbs from the record rung '
+      'plus one (A12)', () async {
+    InProgress(
+      chain: '01',
+      key: '01-01/green',
+      role: 'implementer',
+      rung: 2,
+      attempt: 1,
+      session: 'old-session',
+      model: 'sonnet',
+      effort: 'high',
+      savedAt: u.clock.now(),
+    ).save(u.paths.inProgress, files: u.files);
+    when(() => agents.warm(any())).thenReturn(true);
+    script((int n) => n == 0 ? differing(n) : null);
+
+    final LadderResult result = await climb(build(u));
+
+    expect(rungs, <int>[2, 3]);
+    expect(result, const LadderResult(rung: 3));
+    expect(noProgress(), isEmpty);
+  });
+
+  test('a repeated failure on the last rung with no other model halts as stuck '
+      'at once (A12)', () async {
+    script((_) => same);
+
+    await expectLater(
+      build(u).climb(
+        key: '01-01/green',
+        role: roles['implementer']!,
+        gate: <String>['green'],
+        phase: 'green',
+        step: '01-01',
+        brief: (int r, List<GateOutcome> f, String? n) => 'BRIEF',
+        maxRung: 1,
+        diagnoseLast: false,
+      ),
+      throwsA(
+        isA<Halt>()
+            .having((Halt h) => h.reason, 'reason', startsWith('stuck:'))
+            .having((Halt h) => h.reason, 'reason', contains('2 times')),
+      ),
+    );
+    expect(rungs, <int>[1, 1]);
+    expect(
+      <(Object?, Object?)>[
+        for (final Map<String, Object?> r in noProgress())
+          (r['action'], r['rung']),
+      ],
+      <(String, int)>[('halt', 1)],
+    );
+  });
+
+  group('climb from an explicit start and gate-first runs', () {
+    Future<LadderResult> climbWith({
+      int? startRung,
+      bool gateFirst = false,
+      Halt? Function(GateOutcome g)? haltIf,
+      String Function(int, List<GateOutcome>, String?)? brief,
+    }) => build(u).climb(
+      key: '01-01/green',
+      role: roles['implementer']!,
+      gate: <String>['green'],
+      phase: 'green',
+      step: '01-01',
+      brief: brief ?? (int r, List<GateOutcome> f, String? n) => 'BRIEF',
+      startRung: startRung,
+      gateFirst: gateFirst,
+      haltIf: haltIf,
+    );
+
+    void gateReturns(GateOutcome g) {
+      when(() => gates.runGate(any(), key: any(named: 'key')))
+          .thenAnswer((_) async => g);
+    }
+
+    test('an explicit startRung overrides the configured start and climbs '
+        'from that rung (A12)', () async {
+      script((int n) => n == 2 ? null : differing(n));
+
+      final LadderResult result = await climbWith(startRung: 2);
+
+      expect(rungs, <int>[2, 2, 3]);
+      expect(result, const LadderResult(rung: 3));
+    });
+
+    test('with gateFirst a failing gate carrying failing errors returns a '
+        'test-side failure at rung 0 and launches nothing (#905)', () async {
+      final GateOutcome g = GateOutcome(1, <String, Object?>{
+        'summary': 'red',
+        'failing_errors': <String>['MissingStubError: lookup'],
+      }, '');
+      gateReturns(g);
+      script((_) => null);
+
+      final LadderResult result = await climbWith(gateFirst: true);
+
+      expect(result.rung, 0);
+      expect(identical(result.testFailure, g), isTrue);
+      expect(rungs, isEmpty);
+    });
+
+    test('with gateFirst a halt from haltIf on the gate is thrown before any '
+        'agent launches (A12)', () async {
+      gateReturns(GateOutcome(1, <String, Object?>{'summary': 'red'}, ''));
+      script((_) => null);
+      final Halt halt = Halt('01-01/green', 'characterize case failed');
+
+      await expectLater(
+        climbWith(gateFirst: true, haltIf: (GateOutcome g) => halt),
+        throwsA(
+          isA<Halt>().having(
+            (Halt h) => identical(h, halt),
+            'same halt',
+            isTrue,
+          ),
+        ),
+      );
+      expect(rungs, isEmpty);
+    });
+
+    test('with gateFirst a plain failing gate is the first failure the '
+        'brief sees (A12)', () async {
+      gateReturns(GateOutcome(1, <String, Object?>{'summary': 'red'}, ''));
+      script((_) => null);
+      final List<int> seen = <int>[];
+
+      final LadderResult result = await climbWith(
+        gateFirst: true,
+        brief: (int r, List<GateOutcome> f, String? n) {
+          seen.add(f.length);
+          return 'BRIEF';
+        },
+      );
+
+      expect(seen, <int>[1]);
+      expect(rungs, <int>[1]);
+      expect(result, const LadderResult(rung: 1));
+    });
   });
 }

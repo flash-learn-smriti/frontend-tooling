@@ -164,6 +164,84 @@ void main() {
     expect(id(_kB), isNot(id(_kC)));
   });
 
+  test('a copy that changes after 8 shared lines is an 8-line block', () {
+    final String copy = _source(<String>[
+      ..._kHelper.sublist(0, 8),
+      '  return total;',
+      '}',
+    ]);
+    expect(
+      _spans(_blocks(<String, String>{_kA: helper, _kB: copy})),
+      <(String, int, String, int, int)>[(_kB, 1, _kA, 1, 8)],
+    );
+  });
+
+  test('a copy longer than its original is cut where the original ends', () {
+    final String short = _source(_kHelper.sublist(0, 8));
+    expect(
+      _spans(_blocks(<String, String>{_kA: short, _kB: helper})),
+      <(String, int, String, int, int)>[(_kB, 1, _kA, 1, 8)],
+    );
+  });
+
+  test('the extension stops at the first line that is not in the diff', () {
+    expect(
+      _spans(
+        _blocks(
+          <String, String>{_kA: helper, _kB: helper},
+          added: <String, Set<int>>{
+            _kB: <int>{1, 2, 3, 4, 5, 6, 7, 8},
+          },
+        ),
+      ),
+      <(String, int, String, int, int)>[(_kB, 1, _kA, 1, 8)],
+    );
+  });
+
+  test('an unchanged file that sorts after the added copy is the original', () {
+    expect(
+      _spans(
+        _blocks(
+          <String, String>{_kA: helper, _kB: helper},
+          added: <String, Set<int>>{_kA: _all(helper)},
+        ),
+      ),
+      <(String, int, String, int, int)>[(_kA, 1, _kB, 1, 10)],
+    );
+  });
+
+  test('an unchanged later copy in the same file is the original of an added '
+      'first copy', () {
+    final String twice = _source(<String>[..._kHelper, ..._kHelper]);
+    expect(
+      _spans(
+        _blocks(
+          <String, String>{_kA: twice},
+          added: <String, Set<int>>{_kA: _all(helper)},
+        ),
+      ),
+      <(String, int, String, int, int)>[(_kA, 1, _kA, 11, 10)],
+    );
+  });
+
+  test(
+    'a repeated 8-line run in one file stops where it would overlap itself',
+    () {
+      final String run = _source(<String>[
+        for (int n = 0; n < 3; n++) ..._kHelper.sublist(0, 8),
+      ]);
+      expect(
+        _spans(
+          _blocks(
+            <String, String>{_kA: run},
+            added: <String, Set<int>>{_kA: _all(run)},
+          ),
+        ),
+        <(String, int, String, int, int)>[(_kA, 9, _kA, 1, 8)],
+      );
+    },
+  );
+
   test('addedLineNumbers collects the added lines of each hunk and ignores '
       'deleted files', () {
     const String diff =

@@ -202,5 +202,52 @@ class E extends D with M implements M {}
       checkInheritanceDepth(context);
       expect(context.findings, isEmpty);
     });
+
+    test('reports each class past the limit with its exact depth', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/chain.dart': '''
+class A {}
+class B extends A {}
+class C extends B {}
+class D extends C {}
+class E extends D {}
+class F extends E {}
+''',
+      });
+
+      checkInheritanceDepth(context);
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>[
+          'E has inheritance depth 4 (limit 3)',
+          'F has inheritance depth 5 (limit 3)',
+        ],
+      );
+      expect(
+        context.findings.map((QualityFinding finding) => finding.line),
+        <int>[5, 6],
+      );
+    });
+
+    test('counts edges up to an unresolved ancestor', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/gap.dart': '''
+class A extends Missing {}
+class B extends A {}
+class C extends B {}
+class D extends C {}
+class E extends D {}
+''',
+      });
+
+      checkInheritanceDepth(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'E has inheritance depth 4 (limit 3)',
+      );
+    });
   });
 }

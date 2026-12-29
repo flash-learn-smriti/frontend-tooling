@@ -124,6 +124,12 @@ Future<int> runBoundaryReport({
   required String root,
   required StringSink out,
 }) async {
+  final Map<String, String> sources = _readTestSources(root);
+  out.writeln(formatBoundaryRatios(boundaryRatios(sources)));
+  return 0;
+}
+
+Map<String, String> _readTestSources(String root) {
   final Map<String, String> sources = <String, String>{};
   for (final String group in <String>['apps', 'packages']) {
     final Directory groupDir = Directory(p.join(root, group));
@@ -131,21 +137,25 @@ Future<int> runBoundaryReport({
       continue;
     }
     for (final FileSystemEntity member in groupDir.listSync()) {
-      final Directory testDir = Directory(p.join(member.path, 'test'));
-      if (member is! Directory || !testDir.existsSync()) {
-        continue;
-      }
-      for (final FileSystemEntity entity in testDir.listSync(recursive: true)) {
-        if (entity is! File || !entity.path.endsWith('_test.dart')) {
-          continue;
-        }
-        final String key = p
-            .split(p.relative(entity.path, from: root))
-            .join('/');
-        sources[key] = entity.readAsStringSync();
-      }
+      _readMemberTests(root, member, sources);
     }
   }
-  out.writeln(formatBoundaryRatios(boundaryRatios(sources)));
-  return 0;
+  return sources;
+}
+
+void _readMemberTests(
+  String root,
+  FileSystemEntity member,
+  Map<String, String> sources,
+) {
+  final Directory testDir = Directory(p.join(member.path, 'test'));
+  if (member is! Directory || !testDir.existsSync()) {
+    return;
+  }
+  for (final FileSystemEntity entity in testDir.listSync(recursive: true)) {
+    if (entity is File && entity.path.endsWith('_test.dart')) {
+      final String key = p.split(p.relative(entity.path, from: root)).join('/');
+      sources[key] = entity.readAsStringSync();
+    }
+  }
 }

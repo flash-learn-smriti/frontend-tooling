@@ -30,6 +30,38 @@ class DepsApplier {
         : <String>{};
   }
 
+  static List<DepEntry> _parseEntries(List<String>? raws) => <DepEntry>[
+    for (final String raw in raws ?? const <String>[]) ?DepEntry.parse(raw),
+  ];
+
+  static List<(String, List<String>, List<String>)> _pubCalls(
+    PackageDeps? deps,
+    Set<String> dev,
+    List<DepEntry> entries,
+    List<DepEntry> adds,
+  ) {
+    final List<String> addArgs = <String>[
+      for (final DepEntry e in entries)
+        if (dev.contains(e.name))
+          'dev:${e.name}:${e.constraint}'
+        else
+          e.descriptor,
+      for (final DepEntry e in adds) e.descriptor,
+    ];
+    return <(String, List<String>, List<String>)>[
+      if (deps != null && deps.remove.isNotEmpty)
+        ('remove', deps.remove, deps.remove),
+      if (addArgs.isNotEmpty)
+        (
+          'add',
+          addArgs,
+          <String>[
+            for (final DepEntry e in <DepEntry>[...entries, ...adds]) e.name,
+          ],
+        ),
+    ];
+  }
+
   Future<Either<Failure, Unit>> apply(Step step) async {
     final Map<String, String> dirs = <String, String>{};
     for (final String pkg in step.packages) {
@@ -50,83 +82,103 @@ class DepsApplier {
 
     for (final MapEntry<String, String>(key: String pkg, value: String dir)
         in dirs.entries) {
-      final PackageDeps? deps = step.deps[pkg];
-      final String tool = usesFlutter(ws, dir) ? 'flutter' : 'dart';
-      final Set<String> dev = _devNames(snapshot['$dir/pubspec.yaml']!);
-      final List<DepEntry> entries = <DepEntry>[
-        for (final String raw in deps?.upgrade ?? const <String>[])
-          ?DepEntry.parse(raw),
-      ];
-      final List<DepEntry> adds = <DepEntry>[
-        for (final String raw in deps?.add ?? const <String>[])
-          ?DepEntry.parse(raw),
-      ];
-      final List<String> addArgs = <String>[
-        for (final DepEntry e in entries)
-          if (dev.contains(e.name))
-            'dev:${e.name}:${e.constraint}'
-          else
-            e.descriptor,
-        for (final DepEntry e in adds) e.descriptor,
-      ];
-      final List<(String, List<String>, List<String>)> calls =
-          <(String, List<String>, List<String>)>[
-            if (deps != null && deps.remove.isNotEmpty)
-              ('remove', deps.remove, deps.remove),
-            if (addArgs.isNotEmpty)
-              (
-                'add',
-                addArgs,
-                <String>[
-                  for (final DepEntry e in <DepEntry>[...entries, ...adds])
-                    e.name,
-                ],
-              ),
-          ];
-      for (final (String verb, List<String> args, List<String> names)
-          in calls) {
-        final ProcResult r = await ws.runWithEnv(
-          tool,
-          <String>['pub', verb, ...args],
-          cwd: dir,
-          env: env,
-        );
-        if (r.ok) {
-          continue;
-        }
-        snapshot.forEach(ws.write);
-        final String? conflict = solveConflict(
-          ws,
-          dir: dir,
-          names: names,
-          output: r.output,
-        );
-        if (conflict != null) {
-          return Left<Failure, Unit>(
-            Failure.gate('$tool pub $verb failed in $dir: $conflict'),
-          );
-        }
-        return Left<Failure, Unit>(
-          Failure.gate(
-            '$tool pub $verb failed in $dir:\n${tail(r.output, 15)}',
-            isTransient: transientText(r.output),
-          ),
-        );
-      }
-      final String? version = step.versions[pkg];
-      if (version != null) {
-        final String file = '$dir/pubspec.yaml';
-        ws.write(
-          file,
-          ws
-              .read(file)
-              .replaceFirst(
-                RegExp(r'^version:.*$', multiLine: true),
-                'version: $version',
-              ),
-        );
+      final Either<Failure, Unit> applied = await _applyPackage(
+        step,
+        pkg,
+        dir,
+        snapshot,
+        env,
+      );
+      if (applied.isLeft()) {
+        return applied;
       }
     }
     return const Right<Failure, Unit>(unit);
+  }
+
+  Future<Either<Failure, Unit>> _applyPackage(
+    Step step,
+    String pkg,
+    String dir,
+    Map<String, String> snapshot,
+    Map<String, String> env,
+  ) async {
+    final PackageDeps? deps = step.deps[pkg];
+    final String tool = usesFlutter(ws, dir) ? 'flutter' : 'dart';
+    final Set<String> dev = _devNames(snapshot['$dir/pubspec.yaml']!);
+    final List<DepEntry> entries = _parseEntries(deps?.upgrade);
+    final List<DepEntry> adds = _parseEntries(deps?.add);
+    for (final (String, List<String>, List<String>) call in _pubCalls(
+      deps,
+      dev,
+      entries,
+      adds,
+    )) {
+      final Either<Failure, Unit> ran = await _runCall(
+        tool,
+        dir,
+        env,
+        snapshot,
+        call,
+      );
+      if (ran.isLeft()) {
+        return ran;
+      }
+    }
+    final String? version = step.versions[pkg];
+    if (version != null) {
+      _bumpVersion(dir, version);
+    }
+    return const Right<Failure, Unit>(unit);
+  }
+
+  Future<Either<Failure, Unit>> _runCall(
+    String tool,
+    String dir,
+    Map<String, String> env,
+    Map<String, String> snapshot,
+    (String, List<String>, List<String>) call,
+  ) async {
+    final (String verb, List<String> args, List<String> names) = call;
+    final ProcResult r = await ws.runWithEnv(
+      tool,
+      <String>['pub', verb, ...args],
+      cwd: dir,
+      env: env,
+    );
+    if (r.ok) {
+      return const Right<Failure, Unit>(unit);
+    }
+    snapshot.forEach(ws.write);
+    final String? conflict = solveConflict(
+      ws,
+      dir: dir,
+      names: names,
+      output: r.output,
+    );
+    if (conflict != null) {
+      return Left<Failure, Unit>(
+        Failure.gate('$tool pub $verb failed in $dir: $conflict'),
+      );
+    }
+    return Left<Failure, Unit>(
+      Failure.gate(
+        '$tool pub $verb failed in $dir:\n${tail(r.output, 15)}',
+        isTransient: transientText(r.output),
+      ),
+    );
+  }
+
+  void _bumpVersion(String dir, String version) {
+    final String file = '$dir/pubspec.yaml';
+    ws.write(
+      file,
+      ws
+          .read(file)
+          .replaceFirst(
+            RegExp(r'^version:.*$', multiLine: true),
+            'version: $version',
+          ),
+    );
   }
 }

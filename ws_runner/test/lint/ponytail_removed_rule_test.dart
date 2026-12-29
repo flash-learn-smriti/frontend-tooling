@@ -233,4 +233,49 @@ void main() {
       expect(_check(change), <String>['$_kPath:1 $_kMessage']);
     });
   });
+
+  group('edge cases', () {
+    test('is flagged when the base source is not known', () {
+      final ChangeSet change = _set(<FileChange>[
+        FileChange(
+          path: _kPath,
+          removed: <ChangedLine>[_line(1, '// ponytail: x')],
+        ),
+      ]);
+      expect(_check(change), <String>['$_kPath:1 $_kMessage']);
+    });
+
+    test('is flagged when only comment and blank lines follow to the end', () {
+      final ChangeSet change = _set(<FileChange>[
+        FileChange(
+          path: _kPath,
+          baseSource: '// ponytail: x\n// more\n',
+          removed: <ChangedLine>[
+            _line(1, '// ponytail: x'),
+            _line(2, '// more'),
+          ],
+        ),
+      ]);
+      expect(_check(change), <String>['$_kPath:1 $_kMessage']);
+    });
+
+    test('reports across files in change order', () {
+      final ChangeSet change = _set(<FileChange>[
+        FileChange(
+          path: _kPath,
+          baseSource: '// ponytail: a\nfinal int a = 1;\n',
+          removed: <ChangedLine>[_line(1, '// ponytail: a')],
+        ),
+        FileChange(
+          path: 'packages/a/lib/b.dart',
+          baseSource: 'final int z = 0;\n// ponytail: b\nfinal int q = 1;\n',
+          removed: <ChangedLine>[_line(2, '// ponytail: b')],
+        ),
+      ]);
+      expect(_check(change), <String>[
+        '$_kPath:1 $_kMessage',
+        'packages/a/lib/b.dart:2 $_kMessage',
+      ]);
+    });
+  });
 }

@@ -162,4 +162,94 @@ void main() {
     expect(section, contains('cleared_by'));
     expect(section, contains('rule:'));
   }, skip: hostDoc('docs/guides/planning.md') == null);
+
+  group('carries messages and order', () {
+    test('reports an entry that is not a map with the shape message', () {
+      expect(
+        _issues('carries:\n  - just text\n'),
+        equals(<String>[
+          '$_kFirst: carries: must be a list of {rule, file, cleared_by}',
+        ]),
+      );
+    });
+
+    test('reports an entry missing rule and cleared_by with blank values', () {
+      expect(
+        _issues('carries:\n  - {file: packages/design/lib/a.dart}\n'),
+        equals(<String>[
+          '$_kFirst: carries: entry needs rule, file and cleared_by (rule "", file "packages/design/lib/a.dart", cleared_by "")',
+        ]),
+      );
+    });
+
+    test('reports the exact message for an unknown rule', () {
+      expect(
+        _issues(_carry('not_a_real_rule', '01-02')),
+        equals(<String>[
+          '$_kFirst: carries: rule "not_a_real_rule" is not an analyzer or custom lint id',
+        ]),
+      );
+    });
+
+    test('reports the exact message for a cleared_by that is no step', () {
+      expect(
+        _issues(_carry('smriti/clock', '09-09')),
+        equals(<String>[
+          '$_kFirst: carries: cleared_by 09-09 is not a step of this topic',
+        ]),
+      );
+    });
+
+    test('reports the exact message for a cleared_by that is an earlier step', () {
+      final Workspace ws =
+          Workspace('/w', RecordingShell(), files: MemoryFileStore())..write(
+            'packages/design/pubspec.yaml',
+            'name: design\nversion: 0.1.0\n',
+          );
+      final Step second = _step(
+        _kSecond,
+        '01-02',
+        _carry('smriti/clock', '01-01'),
+      );
+      final Plan plan = planOf(<List<Step>>[
+        <Step>[_step(_kFirst, '01-01'), second],
+      ]);
+
+      expect(
+        stepIssues(
+          ws,
+          plan,
+          second,
+          expectedId: '01-02',
+        ).where((String i) => i.contains('carries')),
+        equals(<String>[
+          '$_kSecond: carries: cleared_by 01-01 must be a later step than 01-02',
+        ]),
+      );
+    });
+
+    test('reports an unknown rule before an unknown cleared_by, in entry order', () {
+      expect(
+        _issues(
+          'carries:\n'
+          '  - {rule: not_a_real_rule, file: packages/design/lib/a.dart, '
+          'cleared_by: 09-09}\n'
+          '  - {rule: smriti/clock, file: packages/design/lib/b.dart, '
+          'cleared_by: 01-02}\n',
+        ),
+        equals(<String>[
+          '$_kFirst: carries: rule "not_a_real_rule" is not an analyzer or custom lint id',
+          '$_kFirst: carries: cleared_by 09-09 is not a step of this topic',
+        ]),
+      );
+    });
+
+    test('accepts an empty carries list', () {
+      expect(_issues('carries: []\n'), isEmpty);
+    });
+
+    test('reports nothing for a step without a carries key', () {
+      expect(_issues(''), isEmpty);
+    });
+  });
 }

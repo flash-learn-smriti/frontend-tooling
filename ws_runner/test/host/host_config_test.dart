@@ -116,6 +116,189 @@ void main() {
     });
   });
 
+  group('HostConfig.parse branches', () {
+    test('a YAML syntax error is a FormatException naming the file', () {
+      expect(
+        () => HostConfig.parse('a: b: c\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            startsWith('tooling.yaml: '),
+          ),
+        ),
+      );
+    });
+
+    test('a missing sdk falls back to the root pubspec', () {
+      final Directory dir = Directory.systemTemp.createTempSync('host_sdk');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      File('${dir.path}/pubspec.yaml').writeAsStringSync(
+        'name: w\ndependencies:\n  flutter:\n    sdk: flutter\n',
+      );
+      expect(
+        HostConfig.parse('lint: {}\n', root: dir.path).sdk,
+        HostSdk.flutter,
+      );
+    });
+
+    test('codegen.cwd_member and agents_sync.design_dir are optional', () {
+      final HostConfig c = HostConfig.parse(
+        'codegen: {cwd_member: apps/demo}\n'
+        'agents_sync: {packages_dir: packages/}\n',
+      );
+      expect(c.codegenCwdMember, 'apps/demo');
+      expect(c.agentsSync!.packagesDir, 'packages/');
+      expect(c.agentsSync!.designDir, isNull);
+    });
+
+    test('analytics.catalogue_test defaults when absent', () {
+      final AnalyticsConfig a = HostConfig.parse(
+        'analytics: {catalogue: a.json, frozen: f.json, app: apps/demo}\n',
+      ).analytics!;
+      expect(a.catalogue, 'a.json');
+      expect(a.frozen, 'f.json');
+      expect(a.app, 'apps/demo');
+      expect(
+        a.catalogueTest,
+        'test/app/analytics/analytics_catalogue_test.dart',
+      );
+    });
+
+    test('a lint section with no keys has every default', () {
+      final LintConfig l = HostConfig.parse('lint: {}\n').lint;
+      expect(l.checks, isEmpty);
+      expect(l.disabled, isEmpty);
+      expect(l.designWidgets, isNull);
+      expect(l.featureAnatomy, isNull);
+      expect(l.uiConfig, isNull);
+      expect(l.l10nAppFile, isNull);
+      expect(l.testSupport, isNull);
+      expect(l.pureEntry, isNull);
+      expect(l.promptDir, isNull);
+      expect(l.toolOnlyDependencies, isEmpty);
+      expect(l.notificationBypass, isNull);
+      expect(l.rawExceptionExempt, isEmpty);
+      expect(l.narrowEntryBarrels, isEmpty);
+      expect(l.ioNativeOnly, isEmpty);
+      expect(l.analysisIncludeExempt, isEmpty);
+    });
+
+    test('a present section without its list keys gives empty lists', () {
+      final LintConfig l = HostConfig.parse(
+        'lint:\n'
+        '  unused_dependency: {}\n'
+        '  io_conditional: {}\n'
+        '  raw_exception: {}\n'
+        '  pure_entry: {entry_points: [a.dart]}\n',
+      ).lint;
+      expect(l.toolOnlyDependencies, isEmpty);
+      expect(l.ioNativeOnly, isEmpty);
+      expect(l.rawExceptionExempt, isEmpty);
+      expect(l.pureEntry!.entryPoints, <String>['a.dart']);
+      expect(l.pureEntry!.pureRoots, isEmpty);
+    });
+
+    test('a missing required lint key names its section', () {
+      expect(
+        () => HostConfig.parse(
+          'lint: {notification_bypass: {owners: [a], repository_class: R, '
+          'notifier: N}}\n',
+        ),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: lint.notification_bypass.overlay_class is required',
+          ),
+        ),
+      );
+    });
+
+    test('a check needs a command that starts with a word', () {
+      for (final String yaml in <String>[
+        'lint: {checks: [{name: a, command: []}]}\n',
+        'lint: {checks: [{name: a, command: "   "}]}\n',
+        'lint: {checks: [{name: a, command: 5}]}\n',
+      ]) {
+        expect(
+          () => HostConfig.parse(yaml),
+          throwsA(
+            isA<FormatException>().having(
+              (FormatException e) => e.message,
+              'message',
+              'tooling.yaml: lint.checks `a` needs a command',
+            ),
+          ),
+          reason: yaml,
+        );
+      }
+    });
+
+    test('wrong-type values name the key they are about', () {
+      expect(
+        () => HostConfig.parse('sdk: java\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: sdk is flutter or dart',
+          ),
+        ),
+      );
+      expect(
+        () => HostConfig.parse('timings: [a]\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: timings is text',
+          ),
+        ),
+      );
+      expect(
+        () => HostConfig.parse('lint: [a]\n'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException e) => e.message,
+            'message',
+            'tooling.yaml: lint is a map',
+          ),
+        ),
+      );
+    });
+  });
+
+  group('sdk detection', () {
+    late Directory dir;
+    setUp(() => dir = Directory.systemTemp.createTempSync('host_detect'));
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test('a flutter root pubspec without a workspace is flutter', () {
+      File('${dir.path}/pubspec.yaml').writeAsStringSync(
+        'name: w\ndependencies:\n  flutter:\n    sdk: flutter\n',
+      );
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.flutter);
+    });
+
+    test('a workspace member without a pubspec is ignored', () {
+      File('${dir.path}/pubspec.yaml')
+          .writeAsStringSync('name: w\nworkspace:\n  - packages/missing\n');
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.dart);
+    });
+
+    test('a workspace that is not a list is ignored', () {
+      File('${dir.path}/pubspec.yaml')
+          .writeAsStringSync('name: w\nworkspace: packages/a\n');
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.dart);
+    });
+
+    test('a malformed root pubspec is dart', () {
+      File('${dir.path}/pubspec.yaml').writeAsStringSync('name: [\n');
+      expect(HostConfig.parse('', root: dir.path).sdk, HostSdk.dart);
+    });
+  });
+
   group('HostConfig.load', () {
     late Directory dir;
     setUp(() => dir = Directory.systemTemp.createTempSync('host_config'));

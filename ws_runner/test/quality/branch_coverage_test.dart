@@ -229,5 +229,187 @@ void main() {
         expect(context.missing, contains('branch-coverage'));
       },
     );
+
+    test('reports invalid changedLines evidence before evaluating files', () {
+      for (final Object? rawChangedLines in <Object?>[
+        null,
+        'invalid',
+        <String, Object?>{
+          'pkg/lib/src/a.dart': <int>[0],
+        },
+        <String, Object?>{'pkg/lib/src/a.dart': 'invalid'},
+      ]) {
+        final QualityContext context = QualityContext(
+          <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+          evidence: <String, Object?>{
+            'branches': <String, Object?>{
+              'pkg/lib/src/a.dart': <String, Object?>{
+                '1': <int>[0],
+              },
+            },
+            'changedLines': rawChangedLines,
+          },
+        );
+
+        checkBranchCoverage(context);
+
+        expect(context.findings, isEmpty, reason: '$rawChangedLines');
+        expect(context.missing, <String, String>{
+          'branch-coverage': 'Invalid changedLines evidence.',
+        }, reason: '$rawChangedLines');
+      }
+    });
+
+    test('rejects empty and negative branch hit lists', () {
+      for (final List<int> hits in <List<int>>[
+        <int>[],
+        <int>[1, -1],
+      ]) {
+        final QualityContext context = QualityContext(
+          <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+          evidence: <String, Object?>{
+            'branches': <String, Object?>{
+              'pkg/lib/src/a.dart': <String, Object?>{'1': hits},
+            },
+          },
+        );
+
+        checkBranchCoverage(context);
+
+        expect(context.findings, isEmpty, reason: '$hits');
+        expect(context.missing, <String, String>{
+          'branch-coverage': 'Invalid branch hit counts.',
+        }, reason: '$hits');
+      }
+    });
+
+    test('rejects a non-map branch entry for a file', () {
+      final QualityContext context = QualityContext(
+        <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+        evidence: <String, Object?>{
+          'branches': <String, Object?>{'pkg/lib/src/a.dart': 'invalid'},
+        },
+      );
+
+      checkBranchCoverage(context);
+
+      expect(context.findings, isEmpty);
+      expect(context.missing, <String, String>{
+        'branch-coverage': 'Invalid branches evidence.',
+      });
+    });
+
+    test('skips a non-positive instrumented line and keeps the valid ones', () {
+      final QualityContext context = QualityContext(
+        <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+        evidence: <String, Object?>{
+          'branches': <String, Object?>{
+            'pkg/lib/src/a.dart': <String, Object?>{
+              '0': <int>[0],
+              '1': <int>[0],
+            },
+          },
+        },
+      );
+
+      checkBranchCoverage(context);
+
+      expect(context.missing, <String, String>{
+        'branch-coverage': 'Invalid instrumented line in pkg/lib/src/a.dart.',
+      });
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.line, 1);
+      expect(
+        context.findings.single.message,
+        'Branch coverage 0% is below 90%.',
+      );
+    });
+
+    test('skips files outside changedLines without requiring their data', () {
+      final QualityContext context = QualityContext(
+        <String, String>{
+          'pkg/lib/src/a.dart': 'void run() {}\n',
+          'pkg/lib/src/b.dart': 'void other() {}\n',
+        },
+        evidence: <String, Object?>{
+          'branches': <String, Object?>{
+            'pkg/lib/src/a.dart': <String, Object?>{
+              '1': <int>[0],
+            },
+          },
+          'changedLines': <String, Object?>{
+            'pkg/lib/src/a.dart': <int>[1],
+          },
+        },
+      );
+
+      checkBranchCoverage(context);
+
+      expect(context.findings, hasLength(1));
+      expect(context.findings.single.path, 'pkg/lib/src/a.dart');
+      expect(context.missing, isEmpty);
+    });
+
+    test('reports a changed file that has no branch data', () {
+      final QualityContext context = QualityContext(
+        <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+        evidence: <String, Object?>{
+          'branches': <String, Object?>{},
+          'changedLines': <String, Object?>{
+            'pkg/lib/src/a.dart': <int>[1],
+          },
+        },
+      );
+
+      checkBranchCoverage(context);
+
+      expect(context.findings, isEmpty);
+      expect(context.missing, <String, String>{
+        'branch-coverage': 'Missing branch data for pkg/lib/src/a.dart.',
+      });
+    });
+
+    test('counts only changed lines toward the file percentage', () {
+      final QualityContext context = QualityContext(
+        <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+        evidence: <String, Object?>{
+          'branches': <String, Object?>{
+            'pkg/lib/src/a.dart': <String, Object?>{
+              '1': <int>[1, 1, 1, 1, 1, 1, 1, 1, 1, 0],
+              '2': <int>[0, 0, 0],
+            },
+          },
+          'changedLines': <String, Object?>{
+            'pkg/lib/src/a.dart': <int>[1],
+          },
+        },
+      );
+
+      checkBranchCoverage(context);
+
+      expect(context.findings, isEmpty);
+      expect(context.missing, isEmpty);
+    });
+
+    test('counts a line as covered when any hit count is positive', () {
+      final QualityContext context = QualityContext(
+        <String, String>{'pkg/lib/src/a.dart': 'void run() {}\n'},
+        evidence: <String, Object?>{
+          'branches': <String, Object?>{
+            'pkg/lib/src/a.dart': <String, Object?>{
+              '1': <int>[5, 0, 0],
+            },
+          },
+        },
+      );
+
+      checkBranchCoverage(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'Branch coverage 33% is below 90%.',
+      );
+    });
   });
 }

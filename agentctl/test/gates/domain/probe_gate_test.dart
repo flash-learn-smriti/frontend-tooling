@@ -2,10 +2,12 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/probe_gate.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/workspace/data/io_file_store.dart';
+import 'package:agentctl/src/workspace/domain/virtual_display.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
+import '../../support/fake_display.dart';
 import '../../support/fallback_fixture.dart';
 import '../../support/flutter_shell.dart';
 
@@ -333,6 +335,62 @@ void main() {
       );
       expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
       expect(wrongReasons(r), isEmpty);
+    });
+  });
+
+  group('the probe run is not judged when it does not compile or cannot '
+      'start a display', () {
+    test('a file that fails to load is skipped, so its planned cases are not '
+        'wrong reasons', () async {
+      plan('strict');
+      final GateResult r = await runProbe(
+        FlutterShell(
+          <String>['loading packages/demo/test/answer_01_01_test.dart'],
+          failing: true,
+          errors: <String, String>{
+            'loading packages/demo/test/answer_01_01_test.dart':
+                'Compilation failed',
+          },
+        ),
+      );
+      expect(r.ok, isTrue, reason: '${r.summary} ${r.data}');
+      expect(wrongReasons(r), isEmpty);
+      expect(r.summary, 'no planned case fails on test setup — probe passes');
+    });
+
+    test('an integration test whose display cannot start halts the probe with '
+        'display_unavailable and its reason', () async {
+      f
+        ..write(
+          'packages/demo/integration_test/answer_01_01_test.dart',
+          'void main() {}\n',
+        )
+        ..write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(
+            fields: <String, String>{
+              'tdd': 'strict',
+              'tests':
+                  '\n  - file: packages/demo/integration_test/'
+                  'answer_01_01_test.dart'
+                  '\n    cases: ["answers 42"]',
+            },
+          ),
+        );
+      final Workspace ws = Workspace(
+        f.dir.path,
+        FlutterShell(_kCases, failing: true),
+        files: const IoFileStore(),
+        devices: DeviceRuns(
+          display: () => FakeDisplay(failure: DisplayUnavailable('no X')),
+        ),
+      );
+      final GateResult r = await probeRed(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+      );
+      expect(r.ok, isFalse, reason: '${r.summary} ${r.data}');
+      expect(r.summary, 'display unavailable: no X');
+      expect(r.data['display_unavailable'], <String>['no X']);
     });
   });
 }

@@ -204,4 +204,183 @@ void flat(bool a, bool b, bool c, bool d, bool e) {
     checkNestingDepth(context);
     expect(context.findings.single.message, contains('depth 4'));
   });
+
+  test('counts do-while bodies as control nesting', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a) {
+  if (a) {
+    if (a) {
+      do {
+        if (a) {}
+      } while (a);
+    }
+  }
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 5);
+    expect(
+      context.findings.single.message,
+      'Control nesting depth 4 (more than 3)',
+    );
+  });
+
+  test('counts switch expressions as control nesting', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a, int v) {
+  if (a) {
+    if (a) {
+      if (a) {
+        final int x = switch (v) { _ => 1 };
+      }
+    }
+  }
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 5);
+    expect(
+      context.findings.single.message,
+      'Control nesting depth 4 (more than 3)',
+    );
+  });
+
+  test('counts for elements inside collection literals', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a, List<int> xs) {
+  if (a) {
+    if (a) {
+      if (a) {
+        final List<int> ys = [for (final int x in xs) x];
+      }
+    }
+  }
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 5);
+    expect(
+      context.findings.single.message,
+      'Control nesting depth 4 (more than 3)',
+    );
+  });
+
+  test('counts finally blocks as nested under their try', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a) {
+  if (a) {
+    try {
+      run();
+    } finally {
+      if (a) {
+        if (a) {}
+      }
+    }
+  }
+}
+void run() {}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 7);
+    expect(
+      context.findings.single.message,
+      'Control nesting depth 4 (more than 3)',
+    );
+  });
+
+  test('counts a plain else branch as nested under its if', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a) {
+  if (a) {
+  } else {
+    if (a) {
+      if (a) {
+        if (a) {}
+      }
+    }
+  }
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 6);
+    expect(
+      context.findings.single.message,
+      'Control nesting depth 4 (more than 3)',
+    );
+  });
+
+  test('reports the first of several equally deep controls', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''void f(bool a) {
+  if (a) {
+    if (a) {
+      if (a) {
+        if (a) {}
+        if (a) {}
+      }
+    }
+  }
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 5);
+  });
+
+  test('counts constructor bodies', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''class A {
+  A(bool a) {
+    if (a) {
+      if (a) {
+        if (a) {
+          if (a) {}
+        }
+      }
+    }
+  }
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 6);
+    expect(
+      context.findings.single.message,
+      'Control nesting depth 4 (more than 3)',
+    );
+  });
+
+  test('counts nested ternaries in expression bodies', () {
+    final QualityContext context = QualityContext(<String, String>{
+      'a.dart': '''class A {
+  int m(bool a) => a ? (a ? (a ? (a ? 1 : 2) : 3) : 4) : 5;
+}
+''',
+    });
+    checkNestingDepth(context);
+    expect(context.findings, hasLength(1));
+    expect(context.findings.single.line, 2);
+    expect(
+      context.findings.single.message,
+      'Control nesting depth 4 (more than 3)',
+    );
+  });
+
+  test('returns no findings without sources', () {
+    final QualityContext context = QualityContext(<String, String>{});
+    checkNestingDepth(context);
+    expect(context.findings, isEmpty);
+  });
 }

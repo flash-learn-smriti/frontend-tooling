@@ -17,6 +17,8 @@ import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 
+part 'stack_restack.dart';
+
 ({String baseRef, String prBase}) stackBase(
   String topic,
   String tag,
@@ -65,130 +67,31 @@ Future<List<String>> restack(
   final List<PullRequest?> chainPrs = <PullRequest?>[
     for (final Chain c in chains) found[chainBranch(topic, c.tag)],
   ];
+  await _checkChainOrder(repo, feat, chains, chainPrs);
 
-  for (int i = 0; i + 1 < chains.length; i++) {
-    final (PullRequest? lower, PullRequest? upper) = (
-      chainPrs[i],
-      chainPrs[i + 1],
-    );
-    final (String lowerTag, String upperTag) = (
-      chains[i].tag,
-      chains[i + 1].tag,
-    );
-    if (lower == null) {
-      continue;
-    }
-    if (lower.state == 'CLOSED') {
-      throw GateError(
-        'chain $lowerTag was closed without merging: ${lower.url}',
-      );
-    }
-    if (lower.merged && !await repo.isAncestor(lower.headOid, 'origin/$feat')) {
-      throw GateError(
-        'chain $lowerTag was squash-merged — merge chain PRs with a merge '
-        'commit; see ${lower.url}',
-      );
-    }
-    if (upper != null && upper.merged && !lower.merged) {
-      throw GateError('chain $upperTag was merged before chain $lowerTag');
-    }
-  }
-
+  final _Restack restacker = _Restack(
+    repo: repo,
+    gh: gh,
+    topic: topic,
+    chains: chains,
+    chainPrs: chainPrs,
+    running: running,
+    clean: dirty.isEmpty,
+  );
   final List<String> lines = <String>[];
   final String original = await repo.gitRepository.branch().orThrow();
   try {
     for (int i = 0; i + 1 < chains.length; i++) {
-      final (PullRequest? lower, PullRequest? upper) = (
-        chainPrs[i],
-        chainPrs[i + 1],
-      );
-      if (lower == null || upper == null || upper.merged) {
-        continue;
+      final String? line = await restacker.restackPair(i);
+      if (line != null) {
+        lines.add(line);
       }
-      final (String lowerTag, String upperTag) = (
-        chains[i].tag,
-        chains[i + 1].tag,
-      );
-      final String lowerBranch = chainBranch(topic, lowerTag);
-      final String upperBranch = chainBranch(topic, upperTag);
-      if (!await repo.remoteBranchExists(upperBranch)) {
-        continue;
-      }
-
-      final String source = lower.merged ? feat : lowerBranch;
-      final bool retarget = lower.merged && upper.base == lowerBranch;
-      final bool merge =
-          dirty.isEmpty &&
-          upperBranch != running &&
-          !await repo.isAncestor('origin/$source', 'origin/$upperBranch');
-      if (!merge && !retarget) {
-        continue;
-      }
-
-      if (merge) {
-        if (await repo.gitRepository.branchExists(upperBranch).orThrow()) {
-          await repo.gitRepository.out(<String>[
-            'switch',
-            upperBranch,
-          ]).orThrow();
-          await repo.gitRepository.out(<String>[
-            'merge',
-            '--ff-only',
-            'origin/$upperBranch',
-          ]).orThrow();
-        } else {
-          await repo.gitRepository.out(<String>[
-            'switch',
-            '--track',
-            'origin/$upperBranch',
-          ]).orThrow();
-        }
-        final MergeOutcome outcome = await repo.merge(
-          'origin/$source',
-          message: lower.merged
-              ? 'Merge $feat into $upperBranch'
-              : 'chore($topic): restack chain $upperTag on chain $lowerTag',
-        );
-        if (outcome == MergeOutcome.conflict) {
-          final String what = lower.merged
-              ? 'origin/$feat into $upperBranch'
-              : 'chain $lowerTag into chain $upperTag';
-          throw GateError(
-            'restack: merging $what conflicts — resolve by hand with an '
-            'Agent-Phase: human commit, then re-run',
-          );
-        }
-        await repo.push(upperBranch);
-      }
-      if (retarget) {
-        await gh.editPr(upper.number, base: feat).orThrow();
-      }
-      lines.add(
-        'chain $upperTag: '
-        '${<String>[if (retarget) 'retargeted to $feat', if (merge) 'merged origin/$source'].join(', ')}',
-      );
     }
   } finally {
     await repo.gitRepository.out(<String>['switch', original]).orThrow();
   }
 
-  for (int i = 0; i < chains.length; i++) {
-    final PullRequest? pr = chainPrs[i];
-    if (pr == null || !pr.merged) {
-      continue;
-    }
-    final Issue? issue = await gh
-        .findIssue(chainIssueTitle(topic, chains[i].tag, ''))
-        .orThrow();
-    if (issue != null && issue.open) {
-      await gh
-          .closeIssue(issue.number, comment: 'Accepted: ${pr.url} was merged.')
-          .orThrow();
-    }
-    if (issue != null) {
-      await setCard(board, issue.number, BoardStatus.done);
-    }
-  }
+  await _closeMergedChains(gh, board, topic, chains, chainPrs);
   return lines;
 }
 
@@ -205,21 +108,14 @@ Future<int> featureRun(
       .findPrs(headPrefix: featureBranch(topic))
       .orThrow();
   for (final Chain chain in plan.chains) {
-    final PullRequest? pr = prs[chainBranch(topic, chain.tag)];
-    if (pr != null && (pr.ready || pr.merged)) {
+    if (chainFinished(prs[chainBranch(topic, chain.tag)])) {
       continue;
     }
     if (chain.isHuman) {
       say?.call('chain ${chain.tag} is run by hand — finish it, then re-run');
       return 1;
     }
-    int rc = await runChain(chain.number);
-    if (rc == chainInfraCode) {
-      say?.call(
-        'chain ${chain.tag} stopped on infrastructure; running it again',
-      );
-      rc = await runChain(chain.number);
-    }
+    final int rc = await _runChainWithRetry(chain, runChain, say);
     if (rc != 0) {
       return rc;
     }
@@ -229,9 +125,7 @@ Future<int> featureRun(
       .orThrow();
   final PullRequest? feature = now[featureBranch(topic)];
   if (feature != null &&
-      feature.base == HostProfile.current.baseBranch &&
-      feature.isDraft &&
-      feature.state == 'OPEN' &&
+      _isOpenDraftToBase(feature) &&
       await everyChainReady(gh, plan, except: 0, prs: now)) {
     await board?.ensureReady().orThrow();
     await finishStack(ws, plan, gh, board: board);
@@ -239,6 +133,24 @@ Future<int> featureRun(
   }
   return 0;
 }
+
+Future<int> _runChainWithRetry(
+  Chain chain,
+  Future<int> Function(int chain) runChain,
+  void Function(String line)? say,
+) async {
+  final int rc = await runChain(chain.number);
+  if (rc != chainInfraCode) {
+    return rc;
+  }
+  say?.call('chain ${chain.tag} stopped on infrastructure; running it again');
+  return runChain(chain.number);
+}
+
+bool _isOpenDraftToBase(PullRequest pr) =>
+    pr.base == HostProfile.current.baseBranch &&
+    pr.isDraft &&
+    pr.state == 'OPEN';
 
 Future<void> finishStack(
   Workspace ws,

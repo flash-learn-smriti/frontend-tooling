@@ -55,10 +55,9 @@ class _Folds extends RecursiveAstVisitor<void> {
   void visitMethodInvocation(MethodInvocation node) {
     final String name = node.methodName.name;
     final NodeList<Argument> args = node.argumentList.arguments;
-    if ((name == 'fold' || name == 'getOrElse') &&
-        args.isNotEmpty &&
-        args.first is Expression &&
-        _returnsNull(args.first as Expression)) {
+    final bool isFold = name == 'fold' || name == 'getOrElse';
+    final Argument? first = args.isEmpty ? null : args.first;
+    if (isFold && first is Expression && _returnsNull(first)) {
       found.add(node);
     }
     super.visitMethodInvocation(node);

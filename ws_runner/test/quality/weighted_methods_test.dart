@@ -223,5 +223,145 @@ extension _ServiceModelHelpers on ServiceModel { $methods }
       checkWeightedMethods(context);
       expect(context.findings.single.message, contains('complexity 52'));
     });
+
+    test('reports weighted complexity 51 just above the limit', () {
+      final String methods = List<String>.generate(
+        10,
+        (int index) =>
+            'void method$index(bool a, bool b, bool c, bool d) { '
+            'if (a) {} if (b) {} if (c) {} if (d) {} }',
+      ).join('\n');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': 'class Service { $methods void plain() {} }',
+      });
+
+      checkWeightedMethods(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'Service has weighted method complexity 51 (> 50)',
+      );
+    });
+
+    test('does not count abstract methods', () {
+      final String methods = List<String>.generate(
+        60,
+        (int index) => 'void method$index(bool a, bool b, bool c, bool d);',
+      ).join('\n');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': 'abstract class Service {\n$methods\n}',
+      });
+
+      checkWeightedMethods(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('excludes classes named Widget, Page or Screen', () {
+      final String methods = List<String>.generate(
+        11,
+        (int index) =>
+            'void method$index(bool a, bool b, bool c, bool d) { '
+            'if (a) {} if (b) {} if (c) {} if (d) {} }',
+      ).join('\n');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/widget.dart': 'class ServiceWidget { $methods }',
+        'lib/page.dart': 'class ServicePage { $methods }',
+        'lib/screen.dart': 'class ServiceScreen { $methods }',
+      });
+
+      checkWeightedMethods(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('does not exclude a class whose name only contains View', () {
+      final String methods = List<String>.generate(
+        11,
+        (int index) =>
+            'void method$index(bool a, bool b, bool c, bool d) { '
+            'if (a) {} if (b) {} if (c) {} if (d) {} }',
+      ).join('\n');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/preview.dart': 'class Preview { $methods }',
+      });
+
+      checkWeightedMethods(context);
+
+      expect(context.findings, hasLength(1));
+      expect(
+        context.findings.single.message,
+        'Preview has weighted method complexity 55 (> 50)',
+      );
+    });
+
+    test('reports classes in declaration order with first-method lines', () {
+      final String alphaMethods = List<String>.generate(
+        11,
+        (int index) =>
+            'void a$index(bool a, bool b, bool c, bool d) { '
+            'if (a) {} if (b) {} if (c) {} if (d) {} }',
+      ).join('\n');
+      final String betaMethods = List<String>.generate(
+        11,
+        (int index) =>
+            'void b$index(bool a, bool b, bool c, bool d) { '
+            'if (a) {} if (b) {} if (c) {} if (d) {} }',
+      ).join('\n');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/two.dart':
+            'class Alpha {\n$alphaMethods\n}\n'
+            'class Beta {\n$betaMethods\n}\n',
+      });
+
+      checkWeightedMethods(context);
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.message),
+        <String>[
+          'Alpha has weighted method complexity 55 (> 50)',
+          'Beta has weighted method complexity 55 (> 50)',
+        ],
+      );
+      expect(
+        context.findings.map((QualityFinding finding) => finding.line),
+        <int>[2, 15],
+      );
+    });
+
+    test('ignores public named extensions on a local class', () {
+      final String methods = List<String>.generate(
+        11,
+        (int index) =>
+            'void helper$index(bool a, bool b, bool c, bool d) { '
+            'if (a) {} if (b) {} if (c) {} if (d) {} }',
+      ).join('\n');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart':
+            'class Service { void run(bool a) { if (a) {} } }\n'
+            'extension Helpers on Service { $methods }',
+      });
+
+      checkWeightedMethods(context);
+
+      expect(context.findings, isEmpty);
+    });
+
+    test('reports nothing when no file is targeted', () {
+      final String methods = List<String>.generate(
+        11,
+        (int index) =>
+            'void method$index(bool a, bool b, bool c, bool d) { '
+            'if (a) {} if (b) {} if (c) {} if (d) {} }',
+      ).join('\n');
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/service.dart': 'class Service { $methods }',
+      }, targets: <String>{});
+
+      checkWeightedMethods(context);
+
+      expect(context.findings, isEmpty);
+    });
   });
 }

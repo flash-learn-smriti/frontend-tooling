@@ -33,26 +33,48 @@ class VacuousAssertsRule extends TestLintRule {
     String source, [
     CompilationUnit? unit,
   ]) {
-    if (!source.contains('expect') &&
-        !source.contains('captureException') &&
-        !source.contains('lessThan')) {
+    if (!_mayHaveAsserts(source)) {
       return const <LintViolation>[];
     }
+    final List<LintViolation> out = <LintViolation>[
+      ..._expectViolations(path, source, unit!),
+    ];
+    if (source.contains('captureException')) {
+      out.addAll(_anyExceptionViolations(path, unit));
+    }
+    if (source.contains('lessThan')) {
+      out.addAll(_atMostOneViolations(path, unit));
+    }
+    return out;
+  }
+
+  List<LintViolation> _expectViolations(
+    String path,
+    String source,
+    CompilationUnit unit,
+  ) {
     final List<(String, AstNode)> clockLocals = source.contains('DateTime.')
-        ? _clockLocals(unit!)
+        ? _clockLocals(unit)
         : const <(String, AstNode)>[];
     final List<LintViolation> out = <LintViolation>[];
     for (final (MethodInvocation call, Expression actual, Expression matcher)
-        in expectCalls(unit!)) {
+        in expectCalls(unit)) {
       final String? why = _why(call, actual, matcher, clockLocals);
       if (why != null) {
         out.add(at(path, unit, call, why));
       }
     }
-    final List<MethodInvocation> verifies = source.contains('captureException')
-        ? topLevelCalls(unit, const <String>{'verify'})
-        : const <MethodInvocation>[];
-    for (final MethodInvocation v in verifies) {
+    return out;
+  }
+
+  List<LintViolation> _anyExceptionViolations(
+    String path,
+    CompilationUnit unit,
+  ) {
+    final List<LintViolation> out = <LintViolation>[];
+    for (final MethodInvocation v in topLevelCalls(unit, const <String>{
+      'verify',
+    })) {
       if (_capturesAnyException(v)) {
         out.add(
           at(
@@ -66,13 +88,16 @@ class VacuousAssertsRule extends TestLintRule {
         );
       }
     }
-    if (source.contains('lessThan')) {
-      for (final MethodInvocation v in topLevelCalls(unit, const <String>{
-        'verify',
-      })) {
-        if (_verifiedAtMostOne(v)) {
-          out.add(at(path, unit, v, _atMostOneMessage));
-        }
+    return out;
+  }
+
+  List<LintViolation> _atMostOneViolations(String path, CompilationUnit unit) {
+    final List<LintViolation> out = <LintViolation>[];
+    for (final MethodInvocation v in topLevelCalls(unit, const <String>{
+      'verify',
+    })) {
+      if (_verifiedAtMostOne(v)) {
+        out.add(at(path, unit, v, _atMostOneMessage));
       }
     }
     return out;
@@ -86,49 +111,79 @@ class VacuousAssertsRule extends TestLintRule {
   ) {
     final String a = actual.toSource();
     final String m = matcher.toSource();
-    if (a == m || m == 'equals($a)') {
-      return 'compares `$a` with itself';
-    }
-    if (_isScalarLiteral(actual)) {
-      return 'asserts the literal `$a`, not the code under test';
-    }
-    if (_bareIsA(matcher) && actual is! FunctionExpression) {
-      return 'a bare `$m` checks only the type; add `.having(…)` for the '
-          'fields that matter, or compare with the expected value';
-    }
-    final String? callee = _lowerCallee(actual);
-    if (callee != null && callee == _lowerCallee(matcher)) {
-      return 'both sides call `$callee`, so the expected value comes from the '
-          'code under test; write the expected value out';
-    }
-    if (_readsClock(call.argumentList)) {
-      return 'reads the wall clock; inject `Clock.fixed(…)` and assert the '
-          'exact instant';
-    }
-    final Set<String> inScope = <String>{
-      for (final (String name, AstNode scope) in clockLocals)
-        if (scope.offset <= call.offset && call.end <= scope.end) name,
-    };
-    if (inScope.isNotEmpty && _mentions(call.argumentList, inScope)) {
-      return 'brackets a value with a DateTime.now() local; inject '
-          '`Clock.fixed(…)` and assert the exact instant';
-    }
-    if (actual is MethodInvocation &&
-        actual.target != null &&
-        _eitherFlags.contains(actual.methodName.name) &&
-        actual.argumentList.arguments.isEmpty &&
-        _bools.contains(m) &&
-        !_checkedElsewhere(call, actual.target!.toSource())) {
-      return '`${actual.methodName.name}()` is the only check on '
-          '`${actual.target!.toSource()}`; unwrap it and assert the failure '
-          'type or the value';
-    }
-    if (_isCount(actual) && _atMostOneBound(matcher)) {
-      return _atMostOneMessage;
-    }
-    return null;
+    return _trivialWhy(actual, matcher, a, m) ??
+        _calleeWhy(actual, matcher) ??
+        _clockWhy(call, clockLocals) ??
+        _eitherWhy(call, actual, m) ??
+        _countWhy(actual, matcher);
   }
 }
+
+bool _mayHaveAsserts(String source) =>
+    source.contains('expect') ||
+    source.contains('captureException') ||
+    source.contains('lessThan');
+
+String? _trivialWhy(Expression actual, Expression matcher, String a, String m) {
+  if (a == m || m == 'equals($a)') {
+    return 'compares `$a` with itself';
+  }
+  if (_isScalarLiteral(actual)) {
+    return 'asserts the literal `$a`, not the code under test';
+  }
+  if (_bareIsA(matcher) && actual is! FunctionExpression) {
+    return 'a bare `$m` checks only the type; add `.having(…)` for the '
+        'fields that matter, or compare with the expected value';
+  }
+  return null;
+}
+
+String? _calleeWhy(Expression actual, Expression matcher) {
+  final String? callee = _lowerCallee(actual);
+  if (callee == null || callee != _lowerCallee(matcher)) {
+    return null;
+  }
+  return 'both sides call `$callee`, so the expected value comes from the '
+      'code under test; write the expected value out';
+}
+
+String? _clockWhy(MethodInvocation call, List<(String, AstNode)> clockLocals) {
+  if (_readsClock(call.argumentList)) {
+    return 'reads the wall clock; inject `Clock.fixed(…)` and assert the '
+        'exact instant';
+  }
+  final Set<String> inScope = <String>{
+    for (final (String name, AstNode scope) in clockLocals)
+      if (scope.offset <= call.offset && call.end <= scope.end) name,
+  };
+  if (inScope.isNotEmpty && _mentions(call.argumentList, inScope)) {
+    return 'brackets a value with a DateTime.now() local; inject '
+        '`Clock.fixed(…)` and assert the exact instant';
+  }
+  return null;
+}
+
+String? _eitherWhy(MethodInvocation call, Expression actual, String m) {
+  if (actual is! MethodInvocation ||
+      !_bools.contains(m) ||
+      !_isBareEitherFlag(actual)) {
+    return null;
+  }
+  final String subject = actual.target!.toSource();
+  if (_checkedElsewhere(call, subject)) {
+    return null;
+  }
+  return '`${actual.methodName.name}()` is the only check on '
+      '`$subject`; unwrap it and assert the failure type or the value';
+}
+
+bool _isBareEitherFlag(MethodInvocation e) =>
+    e.target != null &&
+    _eitherFlags.contains(e.methodName.name) &&
+    e.argumentList.arguments.isEmpty;
+
+String? _countWhy(Expression actual, Expression matcher) =>
+    _isCount(actual) && _atMostOneBound(matcher) ? _atMostOneMessage : null;
 
 bool _verifiedAtMostOne(MethodInvocation verify) {
   final AstNode? parent = verify.parent;
@@ -210,23 +265,25 @@ bool _capturesAnyException(MethodInvocation verify) {
   if (closure is! FunctionExpression) {
     return false;
   }
-  final FunctionBody body = closure.body;
-  final Expression? call = switch (body) {
-    ExpressionFunctionBody(:final Expression expression) => expression,
-    BlockFunctionBody(:final Block block)
-        when block.statements.length == 1 &&
-            block.statements.first is ExpressionStatement =>
-      (block.statements.first as ExpressionStatement).expression,
-    _ => null,
-  };
+  final Expression? call = _soleExpression(closure.body);
   if (call is! MethodInvocation || call.methodName.name != 'captureException') {
     return false;
   }
   final List<Expression> callArgs = positionalArguments(call);
-  return callArgs.isNotEmpty &&
-      callArgs.first is MethodInvocation &&
-      (callArgs.first as MethodInvocation).methodName.name == 'any';
+  return callArgs.isNotEmpty && _isAnyCall(callArgs.first);
 }
+
+Expression? _soleExpression(FunctionBody body) => switch (body) {
+  ExpressionFunctionBody(:final Expression expression) => expression,
+  BlockFunctionBody(:final Block block)
+      when block.statements.length == 1 &&
+          block.statements.first is ExpressionStatement =>
+    (block.statements.first as ExpressionStatement).expression,
+  _ => null,
+};
+
+bool _isAnyCall(Expression e) =>
+    e is MethodInvocation && e.methodName.name == 'any';
 
 bool _isScalarLiteral(Expression e) =>
     e is BooleanLiteral ||

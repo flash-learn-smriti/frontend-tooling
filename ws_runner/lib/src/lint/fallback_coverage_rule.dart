@@ -63,10 +63,29 @@ class FallbackCoverageRule extends TestLintRule {
     if (analyze != null) {
       return;
     }
-    final Set<String> configs = <String>{
-      for (final String t in targets)
-        if (_isConfig(t)) _packageOf(t)!,
-    };
+    final Map<String, List<String>> byPackage = _testFilesByPackage(
+      targets,
+      sources,
+    );
+    final List<FallbackHit> missing = <FallbackHit>[];
+    final List<FallbackHit> dead = <FallbackHit>[];
+    for (final MapEntry<String, List<String>>(
+          key: String pkg,
+          value: List<String> files,
+        )
+        in byPackage.entries) {
+      final FallbackFindings found = await _checkPackage(root, pkg, files);
+      missing.addAll(found.missing);
+      dead.addAll(found.dead);
+    }
+    _resolved = (missing: missing, dead: dead);
+  }
+
+  Map<String, List<String>> _testFilesByPackage(
+    Set<String> targets,
+    Map<String, String> sources,
+  ) {
+    final Set<String> configs = _configPackages(targets);
     final Map<String, List<String>> byPackage = <String, List<String>>{};
     for (final String t in targets) {
       if (_packageOf(t) case final String pkg
@@ -85,36 +104,42 @@ class FallbackCoverageRule extends TestLintRule {
             path,
       ];
     }
-    final List<FallbackHit> missing = <FallbackHit>[];
-    final List<FallbackHit> dead = <FallbackHit>[];
-    for (final MapEntry<String, List<String>>(
-          key: String pkg,
-          value: List<String> files,
-        )
-        in byPackage.entries) {
-      final FallbackCoverage c = await checkFallbackCoverage(
-        cacheRoot: root,
-        packageRoot: p.join(root, pkg),
-        testFiles: <String>[
-          for (final String path in files) p.join(root, path),
-        ],
-      );
-      for (final FallbackViolation v in c.violations) {
-        missing.add((
-          type: v.type,
-          path: rootRelative(root, v.file) ?? v.file,
-          line: v.line,
-        ));
-      }
-      for (final String type in c.dead) {
-        dead.add((
-          type: type,
-          path: '$pkg/$fallbackConfigPath',
-          line: c.registeredAt[type]!,
-        ));
-      }
-    }
-    _resolved = (missing: missing, dead: dead);
+    return byPackage;
+  }
+
+  static Set<String> _configPackages(Set<String> targets) => <String>{
+    for (final String t in targets)
+      if (_isConfig(t)) _packageOf(t)!,
+  };
+
+  static Future<FallbackFindings> _checkPackage(
+    String root,
+    String pkg,
+    List<String> files,
+  ) async {
+    final FallbackCoverage c = await checkFallbackCoverage(
+      cacheRoot: root,
+      packageRoot: p.join(root, pkg),
+      testFiles: <String>[for (final String path in files) p.join(root, path)],
+    );
+    return (
+      missing: <FallbackHit>[
+        for (final FallbackViolation v in c.violations)
+          (
+            type: v.type,
+            path: rootRelative(root, v.file) ?? v.file,
+            line: v.line,
+          ),
+      ],
+      dead: <FallbackHit>[
+        for (final String type in c.dead)
+          (
+            type: type,
+            path: '$pkg/$fallbackConfigPath',
+            line: c.registeredAt[type]!,
+          ),
+      ],
+    );
   }
 
   @override

@@ -108,7 +108,4 @@ class Workspace {
     timeout: timeout,
     settle: settle,
   );
-
-  Future<ProcResult> zsh(String command, {String? cwd}) =>
-      run('zsh', <String>['-c', command], cwd: cwd);
 }

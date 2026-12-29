@@ -77,6 +77,26 @@ class EmitRule extends LintRule {
   ];
 }
 
+class WarnRule extends LintRule {
+  @override
+  String get id => 'smriti/warn';
+
+  @override
+  String get guide => 'docs/guides/testing.md#Lint rules';
+
+  @override
+  bool appliesTo(String path) => path.endsWith('x.dart');
+
+  @override
+  List<LintViolation> check(
+    String path,
+    String source, [
+    CompilationUnit? unit,
+  ]) => <LintViolation>[
+    violation(path, 1, 'soft', severity: LintSeverity.warning),
+  ];
+}
+
 class BaseRunner extends GateRunner {
   BaseRunner({this.originDev = true, this.diff = ''});
   final bool originDev;
@@ -231,8 +251,8 @@ void main() {
 
   test('fails lint naming smriti/claude-symlink when a package CLAUDE.md is a regular file', () async {
     final String dir = p.join(root, 'packages', 'a');
-    File(p.join(dir, 'AGENTS.md')).writeAsStringSync('# a\n');
-    File(p.join(dir, 'CLAUDE.md')).writeAsStringSync('# a\n');
+    File(p.join(dir, 'AGENTS.md')).writeAsStringSync('notes\n');
+    File(p.join(dir, 'CLAUDE.md')).writeAsStringSync('notes\n');
     final StringBuffer out = StringBuffer();
     final int code = await runLint(
       root,
@@ -250,7 +270,7 @@ void main() {
 
   test('passes lint when a package CLAUDE.md links to AGENTS.md', () async {
     final String dir = p.join(root, 'packages', 'a');
-    File(p.join(dir, 'AGENTS.md')).writeAsStringSync('# a\n');
+    File(p.join(dir, 'AGENTS.md')).writeAsStringSync('notes\n');
     Link(p.join(dir, 'CLAUDE.md')).createSync('AGENTS.md');
     final int code = await runLint(
       root,
@@ -451,6 +471,112 @@ void main() {
       expect(err.toString(), contains('no such file'));
     });
   });
+  group('runLintFiles outcomes', () {
+    late String lib;
+    setUp(() {
+      lib = p.join(root, 'packages', 'a', 'lib');
+      Directory(lib).createSync(recursive: true);
+    });
+
+    test('a warning alone passes unless warnings are fatal', () async {
+      File(p.join(lib, 'x.dart')).writeAsStringSync('final a = 1;\n');
+      const String report =
+          '1 custom lint violation(s); fix each as its guide says:\n'
+          '- packages/a/lib/x.dart:1 smriti/warn: warning: soft '
+          '(docs/guides/testing.md#Lint rules)\n';
+      final StringBuffer out = StringBuffer();
+      expect(
+        await runLintFiles(
+          root,
+          <String>[p.join(lib, 'x.dart')],
+          out: out,
+          err: StringBuffer(),
+          rules: () => <LintRule>[WarnRule()],
+        ),
+        0,
+      );
+      expect(out.toString(), report);
+
+      final StringBuffer fatal = StringBuffer();
+      expect(
+        await runLintFiles(
+          root,
+          <String>[p.join(lib, 'x.dart')],
+          out: fatal,
+          err: StringBuffer(),
+          rules: () => <LintRule>[WarnRule()],
+          fatalWarnings: true,
+        ),
+        1,
+      );
+      expect(fatal.toString(), report);
+    });
+
+    test('an injected rule list replaces the default rules', () async {
+      File(p.join(lib, 'x.dart'))
+          .writeAsStringSync('final a = DateTime.now();\n');
+      final StringBuffer out = StringBuffer();
+      expect(
+        await runLintFiles(
+          root,
+          <String>[p.join(lib, 'x.dart')],
+          out: out,
+          err: StringBuffer(),
+          rules: () => <LintRule>[],
+        ),
+        0,
+      );
+      expect(out.toString(), isEmpty);
+    });
+
+    test(
+      'reports several violations of one rule in order, with a plural count',
+      () async {
+        File(p.join(lib, 'x.dart')).writeAsStringSync('1\n2\n');
+        final StringBuffer out = StringBuffer();
+        expect(
+          await runLintFiles(
+            root,
+            <String>[p.join(lib, 'x.dart')],
+            out: out,
+            err: StringBuffer(),
+            rules: () => <LintRule>[
+              EmitRule('smriti/aaa', <String, List<int>>{
+                'packages/a/lib/x.dart': <int>[1, 2],
+              }),
+            ],
+          ),
+          1,
+        );
+        expect(
+          out.toString(),
+          '2 custom lint violation(s); fix each as its guide says:\n'
+          '- packages/a/lib/x.dart:1 smriti/aaa: smriti/aaa at 1 '
+          '(docs/guides/testing.md#Lint rules)\n'
+          '- packages/a/lib/x.dart:2 smriti/aaa: smriti/aaa at 2 '
+          '(docs/guides/testing.md#Lint rules)\n',
+        );
+      },
+    );
+
+    test('a non-Dart file never reaches the rules', () async {
+      File(p.join(root, 'packages', 'a', 'notes.txt'))
+          .writeAsStringSync('notes\n');
+      final StringBuffer out = StringBuffer();
+      expect(
+        await runLintFiles(
+          root,
+          <String>[p.join(root, 'packages', 'a', 'notes.txt')],
+          out: out,
+          err: StringBuffer(),
+          rules: () => throw StateError('rules must not be built'),
+        ),
+        0,
+      );
+      expect(out.toString(), isEmpty);
+    });
+  });
+
   group('change rules', () {
     Future<(int, String)> lint(
       BaseRunner runner,

@@ -180,11 +180,163 @@ void main() {
       );
     });
 
+    test(
+      'a dependency that is neither a constraint nor a source is a problem',
+      () async {
+        demo('dependencies:\n  x: 5\n');
+        expect(await pubspecProblems(f.ws, git: git()), <String>[
+          'packages/demo/pubspec.yaml: dependencies.x (not a version constraint or a source)',
+        ]);
+      },
+    );
+
+    test('an empty dependency entry passes', () async {
+      demo('dependencies:\n  x:\n');
+      expect(await pubspecProblems(f.ws, git: git()), isEmpty);
+    });
+
+    test('an sdk other than flutter or dart is an sdk source', () async {
+      demo('dependencies:\n  x: {sdk: other}\n');
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/pubspec.yaml: dependencies.x (sdk source)',
+      ]);
+    });
+
+    test('a workspace key that is not true is an unsupported source', () async {
+      demo('dependencies:\n  x: {workspace: false}\n');
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/pubspec.yaml: dependencies.x (unsupported source)',
+      ]);
+    });
+
+    test('a path to a missing directory names the code roots', () async {
+      demo('dependencies:\n  x: {path: ../nowhere}\n');
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/pubspec.yaml: dependencies.x (path outside apps/ and packages/)',
+      ]);
+    });
+
+    test('problems come in section order, then entry order', () async {
+      demo(
+        'dependencies:\n'
+        '  a:\n    git: https://example.com/a.git\n'
+        '  b:\n    hosted: https://example.com\n    version: ^1.0.0\n'
+        'dev_dependencies:\n'
+        '  c: {path: ../../outside}\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/pubspec.yaml: dependencies.a (git source)',
+        'packages/demo/pubspec.yaml: dependencies.b (hosted source)',
+        'packages/demo/pubspec.yaml: dev_dependencies.c (path outside apps/ and packages/)',
+      ]);
+    });
+
+    test('a new dependency_overrides section is reported before its entries', () async {
+      demo(
+        'dependency_overrides:\n  evil:\n    git: https://example.com/x.git\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/pubspec.yaml: a new dependency_overrides section',
+        'packages/demo/pubspec.yaml: dependency_overrides.evil (git source)',
+      ]);
+    });
+
+    test('an existing dependency_overrides section may change, but a new bad entry is still a problem', () async {
+      demo('dependency_overrides:\n  collection: ^1.18.0\n');
+      await f.git(<String>['commit', '-qam', 'a human added overrides']);
+      demo(
+        'dependency_overrides:\n  collection: ^1.18.0\n'
+        '  meta:\n    git: https://example.com/meta.git\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/pubspec.yaml: dependency_overrides.meta (git source)',
+      ]);
+    });
+
+    test('a section that is not a map is a problem', () async {
+      demo('dependencies: foo\n');
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/pubspec.yaml: dependencies (not a map)',
+      ]);
+    });
+
+    test('a path dependency of an unchanged package is checked too', () async {
+      f.write(
+        'packages/demo/vendor/lib2/pubspec.yaml',
+        'name: lib2\nversion: 0.1.0\n',
+      );
+      demo('dependencies:\n  lib2: {path: vendor/lib2}\n');
+      await f.git(<String>['add', '.']);
+      await f.git(<String>['commit', '-qm', 'vendor a path package']);
+      f.write(
+        'packages/demo/vendor/lib2/pubspec.yaml',
+        'name: lib2\nversion: 0.1.0\n'
+            'dependencies:\n  evil:\n    git: https://example.com/x.git\n',
+      );
+      expect(await pubspecProblems(f.ws, git: git()), <String>[
+        'packages/demo/vendor/lib2/pubspec.yaml: dependencies.evil (git source)',
+      ]);
+    });
+
     test('an unparsable pubspec is a problem, not "no dependencies"', () async {
       demo('dependencies: [\n');
       expect(await pubspecProblems(f.ws, git: git()), <Matcher>[
         startsWith('packages/demo/pubspec.yaml'),
       ]);
+    });
+  });
+
+  group('dependenciesStale', () {
+    final DateTime now = DateTime.now();
+
+    void age(String rel, DateTime t) =>
+        File(f.ws.abs(rel)).setLastModifiedSync(t);
+
+    setUp(() {
+      f.write('.dart_tool/package_config.json', '{}');
+      age(
+        '.dart_tool/package_config.json',
+        now.subtract(const Duration(hours: 2)),
+      );
+      age('packages/demo/pubspec.yaml', now.subtract(const Duration(hours: 3)));
+      age('apps/smriti/pubspec.yaml', now.subtract(const Duration(hours: 3)));
+    });
+
+    test('a config newer than every spec is fresh', () {
+      expect(dependenciesStale(f.ws), isFalse);
+    });
+
+    test('a missing package config is stale', () {
+      File(f.ws.abs('.dart_tool/package_config.json')).deleteSync();
+      expect(dependenciesStale(f.ws), isTrue);
+    });
+
+    test('a package pubspec newer than the config is stale', () {
+      age('packages/demo/pubspec.yaml', now);
+      expect(dependenciesStale(f.ws), isTrue);
+    });
+
+    test('a pubspec.lock newer than the config is stale', () {
+      f.write('pubspec.lock', '');
+      age('pubspec.lock', now);
+      expect(dependenciesStale(f.ws), isTrue);
+    });
+
+    test('a workspace member is checked only when the root lists it', () {
+      f
+        ..write('pubspec.yaml', 'name: root\nworkspace:\n  - tool/agentctl\n')
+        ..write('tool/agentctl/pubspec.yaml', 'name: agentctl\n');
+      age('pubspec.yaml', now.subtract(const Duration(hours: 3)));
+      age('tool/agentctl/pubspec.yaml', now.subtract(const Duration(hours: 3)));
+      expect(dependenciesStale(f.ws), isFalse);
+      age('tool/agentctl/pubspec.yaml', now);
+      expect(dependenciesStale(f.ws), isTrue);
+    });
+
+    test('a newer pubspec outside the workspace list is ignored', () {
+      f.write('tool/agentctl/pubspec.yaml', 'name: agentctl\n');
+      age('tool/agentctl/pubspec.yaml', now);
+      expect(dependenciesStale(f.ws), isFalse);
     });
   });
 

@@ -53,17 +53,13 @@ Future<int> runAnalyticsSync(
     return 0;
   }
 
-  final ProcessOutput? check = lockFile.existsSync()
-      ? await runner.run(
-          config.sdk == HostSdk.flutter ? 'flutter' : 'dart',
-          <String>[
-            'test',
-            if (config.sdk == HostSdk.flutter) '--no-pub',
-            analytics.catalogueTest,
-          ],
-          workingDirectory: p.join(root, analytics.app),
-        )
-      : null;
+  final ProcessOutput? check = await _runCatalogueCheck(
+    runner: runner,
+    root: root,
+    config: config,
+    analytics: analytics,
+    lockExists: lockFile.existsSync(),
+  );
   if (check != null && check.exitCode != 0) {
     out
       ..writeln(check.output)
@@ -74,12 +70,71 @@ Future<int> runAnalyticsSync(
     return 1;
   }
 
+  final _SyncTally tally = await _pushCalls(runner, root, plan);
+  lockFile
+    ..createSync(recursive: true)
+    ..writeAsStringSync(
+      '${const JsonEncoder.withIndent('  ').convert(plan.nextLock(syncedEvents: tally.synced))}\n',
+    );
+
+  final ProcessOutput listing = await runner.run(
+    'posthog-cli',
+    <String>['api', 'call', 'read-data-schema', '{"query":{"kind":"events"}}'],
+    workingDirectory: root,
+    environment: posthogCliEnvironment,
+  );
+  _writeLines(
+    out,
+    plan.unknownEvents(listing.output),
+    header: 'Events PostHog has seen that the catalogue lacks:',
+  );
+  _writeLines(
+    out,
+    tally.unseen..sort(),
+    header: 'Not seen by PostHog yet (synced and frozen once first captured):',
+  );
+  for (final String f in tally.failed) {
+    out
+      ..writeln()
+      ..writeln('---------------- failed ----------------')
+      ..writeln(f);
+  }
+  out.writeln(
+    '${tally.failed.isEmpty ? 'ANALYTICS SYNC DONE' : 'ANALYTICS SYNC INCOMPLETE'}  '
+    '(${plan.calls.length - tally.failed.length - tally.unseen.length}/'
+    '${plan.calls.length} calls, ${tally.unseen.length} not seen yet, '
+    '${tally.synced.length} events frozen)',
+  );
+  return tally.failed.isEmpty ? 0 : 1;
+}
+
+Future<ProcessOutput?> _runCatalogueCheck({
+  required ProcessRunner runner,
+  required String root,
+  required HostConfig config,
+  required AnalyticsConfig analytics,
+  required bool lockExists,
+}) async {
+  if (!lockExists) {
+    return null;
+  }
+  final bool flutter = config.sdk == HostSdk.flutter;
+  return runner.run(flutter ? 'flutter' : 'dart', <String>[
+    'test',
+    if (flutter) '--no-pub',
+    analytics.catalogueTest,
+  ], workingDirectory: p.join(root, analytics.app));
+}
+
+Future<_SyncTally> _pushCalls(
+  ProcessRunner runner,
+  String root,
+  AnalyticsSyncPlan plan,
+) async {
   final Map<String, PosthogCall> byId = <String, PosthogCall>{
     for (final (int i, PosthogCall call) in plan.calls.indexed) '$i': call,
   };
-  final Set<String> synced = <String>{};
-  final List<String> failed = <String>[];
-  final List<String> unseen = <String>[];
+  final _SyncTally tally = _SyncTally();
   await for (final JobOutcome o in Scheduler(jobs: _parallelCalls).run(<Job>[
     for (final MapEntry<String, PosthogCall> e in byId.entries)
       Job(
@@ -95,7 +150,27 @@ Future<int> runAnalyticsSync(
         },
       ),
   ])) {
-    final PosthogCall call = byId[o.id]!;
+    tally.add(byId[o.id]!, o);
+  }
+  return tally;
+}
+
+void _writeLines(StringSink out, List<String> lines, {required String header}) {
+  if (lines.isEmpty) {
+    return;
+  }
+  out.writeln(header);
+  for (final String line in lines) {
+    out.writeln('  $line');
+  }
+}
+
+class _SyncTally {
+  final Set<String> synced = <String>{};
+  final List<String> failed = <String>[];
+  final List<String> unseen = <String>[];
+
+  void add(PosthogCall call, JobOutcome o) {
     if (o.status == JobStatus.passed) {
       if (call.event case final String event) {
         synced.add(event);
@@ -106,48 +181,6 @@ Future<int> runAnalyticsSync(
       failed.add('$call\n${o.output.trim()}');
     }
   }
-
-  lockFile
-    ..createSync(recursive: true)
-    ..writeAsStringSync(
-      '${const JsonEncoder.withIndent('  ').convert(plan.nextLock(syncedEvents: synced))}\n',
-    );
-
-  final ProcessOutput listing = await runner.run(
-    'posthog-cli',
-    <String>['api', 'call', 'read-data-schema', '{"query":{"kind":"events"}}'],
-    workingDirectory: root,
-    environment: posthogCliEnvironment,
-  );
-  final List<String> unknown = plan.unknownEvents(listing.output);
-  if (unknown.isNotEmpty) {
-    out.writeln('Events PostHog has seen that the catalogue lacks:');
-    for (final String event in unknown) {
-      out.writeln('  $event');
-    }
-  }
-
-  if (unseen.isNotEmpty) {
-    out.writeln(
-      'Not seen by PostHog yet (synced and frozen once first captured):',
-    );
-    for (final String name in unseen..sort()) {
-      out.writeln('  $name');
-    }
-  }
-  for (final String f in failed) {
-    out
-      ..writeln()
-      ..writeln('---------------- failed ----------------')
-      ..writeln(f);
-  }
-  out.writeln(
-    '${failed.isEmpty ? 'ANALYTICS SYNC DONE' : 'ANALYTICS SYNC INCOMPLETE'}  '
-    '(${plan.calls.length - failed.length - unseen.length}/'
-    '${plan.calls.length} calls, ${unseen.length} not seen yet, '
-    '${synced.length} events frozen)',
-  );
-  return failed.isEmpty ? 0 : 1;
 }
 
 Map<String, Object?> _readJson(File file) =>

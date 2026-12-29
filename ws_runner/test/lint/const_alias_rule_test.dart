@@ -153,6 +153,46 @@ void main() {
     );
   });
 
+  test('allows a body-only private read when no const is declared', () {
+    expect(
+      violationLines(
+        ConstAliasRule(),
+        'int f() {\n'
+        '  final int n = _x;\n'
+        '  return n;\n'
+        '}\n',
+        path: _kLibPath,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('allows a public const when the only private is not const', () {
+    expect(
+      violationLines(
+        ConstAliasRule(),
+        'const double kGap = 8;\n'
+        'final double _x = 1;\n'
+        'final double kPad = _x;\n',
+        path: _kLibPath,
+      ),
+      isEmpty,
+    );
+  });
+
+  test('allows two public aliases of one private const', () {
+    expect(
+      violationLines(
+        ConstAliasRule(),
+        'const double _kGap = 8;\n'
+        'const double kA = _kGap;\n'
+        'const double kB = _kGap;\n',
+        path: _kLibPath,
+      ),
+      isEmpty,
+    );
+  });
+
   test('checks only hand-written lib sources of apps, packages and tool', () {
     const String source =
         'const double _kGap = 8;\nconst double kGap = _kGap;\n';

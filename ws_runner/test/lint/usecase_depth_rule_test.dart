@@ -281,4 +281,159 @@ void main() {
       ],
     );
   });
+
+  test('flags a forward with a literal argument', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  Future<Either<Failure, A>> execute() => _repository.fetch(0);
+}
+'''),
+      <String>['3 $kForwardMessage'],
+    );
+  });
+
+  test('flags a forward through this.field', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  Future<Either<Failure, A>> execute(String id) => this._repository.fetch(id);
+}
+'''),
+      <String>['3 $kForwardMessage'],
+    );
+  });
+
+  test('flags a forward whose argument is a const constructor call', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  Future<Either<Failure, A>> execute() => _repository.fetch(const Id(1));
+}
+'''),
+      <String>['3 $kForwardMessage'],
+    );
+  });
+
+  test(
+    'passes a forward whose argument is neither a parameter nor literal',
+    () {
+      expect(
+        run('''class A {
+  final Repo _repository;
+  Future<Either<Failure, A>> execute(String id) => _repository.fetch(fallback);
+}
+'''),
+        isEmpty,
+      );
+    },
+  );
+
+  test('passes a forward whose argument is a non-const constructor call', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  Future<Either<Failure, A>> execute() => _repository.fetch(Id(1));
+}
+'''),
+      isEmpty,
+    );
+  });
+
+  test('passes a block body with more than one statement', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  Future<Either<Failure, A>> execute(String id) async {
+    print(id);
+    return _repository.fetch(id);
+  }
+}
+'''),
+      isEmpty,
+    );
+  });
+
+  test('passes a forward to a static field', () {
+    expect(
+      run('''class A {
+  static final Repo _repository = Repo();
+  Future<Either<Failure, A>> execute(String id) => _repository.fetch(id);
+}
+'''),
+      isEmpty,
+    );
+  });
+
+  test('passes analytics beside two calls to the collaborator', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  final AnalyticsInterface _analytics;
+  Future<Either<Failure, A>> execute(String name) async {
+    final Either<Failure, A> result = await _repository.create(name: name);
+    await _repository.log(name);
+    _analytics.track(const AEvent.created());
+    return result;
+  }
+}
+'''),
+      isEmpty,
+    );
+  });
+
+  test('passes analytics tracked inside a loop', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  final AnalyticsInterface _analytics;
+  Future<Either<Failure, A>> execute(List<String> names) async {
+    final Either<Failure, A> result = await _repository.create(name: names.first);
+    for (final String n in names) {
+      _analytics.track(const AEvent.created());
+    }
+    return result;
+  }
+}
+'''),
+      isEmpty,
+    );
+  });
+
+  test('passes analytics behind an if that guards no tracking', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  final AnalyticsInterface _analytics;
+  Future<Either<Failure, A>> execute(String name) async {
+    if (name.isEmpty) {
+      print(name);
+    }
+    final Either<Failure, A> result = await _repository.create(name: name);
+    _analytics.track(const AEvent.created());
+    return result;
+  }
+}
+'''),
+      isEmpty,
+    );
+  });
+
+  test('reports each use case class in source order', () {
+    expect(
+      run('''class A {
+  final Repo _repository;
+  Future<Either<Failure, A>> execute(String id) => _repository.fetch(id);
+}
+class B {
+  final Repo _repository;
+  Future<Either<Failure, B>> execute(String id) => _repository.load(id);
+}
+'''),
+      <String>[
+        '3 A.execute only forwards to _repository.fetch; call it from the bloc or cubit and delete the use case',
+        '7 B.execute only forwards to _repository.load; call it from the bloc or cubit and delete the use case',
+      ],
+    );
+  });
 }

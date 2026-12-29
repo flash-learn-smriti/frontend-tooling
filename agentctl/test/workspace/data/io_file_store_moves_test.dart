@@ -60,6 +60,29 @@ void main() {
     expect(File(to).existsSync(), isFalse);
   });
 
+  test('link over an existing path is a Left naming that path and leaves the '
+      'existing file untouched (A4)', () {
+    final String target = p.join(dir.path, 'target.txt');
+    final String taken = p.join(dir.path, 'taken.txt');
+    File(target).writeAsStringSync('t');
+    File(taken).writeAsStringSync('keep');
+    expect(
+      store.link(target, taken).fold((Failure f) => f, (_) => null),
+      isA<FileSystemFailure>()
+          .having((FileSystemFailure f) => f.path, 'path', taken)
+          .having(
+            (FileSystemFailure f) => f.reason,
+            'reason',
+            contains(Platform.isWindows ? 'exists' : 'File exists'),
+          ),
+    );
+    expect(File(taken).readAsStringSync(), 'keep');
+    expect(
+      FileSystemEntity.typeSync(taken, followLinks: false),
+      FileSystemEntityType.file,
+    );
+  });
+
   test('resolveLinks follows a symlink to its target and is a Left for a '
       'missing path (A4)', () {
     final String target = p.join(dir.path, 'target.txt');

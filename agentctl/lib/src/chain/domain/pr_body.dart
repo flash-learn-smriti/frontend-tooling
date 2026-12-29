@@ -1,6 +1,5 @@
 library;
 
-import 'package:agentctl/src/chain/domain/chain_titles.dart' show titleOfChain;
 import 'package:agentctl/src/chain/domain/entities/finding.dart';
 import 'package:agentctl/src/chain/domain/entities/review_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
@@ -32,98 +31,6 @@ String renderChainPr({
   Map<String, Object?>? bench,
 }) {
   final List<LedgerRow> records = ledger.rows();
-  bool done(String phase, {String? step}) => commits.any(
-    (TrailerCommit c) =>
-        c.chain == chain.tag &&
-        c.phase == phase &&
-        (step == null || c.step == step),
-  );
-  String rungs(String step) {
-    final List<String> parts = <String>[
-      for (final String phase in <String>['red', 'green', 'snap', 'polish'])
-        for (final TrailerCommit c in commits.where(
-          (TrailerCommit c) => c.step == step && c.phase == phase,
-        ))
-          '$phase ${c.trailers['Rung'] == null ? '(no agent)' : 'r${c.trailers['Rung']}'}',
-    ];
-    return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
-  }
-
-  final String checklist = <String>[
-    for (final Step s in chain.steps)
-      '- [${done('done', step: s.id) ? 'x' : ' '}] ${s.id} ${s.title}${rungs(s.id)}',
-    '- [${done('chain-gate') ? 'x' : ' '}] chain gate',
-    for (final String stage in <String>['spec', 'quality'])
-      '- [${commits.any((TrailerCommit c) => c.phase == 'review' && c.review == stage) ? 'x' : ' '}] $stage review',
-  ].join('\n');
-
-  final GateRow? chainGate = records
-      .whereType<GateRow>()
-      .where((GateRow r) => r.gate.startsWith('chain-gate '))
-      .lastOrNull;
-  final String gates = chainGate == null
-      ? '_No workspace gate has run yet._'
-      : '- chain: ${chainGate.ok ? '✅' : '❌'} ${chainGate.summary}';
-
-  final String review = reviews.isEmpty
-      ? '_Not reviewed yet._'
-      : <String>[
-          for (final MapEntry<String, ReviewState> e
-              in reviews.entries) ...<String>[
-            '**${_stageTitle(e.key)}:** ${e.value.confirmed.length} confirmed, ${e.value.findings.length - e.value.confirmed.length} refuted.',
-            for (final Finding f in e.value.findings)
-              '- ${f.refuted ? '~~' : ''}${f.id} ${f.category}: ${f.title}${f.refuted ? '~~ (refuted)' : ''}${f.deferred ? ' (deferred)' : ''}',
-          ],
-        ].join('\n');
-
-  final List<Finding> deferred = <Finding>[
-    for (final ReviewState e in reviews.values)
-      for (final Finding f in e.deferred) f,
-  ];
-  final String deferredText = deferred.isEmpty
-      ? '_None._'
-      : <String>[
-          'The agent could not fix these; they are open comments on this PR.',
-          '',
-          '| Finding | Title | File | Reason |',
-          '| --- | --- | --- | --- |',
-          for (final Finding f in deferred)
-            '| ${f.id} | ${_cell(f.title)} | `${f.file}:${f.line}` | ${_cell(f.deferReason)} |',
-        ].join('\n');
-
-  final String rulings = disputes.isEmpty
-      ? '_None._'
-      : <String>[
-          for (final MapEntry<String, Object?> e in disputes.entries)
-            for (final Map<String, Object?> d
-                in (e.value! as List<Object?>).cast<Map<String, Object?>>())
-              '- ${e.key}: **${(d['ruling'] as Map<String, Object?>?)?['verdict']}** — ${(d['ruling'] as Map<String, Object?>?)?['reasoning']}',
-        ].join('\n');
-
-  final List<String> overrides = <String>[
-    for (final OverrideRow r in records.whereType<OverrideRow>())
-      '- `${r.key}`: ${r.reason}',
-  ];
-  final String overridesText = overrides.isEmpty
-      ? '_None._'
-      : <String>[
-          '⚠️ A human replaced these gate verdicts. The work behind them was not judged by the gate: review it harder.',
-          ...overrides,
-        ].join('\n');
-
-  final String lessonsText = lessons.isNotEmpty
-      ? lessons
-      : commits.any((TrailerCommit c) => c.phase == 'wrapup')
-      ? '_See the wrap-up commit._'
-      : '';
-
-  final String goldensText = goldens.isEmpty
-      ? '_No golden changed._'
-      : <String>[
-          'Review these in **Files changed** (swipe / onion skin). Merging accepts them.',
-          for (final String g in goldens) '- $g',
-        ].join('\n');
-
   return templates.render('chain-pr', <String, String>{
     'chain': chain.tag,
     'topic': topic,
@@ -134,18 +41,152 @@ String renderChainPr({
     'issue': featureIssue == null ? 'the feature issue' : '#$featureIssue',
     'status': status,
     'narrative': narrative,
-    'checklist': checklist,
-    'gates': gates,
-    'review': review,
-    'deferred': deferredText,
-    'rulings': rulings,
-    'overrides': overridesText,
-    'goldens': goldensText,
+    'checklist': _checklistText(chain, commits),
+    'gates': _gatesText(records),
+    'review': _reviewText(reviews),
+    'deferred': _deferredText(reviews),
+    'rulings': _rulingsText(disputes),
+    'overrides': _overridesText(records),
+    'goldens': _goldensText(goldens),
     'bench': benchReport(bench),
     'cost': costReport(templates, ledger, started, now),
-    'lessons': lessonsText,
+    'lessons': _lessonsText(lessons, commits),
     'feature_branch': featureBranch,
   });
+}
+
+const List<String> _rungPhases = <String>['red', 'green', 'snap', 'polish'];
+
+bool _phaseDone(
+  Chain chain,
+  List<TrailerCommit> commits,
+  String phase, {
+  String? step,
+}) => commits.any(
+  (TrailerCommit c) =>
+      c.chain == chain.tag &&
+      c.phase == phase &&
+      (step == null || c.step == step),
+);
+
+String _checkbox(bool done) => done ? 'x' : ' ';
+
+String _rungsText(List<TrailerCommit> commits, String step) {
+  final List<String> parts = <String>[
+    for (final String phase in _rungPhases)
+      for (final TrailerCommit c in commits.where(
+        (TrailerCommit c) => c.step == step && c.phase == phase,
+      ))
+        '$phase ${_rungLabel(c)}',
+  ];
+  return parts.isEmpty ? '' : ' · ${parts.join(' · ')}';
+}
+
+String _rungLabel(TrailerCommit c) {
+  final String? rung = c.trailers['Rung'];
+  return rung == null ? '(no agent)' : 'r$rung';
+}
+
+String _checklistText(Chain chain, List<TrailerCommit> commits) => <String>[
+  for (final Step s in chain.steps)
+    '- [${_checkbox(_phaseDone(chain, commits, 'done', step: s.id))}] ${s.id} ${s.title}${_rungsText(commits, s.id)}',
+  '- [${_checkbox(_phaseDone(chain, commits, 'chain-gate'))}] chain gate',
+  for (final String stage in <String>['spec', 'quality'])
+    '- [${_checkbox(commits.any((TrailerCommit c) => c.phase == 'review' && c.review == stage))}] $stage review',
+].join('\n');
+
+String _gatesText(List<LedgerRow> records) {
+  final GateRow? chainGate = records
+      .whereType<GateRow>()
+      .where((GateRow r) => r.gate.startsWith('chain-gate '))
+      .lastOrNull;
+  if (chainGate == null) {
+    return '_No workspace gate has run yet._';
+  }
+  return '- chain: ${chainGate.ok ? '✅' : '❌'} ${chainGate.summary}';
+}
+
+String _reviewText(Map<String, ReviewState> reviews) {
+  if (reviews.isEmpty) {
+    return '_Not reviewed yet._';
+  }
+  return <String>[
+    for (final MapEntry<String, ReviewState> e in reviews.entries) ...<String>[
+      '**${_stageTitle(e.key)}:** ${e.value.confirmed.length} confirmed, ${e.value.findings.length - e.value.confirmed.length} refuted.',
+      for (final Finding f in e.value.findings) _findingLine(f),
+    ],
+  ].join('\n');
+}
+
+String _findingLine(Finding f) =>
+    '- ${f.refuted ? '~~' : ''}${f.id} ${f.category}: ${f.title}${f.refuted ? '~~ (refuted)' : ''}${f.deferred ? ' (deferred)' : ''}';
+
+String _deferredText(Map<String, ReviewState> reviews) {
+  final List<Finding> deferred = <Finding>[
+    for (final ReviewState e in reviews.values)
+      for (final Finding f in e.deferred) f,
+  ];
+  if (deferred.isEmpty) {
+    return '_None._';
+  }
+  return <String>[
+    'The agent could not fix these; they are open comments on this PR.',
+    '',
+    '| Finding | Title | File | Reason |',
+    '| --- | --- | --- | --- |',
+    for (final Finding f in deferred)
+      '| ${f.id} | ${_cell(f.title)} | `${f.file}:${f.line}` | ${_cell(f.deferReason)} |',
+  ].join('\n');
+}
+
+String _rulingsText(Map<String, Object?> disputes) {
+  if (disputes.isEmpty) {
+    return '_None._';
+  }
+  return <String>[
+    for (final MapEntry<String, Object?> e in disputes.entries)
+      for (final Map<String, Object?> d
+          in (e.value! as List<Object?>).cast<Map<String, Object?>>())
+        _rulingLine(e.key, d),
+  ].join('\n');
+}
+
+String _rulingLine(String id, Map<String, Object?> dispute) {
+  final Map<String, Object?>? ruling =
+      dispute['ruling'] as Map<String, Object?>?;
+  return '- $id: **${ruling?['verdict']}** — ${ruling?['reasoning']}';
+}
+
+String _overridesText(List<LedgerRow> records) {
+  final List<String> overrides = <String>[
+    for (final OverrideRow r in records.whereType<OverrideRow>())
+      '- `${r.key}`: ${r.reason}',
+  ];
+  if (overrides.isEmpty) {
+    return '_None._';
+  }
+  return <String>[
+    '⚠️ A human replaced these gate verdicts. The work behind them was not judged by the gate: review it harder.',
+    ...overrides,
+  ].join('\n');
+}
+
+String _lessonsText(String lessons, List<TrailerCommit> commits) {
+  if (lessons.isNotEmpty) {
+    return lessons;
+  }
+  final bool wrapUp = commits.any((TrailerCommit c) => c.phase == 'wrapup');
+  return wrapUp ? '_See the wrap-up commit._' : '';
+}
+
+String _goldensText(List<String> goldens) {
+  if (goldens.isEmpty) {
+    return '_No golden changed._';
+  }
+  return <String>[
+    'Review these in **Files changed** (swipe / onion skin). Merging accepts them.',
+    for (final String g in goldens) '- $g',
+  ].join('\n');
 }
 
 String _stageTitle(String stage) => switch (stage) {
@@ -281,5 +322,3 @@ String titleOfTopic(String topic) {
   final String text = topic.split(RegExp('[_-]+')).join(' ');
   return text.isEmpty ? topic : text[0].toUpperCase() + text.substring(1);
 }
-
-String chainTitle(Chain c) => titleOfChain(c);

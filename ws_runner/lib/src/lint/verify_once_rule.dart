@@ -34,30 +34,40 @@ class VerifyOnceRule extends TestLintRule {
     unit!.accept(v);
     final List<LintViolation> out = <LintViolation>[];
     for (final List<_Event> events in v.bodies.values) {
-      final List<_Verified> seen = <_Verified>[];
-      for (final _Event e in events) {
-        switch (e) {
-          case _Reset(:final String receiver):
-            seen.removeWhere((_Verified s) => s.receiver == receiver);
-          case final _Verified s:
-            if (seen.any(s.overlaps)) {
-              out.add(
-                at(
-                  path,
-                  unit,
-                  s.node,
-                  '`${s.receiver}.${s.method}` is already verified in this '
-                  'test; merge into one verify with `.called(n)`, or one '
-                  'verifyInOrder',
-                ),
-              );
-            }
-            seen.add(s);
-        }
-      }
+      _scanBody(path, unit, events, out);
     }
     return out;
   }
+
+  void _scanBody(
+    String path,
+    CompilationUnit unit,
+    List<_Event> events,
+    List<LintViolation> out,
+  ) {
+    final List<_Verified> seen = <_Verified>[];
+    for (final _Event e in events) {
+      switch (e) {
+        case _Reset(:final String receiver):
+          seen.removeWhere((_Verified s) => s.receiver == receiver);
+        case final _Verified s:
+          if (seen.any(s.overlaps)) {
+            out.add(_duplicate(path, unit, s));
+          }
+          seen.add(s);
+      }
+    }
+  }
+
+  LintViolation _duplicate(String path, CompilationUnit unit, _Verified s) =>
+      at(
+        path,
+        unit,
+        s.node,
+        '`${s.receiver}.${s.method}` is already verified in this '
+        'test; merge into one verify with `.called(n)`, or one '
+        'verifyInOrder',
+      );
 }
 
 sealed class _Event {}
@@ -133,21 +143,35 @@ class _Bodies extends RecursiveAstVisitor<void> {
         ? positionalArguments(node)
         : const <Expression>[];
     if (args.isNotEmpty) {
-      if (name == 'verify') {
-        _verified(node, args.first);
-      } else if (name == 'verifyInOrder' && args.first is ListLiteral) {
-        for (final CollectionElement el
-            in (args.first as ListLiteral).elements) {
-          if (el is Expression) {
-            _verified(node, el);
-          }
-        }
-      } else if (name == 'clearInteractions' || name == 'reset') {
-        for (final Expression a in args) {
-          _add(node, _Reset(a.toSource()));
-        }
-      }
+      _record(node, name, args);
     }
     super.visitMethodInvocation(node);
+  }
+
+  void _record(MethodInvocation node, String name, List<Expression> args) {
+    if (name == 'verify') {
+      _verified(node, args.first);
+    } else if (name == 'verifyInOrder') {
+      _verifiedInOrder(node, args.first);
+    } else if (name == 'clearInteractions' || name == 'reset') {
+      _resets(node, args);
+    }
+  }
+
+  void _verifiedInOrder(MethodInvocation node, Expression first) {
+    if (first is! ListLiteral) {
+      return;
+    }
+    for (final CollectionElement el in first.elements) {
+      if (el is Expression) {
+        _verified(node, el);
+      }
+    }
+  }
+
+  void _resets(MethodInvocation node, List<Expression> args) {
+    for (final Expression a in args) {
+      _add(node, _Reset(a.toSource()));
+    }
   }
 }

@@ -124,5 +124,55 @@ void main() {
       expect(context.findings, hasLength(1));
       expect(context.findings.single.path, 'lib/b.dart');
     });
+
+    test('reports every member of a three-library cycle at its edge line', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': "\nimport 'b.dart';\n",
+        'lib/b.dart': "\n\nimport 'c.dart';\n",
+        'lib/c.dart': "import 'a.dart';\n",
+      });
+
+      checkDependencyCycles(context);
+
+      expect(
+        context.findings
+            .map((QualityFinding finding) => '${finding.path}:${finding.line}')
+            .toSet(),
+        <String>{'lib/a.dart:2', 'lib/b.dart:3', 'lib/c.dart:1'},
+      );
+      expect(
+        context.findings.first.message,
+        'Library participates in an import/export cycle',
+      );
+      expect(context.findings.first.rule, 'dependency-cycles');
+    });
+
+    test('does not report a library that only imports a cycle', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': "import 'b.dart';\n",
+        'lib/b.dart': "import 'c.dart';\n",
+        'lib/c.dart': "import 'b.dart';\n",
+      });
+
+      checkDependencyCycles(context);
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.path).toSet(),
+        <String>{'lib/b.dart', 'lib/c.dart'},
+      );
+    });
+
+    test('does not report diamond-shaped acyclic imports', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': "import 'b.dart';\nimport 'c.dart';\n",
+        'lib/b.dart': "import 'd.dart';\n",
+        'lib/c.dart': "import 'd.dart';\n",
+        'lib/d.dart': '',
+      });
+
+      checkDependencyCycles(context);
+
+      expect(context.findings, isEmpty);
+    });
   });
 }

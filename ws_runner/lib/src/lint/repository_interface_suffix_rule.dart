@@ -38,9 +38,7 @@ class RepositoryInterfaceSuffixRule extends StructureRule {
   ]) => <LintViolation>[
     for (final ClassDeclaration c
         in unit!.declarations.whereType<ClassDeclaration>())
-      if (isPublicName(c.namePart.typeName.lexeme) &&
-          (c.abstractKeyword != null || c.interfaceKeyword != null) &&
-          !isClosedFamily(c) &&
+      if (_isContract(c) &&
           !c.namePart.typeName.lexeme.endsWith('RepositoryInterface'))
         at(
           path,
@@ -51,3 +49,11 @@ class RepositoryInterfaceSuffixRule extends StructureRule {
         ),
   ];
 }
+
+bool _isContract(ClassDeclaration c) =>
+    isPublicName(c.namePart.typeName.lexeme) &&
+    _isAbstractOrInterface(c) &&
+    !isClosedFamily(c);
+
+bool _isAbstractOrInterface(ClassDeclaration c) =>
+    c.abstractKeyword != null || c.interfaceKeyword != null;

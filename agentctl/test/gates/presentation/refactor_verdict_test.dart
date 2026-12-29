@@ -98,4 +98,120 @@ void main() {
     );
     expect(v.failing, isEmpty);
   });
+
+  test('a refactor that changes nothing has no lost, weakened or failing '
+      'tests (A13)', () async {
+    final RefactorVerdict v = await refactorVerdict(
+      ctx,
+      base,
+      const <Change>[],
+    );
+    expect(v.lost, isEmpty);
+    expect(v.weakened, isEmpty);
+    expect(v.failing, isEmpty);
+  });
+
+  test(
+    'weakened_tests names the package and both assertion counts (A13)',
+    () async {
+      f.write(_kIntegration, _integrationSource(expects: 1));
+      final RefactorVerdict v = await refactorVerdict(ctx, base, const <Change>[
+        Change('M', _kIntegration),
+      ]);
+      expect(v.weakened, <String>['packages/demo: 2 assertions before, 1 now']);
+    },
+  );
+
+  test('a failing test is reported as file: name (A13)', () async {
+    shell.on(
+      (String exe, _) => exe == 'flutter',
+      ProcResult(0, _failing(), ''),
+    );
+    f.write('packages/demo/lib/demo.dart', 'int answer() => 1;\n');
+    final RefactorVerdict v = await refactorVerdict(ctx, base, const <Change>[
+      Change('M', 'packages/demo/lib/demo.dart'),
+    ]);
+    expect(v.failing, <String>['test/b_test.dart: breaks']);
+  });
+
+  test('a test file that fails to load is reported in failing (A13)', () async {
+    shell.on(
+      (String exe, _) => exe == 'flutter',
+      ProcResult(1, _loadFailing(), ''),
+    );
+    f.write('packages/demo/lib/demo.dart', 'int answer() => 1;\n');
+    final RefactorVerdict v = await refactorVerdict(ctx, base, const <Change>[
+      Change('M', 'packages/demo/lib/demo.dart'),
+    ]);
+    expect(v.failing, <String>['loading test/b_test.dart: Error: boom']);
+  });
+
+  test('a changed lib file reached only through an export selects the tests '
+      'that import the exporting file (A13)', () async {
+    f
+      ..write('packages/demo/lib/demo.dart', "export 'src/core.dart';\n")
+      ..write('packages/demo/lib/src/core.dart', 'int answer() => 0;\n');
+    final RefactorVerdict v = await refactorVerdict(ctx, base, const <Change>[
+      Change('M', 'packages/demo/lib/src/core.dart'),
+    ]);
+    final List<(String, List<dynamic>)> flutterCalls = _flutterCalls(shell);
+    expect(flutterCalls, hasLength(1));
+    expect(_dartArgs(flutterCalls.single.$2), <String>['test/b_test.dart']);
+    expect(v.failing, isEmpty);
+  });
+
+  test('a changed non-Dart file in lib selects no tests (A13)', () async {
+    f
+      ..write(
+        'packages/demo/test/data_import_test.dart',
+        "import '../lib/data.json';\nvoid main() {}\n",
+      )
+      ..write('packages/demo/lib/data.json', '{}\n');
+    final RefactorVerdict v = await refactorVerdict(ctx, base, const <Change>[
+      Change('M', 'packages/demo/lib/data.json'),
+    ]);
+    expect(_flutterCalls(shell), isEmpty);
+    expect(v.failing, isEmpty);
+  });
+
+  test('a package with no test to run starts no test run (A13)', () async {
+    f.write('packages/demo/lib/unused.dart', 'int unused() => 0;\n');
+    final RefactorVerdict v = await refactorVerdict(ctx, base, const <Change>[
+      Change('M', 'packages/demo/lib/unused.dart'),
+    ]);
+    expect(_flutterCalls(shell), isEmpty);
+    expect(v.failing, isEmpty);
+  });
 }
+
+List<(String, List<dynamic>)> _flutterCalls(RecordingShell shell) => shell.calls
+    .where(((String, List<dynamic>) c) => c.$1 == 'flutter')
+    .toList();
+
+List<String> _dartArgs(List<dynamic> args) =>
+    args.whereType<String>().where((String a) => a.endsWith('.dart')).toList();
+
+String _loadFailing() => <Map<String, Object>>[
+  <String, Object>{
+    'type': 'testStart',
+    'test': <String, Object>{
+      'id': 1,
+      'name': 'loading test/b_test.dart',
+      'suiteID': 0,
+    },
+  },
+  <String, Object>{'type': 'error', 'testID': 1, 'error': 'Error: boom'},
+  <String, Object>{'type': 'testDone', 'testID': 1, 'result': 'error'},
+].map(jsonEncode).join('\n');
+
+String _failing() => <Map<String, Object>>[
+  <String, Object>{
+    'type': 'suite',
+    'suite': <String, Object>{'id': 0, 'path': 'test/b_test.dart'},
+  },
+  <String, Object>{
+    'type': 'testStart',
+    'test': <String, Object>{'id': 1, 'name': 'breaks', 'suiteID': 0},
+  },
+  <String, Object>{'type': 'testDone', 'testID': 1, 'result': 'failure'},
+].map(jsonEncode).join('\n');

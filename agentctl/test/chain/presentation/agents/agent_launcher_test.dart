@@ -9,6 +9,7 @@ import 'package:test/test.dart';
 
 import '../../../support/fake_runner.dart';
 import '../../../support/launcher_harness.dart';
+import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
 const String _kBasePrompt = 'BASE PROMPT';
@@ -16,6 +17,7 @@ const String _kBasePrompt = 'BASE PROMPT';
 void main() {
   late RunUnit u;
   late FakeRunner runner;
+  late MockRunSupport support;
   AgentOutcome Function(AgentSpec spec) answer = doneOutcome;
 
   setUpAll(() => registerFallbackValue(Duration.zero));
@@ -29,6 +31,7 @@ void main() {
           name == basePromptFile ? _kBasePrompt : 'PROMPT OF $name',
     );
     runner = h.runner;
+    support = h.support;
     return h.launcher;
   }
 
@@ -199,6 +202,193 @@ void main() {
           ),
         ),
       );
+    });
+  });
+
+  group('runAgent sleeps, retries and watchdog prompts', () {
+    const String key = '01-01/green';
+
+    void queue(List<AgentOutcome> first) {
+      final List<AgentOutcome> pending = <AgentOutcome>[...first];
+      answer = (AgentSpec spec) =>
+          pending.isEmpty ? doneOutcome(spec) : pending.removeAt(0);
+    }
+
+    Future<AgentOutcome> runAgent(AgentLauncher l, [AgentSpec? spec]) =>
+        l.runAgent(
+          spec ?? specOf(l, roles['implementer']!),
+          key: key,
+          rung: 1,
+          attempt: 1,
+        );
+
+    test('a crashed run quoting the usage limit with no reset time sleeps 15 '
+        'minutes plus 90 seconds (A12)', () async {
+      final AgentLauncher l = launcher();
+      queue(<AgentOutcome>[
+        const AgentOutcome(
+          sessionId: 's',
+          subtype: 'crash',
+          text: 'You hit your usage limit',
+        ),
+      ]);
+
+      await runAgent(l);
+
+      verify(() => support.sleep(const Duration(seconds: 990), key: key))
+          .called(1);
+      expect(runner.calls, hasLength(2));
+    });
+
+    test('a usage-limit reset already in the past sleeps the one-minute '
+        'floor (A12)', () async {
+      final AgentLauncher l = launcher();
+      queue(<AgentOutcome>[
+        AgentOutcome(
+          sessionId: 's',
+          isError: true,
+          subtype: 'error',
+          text: 'usage limit',
+          rateLimitedUntil: u.clock.now().subtract(const Duration(hours: 1)),
+        ),
+      ]);
+
+      await runAgent(l);
+
+      verify(() => support.sleep(const Duration(minutes: 1), key: key))
+          .called(1);
+      expect(runner.calls, hasLength(2));
+    });
+
+    test('a successful run with a reset time and no error does not sleep '
+        '(A12)', () async {
+      final AgentLauncher l = launcher();
+      queue(<AgentOutcome>[
+        AgentOutcome(
+          sessionId: 's',
+          subtype: 'success',
+          text: 'usage limit',
+          rateLimitedUntil: u.clock.now().add(const Duration(minutes: 10)),
+          structured: const <String, Object?>{'status': 'done'},
+        ),
+      ]);
+
+      await runAgent(l);
+
+      expect(runner.calls, hasLength(1));
+      verifyNever(() => support.sleep(any(), key: any(named: 'key')));
+    });
+
+    test('a paused resumed run continues its own session with the pause '
+        'prompt (A12)', () async {
+      final AgentLauncher l = launcher();
+      queue(<AgentOutcome>[
+        const AgentOutcome(
+          sessionId: 's',
+          isError: true,
+          subtype: 'error',
+          text: 'usage limit',
+        ),
+      ]);
+
+      await runAgent(
+        l,
+        specOf(l, roles['implementer']!).copyWith(resume: true),
+      );
+
+      expect(runner.calls, hasLength(2));
+      expect(runner.calls[1].resume, isTrue);
+      expect(runner.calls[1].sessionId, 'sess-1');
+      expect(
+        runner.calls[1].prompt,
+        'You were paused by a usage limit. Continue exactly where you left '
+        'off.',
+      );
+    });
+
+    test('transient API errors retry four times with growing waits, then the '
+        'fifth outcome is returned (A12)', () async {
+      final AgentLauncher l = launcher();
+      const AgentOutcome outage = AgentOutcome(
+        sessionId: 's',
+        isError: true,
+        subtype: 'error',
+        apiErrorStatus: 529,
+      );
+      queue(<AgentOutcome>[outage, outage, outage, outage, outage]);
+
+      final AgentOutcome o = await runAgent(l);
+
+      expect(o.apiErrorStatus, 529);
+      expect(runner.calls, hasLength(5));
+      expect(
+        runner.calls.map((AgentSpec c) => c.resume),
+        everyElement(isFalse),
+      );
+      verify(() => support.sleep(const Duration(seconds: 30), key: key))
+          .called(1);
+      verify(() => support.sleep(const Duration(seconds: 120), key: key))
+          .called(1);
+      verify(() => support.sleep(const Duration(seconds: 270), key: key))
+          .called(1);
+      verify(() => support.sleep(const Duration(seconds: 480), key: key))
+          .called(1);
+    });
+
+    test('a watchdog max kill names the run as too long in the next prompt '
+        '(A12)', () async {
+      final AgentLauncher l = launcher();
+      queue(<AgentOutcome>[
+        const AgentOutcome(sessionId: 's', subtype: 'timeout', watchdog: 'max'),
+      ]);
+
+      await runAgent(l);
+
+      expect(runner.calls, hasLength(2));
+      expect(
+        runner.calls[1].prompt,
+        contains('stopped by the watchdog (it ran too long)'),
+      );
+    });
+
+    test('runFixed returns a budget_exceeded run that left a structured result '
+        'instead of halting (A28)', () async {
+      final AgentLauncher l = launcher(
+        budgets: const Budgets(runTokens: 5000, phaseTokens: 100000),
+      );
+      queue(<AgentOutcome>[
+        const AgentOutcome(
+          sessionId: 's',
+          subtype: 'budget_exceeded',
+          structured: <String, Object?>{'status': 'done'},
+        ),
+      ]);
+
+      final AgentOutcome o = await l.runFixed(
+        key: key,
+        role: roles['implementer']!,
+        brief: 'BRIEF',
+      );
+
+      expect(o.subtype, 'budget_exceeded');
+      expect(runner.calls, hasLength(1));
+    });
+
+    test('runFixed over a warm record of another role starts a new session '
+        'with its brief (A12)', () async {
+      final AgentLauncher l = launcher();
+      record(roles['quality-reviewer']!, const Duration(minutes: 2));
+
+      await l.runFixed(
+        key: 'review/spec',
+        role: roles['spec-reviewer']!,
+        brief: 'THE BRIEF',
+      );
+
+      final AgentSpec spec = runner.calls.single;
+      expect(spec.resume, isFalse);
+      expect(spec.prompt, contains('THE BRIEF'));
+      expect(spec.prompt, isNot(contains('when the previous run ended')));
     });
   });
 }

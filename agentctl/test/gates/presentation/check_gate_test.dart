@@ -958,6 +958,73 @@ void main() {
         expect(await outsideFiles(), isEmpty);
       });
     });
+
+    test(
+      'lost, weakened and failing cases are reported in that order',
+      () async {
+        await refactorStep();
+        split();
+        f
+          ..write(
+            'packages/demo/test/a_test.dart',
+            suite(<String, int>{'answers 42': 1}),
+          )
+          ..write(
+            'packages/demo/test/b_test.dart',
+            suite(<String, int>{'answers 43 again': 1}),
+          );
+        final GateResult r = await run(
+          shell: FlutterShell(
+            <String>['answers 42', 'answers 43 again'],
+            failing: true,
+            passing: <String>{'answers 43 again'},
+          ),
+        );
+        expect(r.ok, isFalse);
+        expect(
+          r.summary,
+          '1 test case(s) lost; tests weakened; 1 selected case(s) failing',
+        );
+        expect(r.data['lost_cases'], <String>['answers 43']);
+        expect(r.data['weakened_tests'], <String>[
+          'packages/demo: 4 assertions before, 3 now',
+        ]);
+        expect(r.data['failing_cases'], <String>[
+          'test/answer_01_01_test.dart: answers 42',
+        ]);
+      },
+    );
+
+    test('a step that is not a refactor gives no lost, weakened or failing '
+        'cases', () async {
+      await refactorStep();
+      split();
+      f
+        ..write(
+          'packages/demo/test/a_test.dart',
+          suite(<String, int>{'answers 42': 1}),
+        )
+        ..write(
+          'packages/demo/test/b_test.dart',
+          suite(<String, int>{'answers 43 again': 1}),
+        )
+        ..write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(fields: <String, String>{'tdd': 'strict'}),
+        );
+      final GateResult r = await run(
+        shell: FlutterShell(<String>[
+          'answers 42',
+          'answers 43 again',
+        ], failing: true),
+      );
+      expect(r.data['lost_cases'], isEmpty);
+      expect(r.data['weakened_tests'], isEmpty);
+      expect(r.data['failing_cases'], isEmpty);
+      expect(r.summary, isNot(contains('lost')));
+      expect(r.summary, isNot(contains('weakened')));
+      expect(r.summary, isNot(contains('failing')));
+    });
   });
 
   group('a case the static scan cannot name', () {
@@ -1031,6 +1098,77 @@ void main() {
       expect(r.data['missing_cases'], isEmpty);
       expect(shell.flutterCalls, isEmpty);
     });
+
+    test('a case in a file that does not compile is missing', () async {
+      await commitInterpolatedRed();
+      final Workspace ws = Workspace(
+        f.dir.path,
+        FlutterShell(
+          <String>['loading test/answer_01_01_test.dart', 'answers 42'],
+          failing: true,
+          passing: <String>{'answers 42'},
+          errors: <String, String>{
+            'loading test/answer_01_01_test.dart': 'Compilation failed',
+          },
+        ),
+        files: const IoFileStore(),
+      );
+      final GateResult r = await check(
+        await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+        configFiles: IoConfigFiles(ws.files),
+      );
+      expect(r.data['missing_cases'], <String>[
+        'packages/demo/test/answer_01_01_test.dart: "answers 42"',
+      ]);
+    });
+
+    test(
+      'a case the scan misses is listed before one the run misses',
+      () async {
+        f.write(
+          'docs/specs/topic/chains/01-first/01-01-a.md',
+          stepFile2(
+            fields: <String, String>{
+              'tests':
+                  '\n  - file: packages/demo/test/answer_01_01_test.dart'
+                  '\n    cases: ["answers 42"]'
+                  '\n  - file: packages/demo/test/gone_test.dart'
+                  '\n    cases: ["answers 1"]',
+            },
+          ),
+        );
+        await commitInterpolatedRed();
+        final Workspace ws = Workspace(
+          f.dir.path,
+          FlutterShell(<String>['answers 41']),
+          files: const IoFileStore(),
+        );
+        final GateResult r = await check(
+          await StepContext.load(ws, 'topic', '01-01', git: gitFor(ws)),
+          configFiles: IoConfigFiles(ws.files),
+        );
+        expect(r.data['missing_cases'], <String>[
+          'packages/demo/test/gone_test.dart (file missing)',
+          'packages/demo/test/answer_01_01_test.dart: "answers 42"',
+        ]);
+      },
+    );
+  });
+
+  test('a golden image the step does not declare is a problem', () async {
+    await commitRed();
+    f
+      ..write('packages/demo/lib/demo.dart', 'int answer() => 42;\n')
+      ..write('packages/demo/test/goldens/ci/tile.png', 'png');
+    final GateResult r = await check(
+      await ctx(),
+      configFiles: IoConfigFiles(f.ws.files),
+    );
+    expect(r.ok, isFalse);
+    expect(r.summary, 'golden images changed that goldens: does not declare');
+    expect(r.data['undeclared_images'], <String>[
+      'A packages/demo/test/goldens/ci/tile.png',
+    ]);
   });
 
   test('only the declared goldens may change their images', () async {
@@ -1077,4 +1215,80 @@ void main() {
       expect(await c.base(), await f.git(<String>['rev-parse', 'HEAD^']));
     },
   );
+
+  group('the verdict summary', () {
+    test('a clean step gets the fixed summary sentence', () async {
+      await commitRed();
+      f.write('packages/demo/lib/demo.dart', 'int answer() => 42;\n');
+      final GateResult r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      expect(
+        r.summary,
+        'check: cases present, in scope, no forbidden patterns, '
+        'goldens declared, tests intact',
+      );
+    });
+
+    test('a planned test file that is absent is a missing case', () async {
+      final GateResult r = await check(
+        await ctx(),
+        configFiles: IoConfigFiles(f.ws.files),
+      );
+      expect(r.ok, isFalse);
+      expect(r.data['missing_cases'], <String>[
+        'packages/demo/test/answer_01_01_test.dart (file missing)',
+      ]);
+      expect(r.summary, '1 planned case(s) missing');
+    });
+
+    test(
+      'an agent commit of pubspec.lock and .agent/ files is in scope',
+      () async {
+        await commitRed();
+        f
+          ..write('pubspec.lock', 'lock\n')
+          ..write('.agent/state.json', '{}\n');
+        await f.git(<String>['add', '.']);
+        await f.git(<String>[
+          'commit',
+          '-q',
+          '-m',
+          'green\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: green',
+        ]);
+        final GateResult r = await check(
+          await ctx(),
+          configFiles: IoConfigFiles(f.ws.files),
+        );
+        expect(r.data['outside_packages'], isEmpty);
+      },
+    );
+
+    test(
+      'out-of-scope and pubspec problems are joined in that order',
+      () async {
+        await commitRed();
+        f
+          ..write('apps/smriti/lib/x.dart', 'void x() {}\n')
+          ..write('packages/demo/pubspec.yaml', 'name: demo\nversion: 0.1.1\n');
+        await f.git(<String>['add', '.']);
+        await f.git(<String>[
+          'commit',
+          '-q',
+          '-m',
+          'green\n\nAgent-Topic: topic\nAgent-Chain: 01\nAgent-Step: 01-01\nAgent-Phase: green',
+        ]);
+        final GateResult r = await check(
+          await ctx(),
+          configFiles: IoConfigFiles(f.ws.files),
+        );
+        expect(
+          r.summary,
+          'changes outside demo; pubspec files changed by agents: '
+          'packages/demo/pubspec.yaml',
+        );
+      },
+    );
+  });
 }

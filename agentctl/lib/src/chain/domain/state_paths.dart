@@ -87,7 +87,6 @@ class StatePaths {
   }
 
   String log(String session) => p.posix.join(dir, 'logs', '$session.jsonl');
-  String get stopDir => p.posix.join(dir, 'stop');
   String review(String chain, String stage) =>
       p.posix.join(dir, 'review', 'chain-$chain-$stage.json');
   String get disputes => p.posix.join(dir, 'disputes.json');

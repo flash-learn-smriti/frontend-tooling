@@ -112,22 +112,29 @@ Future<String> _diffOf(StepContext ctx, String base, String path) =>
 
 List<String>? _resolved(String? path) => path == null ? null : <String>[path];
 
+void _addCases(
+  Map<String, Set<String>> out,
+  List<TestSpec> tests,
+  List<String> packageDirs,
+) {
+  for (final TestSpec t in tests) {
+    final String? path = resolveStepPath(t.file, packageDirs);
+    if (path != null) {
+      (out[path] ??= <String>{}).addAll(t.cases);
+    }
+  }
+}
+
 Map<String, Set<String>> _earlierChainCases(StepContext ctx) {
   final Map<String, Set<String>> out = <String, Set<String>>{};
   for (final Chain chain in ctx.plan.chains) {
     if (!chain.steps.any((Step s) => s.id == ctx.step.id)) {
       continue;
     }
-    for (final Step s in chain.steps) {
-      if (s.id.compareTo(ctx.step.id) >= 0) {
-        continue;
-      }
-      for (final TestSpec t in s.tests) {
-        final String? path = resolveStepPath(t.file, ctx.packageDirs);
-        if (path != null) {
-          (out[path] ??= <String>{}).addAll(t.cases);
-        }
-      }
+    for (final Step s in chain.steps.where(
+      (Step s) => s.id.compareTo(ctx.step.id) < 0,
+    )) {
+      _addCases(out, s.tests, ctx.packageDirs);
     }
   }
   return out;
@@ -138,22 +145,27 @@ bool _keepsChainCases(Set<String>? cases, String? after) =>
     after != null &&
     caseNames(<String, String>{'': after}).keys.toSet().containsAll(cases);
 
-Future<List<String>> outsideTestsVerdict(
+final class _TestVersions {
+  const _TestVersions({required this.before, required this.after});
+
+  final Map<String, String> before;
+
+  final Map<String, String> after;
+}
+
+List<Change> _testChanges(StepContext ctx, List<Change> changes) => <Change>[
+  for (final Change c in changes)
+    if (c.path.endsWith('_test.dart') &&
+        ctx.inStepPackages(c.path) &&
+        !c.path.contains('/test/support/'))
+      c,
+];
+
+Future<_TestVersions> _testVersions(
   StepContext ctx,
-  List<Change> changes,
+  String base,
+  List<Change> testChanges,
 ) async {
-  if (ctx.step.tdd == 'refactor') {
-    return const <String>[];
-  }
-  final String base = await ctx.base();
-  final Set<String> removed = ctx.step.removesTests.toSet();
-  final List<Change> testChanges = <Change>[
-    for (final Change c in changes)
-      if (c.path.endsWith('_test.dart') &&
-          ctx.inStepPackages(c.path) &&
-          !c.path.contains('/test/support/'))
-        c,
-  ];
   final Map<String, String> before = <String, String>{};
   final Map<String, String> after = <String, String>{};
   for (final Change c in testChanges) {
@@ -167,6 +179,32 @@ Future<List<String>> outsideTestsVerdict(
       after[c.path] = ctx.ws.read(c.path);
     }
   }
+  return _TestVersions(before: before, after: after);
+}
+
+Future<bool> _onlyRemovesOrSwaps(
+  StepContext ctx,
+  String base,
+  String path,
+  _TestVersions versions,
+  Set<String> removed,
+) async {
+  if (onlyRemovesCases(versions.before[path], versions.after[path], removed)) {
+    return true;
+  }
+  return onlySwapsDoubles(
+    await _diffOf(ctx, base, path),
+    versions.before[path],
+  );
+}
+
+Future<Set<String>> _allowedTestPaths(
+  StepContext ctx,
+  String base,
+  List<Change> testChanges,
+  _TestVersions versions,
+  Set<String> removed,
+) async {
   final Set<String> allowed = _pathsOf(ctx, <String>[
     for (final TestSpec t in ctx.step.tests) t.file,
     ...ctx.step.goldens,
@@ -175,23 +213,51 @@ Future<List<String>> outsideTestsVerdict(
   ]);
   final Map<String, Set<String>> chainCases = _earlierChainCases(ctx);
   for (final Change c in testChanges) {
-    if (_keepsChainCases(chainCases[c.path], after[c.path])) {
+    if (_keepsChainCases(chainCases[c.path], versions.after[c.path])) {
       allowed.add(c.path);
-      continue;
-    }
-    if (onlyRemovesCases(before[c.path], after[c.path], removed) ||
-        onlySwapsDoubles(await _diffOf(ctx, base, c.path), before[c.path])) {
+    } else if (await _onlyRemovesOrSwaps(
+      ctx,
+      base,
+      c.path,
+      versions,
+      removed,
+    )) {
       allowed.add(c.path);
     }
   }
-  final Map<String, String> resolvedMoves = <String, String>{};
+  return allowed;
+}
+
+Map<String, String> _resolvedMoves(StepContext ctx) {
+  final Map<String, String> out = <String, String>{};
   for (final MapEntry<String, String> m in ctx.step.moves.entries) {
     final String? from = resolveStepPath(m.key, ctx.packageDirs);
     final String? to = resolveStepPath(m.value, ctx.packageDirs);
     if (from != null && to != null) {
-      resolvedMoves[from] = to;
+      out[from] = to;
     }
   }
+  return out;
+}
+
+Future<List<String>> outsideTestsVerdict(
+  StepContext ctx,
+  List<Change> changes,
+) async {
+  if (ctx.step.tdd == 'refactor') {
+    return const <String>[];
+  }
+  final String base = await ctx.base();
+  final Set<String> removed = ctx.step.removesTests.toSet();
+  final List<Change> testChanges = _testChanges(ctx, changes);
+  final _TestVersions versions = await _testVersions(ctx, base, testChanges);
+  final Set<String> allowed = await _allowedTestPaths(
+    ctx,
+    base,
+    testChanges,
+    versions,
+    removed,
+  );
   return <String>[
     ...outsideTestFiles(
       changes: changes,
@@ -203,9 +269,9 @@ Future<List<String>> outsideTestsVerdict(
       ]),
     ),
     ...movedCaseProblems(
-      before: before,
-      after: after,
-      moves: resolvedMoves,
+      before: versions.before,
+      after: versions.after,
+      moves: _resolvedMoves(ctx),
       removed: removed,
     ),
   ];

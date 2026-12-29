@@ -23,23 +23,48 @@ class PonytailRemovedRule extends ChangeRule {
 
   @override
   List<LintViolation> check(ChangeSet change) {
-    final Set<String> addedTexts = <String>{
-      for (final FileChange file in change.files)
-        for (final ChangedLine line in file.added)
-          if (line.text.contains(_marker)) line.text.trim(),
-    };
+    final Set<String> addedTexts = _addedMarkerTexts(change);
     final List<String> allowed = change.step?.ponytails ?? const <String>[];
     return <LintViolation>[
       for (final FileChange file in change.files)
-        if (file.path.endsWith('.dart') && !file.deleted)
-          for (final ChangedLine line in file.removed)
-            if (line.text.contains(_marker) &&
-                !_codeRemoved(file, line) &&
-                !_reworded(file, line) &&
-                !addedTexts.contains(line.text.trim()) &&
-                !allowed.any(line.text.contains))
-              violation(file.path, line.line, _message),
+        if (_isCheckedDart(file)) ..._orphanedIn(file, addedTexts, allowed),
     ];
+  }
+
+  Set<String> _addedMarkerTexts(ChangeSet change) => <String>{
+    for (final FileChange file in change.files)
+      for (final ChangedLine line in file.added)
+        if (line.text.contains(_marker)) line.text.trim(),
+  };
+
+  bool _isCheckedDart(FileChange file) =>
+      file.path.endsWith('.dart') && !file.deleted;
+
+  List<LintViolation> _orphanedIn(
+    FileChange file,
+    Set<String> addedTexts,
+    List<String> allowed,
+  ) => <LintViolation>[
+    for (final ChangedLine line in file.removed)
+      if (_isOrphaned(file, line, addedTexts, allowed))
+        violation(file.path, line.line, _message),
+  ];
+
+  bool _isOrphaned(
+    FileChange file,
+    ChangedLine line,
+    Set<String> addedTexts,
+    List<String> allowed,
+  ) {
+    if (!line.text.contains(_marker)) {
+      return false;
+    }
+    final bool kept =
+        _codeRemoved(file, line) ||
+        _reworded(file, line) ||
+        addedTexts.contains(line.text.trim()) ||
+        allowed.any(line.text.contains);
+    return !kept;
   }
 
   bool _reworded(FileChange file, ChangedLine line) => file.added.any(

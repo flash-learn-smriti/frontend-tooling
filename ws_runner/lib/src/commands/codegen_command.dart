@@ -54,53 +54,23 @@ Future<int> runCodegen(
   out.writeln(
     'Running build_runner once for ${builders.length} packages (--workspace)',
   );
-  final String? cwdMember = host.codegenCwdMember;
-  // ponytail: hive_ce_generator's forceWriteAsString writes relative to the
-  // process cwd, so the build runs from codegen.cwd_member; only that one
-  // member's force-written files land in place.
-  final ProcessOutput r = await runner.run(
-    'dart',
-    <String>[
-      'run',
-      'build_runner',
-      'build',
-      '--workspace',
-      '--delete-conflicting-outputs',
-    ],
-    workingDirectory: cwdMember == null
-        ? options.root
-        : p.join(options.root, cwdMember),
+  final ProcessOutput r = await _runBuildRunner(
+    runner: runner,
+    root: options.root,
+    cwdMember: host.codegenCwdMember,
   );
   if (r.exitCode != 0) {
-    out
-      ..writeln()
-      ..writeln('---------------- output: build_runner ----------------')
-      ..writeln(_tail(r.output))
-      ..writeln()
-      ..writeln('CODEGEN FAILED  (build_runner exit ${r.exitCode})');
+    _writeStepFailure(out, 'build_runner', r);
     return 1;
   }
-  // ponytail: Reformats the output because `injectable_generator` always
-  // writes the short format style, so a build would otherwise dirty the
-  // committed files.
-  final List<String> injectable = <String>[
-    for (final WorkspaceMember m in builders)
-      ..._injectableOutputs(p.join(options.root, m.dir)),
-  ];
-  if (injectable.isNotEmpty) {
-    final ProcessOutput f = await runner.run('dart', <String>[
-      'format',
-      ...injectable,
-    ], workingDirectory: options.root);
-    if (f.exitCode != 0) {
-      out
-        ..writeln()
-        ..writeln('---------------- output: dart format ----------------')
-        ..writeln(_tail(f.output))
-        ..writeln()
-        ..writeln('CODEGEN FAILED  (dart format exit ${f.exitCode})');
-      return 1;
-    }
+  final ProcessOutput? f = await _formatInjectable(
+    runner: runner,
+    root: options.root,
+    builders: builders,
+  );
+  if (f != null && f.exitCode != 0) {
+    _writeStepFailure(out, 'dart format', f);
+    return 1;
   }
   stampFile.parent.createSync(recursive: true);
   stampFile.writeAsStringSync(codegenStamp(options.root, members, options.env));
@@ -115,6 +85,53 @@ String _tail(String output) {
   return lines.length <= _tailLines
       ? lines.join('\n')
       : lines.sublist(lines.length - _tailLines).join('\n');
+}
+
+void _writeStepFailure(StringSink out, String step, ProcessOutput r) {
+  out
+    ..writeln()
+    ..writeln('---------------- output: $step ----------------')
+    ..writeln(_tail(r.output))
+    ..writeln()
+    ..writeln('CODEGEN FAILED  ($step exit ${r.exitCode})');
+}
+
+// ponytail: hive_ce_generator's forceWriteAsString writes relative to the
+// process cwd, so the build runs from codegen.cwd_member; only that one
+// member's force-written files land in place.
+Future<ProcessOutput> _runBuildRunner({
+  required ProcessRunner runner,
+  required String root,
+  required String? cwdMember,
+}) {
+  return runner.run('dart', <String>[
+    'run',
+    'build_runner',
+    'build',
+    '--workspace',
+    '--delete-conflicting-outputs',
+  ], workingDirectory: cwdMember == null ? root : p.join(root, cwdMember));
+}
+
+// ponytail: Reformats the output because `injectable_generator` always
+// writes the short format style, so a build would otherwise dirty the
+// committed files.
+Future<ProcessOutput?> _formatInjectable({
+  required ProcessRunner runner,
+  required String root,
+  required List<WorkspaceMember> builders,
+}) async {
+  final List<String> injectable = <String>[
+    for (final WorkspaceMember m in builders)
+      ..._injectableOutputs(p.join(root, m.dir)),
+  ];
+  if (injectable.isEmpty) {
+    return null;
+  }
+  return runner.run('dart', <String>[
+    'format',
+    ...injectable,
+  ], workingDirectory: root);
 }
 
 List<String> _injectableOutputs(String packageDir) {

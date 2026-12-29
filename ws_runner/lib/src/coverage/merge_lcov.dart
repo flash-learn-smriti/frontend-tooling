@@ -10,21 +10,24 @@ String mergeLcov(String root, Map<String, String> lcovByPackageDir) {
       if (line.isEmpty) {
         continue;
       }
-      if (line.startsWith('SF:')) {
-        final String path = line.substring(3);
-        final String fixed;
-        if (p.isAbsolute(path)) {
-          fixed = p.isWithin(root, path)
-              ? p.posix.joinAll(p.split(p.relative(path, from: root)))
-              : path;
-        } else {
-          fixed = p.posix.normalize(p.posix.join(dir, path));
-        }
-        out.writeln('SF:$fixed');
-      } else {
-        out.writeln(line);
-      }
+      out.writeln(_mergedLine(root, dir, line));
     }
   }
   return out.toString();
 }
+
+String _mergedLine(String root, String dir, String line) =>
+    line.startsWith('SF:')
+    ? 'SF:${_sourcePath(root, dir, line.substring(3))}'
+    : line;
+
+String _sourcePath(String root, String dir, String path) {
+  if (!p.isAbsolute(path)) {
+    return p.posix.normalize(p.posix.join(dir, path));
+  }
+  return _rootRelative(root, path);
+}
+
+String _rootRelative(String root, String path) => p.isWithin(root, path)
+    ? p.posix.joinAll(p.split(p.relative(path, from: root)))
+    : path;

@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 
 import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/plain_relative_uri.dart';
 
 /// The guide section the layer and package-structure rules enforce.
 const String architectureLintGuide = 'docs/guides/architecture.md#Lint rules';
@@ -53,21 +54,12 @@ String? resolveUri(
     }
     return '$dir/lib/${rest.substring(slash + 1)}';
   }
-  if (_isPlainRelative(uri) && _isPlainRelative(fromPath)) {
+  if (isPlainRelativeUri(uri) && isPlainRelativeUri(fromPath)) {
     final int slash = fromPath.lastIndexOf('/');
     return slash < 0 ? uri : '${fromPath.substring(0, slash)}/$uri';
   }
   return p.posix.normalize(p.posix.join(p.posix.dirname(fromPath), uri));
 }
-
-bool _isPlainRelative(String uri) =>
-    uri.isNotEmpty &&
-    !uri.startsWith('/') &&
-    !uri.endsWith('/') &&
-    !uri.endsWith('.') &&
-    !uri.contains('//') &&
-    !uri.contains('./') &&
-    !uri.contains(r'\');
 
 /// Package name → member directory for every `pubspec.yaml` in [sources].
 Map<String, String> packageDirsOf(Map<String, String> sources) =>

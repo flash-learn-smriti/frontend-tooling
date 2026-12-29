@@ -32,11 +32,13 @@ class HardCodedColorRule extends UiLintRule {
     unit!.accept(
       CallVisitor((AstNode node, String? callee, ArgumentList args) {
         final List<Expression> positional = positionalOf(args);
-        if ((callee == 'Color' &&
-                positional.isNotEmpty &&
-                isNumber(positional.first)) ||
-            callee == 'Color.fromARGB' ||
-            callee == 'Color.fromRGBO') {
+        final bool literalColor =
+            callee == 'Color' &&
+            positional.isNotEmpty &&
+            isNumber(positional.first);
+        final bool rgbConstructor =
+            callee == 'Color.fromARGB' || callee == 'Color.fromRGBO';
+        if (literalColor || rgbConstructor) {
           out.add(
             at(
               path,

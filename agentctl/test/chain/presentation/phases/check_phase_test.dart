@@ -2,11 +2,13 @@ import 'package:agentctl/src/agents/domain/entities/agent_entities.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show role;
 import 'package:agentctl/src/chain/domain/entities/ladder_result.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
+import 'package:agentctl/src/chain/domain/ledger.dart';
 import 'package:agentctl/src/chain/presentation/phases/check_phase.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/plan/domain/entities/step.dart';
 import 'package:agentctl/src/plan/domain/spec.dart' show Chain;
 import 'package:agentctl/src/workspace/domain/repo.dart' show CommitScope, Halt;
+import 'package:agentctl/src/workspace/domain/trailers.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
@@ -369,5 +371,120 @@ void main() {
     expect(commitArgs.single['body'], 'Step 01-01: Step 01-01');
     expect(commitArgs.single['trailers'], containsPair('Phase', 'done'));
     verify(() => reporter.syncGitHub('running')).called(1);
+  });
+
+  test('a broken gate (exit 2) halts at the check with its summary, before any fixer (A13)', () async {
+    final CheckPhase phase = build(
+      GateOutcome(2, <String, Object?>{'summary': 'gate crashed'}, ''),
+    );
+
+    await expectLater(
+      phase.run(u.step('01-01')),
+      throwsA(
+        isA<Halt>()
+            .having((Halt h) => h.where, 'where', '01-01 check')
+            .having((Halt h) => h.reason, 'reason', 'gate crashed'),
+      ),
+    );
+
+    noClimbNoCommit();
+  });
+
+  test('a fixer record in progress for this check skips the gate and climbs with no prior', () async {
+    final CheckPhase phase = build(red('missing_cases'));
+    InProgress(
+      chain: u.ctx.tag,
+      key: '01-01/check',
+      role: 'fixer',
+      rung: 0,
+      attempt: 1,
+      session: 's',
+      model: 'm',
+      effort: 'e',
+    ).save(u.paths.inProgress, files: u.files);
+
+    await phase.run(u.step('01-01'));
+
+    verifyNever(() => gateRunner.runGate(any(), key: any(named: 'key')));
+    expect(events.first, 'climb 01-01/check fix');
+    expect(priors.single, isEmpty);
+  });
+
+  test(
+    'a gate record in progress for this check runs the gate again first (A13)',
+    () async {
+      final GateOutcome gate = red('missing_cases');
+      final CheckPhase phase = build(gate);
+      InProgress(
+        chain: u.ctx.tag,
+        key: '01-01/check',
+        role: 'gate',
+        rung: 0,
+        attempt: 1,
+        session: 's',
+        model: 'm',
+        effort: 'e',
+      ).save(u.paths.inProgress, files: u.files);
+
+      await phase.run(u.step('01-01'));
+
+      verify(() => gateRunner.runGate(any(), key: '01-01/check')).called(1);
+      expect(priors.single, <GateOutcome>[gate]);
+    },
+  );
+
+  test(
+    'a dispute settled at rung 0 makes the next climb start from no rung',
+    () async {
+      final CheckPhase phase = build(red('outside_files'));
+      climbAnswers(<LadderResult>[
+        const LadderResult(
+          rung: 0,
+          dispute: AgentOutcome(
+            sessionId: 's',
+            structured: <String, Object?>{'summary': 'Do forces a.dart'},
+          ),
+        ),
+        const LadderResult(rung: 2),
+      ]);
+      settleAnswers(() async => 'the file is not forced, undo it');
+
+      await phase.run(u.step('01-01'));
+
+      expect(recorded, hasLength(2));
+      expect(recorded[1].startRung, isNull);
+      expect(recorded[1].gateFirst, isFalse);
+    },
+  );
+
+  test('a missing-cases brief without a red commit asks to add each listed case (A31)', () async {
+    final CheckPhase phase = build(red('missing_cases'));
+
+    await phase.run(u.step('01-01'));
+
+    final String text = recorded.single.brief;
+    expect(text, contains('add each listed case, named exactly as planned'));
+    expect(text, isNot(contains('Restore those test files')));
+  });
+
+  test('a missing-cases brief with a red commit asks to restore tests from that commit (A31)', () async {
+    final CheckPhase phase = build(red('missing_cases'));
+    u.store.update(
+      (RunState s) => s.copyWith(
+        commits: <TrailerCommit>[
+          const TrailerCommit('abc123', 'red 01-01', <String, String>{
+            'Step': '01-01',
+            'Phase': 'red',
+          }),
+        ],
+      ),
+    );
+
+    await phase.run(u.step('01-01'));
+
+    final String text = recorded.single.brief;
+    expect(text, contains('Restore those test files from it'));
+    expect(text, contains('git show abc123:<path>'));
+    expect(text, isNot(contains('add each listed case')));
   });
 }

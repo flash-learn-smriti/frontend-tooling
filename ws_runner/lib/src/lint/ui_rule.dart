@@ -48,36 +48,42 @@ abstract class UiLintRule extends AstLintRule {
 /// The name a call or constructor node invokes, import prefix dropped:
 /// `f` for `f(…)`, `Foo` for `Foo(…)` and `const Foo(…)`, `Foo.of` for
 /// `Foo.of(…)`, `const Foo.of(…)` and `m.Foo.of(…)`, `x.f` is `null`.
-String? uiCallee(AstNode n) {
-  switch (n) {
-    case MethodInvocation(
-      :final Expression? target,
-      :final SimpleIdentifier methodName,
-    ):
-      if (target == null) {
-        return methodName.name;
-      }
-      final String? owner = switch (target) {
-        SimpleIdentifier(:final String name) => name,
-        PrefixedIdentifier(:final SimpleIdentifier identifier) =>
-          identifier.name,
-        _ => null,
-      };
-      return owner != null && _isTypeName(owner)
-          ? '$owner.${methodName.name}'
-          : null;
-    case InstanceCreationExpression(:final ConstructorName constructorName):
-      final NamedType type = constructorName.type;
-      final String name = type.name.lexeme;
-      final String? ctor = constructorName.name?.name;
-      if (ctor != null) {
-        return '$name.$ctor';
-      }
-      final String? prefix = type.importPrefix?.name.lexeme;
-      return prefix != null && _isTypeName(prefix) ? '$prefix.$name' : name;
-    default:
-      return null;
+String? uiCallee(AstNode n) => switch (n) {
+  MethodInvocation(
+    :final Expression? target,
+    :final SimpleIdentifier methodName,
+  ) =>
+    _methodCallee(target, methodName),
+  InstanceCreationExpression(:final ConstructorName constructorName) =>
+    _constructorCallee(constructorName),
+  _ => null,
+};
+
+String? _methodCallee(Expression? target, SimpleIdentifier methodName) {
+  if (target == null) {
+    return methodName.name;
   }
+  final String? owner = _ownerName(target);
+  return owner != null && _isTypeName(owner)
+      ? '$owner.${methodName.name}'
+      : null;
+}
+
+String? _ownerName(Expression target) => switch (target) {
+  SimpleIdentifier(:final String name) => name,
+  PrefixedIdentifier(:final SimpleIdentifier identifier) => identifier.name,
+  _ => null,
+};
+
+String _constructorCallee(ConstructorName constructorName) {
+  final NamedType type = constructorName.type;
+  final String name = type.name.lexeme;
+  final String? ctor = constructorName.name?.name;
+  if (ctor != null) {
+    return '$name.$ctor';
+  }
+  final String? prefix = type.importPrefix?.name.lexeme;
+  return prefix != null && _isTypeName(prefix) ? '$prefix.$name' : name;
 }
 
 bool _isTypeName(String s) =>

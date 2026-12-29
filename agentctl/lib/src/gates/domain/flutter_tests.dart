@@ -1,151 +1,16 @@
-import 'dart:convert';
 import 'dart:math';
 
 import 'package:agentctl/src/core/dart_source.dart' show stubMarker;
 import 'package:agentctl/src/gates/domain/device_tests.dart';
+import 'package:agentctl/src/gates/domain/test_run.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/test_paths.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:yaml/yaml.dart';
 
+export 'package:agentctl/src/gates/domain/test_run.dart';
+
 part 'flutter_tests_patterns.dart';
-
-class TestOutcome {
-  TestOutcome(this.name, this.file);
-
-  final String name;
-
-  final String file;
-  String result = 'running';
-  final List<String> errors = <String>[];
-
-  bool get passed => result == 'success';
-
-  bool matches(String caseName) =>
-      name == caseName || name.endsWith(' $caseName');
-
-  Map<String, Object?> toJson() => <String, Object?>{
-    'name': name,
-    'file': file,
-    'result': result,
-    if (errors.isNotEmpty) 'error': errors.first,
-  };
-}
-
-final RegExp _resolution = RegExp(
-  'Got socket error trying to find package|Failed host lookup|'
-  'version solving failed|Failed to update packages|'
-  'Because .* depends on',
-);
-
-class TestRun {
-  TestRun(this.exitCode, this.tests, this.loadErrors, this.rawTail);
-
-  factory TestRun.parse(ProcResult r) {
-    final Map<int, String> suites = <int, String>{};
-    final Map<int, TestOutcome> byId = <int, TestOutcome>{};
-    final Map<int, TestOutcome> loading = <int, TestOutcome>{};
-    bool? doneSuccess;
-    for (final String line in const LineSplitter().convert(r.stdout)) {
-      if (!line.startsWith('{')) {
-        continue;
-      }
-      final Object? decoded;
-      try {
-        decoded = jsonDecode(line);
-      } on FormatException {
-        continue;
-      }
-      if (decoded is! Map<String, Object?>) {
-        continue;
-      }
-      switch (decoded['type']) {
-        case 'done':
-          doneSuccess = decoded['success'] == true;
-        case 'suite':
-          final Map<String, Object?> suite =
-              decoded['suite']! as Map<String, Object?>;
-          suites[suite['id']! as int] = '${suite['path']}';
-        case 'testStart':
-          final Map<String, Object?> test =
-              decoded['test']! as Map<String, Object?>;
-          final String name = '${test['name']}';
-          final TestOutcome outcome = TestOutcome(
-            name,
-            suites[test['suiteID']] ?? '',
-          );
-          (_isLoadEntry(name) ? loading : byId)[test['id']! as int] = outcome;
-        case 'error' || 'print':
-          final bool isPrint = decoded['type'] == 'print';
-          final String message =
-              '${isPrint ? decoded['message'] : decoded['error']}';
-          // ponytail: A widget test's `error` only points to the log above, so
-          // the real cause is taken from the framework's exception report
-          // printed before it.
-          if (isPrint && !message.startsWith(_exceptionReport)) {
-            break;
-          }
-          final int? id = decoded['testID'] as int?;
-          (byId[id] ?? loading[id])?.errors.add(
-            message.length > 600 ? '${message.substring(0, 600)}…' : message,
-          );
-        case 'testDone':
-          final int? id = decoded['testID'] as int?;
-          if (decoded['hidden'] == true && !loading.containsKey(id)) {
-            byId.remove(id);
-            break;
-          }
-          final TestOutcome? t = byId[id] ?? loading[id];
-          if (t == null) {
-            break;
-          }
-          t.result = decoded['skipped'] == true
-              ? 'skipped'
-              : '${decoded['result']}';
-      }
-    }
-    final List<String> loadErrors = <String>[
-      for (final TestOutcome t in loading.values)
-        if (!t.passed) '${t.name}: ${t.errors.join('\n')}',
-      // ponytail: A run that never reaches a test for `dart test`'s own package
-      // resolution counts as an infrastructure failure, not a case failure.
-      if (byId.isEmpty &&
-          loading.isEmpty &&
-          !r.ok &&
-          _resolution.hasMatch(r.output))
-        'pub could not resolve the package: ${tail(r.output, 5)}',
-    ];
-    return TestRun(
-      // ponytail: A process killed after its done event takes its verdict from
-      // the reporter, not its exit code.
-      r.settled && doneSuccess != null ? (doneSuccess ? 0 : 1) : r.exitCode,
-      byId.values.toList(),
-      loadErrors,
-      tail(r.output, 80),
-    );
-  }
-
-  final int exitCode;
-  final List<TestOutcome> tests;
-
-  final List<String> loadErrors;
-  final String rawTail;
-
-  bool get compiled => loadErrors.isEmpty;
-  bool get allPassed =>
-      exitCode == 0 &&
-      compiled &&
-      tests.every((TestOutcome t) => t.passed || t.result == 'skipped');
-  List<TestOutcome> get failing => tests
-      .where((TestOutcome t) => !t.passed && t.result != 'skipped')
-      .toList();
-
-  Iterable<TestOutcome> hits(String file, String dir, String caseName) =>
-      tests.where(
-        (TestOutcome t) =>
-            t.matches(caseName) && file.endsWith(_suffix(t.file, dir)),
-      );
-}
 
 enum FailureKind { stub, harness, assertion, unknown }
 
@@ -196,27 +61,6 @@ String? harnessHint(String error) => harnessError(error)?.hint;
   }
   return null;
 }
-
-const String _exceptionReport = '══╡ EXCEPTION CAUGHT';
-
-/// ponytail: Matches the runner's synthetic `loading <file>.dart` entry
-/// exactly, so a user case named with a `loading ` prefix is not dropped.
-bool _isLoadEntry(String name) =>
-    name.startsWith('loading ') && name.endsWith('.dart');
-
-String _suffix(String suitePath, String dir) {
-  final String normalized = suitePath.replaceAll(r'\', '/');
-  final int i = normalized.indexOf('$dir/');
-  if (i >= 0) {
-    return normalized.substring(i);
-  }
-  final int t = normalized.indexOf('test/');
-  return t >= 0 ? normalized.substring(t) : normalized;
-}
-
-/// ponytail: Sets `CI=false` over the sandbox's `CI=true`, because CI mode
-/// skips the Linux goldens and lets them go stale.
-const Map<String, String> gateTestEnv = <String, String>{'CI': 'false'};
 
 Future<TestRun> runFlutterTests(
   Workspace ws,

@@ -21,17 +21,7 @@ Future<void> refreshFeaturePrChains(
     final PullRequest? cp = await gh
         .findPr(head: chainBranch(plan.topic, c.tag))
         .orThrow();
-    final String state = cp == null
-        ? 'not started'
-        : cp.merged
-        ? 'merged'
-        : cp.isDraft
-        ? 'running'
-        : 'ready for review';
-    lines.add(
-      '- [${cp?.merged ?? false ? 'x' : ' '}] ${c.tag} ${titleOfChain(c)} — '
-      '${cp == null ? state : '${cp.url} ($state)'}',
-    );
+    lines.add(_chainPrLine(c, cp));
   }
   final String body = renderFeaturePr(
     ws,
@@ -43,6 +33,22 @@ Future<void> refreshFeaturePrChains(
   if (body != feature.body) {
     await gh.editPr(feature.number, body: body).orThrow();
   }
+}
+
+String _chainPrLine(Chain c, PullRequest? cp) {
+  final String state = _chainPrState(cp);
+  return '- [${cp?.merged ?? false ? 'x' : ' '}] ${c.tag} ${titleOfChain(c)} — '
+      '${cp == null ? state : '${cp.url} ($state)'}';
+}
+
+String _chainPrState(PullRequest? cp) {
+  if (cp == null) {
+    return 'not started';
+  }
+  if (cp.merged) {
+    return 'merged';
+  }
+  return cp.isDraft ? 'running' : 'ready for review';
 }
 
 Future<GateResult> ghSync(
@@ -78,10 +84,92 @@ Future<GateResult> ghSync(
     say(line);
   }
 
+  final _ChainIssues chainIssues = _ChainIssues(
+    ws: ws,
+    plan: plan,
+    gh: gh,
+    feature: feature,
+    repoFor: repoFor,
+    read: read,
+  );
   int? blocker;
   for (final (int i, Chain c) in plan.chains.indexed) {
+    final Issue issue = await chainIssues.ensure(c, report);
+    final PullRequest? pr = await gh
+        .findPr(head: chainBranch(topic, c.tag))
+        .orThrow();
+    for (final String line in await syncChain(
+      gh,
+      board,
+      tag: c.tag,
+      feature: feature,
+      issue: issue,
+      pr: pr,
+      blocker: blocker,
+      slot: slots?[i],
+      priority: priority,
+      done: await _doneFor(repo, topic, c, pr),
+    )) {
+      report(line);
+    }
+    blocker = issue.number;
+  }
+
+  await refreshFeaturePrChains(ws, plan, gh, feature, read: read);
+  await _linkFeaturePr(gh, topic, feature, report);
+  return GateResult(
+    'gh-sync',
+    ok: true,
+    summary: lines.isEmpty ? 'GitHub is in sync' : lines.join('\n'),
+  );
+}
+
+Future<Set<String>> _doneFor(
+  Repo repo,
+  String topic,
+  Chain c,
+  PullRequest? pr,
+) async {
+  if (chainFinished(pr)) {
+    return <String>{for (final Step s in c.steps) s.id};
+  }
+  return doneSteps(repo, topic, c.tag);
+}
+
+Future<void> _linkFeaturePr(
+  GitHubRepositoryInterface gh,
+  String topic,
+  int feature,
+  void Function(String line) report,
+) async {
+  final PullRequest? pr = await gh
+      .findPr(head: featureBranch(topic), base: HostProfile.current.baseBranch)
+      .orThrow();
+  if (pr != null && await linkPr(gh, pr, feature)) {
+    report('${pr.url} linked to #$feature');
+  }
+}
+
+final class _ChainIssues {
+  _ChainIssues({
+    required this.ws,
+    required this.plan,
+    required this.gh,
+    required this.feature,
+    required this.repoFor,
+    required this.read,
+  });
+
+  final Workspace ws;
+  final Plan plan;
+  final GitHubRepositoryInterface gh;
+  final int feature;
+  final RepoFor repoFor;
+  final String Function(String rel)? read;
+
+  Future<Issue> ensure(Chain c, void Function(String line) report) async {
     Issue? found = await gh
-        .findIssue(chainIssueTitle(topic, c.tag, ''))
+        .findIssue(chainIssueTitle(plan.topic, c.tag, ''))
         .orThrow();
     if (found == null) {
       found = await createChainIssue(
@@ -95,42 +183,6 @@ Future<GateResult> ghSync(
       );
       report('chain ${c.tag}: created #${found.number}');
     }
-    final Issue issue = await gh.issue(found.number).orThrow();
-    final PullRequest? pr = await gh
-        .findPr(head: chainBranch(topic, c.tag))
-        .orThrow();
-    final bool finished = pr != null && (pr.ready || pr.merged);
-    for (final String line in await syncChain(
-      gh,
-      board,
-      tag: c.tag,
-      feature: feature,
-      issue: issue,
-      pr: pr,
-      blocker: blocker,
-      slot: slots?[i],
-      priority: priority,
-      done: finished
-          ? <String>{for (final Step s in c.steps) s.id}
-          : await doneSteps(repo, topic, c.tag),
-    )) {
-      report(line);
-    }
-    blocker = issue.number;
+    return gh.issue(found.number).orThrow();
   }
-
-  await refreshFeaturePrChains(ws, plan, gh, feature, read: read);
-  final PullRequest? pr = await gh
-      .findPr(head: featureBranch(topic), base: HostProfile.current.baseBranch)
-      .orThrow();
-  if (pr != null) {
-    if (await linkPr(gh, pr, feature)) {
-      report('${pr.url} linked to #$feature');
-    }
-  }
-  return GateResult(
-    'gh-sync',
-    ok: true,
-    summary: lines.isEmpty ? 'GitHub is in sync' : lines.join('\n'),
-  );
 }

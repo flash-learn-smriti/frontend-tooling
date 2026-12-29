@@ -3,6 +3,7 @@ import 'package:ws_runner/ws_runner.dart';
 
 const String kTest = 'packages/foo/test/a_test.dart';
 const String kIntegration = 'apps/smriti/integration_test/flow_test.dart';
+const String kNested = 'packages/foo/test/nested/a_test.dart';
 const String kLib = 'packages/foo/lib/src/a.dart';
 
 ChangedLine _line(int line, [String text = 'x']) =>
@@ -240,6 +241,33 @@ void main() {
           const FileChange(path: 'packages/foo/lib/src/a.dart.bak'),
         ], step: const StepAllowances(dontPaths: <String>[kLib])),
         isEmpty,
+      );
+    });
+  });
+
+  group('StepScopeRule test detection', () {
+    test('a _test.dart file outside test directories is not a test', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(
+            path: 'packages/foo/lib/src/a_test.dart',
+            added: <ChangedLine>[_line(2)],
+          ),
+          FileChange(
+            path: 'packages/foo/tool/a_test.dart',
+            added: <ChangedLine>[_line(3)],
+          ),
+        ], step: const StepAllowances()),
+        isEmpty,
+      );
+    });
+
+    test('an unlisted test under test/ is flagged at its first added line', () {
+      expect(
+        _check(<FileChange>[
+          FileChange(path: kNested, added: <ChangedLine>[_line(4), _line(9)]),
+        ], step: const StepAllowances()),
+        <String>['$kNested:4 ${_editMessage(kNested)}'],
       );
     });
   });

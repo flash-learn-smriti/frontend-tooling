@@ -193,4 +193,74 @@ void main() {
     expect(<String>[...parallel.keys], <String>[...expected.keys]);
     expect(parallel, expected);
   });
+
+  test(
+    'isLintSource admits Dart, ARB and structure files and nothing else',
+    () {
+      expect(isLintSource('packages/a/lib/x.dart'), isTrue);
+      expect(isLintSource('packages/a/lib/l10n/en.arb'), isTrue);
+      expect(isLintSource('packages/a/lib/README.md'), isTrue);
+      expect(isLintSource('packages/a/analysis_options.yaml'), isTrue);
+      expect(isLintSource('packages/a/lib/x.g.dart'), isFalse);
+      expect(isLintSource('packages/a/lib/l10n/app_en.dart'), isFalse);
+      expect(isLintSource('packages/a/lib/notes.txt'), isFalse);
+      expect(isLintSource('packages/a/lib/x.dart.bak'), isFalse);
+      expect(isLintSource('packages/a/lib/CHANGELOG.md'), isFalse);
+    },
+  );
+
+  test('isDartSource admits hand-written Dart only', () {
+    expect(isDartSource('packages/a/lib/x.dart'), isTrue);
+    expect(isDartSource('packages/a/lib/x.g.dart'), isFalse);
+    expect(isDartSource('packages/a/lib/l10n/en.arb'), isFalse);
+    expect(isDartSource('packages/a/AGENTS.md'), isFalse);
+  });
+
+  test(
+    'rootRelative maps paths under the root to slash-separated relatives',
+    () {
+      expect(
+        rootRelative('/work/host', '/work/host/packages/a/lib/a.dart'),
+        'packages/a/lib/a.dart',
+      );
+      expect(
+        rootRelative('/work/host/', '/work/host/packages/../apps/x.dart'),
+        'apps/x.dart',
+      );
+      expect(rootRelative('/work/host', '/work/hostile/a.dart'), isNull);
+      expect(rootRelative('/work/host', '/elsewhere/a.dart'), isNull);
+    },
+  );
+
+  test('readDartSources of the root reads its own top-level structure and Dart files', () {
+    write('pubspec.yaml', 'name: root\n');
+    write('analysis_options.yaml', 'o');
+    write('tool.dart', 't');
+    write('notes.md', 'n');
+    expect(readDartSources(root.path, root.path), <String, String>{
+      'analysis_options.yaml': 'o',
+      'pubspec.yaml': 'name: root\n',
+      'tool.dart': 't',
+    });
+  });
+
+  test('readDartSources of a missing or outside directory is empty', () {
+    write('packages/a/lib/a.dart', 'a');
+    final Directory outside = Directory.systemTemp.createTempSync('outside');
+    addTearDown(() => outside.deleteSync(recursive: true));
+    File(p.join(outside.path, 'o.dart')).writeAsStringSync('o');
+    expect(readDartSources(root.path, p.join(root.path, 'missing')), isEmpty);
+    expect(readDartSources(root.path, outside.path), isEmpty);
+  });
+
+  test('readDartSources does not follow symlinked directories', () {
+    write('shared/s.dart', 's');
+    write('packages/a/lib/a.dart', 'a');
+    Link(p.join(root.path, 'packages/a/lib/linked'))
+        .createSync(p.join(root.path, 'shared'));
+    expect(
+      readDartSources(root.path, p.join(root.path, 'packages/a')),
+      <String, String>{'packages/a/lib/a.dart': 'a'},
+    );
+  });
 }

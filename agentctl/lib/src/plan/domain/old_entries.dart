@@ -55,21 +55,25 @@ int _topicEnd(String line, int from) {
     if (c == '|') {
       return i;
     }
-    final String? closer = c == '`'
-        ? '`'
-        : line.startsWith('[[', i)
-        ? ']]'
-        : null;
-    if (closer != null) {
-      final int close = line.indexOf(closer, i + closer.length);
-      if (close >= 0) {
-        i = close + closer.length;
-        continue;
-      }
-    }
-    i++;
+    i = _closedSpanEnd(line, i) ?? i + 1;
   }
   return -1;
+}
+
+int? _closedSpanEnd(String line, int i) {
+  final String? closer = _closerAt(line, i);
+  if (closer == null) {
+    return null;
+  }
+  final int close = line.indexOf(closer, i + closer.length);
+  return close < 0 ? null : close + closer.length;
+}
+
+String? _closerAt(String line, int i) {
+  if (line[i] == '`') {
+    return '`';
+  }
+  return line.startsWith('[[', i) ? ']]' : null;
 }
 
 List<OldEntry> oldExamples(String requirements) {
@@ -92,21 +96,12 @@ List<OldEntry> oldExamples(String requirements) {
       continue;
     }
     final String first = line.substring(match.end).replaceFirst(_separator, '');
+    final List<String> continuation = _continuationLines(lines, i + 1);
+    final int end = i + 1 + continuation.length;
     final List<String> parts = <String>[
       if (struck == null) first else '~~$first',
+      ...continuation,
     ];
-    int end = i + 1;
-    while (end < lines.length) {
-      final String next = lines[end];
-      if (next.trim().isEmpty ||
-          next.startsWith('#') ||
-          next.trim().startsWith('```') ||
-          _listItem.hasMatch(next)) {
-        break;
-      }
-      parts.add(next.trimLeft());
-      end++;
-    }
     entries.add(
       OldEntry(
         id: match[1]!,
@@ -119,3 +114,20 @@ List<OldEntry> oldExamples(String requirements) {
   }
   return entries;
 }
+
+List<String> _continuationLines(List<String> lines, int from) {
+  final List<String> out = <String>[];
+  for (int end = from; end < lines.length; end++) {
+    if (_endsExample(lines[end])) {
+      break;
+    }
+    out.add(lines[end].trimLeft());
+  }
+  return out;
+}
+
+bool _endsExample(String next) =>
+    next.trim().isEmpty ||
+    next.startsWith('#') ||
+    next.trim().startsWith('```') ||
+    _listItem.hasMatch(next);

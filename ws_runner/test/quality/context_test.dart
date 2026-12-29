@@ -202,6 +202,74 @@ class C {
       ]);
     });
 
+    test('resolves dot segments and sibling directories inside the root', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': '',
+        'lib/sub/b.dart': '',
+        'other.dart': '',
+      });
+
+      expect(context.resolve('lib/a.dart', './sub/b.dart'), 'lib/sub/b.dart');
+      expect(context.resolve('lib/sub/b.dart', '../a.dart'), 'lib/a.dart');
+      expect(context.resolve('lib/a.dart', '../other.dart'), 'other.dart');
+    });
+
+    test('rejects relative URIs that climb above the source root', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/a.dart': '',
+        'top.dart': '',
+      });
+
+      expect(context.resolve('lib/a.dart', '../../top.dart'), isNull);
+      expect(context.resolve('top.dart', '../top.dart'), isNull);
+    });
+
+    test('rejects package URIs without a path below the package name', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'packages/alpha/lib/public.dart': '',
+        'packages/alpha/lib/owner.dart': '',
+      });
+
+      expect(
+        context.resolve('packages/alpha/lib/owner.dart', 'package:alpha'),
+        isNull,
+      );
+    });
+
+    test('reports unknown paths and syntax errors when parsing', () {
+      final QualityContext context = QualityContext(<String, String>{
+        'lib/broken.dart': 'class {',
+      });
+
+      expect(() => context.unit('lib/missing.dart'), throwsArgumentError);
+      expect(
+        () => context.unit('lib/broken.dart'),
+        throwsA(
+          isA<FormatException>().having(
+            (FormatException error) => error.message,
+            'message',
+            startsWith('Invalid Dart syntax in lib/broken.dart: '),
+          ),
+        ),
+      );
+    });
+
+    test('clamps report offsets to the source and skips missing sources', () {
+      final QualityContext context =
+          QualityContext(
+              <String, String>{'lib/a.dart': 'class A {}\nvoid f() {}'},
+              targets: <String>{'lib/a.dart', 'lib/ghost.dart'},
+            )
+            ..report('sample-rule', 'lib/a.dart', 0, 'first')
+            ..report('sample-rule', 'lib/a.dart', 9999, 'late')
+            ..report('sample-rule', 'lib/ghost.dart', 0, 'ghost');
+
+      expect(
+        context.findings.map((QualityFinding finding) => finding.line).toList(),
+        <int>[1, 2],
+      );
+    });
+
     test('deduplicates unavailable evidence by rule', () {
       final QualityContext context = QualityContext(<String, String>{})
         ..unavailable('coverage-rule', 'coverage data missing')

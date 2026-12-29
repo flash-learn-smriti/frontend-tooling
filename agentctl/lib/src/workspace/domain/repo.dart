@@ -97,7 +97,20 @@ class Repo {
     if (!r.ok) {
       throw GateError('git status failed: ${r.stderr}');
     }
-    final List<String> entries = r.stdout.split('\x00');
+    final List<String> changed = _protectedEntries(
+      r.stdout.split('\x00'),
+      selfHosting: selfHosting,
+    );
+    if (ws.gitDir != null && gitDirOf(ws.root, files: ws.files) != ws.gitDir) {
+      changed.add('.git');
+    }
+    return changed;
+  }
+
+  static List<String> _protectedEntries(
+    List<String> entries, {
+    required bool selfHosting,
+  }) {
     final List<String> changed = <String>[];
     for (int i = 0; i < entries.length; i++) {
       final String e = entries[i];
@@ -111,16 +124,20 @@ class Repo {
       if (moved) {
         i++;
       }
-      if (isProtectedPath(e.substring(3), selfHosting: selfHosting) ||
-          (from != null && isProtectedPath(from, selfHosting: selfHosting))) {
+      if (_touchesProtected(e.substring(3), from, selfHosting: selfHosting)) {
         changed.add(e.trim());
       }
     }
-    if (ws.gitDir != null && gitDirOf(ws.root, files: ws.files) != ws.gitDir) {
-      changed.add('.git');
-    }
     return changed;
   }
+
+  static bool _touchesProtected(
+    String path,
+    String? from, {
+    required bool selfHosting,
+  }) =>
+      isProtectedPath(path, selfHosting: selfHosting) ||
+      (from != null && isProtectedPath(from, selfHosting: selfHosting));
 
   Future<List<Change>> pending() async => <Change>[
     for (final Change c in await gitRepository.uncommitted().orThrow())
@@ -169,59 +186,17 @@ class Repo {
     required CommitScope scope,
     String body = '',
   }) async {
-    List<Change> changes = <Change>[
-      for (final Change c in await pending())
-        if (scope.include == null || scope.include!(c)) c,
-    ];
+    List<Change> changes = _inScope(await pending(), scope);
     final Set<String> drift = await _drift(changes, scope);
-    final List<String> outside = <String>[
-      for (final Change c in changes)
-        if (!scope.allowed(c.path) && !drift.contains(c.path)) c.toString(),
-    ];
-    if (outside.isNotEmpty) {
-      throw Halt(
-        _unitOf(trailers),
-        'changes outside the allowed scope: ${outside.take(10).join(', ')}',
-        step: trailers['Step'] ?? '',
-      );
-    }
+    _haltOutsideScope(changes, drift, scope, trailers);
     if (drift.isNotEmpty) {
       await _revertDrift(drift);
-      changes = <Change>[
-        for (final Change c in changes)
-          if (!drift.contains(c.path)) c,
-      ];
+      changes = _withoutDrift(changes, drift);
     }
-    if (!scope.allowDeletes) {
-      final List<String> deleted = <String>[
-        for (final Change c in changes)
-          if (c.status == 'D') c.path,
-      ];
-      if (deleted.isNotEmpty) {
-        throw Halt(
-          _unitOf(trailers),
-          'this phase may not delete files: ${deleted.join(', ')}',
-          step: trailers['Step'] ?? '',
-        );
-      }
-    }
+    _haltOnDeletes(changes, scope, trailers);
     await _haltOnSecrets(changes, '$subject\n$body', trailers);
-    if (changes.isNotEmpty) {
-      await gitRepository.out(<String>[
-        'add',
-        '--all',
-        '--',
-        ...<String>{for (final Change c in changes) c.path},
-      ]).orThrow();
-    }
-    final String message = Templates.fill(
-      templates.source('commit'),
-      <String, String>{
-        'subject': subject,
-        'body': body,
-        'trailers': '${renderTrailers(trailers)}\n$trailer',
-      },
-    ).replaceAll('_none_\n\n', '');
+    await _stage(changes);
+    final String message = _commitMessage(subject, body, trailers);
     await gitRepository.out(<String>[
       'commit',
       '--no-verify',
@@ -232,6 +207,80 @@ class Repo {
     ]).orThrow();
     return gitRepository.head().orThrow();
   }
+
+  static List<Change> _inScope(List<Change> all, CommitScope scope) => <Change>[
+    for (final Change c in all)
+      if (scope.include == null || scope.include!(c)) c,
+  ];
+
+  static List<Change> _withoutDrift(List<Change> changes, Set<String> drift) =>
+      <Change>[
+        for (final Change c in changes)
+          if (!drift.contains(c.path)) c,
+      ];
+
+  static void _haltOutsideScope(
+    List<Change> changes,
+    Set<String> drift,
+    CommitScope scope,
+    Map<String, String> trailers,
+  ) {
+    final List<String> outside = <String>[
+      for (final Change c in changes)
+        if (!scope.allowed(c.path) && !drift.contains(c.path)) c.toString(),
+    ];
+    if (outside.isNotEmpty) {
+      throw _stepHalt(
+        trailers,
+        'changes outside the allowed scope: ${outside.take(10).join(', ')}',
+      );
+    }
+  }
+
+  static void _haltOnDeletes(
+    List<Change> changes,
+    CommitScope scope,
+    Map<String, String> trailers,
+  ) {
+    if (scope.allowDeletes) {
+      return;
+    }
+    final List<String> deleted = <String>[
+      for (final Change c in changes)
+        if (c.status == 'D') c.path,
+    ];
+    if (deleted.isNotEmpty) {
+      throw _stepHalt(
+        trailers,
+        'this phase may not delete files: ${deleted.join(', ')}',
+      );
+    }
+  }
+
+  Future<void> _stage(List<Change> changes) async {
+    if (changes.isEmpty) {
+      return;
+    }
+    await gitRepository.out(<String>[
+      'add',
+      '--all',
+      '--',
+      ...<String>{for (final Change c in changes) c.path},
+    ]).orThrow();
+  }
+
+  String _commitMessage(
+    String subject,
+    String body,
+    Map<String, String> trailers,
+  ) => Templates.fill(templates.source('commit'), <String, String>{
+    'subject': subject,
+    'body': body,
+    'trailers': '${renderTrailers(trailers)}\n$trailer',
+  }).replaceAll('_none_\n\n', '');
+
+  static Halt _stepHalt(Map<String, String> trailers, String reason) =>
+      Halt(_unitOf(trailers), reason, step: trailers['Step'] ?? '');
 
   static String _unitOf(Map<String, String> trailers) {
     for (final String key in <String>['Step', 'Phase']) {

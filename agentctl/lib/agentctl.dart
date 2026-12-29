@@ -40,20 +40,13 @@ import 'package:ws_runner/ws_runner.dart' show HostConfig;
 Future<int> run(List<String> argv) async {
   configureDependencies(GetIt.instance);
   final HostEnvironment host = GetIt.instance<HostEnvironment>();
-  final AgentctlRunner runner = AgentctlRunner(
-    GetIt.instance.isRegistered<AgentctlCommand>()
-        ? GetIt.instance.getAll<AgentctlCommand>(fromAllScopes: true)
-        : const <AgentctlCommand>[],
-  );
+  final AgentctlRunner runner = AgentctlRunner(_registeredCommands());
   if (argv.isEmpty) {
     stdout.writeln(runner.usage);
     return 2;
   }
   final String command = argv.first;
-  if (argv.contains('-h') ||
-      argv.contains('--help') ||
-      command == 'help' ||
-      !runner.commands.containsKey(command)) {
+  if (_wantsHelp(argv, command, runner)) {
     return await runner.dispatch(argv);
   }
   final List<String> args = argv
@@ -68,22 +61,12 @@ Future<int> run(List<String> argv) async {
     const IoShell shell = IoShell();
     final FileStore files = GetIt.instance<FileStore>();
     final Clock clock = GetIt.instance<Clock>();
-    final String? forcedRoot = host[agentctlRootEnvironment];
     Workspace ws = Workspace(
-      forcedRoot != null && forcedRoot.isNotEmpty
-          ? p.normalize(p.absolute(forcedRoot))
-          : await GitRepository(
-              Workspace('.', shell, files: files),
-              InfraRetry(clock: clock),
-            ).topLevel().orThrow(),
+      await _workspaceRoot(host, shell, files, clock),
       shell,
       files: files,
     );
-    try {
-      HostConfig.load(ws.root).applyLayout();
-    } on FormatException catch (e) {
-      throw GateError(e.message);
-    }
+    _applyHostLayout(ws.root);
     HostProfile.current = loadHostProfile(
       hostRoot: ws.root,
       agentctlHome: resolveAgentctlHome(host.all),
@@ -91,9 +74,7 @@ Future<int> run(List<String> argv) async {
     final TrustedRoot? root = _topicCommands.contains(command)
         ? await topicRoot(
             ws,
-            args.isEmpty
-                ? throw GateError('$command: missing <topic>\n${runner.usage}')
-                : args.first,
+            _topicArg(command, args, runner),
             env: host.all,
             gitFor: (Workspace w) => GitRepository(w, InfraRetry(clock: clock)),
           )
@@ -105,20 +86,7 @@ Future<int> run(List<String> argv) async {
       ),
       files: ws.files,
     );
-    final Budgets budgets = config.budgets().fold(
-      (_) => const Budgets(),
-      (Budgets b) => b,
-    );
-    ws = Workspace(
-      ws.root,
-      shell,
-      files: files,
-      gitDir: ws.gitDir,
-      devices: DeviceRuns(
-        display: XvfbDisplay.io,
-        fileTimeout: Duration(minutes: budgets.deviceFileMinutes),
-      ),
-    );
+    ws = _withDevices(ws, shell, files, _budgetsFrom(config));
     late final InfraRetry retry = InfraRetry(
       clock: clock,
       budget: config.budgets().orThrow().infraRetry,
@@ -130,20 +98,7 @@ Future<int> run(List<String> argv) async {
       retry: lenientRetry(() => retry, clock: clock, log: say),
     );
     scopePushed = true;
-    GetIt.instance.registerSingleton<ConfigRepositoryInterface>(config);
-    if (root != null) {
-      GetIt.instance.registerSingleton<TrustedRoot>(root);
-    }
-    Repo repoFor(Workspace w, {String Function(String rel)? read}) => Repo(
-      w,
-      git: GitRepository(w, retry),
-      read: read,
-      environment: host.all,
-    );
-    GetIt.instance.registerSingleton<RepoFor>(repoFor);
-    GetIt.instance.registerSingleton<BoardFor>(
-      (BoardConfig b) => BoardRepository(ws, b, retry: retry),
-    );
+    _registerServices(ws, host, () => retry, config, root);
     return await runner.dispatch(argv);
   } on RestartNeeded catch (e) {
     stderr.writeln('${e.reason}; restarting from the trusted root');
@@ -162,6 +117,88 @@ Future<int> run(List<String> argv) async {
       await GetIt.instance.popScope();
     }
   }
+}
+
+Iterable<AgentctlCommand> _registeredCommands() =>
+    GetIt.instance.isRegistered<AgentctlCommand>()
+    ? GetIt.instance.getAll<AgentctlCommand>(fromAllScopes: true)
+    : const <AgentctlCommand>[];
+
+bool _wantsHelp(List<String> argv, String command, AgentctlRunner runner) =>
+    argv.contains('-h') ||
+    argv.contains('--help') ||
+    command == 'help' ||
+    !runner.commands.containsKey(command);
+
+String _topicArg(String command, List<String> args, AgentctlRunner runner) =>
+    args.isEmpty
+    ? throw GateError('$command: missing <topic>\n${runner.usage}')
+    : args.first;
+
+Future<String> _workspaceRoot(
+  HostEnvironment host,
+  IoShell shell,
+  FileStore files,
+  Clock clock,
+) async {
+  final String? forcedRoot = host[agentctlRootEnvironment];
+  if (forcedRoot != null && forcedRoot.isNotEmpty) {
+    return p.normalize(p.absolute(forcedRoot));
+  }
+  return await GitRepository(
+    Workspace('.', shell, files: files),
+    InfraRetry(clock: clock),
+  ).topLevel().orThrow();
+}
+
+void _applyHostLayout(String root) {
+  try {
+    HostConfig.load(root).applyLayout();
+  } on FormatException catch (e) {
+    throw GateError(e.message);
+  }
+}
+
+Budgets _budgetsFrom(ConfigRepository config) =>
+    config.budgets().fold((_) => const Budgets(), (Budgets b) => b);
+
+Workspace _withDevices(
+  Workspace ws,
+  IoShell shell,
+  FileStore files,
+  Budgets budgets,
+) => Workspace(
+  ws.root,
+  shell,
+  files: files,
+  gitDir: ws.gitDir,
+  devices: DeviceRuns(
+    display: XvfbDisplay.io,
+    fileTimeout: Duration(minutes: budgets.deviceFileMinutes),
+  ),
+);
+
+void _registerServices(
+  Workspace ws,
+  HostEnvironment host,
+  InfraRetry Function() retry,
+  ConfigRepository config,
+  TrustedRoot? root,
+) {
+  GetIt.instance.registerSingleton<ConfigRepositoryInterface>(config);
+  if (root != null) {
+    GetIt.instance.registerSingleton<TrustedRoot>(root);
+  }
+  Repo repoFor(Workspace w, {String Function(String rel)? read}) => Repo(
+    w,
+    git: GitRepository(w, retry()),
+    read: read,
+    environment: host.all,
+  );
+  GetIt.instance.registerSingleton<RepoFor>(repoFor);
+  GetIt.instance.registerSingleton<BoardFor>(
+    (BoardConfig b) => BoardRepository(ws, b, retry: retry()),
+  );
 }
 
 const Set<String> _topicCommands = <String>{

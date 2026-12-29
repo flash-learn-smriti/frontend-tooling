@@ -81,45 +81,49 @@ class QualityContext {
     if (uri.startsWith('dart:')) {
       return null;
     }
-    String candidate;
-    if (uri.startsWith('package:')) {
-      final List<String> packageUri = uri
-          .substring('package:'.length)
-          .split('/');
-      if (packageUri.length < 2) {
-        return null;
-      }
-      final String package = packageUri.removeAt(0);
-      final String suffix = packageUri.join('/');
-      final String? packageRoot = _packagePaths[package];
-      candidate = packageRoot == null ? '' : '${packageRoot}lib/$suffix';
-      if (packageRoot == null &&
-          _packagePaths.isEmpty &&
-          sources.containsKey('lib/$suffix')) {
-        candidate = 'lib/$suffix';
-      }
-    } else {
-      final List<String> pieces = <String>[];
-      final List<String> all = <String>[
-        ...from.split('/')..removeLast(),
-        ...uri.split('/'),
-      ];
-      for (final String piece in all) {
-        if (piece == '.' || piece.isEmpty) {
-          continue;
-        }
-        if (piece == '..') {
-          if (pieces.isEmpty) {
-            return null;
-          }
-          pieces.removeLast();
-        } else {
-          pieces.add(piece);
-        }
-      }
-      candidate = pieces.join('/');
+    final String? candidate = uri.startsWith('package:')
+        ? _resolvePackageUri(uri)
+        : _resolveRelativeUri(from, uri);
+    return candidate != null && sources.containsKey(candidate)
+        ? candidate
+        : null;
+  }
+
+  String? _resolvePackageUri(String uri) {
+    final List<String> packageUri = uri.substring('package:'.length).split('/');
+    if (packageUri.length < 2) {
+      return null;
     }
-    return sources.containsKey(candidate) ? candidate : null;
+    final String package = packageUri.removeAt(0);
+    final String suffix = packageUri.join('/');
+    final String? packageRoot = _packagePaths[package];
+    if (packageRoot != null) {
+      return '${packageRoot}lib/$suffix';
+    }
+    final bool singlePackageFallback =
+        _packagePaths.isEmpty && sources.containsKey('lib/$suffix');
+    return singlePackageFallback ? 'lib/$suffix' : null;
+  }
+
+  String? _resolveRelativeUri(String from, String uri) {
+    final List<String> pieces = <String>[];
+    final List<String> all = <String>[
+      ...from.split('/')..removeLast(),
+      ...uri.split('/'),
+    ];
+    for (final String piece in all) {
+      if (piece == '.' || piece.isEmpty) {
+        continue;
+      }
+      if (piece != '..') {
+        pieces.add(piece);
+      } else if (pieces.isEmpty) {
+        return null;
+      } else {
+        pieces.removeLast();
+      }
+    }
+    return pieces.join('/');
   }
 
   void report(String rule, String path, int offset, String message) {

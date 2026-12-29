@@ -3,6 +3,7 @@ import 'package:agentctl/src/agents/domain/agent_runner.dart';
 import 'package:agentctl/src/agents/domain/brief_fragments.dart';
 import 'package:agentctl/src/agents/domain/roles.dart' show Role, Rung, role;
 import 'package:agentctl/src/agents/domain/step_brief.dart';
+import 'package:agentctl/src/chain/domain/agent_ledger_row.dart';
 import 'package:agentctl/src/chain/domain/entities/run_context.dart';
 import 'package:agentctl/src/chain/domain/entities/run_state.dart';
 import 'package:agentctl/src/chain/domain/ledger.dart';
@@ -233,26 +234,13 @@ class RedProbe with RunAccess {
     await _writeSettings(scratch, paths);
     final AgentOutcome o = await runner.run(spec).orThrow();
     ledger.record(
-      LedgerRow.agent(
-        launch: launchId,
+      agentLedgerRow(
+        spec,
+        o,
+        launchId: launchId,
         key: key,
-        role: spec.role,
         rung: rung.number,
         attempt: 1,
-        model: spec.model,
-        effort: spec.effort,
-        session: o.sessionId,
-        subtype: o.subtype,
-        status: o.status,
-        turns: o.turns,
-        durationMs: o.durationMs,
-        usage: o.usage,
-        costUsd: o.costUsd,
-        calls: o.calls,
-        firstContext: o.firstContext,
-        peakContext: o.peakContext,
-        tools: o.tools,
-        denials: o.denials.take(10).toList(),
       ),
     );
     if (o.subtype != 'crash' && !(o.isError && o.turns == 0)) {

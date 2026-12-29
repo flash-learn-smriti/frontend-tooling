@@ -71,6 +71,38 @@ void main() {
     );
   });
 
+  test('read of bytes that are not UTF-8 is a Left naming the path, not a '
+      'throw (A1)', () {
+    final String path = p.join(dir.path, 'bad.txt');
+    File(path).writeAsBytesSync(<int>[0x41, 0xff, 0xfe]);
+    final Failure? failure = store.read(path).getLeft().toNullable();
+    expect(
+      failure,
+      isA<FileSystemFailure>()
+          .having((FileSystemFailure f) => f.path, 'path', path)
+          .having(
+            (FileSystemFailure f) => f.reason,
+            'reason',
+            contains('utf-8'),
+          ),
+    );
+  });
+
+  test('readBytes of a missing path is a Left naming that path (A1)', () {
+    final String path = p.join(dir.path, 'missing.bin');
+    final Failure? failure = store.readBytes(path).getLeft().toNullable();
+    expect(
+      failure,
+      isA<FileSystemFailure>()
+          .having((FileSystemFailure f) => f.path, 'path', path)
+          .having(
+            (FileSystemFailure f) => f.reason,
+            'reason',
+            contains(Platform.isWindows ? 'cannot find' : 'No such file'),
+          ),
+    );
+  });
+
   test('the container resolves FileStore to an IoFileStore (A16)', () {
     final GetIt getIt = configureDependencies(GetIt.asNewInstance());
     expect(getIt<FileStore>(), equals(const IoFileStore()));

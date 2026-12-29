@@ -71,32 +71,44 @@ class BlocHandlersRule extends StructureRule {
       final String bloc = c.namePart.typeName.lexeme;
       for (final ConstructorDeclaration k
           in c.body.members.whereType<ConstructorDeclaration>()) {
-        final _Ons v = _Ons();
-        k.body.accept(v);
-        for (final MethodInvocation on in v.found) {
-          final TypeAnnotation event = on.typeArguments!.arguments.single;
-          final String e = event is NamedType ? event.name.lexeme : '$event';
-          final List<String> allowed = handlerNames(bloc, e);
-          final Expression? handler = positionalOf(on.argumentList).firstOrNull;
-          final String? got = handler is SimpleIdentifier ? handler.name : null;
-          if (got == null || !allowed.contains(got)) {
-            final String want = allowed.first;
-            out.add(
-              at(
-                path,
-                unit,
-                on,
-                got == null
-                    ? 'on<$e> registers an inline handler; register a '
-                          'method `$want`'
-                    : 'on<$e> registers `$got`; name it `$want`',
-              ),
-            );
-          }
-        }
+        out.addAll(_constructorViolations(path, unit, bloc, k));
       }
     }
     return out;
+  }
+
+  List<LintViolation> _constructorViolations(
+    String path,
+    CompilationUnit unit,
+    String bloc,
+    ConstructorDeclaration k,
+  ) {
+    final _Ons v = _Ons();
+    k.body.accept(v);
+    final List<LintViolation> out = <LintViolation>[];
+    for (final MethodInvocation on in v.found) {
+      final String? message = _registrationMessage(bloc, on);
+      if (message != null) {
+        out.add(at(path, unit, on, message));
+      }
+    }
+    return out;
+  }
+
+  String? _registrationMessage(String bloc, MethodInvocation on) {
+    final TypeAnnotation event = on.typeArguments!.arguments.single;
+    final String e = event is NamedType ? event.name.lexeme : '$event';
+    final List<String> allowed = handlerNames(bloc, e);
+    final Expression? handler = positionalOf(on.argumentList).firstOrNull;
+    final String? got = handler is SimpleIdentifier ? handler.name : null;
+    if (got != null && allowed.contains(got)) {
+      return null;
+    }
+    final String want = allowed.first;
+    if (got == null) {
+      return 'on<$e> registers an inline handler; register a method `$want`';
+    }
+    return 'on<$e> registers `$got`; name it `$want`';
   }
 }
 

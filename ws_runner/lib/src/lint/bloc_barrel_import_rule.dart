@@ -67,20 +67,32 @@ class BlocBarrelImportRule extends StructureRule {
       return const <LintViolation>[];
     }
     final String here = p.posix.dirname(path);
-    return <LintViolation>[
-      for (final UriDirective d in directivesOf(unit!))
-        if (d.node is NamespaceDirective)
-          if (resolveUri(path, d.uri, packageDirs: _packages)
-              case final String target)
-            if (_blocDirs.contains(p.posix.dirname(target)) &&
-                p.posix.dirname(target) != here &&
-                _parts.contains(p.posix.basename(target)))
-              violation(
-                path,
-                d.line,
-                'import `${p.posix.dirname(d.uri)}/barrel.dart` instead of '
-                '`${p.posix.basename(target)}`',
-              ),
-    ];
+    final List<LintViolation> out = <LintViolation>[];
+    for (final UriDirective d in directivesOf(unit!)) {
+      if (d.node is! NamespaceDirective) {
+        continue;
+      }
+      final String? target = _foreignPart(path, d.uri, here);
+      if (target != null) {
+        out.add(violation(path, d.line, _barrelMessage(d.uri, target)));
+      }
+    }
+    return out;
   }
+
+  String? _foreignPart(String path, String uri, String here) {
+    final String? target = resolveUri(path, uri, packageDirs: _packages);
+    if (target == null) {
+      return null;
+    }
+    final bool isForeign = p.posix.dirname(target) != here;
+    final bool isPart =
+        _blocDirs.contains(p.posix.dirname(target)) &&
+        _parts.contains(p.posix.basename(target));
+    return isForeign && isPart ? target : null;
+  }
+
+  String _barrelMessage(String uri, String target) =>
+      'import `${p.posix.dirname(uri)}/barrel.dart` instead of '
+      '`${p.posix.basename(target)}`';
 }

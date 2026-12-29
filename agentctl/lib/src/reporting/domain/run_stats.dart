@@ -17,7 +17,7 @@ class RunTimes {
   final Duration slept;
 }
 
-RunTimes runTimes(List<LedgerRow> records, {DateTime? now}) {
+class _RunClock {
   int runs = 0;
   DateTime? open;
   DateTime? last;
@@ -36,41 +36,48 @@ RunTimes runTimes(List<LedgerRow> records, {DateTime? now}) {
     open = null;
   }
 
+  void start(DateTime ts) {
+    if (open != null) {
+      close(last ?? ts);
+    }
+    final DateTime? end = lastEnd;
+    if (end != null && ts.isAfter(end)) {
+      halted += ts.difference(end);
+    }
+    open = ts;
+    runs++;
+  }
+}
+
+RunTimes runTimes(List<LedgerRow> records, {DateTime? now}) {
+  final _RunClock clock = _RunClock();
   for (final LedgerRow r in records) {
     final DateTime? ts = r.ts;
     if (r is SleepRow) {
-      slept += r.seconds;
+      clock.slept += r.seconds;
     }
     if (ts == null) {
       continue;
     }
     switch (r) {
       case RunStartRow():
-        if (open != null) {
-          close(last ?? ts);
-        }
-        final DateTime? end = lastEnd;
-        if (end != null && ts.isAfter(end)) {
-          halted += ts.difference(end);
-        }
-        open = ts;
-        runs++;
+        clock.start(ts);
       case RunEndRow():
-        close(ts);
+        clock.close(ts);
       default:
         break;
     }
-    last = ts;
+    clock.last = ts;
   }
-  if (open != null) {
-    close(now ?? last ?? open!);
+  if (clock.open != null) {
+    clock.close(now ?? clock.last ?? clock.open!);
   }
-  final Duration sleeping = Duration(seconds: slept);
-  final Duration active = spans - sleeping;
+  final Duration sleeping = Duration(seconds: clock.slept);
+  final Duration active = clock.spans - sleeping;
   return RunTimes(
-    runs: runs,
+    runs: clock.runs,
     active: active.isNegative ? Duration.zero : active,
-    halted: halted,
+    halted: clock.halted,
     slept: sleeping,
   );
 }

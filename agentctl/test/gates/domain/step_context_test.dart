@@ -1,3 +1,4 @@
+import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/workspace/data/memory_file_store.dart';
 import 'package:agentctl/src/workspace/domain/entities/git_entities.dart';
@@ -133,5 +134,128 @@ void main() {
       ],
     );
     expect(result, <String>['M $a', 'A packages/demo/lib/new.dart']);
+  });
+
+  group('test files of a step package', () {
+    Future<StepContext> load({
+      required List<Change> net,
+      String tests = '',
+      Map<String, String> files = const <String, String>{},
+    }) async {
+      final Workspace ws =
+          Workspace('/w', RecordingShell(), files: MemoryFileStore())
+            ..write('docs/specs/topic/requirements.md', '# requirements\n')
+            ..write('docs/specs/topic/plan.md', kPlan2)
+            ..write(
+              'docs/specs/topic/chains/01-first/01-01-a.md',
+              stepFile2(
+                fields: <String, String>{
+                  'tests': tests,
+                  'stubs': '',
+                  'verify': '["true"]',
+                },
+              ),
+            )
+            ..write('packages/demo/pubspec.yaml', 'name: demo\n');
+      for (final MapEntry<String, String>(key: String path, value: String text)
+          in files.entries) {
+        ws.write(path, text);
+      }
+      when(() => git.trailerCommits(any()))
+          .thenAnswer((_) async => right(<String>[]));
+      when(() => git.findTrailerCommit(any()))
+          .thenAnswer((_) async => right(null));
+      when(() => git.head()).thenAnswer((_) async => right('headsha'));
+      when(() => git.changesSince(any())).thenAnswer((_) async => right(net));
+      return StepContext.load(ws, 'topic', '01-01', git: git);
+    }
+
+    test('lists the dart test files on disk and the changed ones that exist, '
+        'sorted, without generated, non-dart or other-package files', () async {
+      final StepContext ctx = await load(
+        net: const <Change>[
+          Change('A', 'packages/demo/test/new_test.dart'),
+          Change('D', 'packages/demo/test/gone_test.dart'),
+          Change('M', 'packages/demo/test/missing_test.dart'),
+          Change('M', 'packages/demo/test/y.g.dart'),
+          Change('M', 'packages/other/test/z_test.dart'),
+        ],
+        files: <String, String>{
+          'packages/demo/test/a_test.dart': 'void main() {}\n',
+          'packages/demo/test/nested/b_test.dart': 'void main() {}\n',
+          'packages/demo/test/x.g.dart': 'void main() {}\n',
+          'packages/demo/test/notes.txt': 'notes\n',
+          'packages/demo/test/new_test.dart': 'void main() {}\n',
+          'packages/demo/test/y.g.dart': 'void main() {}\n',
+          'packages/other/test/z_test.dart': 'void main() {}\n',
+        },
+      );
+      expect(await ctx.testFiles('packages/demo'), <String>[
+        'packages/demo/test/a_test.dart',
+        'packages/demo/test/nested/b_test.dart',
+        'packages/demo/test/new_test.dart',
+      ]);
+    });
+
+    test('a changed non-Dart file under test/ and a changed Dart file that is '
+        'not a test are not test files', () async {
+      final StepContext ctx = await load(
+        net: const <Change>[
+          Change('M', 'packages/demo/test/data.json'),
+          Change('M', 'packages/demo/lib/x.dart'),
+        ],
+        files: <String, String>{
+          'packages/demo/test/a_test.dart': 'void main() {}\n',
+          'packages/demo/test/data.json': '{}\n',
+          'packages/demo/lib/x.dart': 'void main() {}\n',
+        },
+      );
+      expect(await ctx.testFiles('packages/demo'), <String>[
+        'packages/demo/test/a_test.dart',
+      ]);
+    });
+
+    test(
+      'a package with no test directory and no changes has no test files',
+      () async {
+        final StepContext ctx = await load(net: const <Change>[]);
+        expect(await ctx.testFiles('packages/demo'), isEmpty);
+      },
+    );
+
+    test('touched tests are the declared tests and changed test files, '
+        'relative to the package, sorted and without duplicates', () async {
+      final StepContext ctx = await load(
+        tests:
+            '\n  - file: packages/demo/test/answer_test.dart'
+            '\n    cases: ["answers 42"]',
+        net: const <Change>[
+          Change('M', 'packages/demo/test/b_test.dart'),
+          Change('M', 'packages/demo/test/answer_test.dart'),
+          Change('D', 'packages/demo/test/gone_test.dart'),
+        ],
+        files: <String, String>{
+          'packages/demo/test/b_test.dart': 'void main() {}\n',
+          'packages/demo/test/answer_test.dart': 'void main() {}\n',
+        },
+      );
+      expect(await ctx.touchedTests('packages/demo'), <String>[
+        'test/answer_test.dart',
+        'test/b_test.dart',
+      ]);
+    });
+
+    test('a declared test outside the step packages is a GateError', () async {
+      final StepContext ctx = await load(
+        tests:
+            '\n  - file: packages/other/test/x_test.dart'
+            '\n    cases: ["answers 42"]',
+        net: const <Change>[],
+      );
+      await expectLater(
+        ctx.touchedTests('packages/demo'),
+        throwsA(isA<GateError>()),
+      );
+    });
   });
 }

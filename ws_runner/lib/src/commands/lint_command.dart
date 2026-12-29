@@ -6,6 +6,7 @@ import 'package:ws_runner/src/lint/change_reader.dart';
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/claude_symlink_check.dart';
+import 'package:ws_runner/src/lint/default_change_rules.dart';
 import 'package:ws_runner/src/lint/directive_cache.dart';
 import 'package:ws_runner/src/lint/lib_sources.dart';
 import 'package:ws_runner/src/lint/lint_engine.dart';
@@ -232,22 +233,9 @@ Future<int> runLintFiles(
   bool fatalWarnings = false,
 }) async {
   final HostConfig config = _hostOf(root, host);
-  final Map<String, String> targets = <String, String>{};
-  for (final String f in files) {
-    if (FileSystemEntity.isDirectorySync(f)) {
-      targets.addAll(readDartSources(root, f));
-      continue;
-    }
-    final File file = File(f);
-    if (!file.existsSync()) {
-      err.writeln('no such file: $f');
-      return 64;
-    }
-    final String? rel = rootRelative(root, f);
-    if (rel == null || !isLintSource(rel)) {
-      continue;
-    }
-    targets[rel] = file.readAsStringSync();
+  final Map<String, String>? targets = _lintFileTargets(root, files, err);
+  if (targets == null) {
+    return 64;
   }
   if (targets.isEmpty) {
     return 0;
@@ -262,17 +250,7 @@ Future<int> runLintFiles(
   );
   final LintEngine engine = LintEngine(ruleList);
   Map<String, String>? workspace;
-  if (File(p.join(root, 'pubspec.yaml')).existsSync() &&
-      ruleList.any(
-        (LintRule r) =>
-            r.crossFile &&
-            targets.entries.any(
-              (MapEntry<String, String> e) =>
-                  r.appliesTo(e.key) &&
-                  r.reportsOn(e.key) &&
-                  r.mayReport(e.key, e.value),
-            ),
-      )) {
+  if (_needsWorkspace(root, ruleList, targets)) {
     workspace = await readLintSourcesParallel(root);
   }
   Map<String, String> workspaceSources() =>
@@ -293,3 +271,45 @@ Future<int> runLintFiles(
   }
   return v.any((LintViolation x) => _fails(x, fatalWarnings)) ? 1 : 0;
 }
+
+Map<String, String>? _lintFileTargets(
+  String root,
+  List<String> files,
+  StringSink err,
+) {
+  final Map<String, String> targets = <String, String>{};
+  for (final String f in files) {
+    if (FileSystemEntity.isDirectorySync(f)) {
+      targets.addAll(readDartSources(root, f));
+      continue;
+    }
+    final File file = File(f);
+    if (!file.existsSync()) {
+      err.writeln('no such file: $f');
+      return null;
+    }
+    final String? rel = rootRelative(root, f);
+    if (rel == null || !isLintSource(rel)) {
+      continue;
+    }
+    targets[rel] = file.readAsStringSync();
+  }
+  return targets;
+}
+
+bool _needsWorkspace(
+  String root,
+  List<LintRule> rules,
+  Map<String, String> targets,
+) =>
+    File(p.join(root, 'pubspec.yaml')).existsSync() &&
+    rules.any(
+      (LintRule r) =>
+          r.crossFile &&
+          targets.entries.any(
+            (MapEntry<String, String> e) =>
+                r.appliesTo(e.key) &&
+                r.reportsOn(e.key) &&
+                r.mayReport(e.key, e.value),
+          ),
+    );

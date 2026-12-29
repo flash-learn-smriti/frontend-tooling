@@ -80,6 +80,25 @@ String? _partPath(SourceView view, String lib, String uri) {
   return part != null && view.exists(part) ? part : null;
 }
 
+bool _declaredInUnits(SourceView view, String lib, String name) {
+  for (final String unit in _libraryUnit(view, lib)) {
+    if (declaresTopLevel(view.read(unit), name)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool _exportFiltersOut(String directiveTail, String name) {
+  final Set<String> show = <String>{};
+  final Set<String> hide = <String>{};
+  final String tail = directiveTail.replaceAll(_conditionalClause, '');
+  for (final RegExpMatch c in _combinator.allMatches(tail)) {
+    (c[1] == 'show' ? show : hide).addAll(_names(c[2]));
+  }
+  return show.isNotEmpty ? !show.contains(name) : hide.contains(name);
+}
+
 bool _providesSymbol(
   SourceView view,
   String lib,
@@ -89,27 +108,13 @@ bool _providesSymbol(
   if (!seen.add(lib) || !view.exists(lib)) {
     return false;
   }
-  for (final String unit in _libraryUnit(view, lib)) {
-    if (declaresTopLevel(view.read(unit), name)) {
-      return true;
-    }
+  if (_declaredInUnits(view, lib, name)) {
+    return true;
   }
   for (final RegExpMatch m in _directive.allMatches(
     stripComments(view.read(lib)),
   )) {
-    if (m[1] != 'export') {
-      continue;
-    }
-    final Set<String> show = <String>{};
-    final Set<String> hide = <String>{};
-    final String tail = m[3]!.replaceAll(_conditionalClause, '');
-    for (final RegExpMatch c in _combinator.allMatches(tail)) {
-      (c[1] == 'show' ? show : hide).addAll(_names(c[2]));
-    }
-    final bool filtered = show.isNotEmpty
-        ? !show.contains(name)
-        : hide.contains(name);
-    if (filtered) {
+    if (m[1] != 'export' || _exportFiltersOut(m[3]!, name)) {
       continue;
     }
     final String? target = _resolveImport(view, lib, m[2]!);
@@ -120,82 +125,148 @@ bool _providesSymbol(
   return false;
 }
 
-List<String> postconditionProblems(
-  Step step,
+String? _declaringFile(List<String> packageDirs, SourceView view, DeclKey key) {
+  for (final String dir in packageDirs) {
+    final String? hit = view
+        .dartFiles(dir)
+        .where((String f) => declaresKey(view.read(f), key))
+        .firstOrNull;
+    if (hit != null) {
+      return hit;
+    }
+  }
+  return null;
+}
+
+String? _deleteProblem(
+  String entry,
   List<String> packageDirs,
   SourceView view,
 ) {
-  final List<String> out = <String>[];
-  for (final String entry in step.deletes) {
-    if (entry.contains('/')) {
-      final String? path = resolveStepPath(entry, packageDirs);
-      if (path != null && view.exists(path)) {
-        out.add('deletes: $entry still exists');
-      }
-      continue;
+  if (entry.contains('/')) {
+    final String? path = resolveStepPath(entry, packageDirs);
+    if (path != null && view.exists(path)) {
+      return 'deletes: $entry still exists';
     }
-    final int dot = entry.indexOf('.');
-    final DeclKey key = dot < 0
-        ? (null, entry)
-        : (entry.substring(0, dot), entry.substring(dot + 1));
-    for (final String dir in packageDirs) {
-      final String? hit = view
-          .dartFiles(dir)
-          .where((String f) => declaresKey(view.read(f), key))
-          .firstOrNull;
-      if (hit != null) {
-        out.add('deletes: $entry still declared in $hit');
-        break;
-      }
-    }
+    return null;
   }
-  for (final MapEntry<String, String>(key: String fromRaw, value: String toRaw)
-      in step.moves.entries) {
-    final String? from = resolveStepPath(fromRaw, packageDirs);
-    final String? to = resolveStepPath(toRaw, packageDirs);
-    if (from == null || to == null) {
-      continue;
-    }
-    if (view.exists(from)) {
-      out.add('moves: $fromRaw still exists');
-    }
-    if (!view.exists(to)) {
-      out.add('moves: $toRaw is missing');
-    }
-    final String? importer =
-        <String>[
-          for (final String root in _searchRoots) ...view.dartFiles(root),
-        ].where((String f) => f != from).where((String f) {
+  final int dot = entry.indexOf('.');
+  final DeclKey key = dot < 0
+      ? (null, entry)
+      : (entry.substring(0, dot), entry.substring(dot + 1));
+  final String? hit = _declaringFile(packageDirs, view, key);
+  return hit == null ? null : 'deletes: $entry still declared in $hit';
+}
+
+List<String> _deleteProblems(
+  List<String> deletes,
+  List<String> packageDirs,
+  SourceView view,
+) => <String>[
+  for (final String entry in deletes) ?_deleteProblem(entry, packageDirs, view),
+];
+
+String? _importerOf(String from, SourceView view) =>
+    <String>[for (final String root in _searchRoots) ...view.dartFiles(root)]
+        .where((String f) => f != from)
+        .where((String f) {
           return _directive
               .allMatches(stripComments(view.read(f)))
               .any((RegExpMatch m) => _importTargets(f, m[2]!, from));
-        }).firstOrNull;
-    if (importer != null) {
-      out.add('moves: $importer still imports $fromRaw');
-    }
+        })
+        .firstOrNull;
+
+List<String> _moveProblemsFor(
+  String fromRaw,
+  String toRaw,
+  List<String> packageDirs,
+  SourceView view,
+) {
+  final String? from = resolveStepPath(fromRaw, packageDirs);
+  final String? to = resolveStepPath(toRaw, packageDirs);
+  if (from == null || to == null) {
+    return <String>[];
   }
+  final List<String> out = <String>[];
+  if (view.exists(from)) {
+    out.add('moves: $fromRaw still exists');
+  }
+  if (!view.exists(to)) {
+    out.add('moves: $toRaw is missing');
+  }
+  final String? importer = _importerOf(from, view);
+  if (importer != null) {
+    out.add('moves: $importer still imports $fromRaw');
+  }
+  return out;
+}
+
+List<String> _moveProblems(
+  Map<String, String> moves,
+  List<String> packageDirs,
+  SourceView view,
+) => <String>[
+  for (final MapEntry<String, String>(key: String fromRaw, value: String toRaw)
+      in moves.entries)
+    ..._moveProblemsFor(fromRaw, toRaw, packageDirs, view),
+];
+
+String? _exportProblem(
+  String barrelRaw,
+  String barrel,
+  String symbol,
+  SourceView view,
+) {
+  final bool negated = symbol.startsWith('-');
+  final String name = negated ? symbol.substring(1) : symbol;
+  final bool exported = _providesSymbol(view, barrel, name, <String>{});
+  if (negated && exported) {
+    return 'exports: $barrelRaw still exports $name';
+  }
+  if (!negated && !exported) {
+    return 'exports: $barrelRaw does not export $name';
+  }
+  return null;
+}
+
+List<String> _barrelProblems(
+  String barrelRaw,
+  List<String> symbols,
+  List<String> packageDirs,
+  SourceView view,
+) {
+  final String? barrel = resolveStepPath(barrelRaw, packageDirs);
+  if (barrel == null) {
+    return <String>[];
+  }
+  return <String>[
+    for (final String symbol in symbols)
+      ?_exportProblem(barrelRaw, barrel, symbol, view),
+  ];
+}
+
+List<String> _exportProblems(
+  Map<String, List<String>> exports,
+  List<String> packageDirs,
+  SourceView view,
+) => <String>[
   for (final MapEntry<String, List<String>>(
         key: String barrelRaw,
         value: List<String> symbols,
       )
-      in step.exports.entries) {
-    final String? barrel = resolveStepPath(barrelRaw, packageDirs);
-    if (barrel == null) {
-      continue;
-    }
-    for (final String symbol in symbols) {
-      final bool negated = symbol.startsWith('-');
-      final String name = negated ? symbol.substring(1) : symbol;
-      final bool exported = _providesSymbol(view, barrel, name, <String>{});
-      if (negated && exported) {
-        out.add('exports: $barrelRaw still exports $name');
-      } else if (!negated && !exported) {
-        out.add('exports: $barrelRaw does not export $name');
-      }
-    }
-  }
-  return out;
-}
+      in exports.entries)
+    ..._barrelProblems(barrelRaw, symbols, packageDirs, view),
+];
+
+List<String> postconditionProblems(
+  Step step,
+  List<String> packageDirs,
+  SourceView view,
+) => <String>[
+  ..._deleteProblems(step.deletes, packageDirs, view),
+  ..._moveProblems(step.moves, packageDirs, view),
+  ..._exportProblems(step.exports, packageDirs, view),
+];
 
 String _label(DeclKey key) => key.$1 == null ? key.$2 : '${key.$1}.${key.$2}';
 
@@ -209,6 +280,20 @@ List<String> stubDriftFindings(
       '${_label(key)}: declared as "${red[key]}", now "${green[key] ?? 'missing'}"',
 ];
 
+bool _isUnlistedTest(Change c, List<String> packageDirs, Set<String> ok) {
+  final bool isDartTest =
+      c.isTest &&
+      c.isDart &&
+      !isGenerated(c.path) &&
+      c.path.endsWith('_test.dart');
+  if (!isDartTest) {
+    return false;
+  }
+  return packageDirs.any((String d) => c.path.startsWith('$d/')) &&
+      !c.path.contains('/test/support/') &&
+      !ok.contains(c.path);
+}
+
 List<String> outsideTestFiles({
   required List<Change> changes,
   required List<String> packageDirs,
@@ -218,14 +303,7 @@ List<String> outsideTestFiles({
   final Set<String> ok = <String>{...allowed, ...moved};
   return <String>[
     for (final Change c in changes)
-      if (c.isTest &&
-          c.isDart &&
-          !isGenerated(c.path) &&
-          c.path.endsWith('_test.dart') &&
-          packageDirs.any((String d) => c.path.startsWith('$d/')) &&
-          !c.path.contains('/test/support/') &&
-          !ok.contains(c.path))
-        c.path,
+      if (_isUnlistedTest(c, packageDirs, ok)) c.path,
   ];
 }
 

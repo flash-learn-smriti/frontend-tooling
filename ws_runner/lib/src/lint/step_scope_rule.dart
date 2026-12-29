@@ -37,14 +37,7 @@ class StepScopeRule extends ChangeRule {
     };
     return <LintViolation>[
       for (final FileChange file in change.files) ...<LintViolation>[
-        if (!step.refactor &&
-            !file.created &&
-            !file.deleted &&
-            _isTest(file.path) &&
-            !listed.contains(file.path) &&
-            !isDoubleSwap(file) &&
-            !onlyRemovesListedTests(file, step.tests) &&
-            !_keepsChainCases(file, step))
+        if (_editsUnlistedTest(file, step, listed))
           violation(
             file.path,
             _firstLine(file),
@@ -60,6 +53,24 @@ class StepScopeRule extends ChangeRule {
       ],
     ];
   }
+
+  static bool _editsUnlistedTest(
+    FileChange file,
+    StepAllowances step,
+    Set<String> listed,
+  ) =>
+      !step.refactor &&
+      _isExistingTestEdit(file) &&
+      !listed.contains(file.path) &&
+      !_isExempt(file, step);
+
+  static bool _isExistingTestEdit(FileChange file) =>
+      !file.created && !file.deleted && _isTest(file.path);
+
+  static bool _isExempt(FileChange file, StepAllowances step) =>
+      isDoubleSwap(file) ||
+      onlyRemovesListedTests(file, step.tests) ||
+      _keepsChainCases(file, step);
 
   static bool _keepsChainCases(FileChange file, StepAllowances step) {
     final List<String>? cases = step.chainTests[file.path];

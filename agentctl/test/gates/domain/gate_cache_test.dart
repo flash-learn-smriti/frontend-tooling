@@ -102,6 +102,51 @@ void main() {
       ]);
       expect(dependencyClosure(g.ws, 'packages/other'), isEmpty);
     });
+
+    test('counts a workspace package named under dev_dependencies', () {
+      g.write(
+        'packages/other/pubspec.yaml',
+        'name: other\ndev_dependencies:\n  core: any\n',
+      );
+      expect(dependencyClosure(g.ws, 'packages/other'), <String>[
+        'packages/core',
+      ]);
+    });
+
+    test('ignores dependencies that are not workspace packages', () {
+      g.write(
+        'packages/demo/pubspec.yaml',
+        'name: demo\ndependencies:\n  http: any\n',
+      );
+      expect(dependencyClosure(g.ws, 'packages/demo'), isEmpty);
+    });
+
+    test('ends on a cycle and lists the other package once', () {
+      g
+        ..write(
+          'packages/core/pubspec.yaml',
+          'name: core\ndependencies:\n  demo: any\n',
+        )
+        ..write(
+          'packages/demo/pubspec.yaml',
+          'name: demo\ndependencies:\n  core: any\n',
+        );
+      expect(dependencyClosure(g.ws, 'packages/demo'), <String>[
+        'packages/core',
+      ]);
+      expect(dependencyClosure(g.ws, 'packages/core'), <String>[
+        'packages/demo',
+      ]);
+    });
+
+    test('a package with a malformed pubspec contributes no edges', () {
+      g.write('packages/core/pubspec.yaml', 'name: [unclosed\n');
+      expect(dependencyClosure(g.ws, 'packages/demo'), isEmpty);
+    });
+
+    test('a package without a pubspec has an empty closure', () {
+      expect(dependencyClosure(g.ws, 'packages/missing'), isEmpty);
+    });
   });
 
   group('the chain gate with a cache', () {

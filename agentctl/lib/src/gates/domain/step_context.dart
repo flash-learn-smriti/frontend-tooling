@@ -45,7 +45,6 @@ class StepContext {
   final List<String> packageDirs;
 
   String get topic => plan.topic;
-  String get reportName => step.id;
 
   Future<String?> redCommit() =>
       gitRepository.findTrailerCommit(<String, String>{
@@ -126,25 +125,35 @@ class StepContext {
   }
 
   Future<List<String>> testFiles(String dir) async {
-    final String tests = ws.abs('$dir/test');
     final Set<String> out = <String>{
-      if (ws.files.type(tests) == EntryType.directory)
-        for (final FileEntry e
-            in ws.files.list(tests, recursive: true).orThrow())
-          if (e.type == EntryType.file &&
-              e.path.endsWith('.dart') &&
-              !isGenerated(e.path))
-            p.relative(e.path, from: ws.root).replaceAll(r'\', '/'),
+      ..._dartFilesOnDisk(dir),
       for (final Change c in await changesSinceBase())
-        if (c.status != 'D' &&
-            c.isTest &&
-            c.isDart &&
-            c.path.startsWith('$dir/') &&
-            !isGenerated(c.path) &&
-            ws.exists(c.path))
-          c.path,
+        if (_isEditedDartTest(c, dir)) c.path,
     };
     return out.toList()..sort();
+  }
+
+  List<String> _dartFilesOnDisk(String dir) {
+    final String tests = ws.abs('$dir/test');
+    if (ws.files.type(tests) != EntryType.directory) {
+      return <String>[];
+    }
+    return <String>[
+      for (final FileEntry e in ws.files.list(tests, recursive: true).orThrow())
+        if (e.type == EntryType.file &&
+            e.path.endsWith('.dart') &&
+            !isGenerated(e.path))
+          p.relative(e.path, from: ws.root).replaceAll(r'\', '/'),
+    ];
+  }
+
+  bool _isEditedDartTest(Change c, String dir) {
+    if (c.status == 'D' || !c.isTest || !c.isDart) {
+      return false;
+    }
+    return c.path.startsWith('$dir/') &&
+        !isGenerated(c.path) &&
+        ws.exists(c.path);
   }
 
   bool inStepPackages(String path) =>
@@ -158,15 +167,35 @@ class StepContext {
       'Topic': RegExp.escape(topic),
       'Step': RegExp.escape(step.id),
     };
-    final Set<String> humans = <String>{
-      for (final String phase in <String>['human', 'deps'])
-        ...await gitRepository.trailerCommits(<String, String>{
-          ...key,
-          'Phase': phase,
-        }).orThrow(),
-    };
-    final Set<String> touched = <String>{};
+    final Set<String> humans = await _humanCommits(key);
     final List<String> shas = await gitRepository.trailerCommits(key).orThrow();
+    final Set<String> touched = await _agentCommitPaths(shas, humans);
+    final List<Change> tracked = await gitRepository.trackedChanges().orThrow();
+    touched.addAll(tracked.map((Change c) => c.path));
+    final List<Change> untracked = await _untrackedInPackages();
+    touched.addAll(untracked.map((Change c) => c.path));
+    final List<Change> net = shas.isEmpty
+        ? <Change>[...tracked, ...untracked]
+        : await changesSinceBase();
+    return <Change>[
+      for (final Change c in net)
+        if (_isAgentChange(c, touched)) c,
+    ];
+  }
+
+  Future<Set<String>> _humanCommits(Map<String, String> key) async => <String>{
+    for (final String phase in <String>['human', 'deps'])
+      ...await gitRepository.trailerCommits(<String, String>{
+        ...key,
+        'Phase': phase,
+      }).orThrow(),
+  };
+
+  Future<Set<String>> _agentCommitPaths(
+    List<String> shas,
+    Set<String> humans,
+  ) async {
+    final Set<String> touched = <String>{};
     for (final String sha in shas) {
       if (humans.contains(sha)) {
         continue;
@@ -175,26 +204,17 @@ class StepContext {
         touched.add(c.path);
       }
     }
-    final List<Change> tracked = await gitRepository.trackedChanges().orThrow();
-    touched.addAll(tracked.map((Change c) => c.path));
-    final List<Change> untracked = <Change>[
-      for (final Change c in await gitRepository.untracked().orThrow())
-        if (HostProfile.current.inPackages(
-          c.path,
-          selfHosting: plan.selfHosting,
-        ))
-          c,
-    ];
-    touched.addAll(untracked.map((Change c) => c.path));
-    final List<Change> net = shas.isEmpty
-        ? <Change>[...tracked, ...untracked]
-        : await changesSinceBase();
-    return <Change>[
-      for (final Change c in net)
-        if (touched.contains(c.path) &&
-            !isProtectedPath(c.path, selfHosting: plan.selfHosting) &&
-            !isGateIgnored(c.path))
-          c,
-    ];
+    return touched;
   }
+
+  Future<List<Change>> _untrackedInPackages() async => <Change>[
+    for (final Change c in await gitRepository.untracked().orThrow())
+      if (HostProfile.current.inPackages(c.path, selfHosting: plan.selfHosting))
+        c,
+  ];
+
+  bool _isAgentChange(Change c, Set<String> touched) =>
+      touched.contains(c.path) &&
+      !isProtectedPath(c.path, selfHosting: plan.selfHosting) &&
+      !isGateIgnored(c.path);
 }

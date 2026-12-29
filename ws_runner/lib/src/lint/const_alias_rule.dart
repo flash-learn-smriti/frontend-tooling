@@ -51,18 +51,8 @@ class ConstAliasRule extends LintRule {
     final _Uses uses = _Uses()..visitCompilationUnit(unit);
     final List<LintViolation> out = <LintViolation>[];
     for (final _Const c in consts) {
-      if (c.name.startsWith('_')) {
-        continue;
-      }
-      final Expression? init = c.declaration.initializer;
-      if (init is! SimpleIdentifier) {
-        continue;
-      }
-      final String target = init.name;
-      if (!privates.containsKey((c.scope, target))) {
-        continue;
-      }
-      if ((uses.counts[target] ?? 0) != 1) {
+      final String? target = _aliasedPrivate(c, privates, uses);
+      if (target == null) {
         continue;
       }
       out.add(
@@ -75,6 +65,24 @@ class ConstAliasRule extends LintRule {
       );
     }
     return out;
+  }
+
+  String? _aliasedPrivate(
+    _Const c,
+    Map<(AstNode, String), VariableDeclaration> privates,
+    _Uses uses,
+  ) {
+    if (c.name.startsWith('_')) {
+      return null;
+    }
+    final Expression? init = c.declaration.initializer;
+    if (init is! SimpleIdentifier) {
+      return null;
+    }
+    final String target = init.name;
+    final bool isPrivateConst = privates.containsKey((c.scope, target));
+    final bool usedOnce = (uses.counts[target] ?? 0) == 1;
+    return isPrivateConst && usedOnce ? target : null;
   }
 }
 

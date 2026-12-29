@@ -32,4 +32,47 @@ void main() {
       isEmpty,
     );
   });
+
+  test('checks every name of a multi-variable declaration', () {
+    expect(
+      violationMessages(
+        TestConstantsRule(),
+        'const int bad = 1, kGood = 2, _c = 3;\n',
+      ),
+      <String>[
+        '1 top-level const `bad` needs a k prefix: `kBad`',
+        '1 top-level const `_c` needs a k prefix: `_kC`',
+      ],
+    );
+  });
+
+  test('flags a lowercase letter right after the k', () {
+    expect(
+      violationMessages(TestConstantsRule(), 'const int kmax = 1;\n'),
+      <String>['1 top-level const `kmax` needs a k prefix: `kKmax`'],
+    );
+  });
+
+  test('accepts a digit right after the k', () {
+    expect(violationLines(TestConstantsRule(), 'const int k1 = 1;\n'), isEmpty);
+  });
+
+  test('flags a capital K as not a k prefix, keeping the underscore', () {
+    expect(
+      violationMessages(TestConstantsRule(), 'final _Krows = 1;\n'),
+      <String>['1 top-level final `_Krows` needs a k prefix: `_kKrows`'],
+    );
+  });
+
+  test('skips class members', () {
+    expect(
+      violationLines(
+        TestConstantsRule(),
+        'class W {\n'
+        '  static const int limit = 1;\n'
+        '}\n',
+      ),
+      isEmpty,
+    );
+  });
 }

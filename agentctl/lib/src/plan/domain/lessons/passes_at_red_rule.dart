@@ -43,9 +43,22 @@ List<String> passesAtRedWarnings(
   return <String>[
     for (final TestSpec spec in step.tests)
       for (final String testCase in spec.cases)
-        if (!step.passesAtRed.contains(testCase))
-          if (caseSubject(testCase) case final String subject)
-            if (atBase(dir, subject))
-              '${step.path}: case "$testCase" tests `$subject`, $_advice',
+        ..._passesAtRedWarning(step, dir, testCase, atBase),
   ];
+}
+
+List<String> _passesAtRedWarning(
+  Step step,
+  String dir,
+  String testCase,
+  bool Function(String packageDir, String symbol) atBase,
+) {
+  if (step.passesAtRed.contains(testCase)) {
+    return <String>[];
+  }
+  final String? subject = caseSubject(testCase);
+  if (subject == null || !atBase(dir, subject)) {
+    return <String>[];
+  }
+  return <String>['${step.path}: case "$testCase" tests `$subject`, $_advice'];
 }

@@ -72,52 +72,19 @@ class PlatformsConfig {
 
 /// Reads the `platforms:` map. A malformed entry throws a [FormatException].
 PlatformsConfig parsePlatforms(YamlMap node) {
-  final Map<String, PlatformHost> hosts = <String, PlatformHost>{};
-  final Object? rawHosts = node['hosts'];
-  if (rawHosts != null) {
-    for (final MapEntry<Object?, Object?> e in _map(
-      rawHosts,
-      'hosts',
-    ).entries) {
-      hosts['${e.key}'] = _host('${e.key}', e.value);
-    }
-  }
-
-  PlatformHost hostNamed(String name, String where) =>
-      hosts[name] ??
-      (throw FormatException('$where names undeclared host "$name"'));
+  final Map<String, PlatformHost> hosts = _parseHosts(node['hosts']);
 
   final List<String> tests = _names(node['tests'], 'tests');
   for (final String t in tests) {
-    hostNamed(t, 'platforms.tests');
+    _hostNamed(hosts, t, 'platforms.tests');
   }
   final Object? testCommand = node['test_command'];
 
-  final List<PlatformCommand> builds = <PlatformCommand>[];
-  final Object? rawBuilds = node['builds'];
-  if (rawBuilds != null) {
-    for (final Object? b in _list(rawBuilds, 'builds')) {
-      builds.add(_command(b, 'platforms.builds', hosts));
-    }
-  }
-
-  final Object? routeWalk = node['route_walk'];
-  final List<PlatformCommand> routeWalks = <PlatformCommand>[
-    for (final Object? w in switch (routeWalk) {
-      null => const <Object?>[],
-      final List<Object?> many => many,
-      final Object one => <Object?>[one],
-    })
-      _command(w, 'platforms.route_walk', hosts, name: 'route-walk'),
-  ];
-  final Set<String> walkHosts = <String>{};
-  for (final PlatformCommand w in routeWalks) {
-    if (!walkHosts.add(w.host?.name ?? 'local')) {
-      throw FormatException(
-        'platforms.route_walk runs twice on ${w.host?.name ?? 'local'}',
-      );
-    }
-  }
+  final List<PlatformCommand> builds = _parseBuilds(node['builds'], hosts);
+  final List<PlatformCommand> routeWalks = _parseRouteWalks(
+    node['route_walk'],
+    hosts,
+  );
   return PlatformsConfig(
     hosts: hosts,
     tests: tests,
@@ -127,6 +94,62 @@ PlatformsConfig parsePlatforms(YamlMap node) {
     builds: builds,
     routeWalks: routeWalks,
   );
+}
+
+Map<String, PlatformHost> _parseHosts(Object? raw) {
+  final Map<String, PlatformHost> hosts = <String, PlatformHost>{};
+  if (raw != null) {
+    for (final MapEntry<Object?, Object?> e in _map(raw, 'hosts').entries) {
+      hosts['${e.key}'] = _host('${e.key}', e.value);
+    }
+  }
+  return hosts;
+}
+
+PlatformHost _hostNamed(
+  Map<String, PlatformHost> hosts,
+  String name,
+  String where,
+) =>
+    hosts[name] ??
+    (throw FormatException('$where names undeclared host "$name"'));
+
+List<PlatformCommand> _parseBuilds(
+  Object? raw,
+  Map<String, PlatformHost> hosts,
+) => <PlatformCommand>[
+  if (raw != null)
+    for (final Object? b in _list(raw, 'builds'))
+      _command(b, 'platforms.builds', hosts),
+];
+
+List<PlatformCommand> _parseRouteWalks(
+  Object? raw,
+  Map<String, PlatformHost> hosts,
+) {
+  final List<PlatformCommand> routeWalks = <PlatformCommand>[
+    for (final Object? w in _routeWalkEntries(raw))
+      _command(w, 'platforms.route_walk', hosts, name: 'route-walk'),
+  ];
+  _checkRouteWalkHosts(routeWalks);
+  return routeWalks;
+}
+
+List<Object?> _routeWalkEntries(Object? raw) => switch (raw) {
+  null => const <Object?>[],
+  final List<Object?> many => many,
+  final Object one => <Object?>[one],
+};
+
+void _checkRouteWalkHosts(List<PlatformCommand> routeWalks) {
+  final Set<String> walkHosts = <String>{};
+  for (final PlatformCommand w in routeWalks) {
+    if (!walkHosts.add(w.host?.name ?? 'local')) {
+      throw FormatException(
+        'platforms.route_walk runs twice on ${w.host?.name ?? 'local'}',
+      );
+    }
+  }
 }
 
 /// The ssh argument that runs [command] in [host]'s checkout, in its shell.

@@ -4,38 +4,37 @@ import 'package:ws_runner/src/quality/context.dart';
 void checkComputationalIsolation(QualityContext context) {
   for (final String path in context.targets) {
     for (final AstNode function in context.functions(path)) {
-      AstNode? body;
-      if (function is FunctionDeclaration) {
-        body = function.functionExpression.body;
-      } else if (function is MethodDeclaration) {
-        body = function.body;
-      } else if (function is ConstructorDeclaration) {
-        body = function.body;
-      } else if (function is FunctionExpression) {
-        body = function.body;
-      }
+      final AstNode? body = _bodyOf(function);
       if (body == null) {
         continue;
       }
       final _Work work = _Work(body)..visit(body);
       if (work.substantial && work.effects > 0) {
-        final String name = function is FunctionDeclaration
-            ? function.name.lexeme
-            : function is MethodDeclaration
-            ? function.name.lexeme
-            : function is ConstructorDeclaration
-            ? function.toSource().split('(').first
-            : '<closure>';
         context.report(
           'computational-isolation',
           path,
           function.offset,
-          '$name mixes substantial computation with external effects',
+          '${_nameOf(function)} mixes substantial computation with external effects',
         );
       }
     }
   }
 }
+
+AstNode? _bodyOf(AstNode function) => switch (function) {
+  FunctionDeclaration() => function.functionExpression.body,
+  MethodDeclaration() => function.body,
+  ConstructorDeclaration() => function.body,
+  FunctionExpression() => function.body,
+  _ => null,
+};
+
+String _nameOf(AstNode function) => switch (function) {
+  FunctionDeclaration() => function.name.lexeme,
+  MethodDeclaration() => function.name.lexeme,
+  ConstructorDeclaration() => function.toSource().split('(').first,
+  _ => '<closure>',
+};
 
 bool _isLocalBufferWrite(MethodInvocation invocation) =>
     invocation.methodName.name == 'write' &&
@@ -115,13 +114,7 @@ bool _forPartsBind(ForLoopParts parts, String name) {
 
 bool _hasLocalInitializer(Expression? initializer, String type) {
   if (initializer is SetOrMapLiteral && type == 'Map') {
-    if (initializer.elements.isEmpty && initializer.typeArguments == null) {
-      return true;
-    }
-    return initializer.elements.any(
-          (CollectionElement element) => element is MapLiteralEntry,
-        ) ||
-        initializer.typeArguments?.arguments.length == 2;
+    return _isLocalMapLiteral(initializer);
   }
   if (initializer is InstanceCreationExpression) {
     return initializer.constructorName.type.name.lexeme == type;
@@ -134,20 +127,38 @@ bool _hasLocalInitializer(Expression? initializer, String type) {
           initializer.function.toSource().startsWith('$type<'));
 }
 
+bool _isLocalMapLiteral(SetOrMapLiteral literal) {
+  if (literal.elements.isEmpty && literal.typeArguments == null) {
+    return true;
+  }
+  return literal.elements.any(
+        (CollectionElement element) => element is MapLiteralEntry,
+      ) ||
+      literal.typeArguments?.arguments.length == 2;
+}
+
+const Set<String> _effectNames = <String>{
+  'get',
+  'setState',
+  'emit',
+  'send',
+  'listen',
+};
+
+const List<String> _effectPrefixes = <String>[
+  'save',
+  'write',
+  'read',
+  'fetch',
+  'load',
+  'post',
+  'put',
+  'delete',
+];
+
 bool _isEffectCall(String name) =>
-    name.startsWith('save') ||
-    name.startsWith('write') ||
-    name.startsWith('read') ||
-    name.startsWith('fetch') ||
-    name == 'get' ||
-    name.startsWith('load') ||
-    name.startsWith('post') ||
-    name.startsWith('put') ||
-    name.startsWith('delete') ||
-    name == 'setState' ||
-    name == 'emit' ||
-    name == 'send' ||
-    name == 'listen';
+    _effectNames.contains(name) ||
+    _effectPrefixes.any((String prefix) => name.startsWith(prefix));
 
 class _Work {
   _Work(this.body);

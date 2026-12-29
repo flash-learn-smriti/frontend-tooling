@@ -113,13 +113,17 @@ Set<String> uiConfigReferences(CompilationUnit unit, String className) {
 /// its name.
 List<(String, int)> staticMembersOf(CompilationUnit unit, String className) =>
     <(String, int)>[
-      for (final CompilationUnitMember d in unit.declarations)
-        if (d is ClassDeclaration && d.namePart.typeName.lexeme == className)
-          for (final ClassMember m in d.body.members)
-            if (m is FieldDeclaration && m.isStatic)
-              for (final VariableDeclaration v in m.fields.variables)
-                (v.name.lexeme, v.name.offset),
+      for (final ClassDeclaration d
+          in unit.declarations.whereType<ClassDeclaration>())
+        if (d.namePart.typeName.lexeme == className) ..._staticFieldsOf(d),
     ];
+
+List<(String, int)> _staticFieldsOf(ClassDeclaration d) => <(String, int)>[
+  for (final ClassMember m in d.body.members)
+    if (m is FieldDeclaration && m.isStatic)
+      for (final VariableDeclaration v in m.fields.variables)
+        (v.name.lexeme, v.name.offset),
+];
 
 class _References extends RecursiveAstVisitor<void> {
   _References(this.className);

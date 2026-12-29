@@ -26,83 +26,62 @@ class IoFileStore implements FileStore {
   }
 
   @override
-  Either<Failure, List<int>> readBytes(String path) {
-    try {
-      return Right<Failure, List<int>>(File(path).readAsBytesSync());
-    } on FileSystemException catch (e) {
-      return Left<Failure, List<int>>(_failure(path, e));
-    }
-  }
+  Either<Failure, List<int>> readBytes(String path) =>
+      _guard<List<int>>(path, () => File(path).readAsBytesSync());
 
   @override
   bool exists(String path) =>
       FileSystemEntity.typeSync(path) != FileSystemEntityType.notFound;
 
   @override
-  Either<Failure, Unit> write(String path, String text) {
-    try {
-      Directory(p.dirname(path)).createSync(recursive: true);
-      File(path).writeAsStringSync(text);
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(path, e));
-    }
-  }
+  Either<Failure, Unit> write(String path, String text) =>
+      _guard<Unit>(path, () {
+        Directory(p.dirname(path)).createSync(recursive: true);
+        File(path).writeAsStringSync(text);
+        return unit;
+      });
 
   @override
-  Either<Failure, Unit> writeAtomic(String path, String text) {
-    try {
-      Directory(p.dirname(path)).createSync(recursive: true);
-      File('$path.tmp')
-        ..writeAsStringSync(text, flush: true)
-        ..renameSync(path);
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(path, e));
-    }
-  }
+  Either<Failure, Unit> writeAtomic(String path, String text) =>
+      _guard<Unit>(path, () {
+        Directory(p.dirname(path)).createSync(recursive: true);
+        File('$path.tmp')
+          ..writeAsStringSync(text, flush: true)
+          ..renameSync(path);
+        return unit;
+      });
 
   @override
-  Either<Failure, Unit> append(String path, String line) {
-    try {
-      Directory(p.dirname(path)).createSync(recursive: true);
-      File(path)
-          .writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(path, e));
-    }
-  }
+  Either<Failure, Unit> append(String path, String line) =>
+      _guard<Unit>(path, () {
+        Directory(p.dirname(path)).createSync(recursive: true);
+        File(path)
+            .writeAsStringSync('$line\n', mode: FileMode.append, flush: true);
+        return unit;
+      });
 
   @override
-  Either<Failure, Unit> delete(String path, {bool recursive = false}) {
-    try {
-      switch (FileSystemEntity.typeSync(path, followLinks: false)) {
-        case FileSystemEntityType.notFound:
-          break;
-        case FileSystemEntityType.directory:
-          Directory(path).deleteSync(recursive: recursive);
-        case FileSystemEntityType.file:
-        case FileSystemEntityType.link:
-        case FileSystemEntityType.unixDomainSock:
-        case FileSystemEntityType.pipe:
-          File(path).deleteSync();
-      }
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(path, e));
-    }
-  }
+  Either<Failure, Unit> delete(String path, {bool recursive = false}) =>
+      _guard<Unit>(path, () {
+        switch (FileSystemEntity.typeSync(path, followLinks: false)) {
+          case FileSystemEntityType.notFound:
+            break;
+          case FileSystemEntityType.directory:
+            Directory(path).deleteSync(recursive: recursive);
+          case FileSystemEntityType.file:
+          case FileSystemEntityType.link:
+          case FileSystemEntityType.unixDomainSock:
+          case FileSystemEntityType.pipe:
+            File(path).deleteSync();
+        }
+        return unit;
+      });
 
   @override
-  Either<Failure, Unit> createDir(String path) {
-    try {
-      Directory(path).createSync(recursive: true);
-      return const Right<Failure, Unit>(unit);
-    } on FileSystemException catch (e) {
-      return Left<Failure, Unit>(_failure(path, e));
-    }
-  }
+  Either<Failure, Unit> createDir(String path) => _guard<Unit>(path, () {
+    Directory(path).createSync(recursive: true);
+    return unit;
+  });
 
   @override
   EntryType type(String path, {bool followLinks = true}) =>
@@ -139,6 +118,14 @@ class IoFileStore implements FileStore {
 
   @override
   Either<Failure, LineSink> openAppend(String path) => _openAppend(path);
+
+  Either<Failure, T> _guard<T>(String path, T Function() io) {
+    try {
+      return Right<Failure, T>(io());
+    } on FileSystemException catch (e) {
+      return Left<Failure, T>(_failure(path, e));
+    }
+  }
 
   Failure _failure(String path, FileSystemException e) =>
       Failure.fileSystem(path, e.osError?.message ?? e.message);

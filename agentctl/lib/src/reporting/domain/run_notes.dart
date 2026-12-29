@@ -38,44 +38,70 @@ List<RunFailure> failuresIn(
         RunFailure(kind: 'halt', where: r.where, gate: '', cause: r.reason),
       );
     }
-    if (r is! GateRow || r.ok) {
-      continue;
-    }
-    final List<String> words = r.gate.split(' ');
-    final List<String> flags = <String>[
-      for (final String w in words.skip(1))
-        if (w.startsWith('--') && !w.contains('=')) w,
-    ];
-    final List<String> units = <String>[
-      for (final String w in words.skip(1))
-        if (w != topic && !w.startsWith('--')) w,
-    ];
-    if (units.length > 1 && units.first == chain) {
-      units.removeAt(0);
-    }
-    final String? key = r.key.isEmpty ? null : r.key;
-    final String where = key != null
-        ? _unitOf(key, words.first)
-        : units.isEmpty || units.single == chain
-        ? 'chain'
-        : units.last;
-    final String gate = <String>[words.first, ...flags].join(' ');
-    final String summary = r.summary;
-    final RunFailure? seen = gates['$gate|$where'];
-    if (seen == null) {
-      gates['$gate|$where'] = RunFailure(
-        kind: 'gate',
-        where: where,
-        gate: gate,
-        cause: summary,
-      );
-    } else {
-      seen
-        ..count += 1
-        ..lastCause = summary == seen.cause ? '' : summary;
+    if (r is GateRow && !r.ok) {
+      _addGateFailure(gates, r, topic: topic, chain: chain);
     }
   }
   return <RunFailure>[...gates.values, ...halts];
+}
+
+void _addGateFailure(
+  Map<String, RunFailure> gates,
+  GateRow r, {
+  required String topic,
+  required String chain,
+}) {
+  final List<String> words = r.gate.split(' ');
+  final List<String> flags = _gateFlags(words);
+  final List<String> units = _gateUnits(words, topic: topic, chain: chain);
+  final String where = _failureWhere(r.key, words.first, units, chain);
+  final String gate = <String>[words.first, ...flags].join(' ');
+  final String summary = r.summary;
+  final RunFailure? seen = gates['$gate|$where'];
+  if (seen == null) {
+    gates['$gate|$where'] = RunFailure(
+      kind: 'gate',
+      where: where,
+      gate: gate,
+      cause: summary,
+    );
+  } else {
+    seen
+      ..count += 1
+      ..lastCause = summary == seen.cause ? '' : summary;
+  }
+}
+
+List<String> _gateFlags(List<String> words) => <String>[
+  for (final String w in words.skip(1))
+    if (w.startsWith('--') && !w.contains('=')) w,
+];
+
+List<String> _gateUnits(
+  List<String> words, {
+  required String topic,
+  required String chain,
+}) {
+  final List<String> units = <String>[
+    for (final String w in words.skip(1))
+      if (w != topic && !w.startsWith('--')) w,
+  ];
+  if (units.length > 1 && units.first == chain) {
+    units.removeAt(0);
+  }
+  return units;
+}
+
+String _failureWhere(
+  String key,
+  String gate,
+  List<String> units,
+  String chain,
+) {
+  if (key.isNotEmpty) {
+    return _unitOf(key, gate);
+  }
+  return units.isEmpty || units.single == chain ? 'chain' : units.last;
 }
 
 String runsDir(String planDir) => '$planDir/runs';
@@ -287,42 +313,63 @@ Map<String, String> failureNotes({
 }) {
   final Map<String, String> out = <String, String>{};
   for (final (int i, RunFailure f) in failures.indexed) {
-    final Iterable<String> parts = <String>[
-      _slug(f.where),
-      if (f.gate.isNotEmpty) _slug(f.gate),
-    ].where((String part) => part.isNotEmpty);
-    final String kind = f.kind == 'halt' ? 'halt' : 'failure';
-    final String first = parts.isEmpty
-        ? '$kind-${i + 1}'
-        : <String>[if (f.kind == 'halt') 'halt', ...parts].join('-');
-    String name = first;
-    for (int n = 2; out.containsKey('$name.md'); n++) {
-      name = '$first-$n';
-    }
-    out['$name.md'] = <String>[
-      '---',
-      'tags: [run-failure]',
-      'topic: $topic',
-      'chain: "$chain"',
-      'finished: ${_date(finished)}',
-      'kind: ${f.kind}',
-      'where: ${jsonEncode(f.where)}',
-      if (f.gate.isNotEmpty) 'gate: ${jsonEncode(f.gate)}',
-      'failures: ${f.count}',
-      'cause: ${jsonEncode(f.cause)}',
-      if (f.lastCause.isNotEmpty) 'last_cause: ${jsonEncode(f.lastCause)}',
-      '---',
-      if (f.kind == 'halt')
-        '# Chain $chain halted at ${f.where}'
-      else
-        '# ${f.gate} failed at ${f.where} in chain $chain',
-      '',
-      '[[specs/$topic/runs/chain-$chain|Chain $chain run]]',
-      '',
-    ].join('\n');
+    final String name = _uniqueNoteName(_baseNoteName(i, f), out);
+    out['$name.md'] = _failureNote(
+      f,
+      topic: topic,
+      chain: chain,
+      finished: finished,
+    );
   }
   return out;
 }
+
+String _baseNoteName(int i, RunFailure f) {
+  final Iterable<String> parts = <String>[
+    _slug(f.where),
+    if (f.gate.isNotEmpty) _slug(f.gate),
+  ].where((String part) => part.isNotEmpty);
+  if (parts.isEmpty) {
+    final String kind = f.kind == 'halt' ? 'halt' : 'failure';
+    return '$kind-${i + 1}';
+  }
+  return <String>[if (f.kind == 'halt') 'halt', ...parts].join('-');
+}
+
+String _uniqueNoteName(String first, Map<String, String> taken) {
+  String name = first;
+  for (int n = 2; taken.containsKey('$name.md'); n++) {
+    name = '$first-$n';
+  }
+  return name;
+}
+
+String _failureNote(
+  RunFailure f, {
+  required String topic,
+  required String chain,
+  required DateTime finished,
+}) => <String>[
+  '---',
+  'tags: [run-failure]',
+  'topic: $topic',
+  'chain: "$chain"',
+  'finished: ${_date(finished)}',
+  'kind: ${f.kind}',
+  'where: ${jsonEncode(f.where)}',
+  if (f.gate.isNotEmpty) 'gate: ${jsonEncode(f.gate)}',
+  'failures: ${f.count}',
+  'cause: ${jsonEncode(f.cause)}',
+  if (f.lastCause.isNotEmpty) 'last_cause: ${jsonEncode(f.lastCause)}',
+  '---',
+  if (f.kind == 'halt')
+    '# Chain $chain halted at ${f.where}'
+  else
+    '# ${f.gate} failed at ${f.where} in chain $chain',
+  '',
+  '[[specs/$topic/runs/chain-$chain|Chain $chain run]]',
+  '',
+].join('\n');
 
 String _unitOf(String key, String gate) {
   if (key == gate) {

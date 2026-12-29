@@ -45,22 +45,12 @@ Future<void> checkDeadCode(
   try {
     for (final MapEntry<String, String> entry in absolutePaths.entries) {
       final String path = entry.key;
-      final String absolute = entry.value;
-      final SomeResolvedUnitResult result = await collection
-          .contextFor(absolute)
-          .currentSession
-          .getResolvedUnit(absolute);
-      if (result is! ResolvedUnitResult || !result.exists) {
-        throw FormatException('$_rule: could not resolve $path');
-      }
-      for (final Diagnostic diagnostic in result.diagnostics) {
-        if (diagnostic.severity == Severity.error) {
-          final int line = result.lineInfo
-              .getLocation(diagnostic.offset)
-              .lineNumber;
-          throw FormatException('$_rule: $path:$line: ${diagnostic.message}');
-        }
-      }
+      final ResolvedUnitResult result = await _resolvedUnit(
+        collection,
+        entry.value,
+        path,
+      );
+      _rejectErrors(result, path);
       graph
         ..addUnit(result.unit, path, caller: inputs[path]!)
         ..addBranches(result, path);
@@ -68,6 +58,32 @@ Future<void> checkDeadCode(
     graph.report(context);
   } finally {
     await collection.dispose();
+  }
+}
+
+Future<ResolvedUnitResult> _resolvedUnit(
+  AnalysisContextCollection collection,
+  String absolute,
+  String path,
+) async {
+  final SomeResolvedUnitResult result = await collection
+      .contextFor(absolute)
+      .currentSession
+      .getResolvedUnit(absolute);
+  if (result is! ResolvedUnitResult || !result.exists) {
+    throw FormatException('$_rule: could not resolve $path');
+  }
+  return result;
+}
+
+void _rejectErrors(ResolvedUnitResult result, String path) {
+  for (final Diagnostic diagnostic in result.diagnostics) {
+    if (diagnostic.severity == Severity.error) {
+      final int line = result.lineInfo
+          .getLocation(diagnostic.offset)
+          .lineNumber;
+      throw FormatException('$_rule: $path:$line: ${diagnostic.message}');
+    }
   }
 }
 
@@ -431,44 +447,54 @@ class _References extends GeneralizingAstVisitor<void> {
 
   @override
   void visitNode(AstNode node) {
-    add(switch (node) {
-      SimpleIdentifier() => node.element,
-      NamedType() => node.element,
-      ConstructorReferenceNode() => node.element,
-      Annotation() => node.element,
-      PatternField() => node.element,
-      MethodReferenceExpression() => node.element,
-      FunctionExpressionInvocation() => node.element,
-      _ => null,
-    });
+    add(_referencedElement(node));
     if (node is CompoundAssignmentExpression) {
       add(node.readElement);
       add(node.writeElement);
     }
-    switch (node) {
-      case MethodInvocation(
-            :final SimpleIdentifier methodName,
-            :final Expression? realTarget,
-          )
-          when methodName.element == null &&
-              realTarget?.staticType is DynamicType:
-        dynamicNames.add(methodName.name);
-      case PropertyAccess(
-            :final SimpleIdentifier propertyName,
-            :final Expression realTarget,
-          )
-          when propertyName.element == null &&
-              realTarget.staticType is DynamicType:
-        dynamicNames.add(propertyName.name);
-      case PrefixedIdentifier(
-            :final SimpleIdentifier identifier,
-            :final SimpleIdentifier prefix,
-          )
-          when identifier.element == null && prefix.staticType is DynamicType:
-        dynamicNames.add(identifier.name);
-      default:
-        break;
-    }
+    _addDynamicName(node);
     super.visitNode(node);
   }
+
+  void _addDynamicName(AstNode node) {
+    final String? name = _dynamicMemberName(node);
+    if (name != null) {
+      dynamicNames.add(name);
+    }
+  }
 }
+
+Element? _referencedElement(AstNode node) => switch (node) {
+  SimpleIdentifier() => node.element,
+  NamedType() => node.element,
+  ConstructorReferenceNode() => node.element,
+  Annotation() => node.element,
+  PatternField() => node.element,
+  MethodReferenceExpression() => node.element,
+  FunctionExpressionInvocation() => node.element,
+  _ => null,
+};
+
+String? _dynamicMemberName(AstNode node) => switch (node) {
+  MethodInvocation(
+    :final SimpleIdentifier methodName,
+    :final Expression? realTarget,
+  )
+      when methodName.element == null &&
+          realTarget?.staticType is DynamicType =>
+    methodName.name,
+  PropertyAccess(
+    :final SimpleIdentifier propertyName,
+    :final Expression realTarget,
+  )
+      when propertyName.element == null &&
+          realTarget.staticType is DynamicType =>
+    propertyName.name,
+  PrefixedIdentifier(
+    :final SimpleIdentifier identifier,
+    :final SimpleIdentifier prefix,
+  )
+      when identifier.element == null && prefix.staticType is DynamicType =>
+    identifier.name,
+  _ => null,
+};

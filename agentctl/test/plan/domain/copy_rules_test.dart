@@ -8,6 +8,8 @@ import '../../support/plan_builders.dart';
 const String _kLine =
     'A note of a spec holds the text, and nothing else repeats it.';
 const String _kShort = 'A note of a spec holds its own line 39.';
+const String _kLine40 = 'A note of a spec holds its own line 4 x.';
+const String _kOther = 'Another note line, long enough to be measured here.';
 const String _kReflowed =
     '  A note of a spec holds the text,   and nothing else repeats it. ';
 const String _kReq = 'docs/specs/topic/requirements.md';
@@ -125,6 +127,108 @@ void main() {
           'instead: "${_kLine.substring(0, 60)}"',
         ),
       );
+    });
+  });
+
+  group('copy rules edges', () {
+    test('reports a line of exactly 40 characters (A11)', () {
+      expect(_kLine40.length, 40);
+      expect(
+        copiedLineIssues(
+          plan,
+          <LinkedNote>[noteOf(name: 'n', body: '$_kLine40\n')],
+          <String, String>{_kReq: '$_kLine40\n'},
+        ),
+        equals(<String>[_issue(_kReq, 'n', _kLine40)]),
+      );
+    });
+
+    test('strips a list marker on both sides before comparing (A11)', () {
+      expect(
+        copiedLineIssues(
+          plan,
+          <LinkedNote>[noteOf(name: 'n', body: '1. $_kLine\n')],
+          <String, String>{_kReq: '* $_kLine\n'},
+        ),
+        equals(<String>[_issue(_kReq, 'n', _kLine.substring(0, 60))]),
+      );
+    });
+
+    test('reports a repeated note line once per file (A11)', () {
+      expect(
+        copiedLineIssues(
+          plan,
+          <LinkedNote>[noteOf(name: 'n', body: '$_kLine\n$_kLine\n')],
+          <String, String>{_kReq: '$_kLine\n'},
+        ),
+        equals(<String>[_issue(_kReq, 'n', _kLine.substring(0, 60))]),
+      );
+    });
+
+    test('orders issues by note, then by file (A11)', () {
+      final List<LinkedNote> notes = <LinkedNote>[
+        noteOf(name: 'a', body: '$_kLine\n'),
+        noteOf(name: 'b', body: '$_kOther\n'),
+      ];
+      expect(
+        copiedLineIssues(plan, notes, <String, String>{
+          _kReq: '$_kOther\n$_kLine\n',
+        }),
+        equals(<String>[
+          _issue(_kReq, 'a', _kLine.substring(0, 60)),
+          _issue(_kReq, 'b', _kOther),
+        ]),
+      );
+    });
+
+    test('ignores a line of dashes, which holds no word character (A11)', () {
+      final String rule = '-' * 45;
+      expect(
+        copiedLineIssues(
+          plan,
+          <LinkedNote>[noteOf(name: 'n', body: '$rule\n')],
+          <String, String>{_kReq: '$rule\n'},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('ignores a wikilink followed by punctuation only (A11)', () {
+      const String link =
+          '[[specs/topic/notes/some_long_note_name_here|its title]]';
+      final String line = '$link ${'.' * 40}';
+      expect(
+        copiedLineIssues(
+          plan,
+          <LinkedNote>[noteOf(name: 'n', body: '$line\n')],
+          <String, String>{_kReq: '$line\n'},
+        ),
+        isEmpty,
+      );
+    });
+
+    test('proseLines keeps each distinct prose line once, in first-seen order (A11)', () {
+      expect(
+        proseLines('$_kLine\nshort\n$_kOther\n$_kLine\n'),
+        equals(<String>[_kLine, _kOther]),
+      );
+    });
+
+    test(
+      'proseLines skips a fenced block, even when the fence is indented (A11)',
+      () {
+        expect(
+          proseLines('  ```dart\n$_kLine\n  ```\n$_kOther\n'),
+          equals(<String>[_kOther]),
+        );
+      },
+    );
+
+    test('proseLine normalizes the line and returns null for a heading or a short line (A11)', () {
+      expect(proseLine(_kReflowed), _kLine);
+      expect(proseLine('- $_kOther'), _kOther);
+      expect(proseLine('# $_kLine'), isNull);
+      expect(proseLine('short'), isNull);
     });
   });
 }

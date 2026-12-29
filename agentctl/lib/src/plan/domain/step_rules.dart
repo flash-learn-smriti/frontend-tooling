@@ -22,83 +22,135 @@ List<String> stepIssues(
   required String expectedId,
   bool measure = true,
 }) {
+  final _StepRules rules = _StepRules(ws, plan, step)
+    ..check(expectedId, measure);
+  return rules.out;
+}
+
+class _StepRules {
+  _StepRules(this.ws, this.plan, this.step);
+
+  final Workspace ws;
+  final Plan plan;
+  final Step step;
   final List<String> out = <String>[];
+  final List<String> packageDirs = <String>[];
+
   void add(String m) => out.add('${step.path}: $m');
 
-  step.issues.forEach(add);
-  if (step.fields.isEmpty) {
-    return out;
+  void check(String expectedId, bool measure) {
+    step.issues.forEach(add);
+    if (step.fields.isEmpty) {
+      return;
+    }
+    _identity(expectedId);
+    _packages();
+    _decisions();
+    _reads();
+    if (step.verify.isEmpty) {
+      add('verify has no commands');
+    }
+    if (measure) {
+      out.addAll(_exemplarIssues(ws, step));
+    }
+    _commit();
+    final List<TestSpec> tests = step.tests;
+    _testShape(tests);
+    _testSpecs(tests);
+    _passesAtRed(tests);
+    _patterns();
+    _goldensAndBench();
+    _goldenRuns();
+    _body();
   }
 
-  if (step.id != expectedId) {
-    add('id "${step.id}" should be "$expectedId"');
+  void _identity(String expectedId) {
+    if (step.id != expectedId) {
+      add('id "${step.id}" should be "$expectedId"');
+    }
+    if (!step.path.contains('/$expectedId-')) {
+      add('file name does not start with $expectedId');
+    }
+    if (step.title.isEmpty) {
+      add('title is empty');
+    }
+    if (!tddModes.contains(step.tdd)) {
+      add('tdd must be one of ${tddModes.join('|')}');
+    }
+    if (step.fields.containsKey('runner') &&
+        !runnerModes.contains(step.fields['runner'])) {
+      add('runner must be one of ${runnerModes.join('|')}');
+    }
+    removesShapeIssues(step).forEach(add);
+    carriesIssues(ws, plan, step).forEach(add);
   }
-  if (!step.path.contains('/$expectedId-')) {
-    add('file name does not start with $expectedId');
-  }
-  if (step.title.isEmpty) {
-    add('title is empty');
-  }
-  if (!tddModes.contains(step.tdd)) {
-    add('tdd must be one of ${tddModes.join('|')}');
-  }
-  if (step.fields.containsKey('runner') &&
-      !runnerModes.contains(step.fields['runner'])) {
-    add('runner must be one of ${runnerModes.join('|')}');
-  }
-  removesShapeIssues(step).forEach(add);
-  carriesIssues(ws, plan, step).forEach(add);
 
-  final List<String> packageDirs = <String>[];
-  if (step.packages.isEmpty) {
-    add('packages is empty');
+  void _packages() {
+    if (step.packages.isEmpty) {
+      add('packages is empty');
+    }
+    for (final String name in step.packages) {
+      final String? dir = ws.packageDir(name);
+      if (dir == null) {
+        add('unknown package "$name"');
+      } else {
+        packageDirs.add(dir);
+      }
+    }
+    postconditionIssues(step, packageDirs).forEach(add);
   }
-  for (final String name in step.packages) {
-    final String? dir = ws.packageDir(name);
-    if (dir == null) {
-      add('unknown package "$name"');
-    } else {
-      packageDirs.add(dir);
+
+  void _decisions() {
+    for (final String d
+        in plan.format < 4 ? step.decisions : const <String>[]) {
+      if (!plan.decisions.contains(d)) {
+        add('decision $d is not in plan.md');
+      }
     }
   }
-  postconditionIssues(step, packageDirs).forEach(add);
 
-  for (final String d in plan.format < 4 ? step.decisions : const <String>[]) {
-    if (!plan.decisions.contains(d)) {
-      add('decision $d is not in plan.md');
+  void _reads() {
+    for (final String r in step.read) {
+      _readIssue(r);
     }
   }
-  for (final String r in step.read) {
+
+  void _readIssue(String r) {
     final int hash = r.indexOf('#');
     final String path = hash < 0 ? r : r.substring(0, hash);
     if (!ws.exists(path)) {
       add('read: $path does not exist');
-    } else if (hash >= 0 &&
+      return;
+    }
+    if (hash >= 0 &&
         markdownSection(ws.read(path), r.substring(hash + 1)) == null) {
       add('read: $path has no heading "${r.substring(hash + 1)}"');
     }
   }
-  if (step.verify.isEmpty) {
-    add('verify has no commands');
-  }
-  if (measure) {
-    out.addAll(_exemplarIssues(ws, step));
+
+  void _commit() {
+    if (!_commitSubject.hasMatch(step.commit)) {
+      add('commit "${step.commit}" is not a conventional-commit subject');
+    } else if (step.commit.contains('[')) {
+      add('commit must not carry a tag — the tooling appends it');
+    }
   }
 
-  if (!_commitSubject.hasMatch(step.commit)) {
-    add('commit "${step.commit}" is not a conventional-commit subject');
-  } else if (step.commit.contains('[')) {
-    add('commit must not carry a tag — the tooling appends it');
+  void _testShape(List<TestSpec> tests) {
+    if (step.fields['tests'] != null && step.fields['tests'] is! List) {
+      add('tests must be a list');
+    }
+    if (step.tdd == 'characterize' && step.stubs.isNotEmpty) {
+      add('tdd: characterize cannot declare stubs');
+    }
+    if (step.tdd == 'refactor') {
+      _refactorDeclarations();
+    } else if (step.tdd != 'none' && tests.isEmpty) {
+      add('tdd: ${step.tdd} needs at least one tests entry');
+    }
   }
 
-  if (step.fields['tests'] != null && step.fields['tests'] is! List) {
-    add('tests must be a list');
-  }
-  if (step.tdd == 'characterize' && step.stubs.isNotEmpty) {
-    add('tdd: characterize cannot declare stubs');
-  }
-  final List<TestSpec> tests = step.tests;
-  if (step.tdd == 'refactor') {
+  void _refactorDeclarations() {
     for (final (String key, bool declared) in <(String, bool)>[
       ('tests', step.fields['tests'] != null),
       ('stubs', step.stubs.isNotEmpty),
@@ -109,27 +161,20 @@ List<String> stepIssues(
         add('tdd: refactor cannot declare $key');
       }
     }
-  } else if (step.tdd != 'none' && tests.isEmpty) {
-    add('tdd: ${step.tdd} needs at least one tests entry');
   }
-  final Set<String> seen = <String>{};
-  for (final TestSpec t in tests) {
+
+  void _testSpecs(List<TestSpec> tests) {
+    final Set<String> seen = <String>{};
+    for (final TestSpec t in tests) {
+      _testSpec(t, seen);
+    }
+  }
+
+  void _testSpec(TestSpec t, Set<String> seen) {
     if (!t.file.endsWith('_test.dart')) {
       add('test file ${t.file} is not *_test.dart');
     }
-    final Iterable<String> dir = packageDirs.where(
-      (String d) =>
-          t.file.startsWith('$d/test/') ||
-          t.file.startsWith('$d/integration_test/'),
-    );
-    if (dir.isEmpty) {
-      add("test file ${t.file} is not under a listed package's test/");
-    } else if (dir.any(
-          (String d) => t.file.startsWith('$d/integration_test/'),
-        ) &&
-        !dir.any((String d) => ws.exists('$d/linux/CMakeLists.txt'))) {
-      add('test file ${t.file} needs a package with a linux/ runner');
-    }
+    _testLocation(t.file);
     if (t.cases.isEmpty) {
       add('test file ${t.file} lists no cases');
     }
@@ -142,10 +187,35 @@ List<String> stepIssues(
       }
     }
   }
-  if (step.fields['passes_at_red'] != null &&
-      step.fields['passes_at_red'] is! List) {
-    add('passes_at_red must be a list of case names');
-  } else if (step.passesAtRed.isNotEmpty) {
+
+  void _testLocation(String file) {
+    final Iterable<String> dir = packageDirs.where(
+      (String d) =>
+          file.startsWith('$d/test/') ||
+          file.startsWith('$d/integration_test/'),
+    );
+    if (dir.isEmpty) {
+      add("test file $file is not under a listed package's test/");
+      return;
+    }
+    final bool integration = dir.any(
+      (String d) => file.startsWith('$d/integration_test/'),
+    );
+    if (integration &&
+        !dir.any((String d) => ws.exists('$d/linux/CMakeLists.txt'))) {
+      add('test file $file needs a package with a linux/ runner');
+    }
+  }
+
+  void _passesAtRed(List<TestSpec> tests) {
+    if (step.fields['passes_at_red'] != null &&
+        step.fields['passes_at_red'] is! List) {
+      add('passes_at_red must be a list of case names');
+      return;
+    }
+    if (step.passesAtRed.isEmpty) {
+      return;
+    }
     final Set<String> cases = <String>{
       for (final TestSpec t in tests) ...t.cases,
     };
@@ -158,47 +228,69 @@ List<String> stepIssues(
       add('passes_at_red names every case; at least one must fail at red');
     }
   }
-  for (final (String key, List<String> patterns) in <(String, List<String>)>[
-    ('forbid', step.forbid),
-    ('forbid_tests', step.forbidTests),
-  ]) {
-    for (final String pattern in patterns) {
-      try {
-        RegExp(pattern);
-      } on FormatException catch (e) {
-        add('$key pattern "$pattern" does not compile: ${e.message}');
+
+  void _patterns() {
+    for (final (String key, List<String> patterns) in <(String, List<String>)>[
+      ('forbid', step.forbid),
+      ('forbid_tests', step.forbidTests),
+    ]) {
+      for (final String pattern in patterns) {
+        _patternCompiles(key, pattern);
       }
-    }
-    if (step.fields[key] != null && step.fields[key] is! List) {
-      add('$key must be a list of regexes');
-    }
-  }
-  for (final (String key, List<String> files) in <(String, List<String>)>[
-    ('goldens', step.goldens),
-    ('bench', step.bench),
-  ]) {
-    final Object? value = step.fields[key];
-    if (value != null &&
-        value is! List &&
-        !(key == 'goldens' && isGoldensNoneWithReason(value))) {
-      add('$key must be a list of files');
-    }
-    for (final String file in files) {
-      final (String under, String suffix) = key == 'goldens'
-          ? ('test/goldens/', '_golden_test.dart')
-          : ('benchmark/', '_benchmark.dart');
-      if (!file.endsWith(suffix)) {
-        add('$key: $file is not *$suffix');
-      }
-      if (!packageDirs.any((String d) => file.startsWith('$d/$under'))) {
-        add("$key: $file is not under a listed package's $under");
+      if (step.fields[key] != null && step.fields[key] is! List) {
+        add('$key must be a list of regexes');
       }
     }
   }
-  if (step.goldens.isNotEmpty && step.tdd == 'none') {
-    add('a tdd: none step cannot declare goldens');
+
+  void _patternCompiles(String key, String pattern) {
+    try {
+      RegExp(pattern);
+    } on FormatException catch (e) {
+      add('$key pattern "$pattern" does not compile: ${e.message}');
+    }
   }
-  if (!step.isHuman) {
+
+  void _goldensAndBench() {
+    for (final (String key, List<String> files) in <(String, List<String>)>[
+      ('goldens', step.goldens),
+      ('bench', step.bench),
+    ]) {
+      if (_isMalformedList(key, step.fields[key])) {
+        add('$key must be a list of files');
+      }
+      for (final String file in files) {
+        _artifactFile(key, file);
+      }
+    }
+  }
+
+  bool _isMalformedList(String key, Object? value) {
+    if (value == null || value is List) {
+      return false;
+    }
+    return !(key == 'goldens' && isGoldensNoneWithReason(value));
+  }
+
+  void _artifactFile(String key, String file) {
+    final (String under, String suffix) = key == 'goldens'
+        ? ('test/goldens/', '_golden_test.dart')
+        : ('benchmark/', '_benchmark.dart');
+    if (!file.endsWith(suffix)) {
+      add('$key: $file is not *$suffix');
+    }
+    if (!packageDirs.any((String d) => file.startsWith('$d/$under'))) {
+      add("$key: $file is not under a listed package's $under");
+    }
+  }
+
+  void _goldenRuns() {
+    if (step.goldens.isNotEmpty && step.tdd == 'none') {
+      add('a tdd: none step cannot declare goldens');
+    }
+    if (step.isHuman) {
+      return;
+    }
     for (final String command in step.verify) {
       if (runsGoldens(command, step.goldens)) {
         add(
@@ -208,13 +300,15 @@ List<String> stepIssues(
       }
     }
   }
-  if (!RegExp('^## Goal', multiLine: true).hasMatch(step.body)) {
-    add('body has no "## Goal" section');
+
+  void _body() {
+    if (!RegExp('^## Goal', multiLine: true).hasMatch(step.body)) {
+      add('body has no "## Goal" section');
+    }
+    if (!RegExp(r'^## Do\b', multiLine: true).hasMatch(step.body)) {
+      add('body has no "## Do" section');
+    }
   }
-  if (!RegExp(r'^## Do\b', multiLine: true).hasMatch(step.body)) {
-    add('body has no "## Do" section');
-  }
-  return out;
 }
 
 List<String> _exemplarIssues(Workspace ws, Step step) {
