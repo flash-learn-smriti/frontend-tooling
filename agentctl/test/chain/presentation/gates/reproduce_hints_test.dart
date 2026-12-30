@@ -108,6 +108,23 @@ void main() {
     );
   });
 
+  test('a named remote web route walk gives its own ssh rerun', () {
+    final String text = reproduceOnHosts(
+      <GateOutcome>[
+        failing(<String, Object?>{'route-walk:web': false}),
+      ],
+      config(
+        walks: const <PlatformCommand>[
+          PlatformCommand(name: 'web', run: 'just route-walk-web', host: mac),
+        ],
+      ),
+    );
+
+    expect(text, contains('`route-walk:web` is red on mac'));
+    expect(text, contains('just route-walk-web'));
+    expect(text, contains('ssh mac'));
+  });
+
   test('a red build with a host gives its line, and a build without a host gives none', () {
     final PlatformsConfig cfg = config(
       builds: const <PlatformCommand>[

@@ -3,7 +3,7 @@ import 'package:agentctl/src/workspace/domain/platforms.dart';
 
 /// The fixer's section for red checks that ran on another machine: the exact
 /// ssh command that reruns each one there. Checks are `test:<host>`,
-/// `route-walk:<host>` or `build:<name>`.
+/// `route-walk:<label>` or `build:<name>`.
 String reproduceOnHosts(List<GateOutcome> failures, PlatformsConfig? cfg) {
   if (cfg == null) {
     return '';
@@ -59,9 +59,13 @@ String? _reproduction(String check, PlatformsConfig cfg) {
 
 (PlatformHost, String)? _walkOn(PlatformsConfig cfg, String name) {
   for (final PlatformCommand walk in cfg.routeWalks) {
-    final PlatformHost? host = walk.host;
-    if (host != null && host.name == name) {
-      return (host, walk.run);
+    if (routeWalkLabel(walk) == name) {
+      return _hostRun(walk.host, walk.run);
+    }
+  }
+  for (final PlatformCommand walk in cfg.routeWalks) {
+    if (walk.host?.name == name) {
+      return _hostRun(walk.host, walk.run);
     }
   }
   return null;
