@@ -26,6 +26,11 @@ exec sleep 5
 ''');
     await File('${bin.path}/flutter').writeAsString(r'''#!/bin/sh
 printf '%s\n' "$@" >> "$FLUTTER_LOG"
+for arg in "$@"; do
+  if [ "${FLUTTER_FAIL_FIRST:-}" = 1 ] && [ "$arg" = one.dart ]; then
+    exit 17
+  fi
+done
 if [ "${FLUTTER_WAIT:-}" = 1 ]; then
   echo $$ > "$FLUTTER_PID_FILE"
   exec sleep 60
@@ -47,6 +52,7 @@ exit "${FLUTTER_EXIT:-0}"
 
   Future<ProcessResult> run({
     String? flutterExit,
+    String? flutterFailFirst,
     String? driverFail,
     String? backendUrl,
   }) => Process.run(
@@ -64,6 +70,7 @@ exit "${FLUTTER_EXIT:-0}"
       'DRIVER_PID_FILE': pid.path,
       'FLUTTER_LOG': flutterLog.path,
       'FLUTTER_EXIT': ?flutterExit,
+      'FLUTTER_FAIL_FIRST': ?flutterFailFirst,
       'DRIVER_FAIL': ?driverFail,
       'WALK_BACKEND_URL': ?backendUrl,
     },
@@ -154,6 +161,17 @@ exit "${FLUTTER_EXIT:-0}"
     expect(result.exitCode, isNot(0));
     expect(flutterLog.existsSync(), isTrue);
     await expectDriverStopped();
+  });
+
+  test('runs later targets after the first Flutter failure', () async {
+    final ProcessResult result = await run(flutterFailFirst: '1');
+    expect(result.exitCode, isNot(0));
+    await expectDriverStopped();
+    final List<String> args = await flutterLog.readAsLines();
+    expect(
+      args.where((String arg) => arg == 'one.dart' || arg == 'two.dart'),
+      <String>['one.dart', 'two.dart'],
+    );
   });
 
   test('stops ChromeDriver on direct SIGTERM during Flutter', () async {

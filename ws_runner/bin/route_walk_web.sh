@@ -36,9 +36,11 @@ for attempt in {1..100}; do
     sleep 0.1
 done
 [[ -n "$DRIVER_PORT" ]] || { echo 'Error: ChromeDriver did not start' >&2; cat "$DRIVER_LOG" >&2; exit 1; }
+FAILED=0
 for target in "$@"; do
     flutter drive --no-pub -d web-server "--web-hostname=$WEB_HOSTNAME" --wasm --no-web-resources-cdn --headless --driver-port "$DRIVER_PORT" --driver "$DRIVER" --target "$target" "--dart-define-from-file=$DEFINES_FILE" "${SIZE_DEFINE[@]}" "${TRACE_DEFINE[@]}" "${BACKEND_DEFINE[@]}" &
     FLUTTER_PID=$!
-    wait "$FLUTTER_PID"
+    wait "$FLUTTER_PID" || FAILED=1
     FLUTTER_PID=''
 done
+exit "$FAILED"
