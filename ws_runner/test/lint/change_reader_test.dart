@@ -556,6 +556,67 @@ void main() {
       expect(c.files, isEmpty);
     });
 
+    test('reads candidate directive source through host files', () async {
+      const String path = 'packages/a/test/a_test.dart';
+      const String source =
+          'final text = """\n// removed-test: old — obsolete\n""";\n';
+      File(p.join(root, path))
+        ..createSync(recursive: true)
+        ..writeAsStringSync(source);
+      final RecordingHostFiles hostFiles = RecordingHostFiles();
+      final ChangeSet change = await readChangeSet(
+        root,
+        'main',
+        runner: GitRunner(untracked: '$path\n'),
+        hostFiles: hostFiles,
+      );
+      expect(change.files.single.headSource, source);
+      expect(hostFiles.paths, contains(p.join(root, path)));
+    });
+
+    test(
+      'validates tracked directive candidates in their complete source',
+      () async {
+        const String path = 'packages/a/test/a_test.dart';
+        const String directive = '// removed-test: old — obsolete';
+        final File file = File(p.join(root, path))..createSync(recursive: true);
+        const String diff =
+            'diff --git a/$path b/$path\n'
+            '--- a/$path\n+++ b/$path\n@@ -2 +2 @@\n'
+            "-test('old', () {});\n+$directive\n";
+        for (final (String, bool) example in <(String, bool)>[
+          ('final text = """\n$directive\n""";', false),
+          ('/*\n$directive\n*/', false),
+          ('void main() {}\n$directive\n', true),
+        ]) {
+          file.writeAsStringSync(example.$1);
+          final ChangeSet change = await readChangeSet(
+            root,
+            'main',
+            runner: GitRunner(diff: diff),
+          );
+          expect(
+            const DeletedTestsRule().check(change).isEmpty,
+            example.$2,
+            reason: example.$1,
+          );
+        }
+      },
+    );
+
+    test('does not read head source without candidate lines', () async {
+      const String path = 'packages/a/test/a_test.dart';
+      final RecordingHostFiles hostFiles = RecordingHostFiles();
+      final ChangeSet change = await readChangeSet(
+        root,
+        'main',
+        runner: GitRunner(diff: modify(path)),
+        hostFiles: hostFiles,
+      );
+      expect(change.files.single.headSource, isNull);
+      expect(hostFiles.paths, isNot(contains(p.join(root, path))));
+    });
+
     test('reads the step, its chain and untracked files through the given host files', () async {
       final RecordingHostFiles hostFiles = RecordingHostFiles();
       File(p.join(root, 'plan', '01-01-a.md'))
