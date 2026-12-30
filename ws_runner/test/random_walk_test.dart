@@ -1,6 +1,7 @@
 @TestOn('linux || mac-os')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -287,4 +288,61 @@ Future<void> main(List<String> args) async {
       expect(File('${root.path}/capture.json').existsSync(), isFalse);
     }
   });
+
+  for (final ProcessSignal signal in <ProcessSignal>[
+    ProcessSignal.sigint,
+    ProcessSignal.sigterm,
+  ]) {
+    test(
+      '$signal waits for the walk to clean up and records its exit',
+      () async {
+        final File just = File('${root.path}/bin/just');
+        await just.writeAsString(r"""#!/bin/sh
+trap 'sleep 0.5; echo cleaned > "$CAPTURE"; exit 143' TERM
+echo ready
+while :; do sleep 0.05; done
+""");
+        final Process process = await Process.start(
+          Platform.resolvedExecutable,
+          <String>[script, 'desktop'],
+          workingDirectory: root.path,
+          environment: <String, String>{
+            'PATH': '${root.path}/bin:${Platform.environment['PATH']}',
+            'CAPTURE': '${root.path}/capture.json',
+          },
+        );
+        addTearDown(() => process.kill(ProcessSignal.sigkill));
+        final Future<void> errors = process.stderr.drain<void>();
+        final Completer<void> ready = Completer<void>();
+        final Future<void> output = process.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .forEach((String line) {
+              if (line == 'ready') {
+                ready.complete();
+              }
+            });
+        await ready.future.timeout(const Duration(seconds: 20));
+
+        expect(process.kill(signal), isTrue);
+        final int code = await process.exitCode.timeout(
+          const Duration(seconds: 15),
+        );
+
+        expect(code, signal == ProcessSignal.sigint ? 130 : 143);
+        expect(
+          await File('${root.path}/capture.json').readAsString(),
+          'cleaned\n',
+        );
+        final File metadata = Directory('${root.path}/build/random-walk')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .singleWhere((File file) => file.path.endsWith('/run.json'));
+        final Map<String, dynamic> data =
+            jsonDecode(await metadata.readAsString()) as Map<String, dynamic>;
+        expect(data['exitCode'], code);
+        await Future.wait(<Future<void>>[output, errors]);
+      },
+    );
+  }
 }

@@ -130,6 +130,21 @@ Future<int> run(List<String> args) async {
 
   final Future<void> serverDone = serve();
   int code = 1;
+  int? interrupted;
+  Process? active;
+  Timer? stopTimer;
+  final List<StreamSubscription<ProcessSignal>> signals =
+      <StreamSubscription<ProcessSignal>>[
+        ProcessSignal.sigint.watch().listen((_) {
+          interrupted ??= 130;
+          stopTimer ??= Timer(const Duration(seconds: 2), () => active?.kill());
+        }),
+        if (!Platform.isWindows)
+          ProcessSignal.sigterm.watch().listen((_) {
+            interrupted ??= 143;
+            active?.kill();
+          }),
+      ];
   try {
     final String recipe = platform == 'desktop'
         ? 'route-walk'
@@ -143,6 +158,10 @@ Future<int> run(List<String> args) async {
         'WALK_TRACE_URL': 'http://127.0.0.1:${server.port}/$token',
       },
     );
+    active = process;
+    if (interrupted != null) {
+      process.kill();
+    }
     final StreamSubscription<List<int>> output = process.stdout.listen((
       List<int> data,
     ) {
@@ -172,6 +191,11 @@ Future<int> run(List<String> args) async {
     stderr.writeln(error);
     log.writeln(error);
   } finally {
+    stopTimer?.cancel();
+    for (final StreamSubscription<ProcessSignal> signal in signals) {
+      await signal.cancel();
+    }
+    code = interrupted ?? code;
     await server.close(force: true);
     await serverDone;
     await log.close();
