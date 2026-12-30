@@ -20,6 +20,21 @@ at `../tooling`, or at `TOOLING_DIR` when set. CI clones this repo's `main`. The
 `<tooling>/ws_runner/ws.sh` and `dart run <tooling>/agentctl/bin/agentctl.dart` through its `just`
 recipes, and registers the marketplace from `../tooling/claude-marketplace`.
 
+## Web route walks
+
+The web runner requires Chrome and a compatible ChromeDriver on `PATH`. On Nix, enter
+`nix shell nixpkgs#chromedriver` before running it; Chrome must also be installed and available
+via Flutter's `CHROME_EXECUTABLE` when it is not found automatically.
+
+From the Flutter app directory, invoke the runner with a driver, defines file, optional
+comma-separated sizes (an empty string selects all), and one or more test targets:
+
+```sh
+zsh <tooling>/ws_runner/bin/route_walk_web.sh <driver.dart> <defines.json> <sizes> <target.dart> [target.dart ...]
+```
+
+It starts and stops ChromeDriver and runs each target in headless Chrome with WebAssembly.
+
 ## Quality reference
 
 Run the quality command from tooling against a host checkout with `ws_runner/ws.sh --root <host> quality`.

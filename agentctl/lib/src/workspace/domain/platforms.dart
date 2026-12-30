@@ -47,6 +47,10 @@ class PlatformCommand {
   final PlatformHost? host;
 }
 
+/// The verdict label for a route walk, preserving legacy host-based labels.
+String routeWalkLabel(PlatformCommand walk) =>
+    walk.name == 'route-walk' ? walk.host?.name ?? 'local' : walk.name;
+
 /// The `agentctl: platforms:` section of the host's `tooling.yaml`.
 class PlatformsConfig {
   const PlatformsConfig({
@@ -143,10 +147,16 @@ List<Object?> _routeWalkEntries(Object? raw) => switch (raw) {
 
 void _checkRouteWalkHosts(List<PlatformCommand> routeWalks) {
   final Set<String> walkHosts = <String>{};
+  final Set<String> labels = <String>{};
   for (final PlatformCommand w in routeWalks) {
     if (!walkHosts.add(w.host?.name ?? 'local')) {
       throw FormatException(
         'platforms.route_walk runs twice on ${w.host?.name ?? 'local'}',
+      );
+    }
+    if (!labels.add(routeWalkLabel(w))) {
+      throw FormatException(
+        'platforms.route_walk has duplicate check ${routeWalkLabel(w)}',
       );
     }
   }
@@ -197,7 +207,9 @@ PlatformCommand _command(
   String? name,
 }) {
   final Map<Object?, Object?> m = _map(raw, where);
-  final String commandName = name ?? _text(m, 'name', where);
+  final String commandName = name != null && !m.containsKey('name')
+      ? name
+      : _text(m, 'name', where);
   final String run = _text(m, 'run', where);
   final Object? host = m['host'];
   if (host == null) {
