@@ -35,6 +35,16 @@ zsh <tooling>/ws_runner/bin/route_walk_web.sh <driver.dart> <defines.json> <size
 
 It starts and stops ChromeDriver and runs each target in headless Chrome with WebAssembly.
 
+## Live route-walk backend
+
+The frontend's `LIVE=1` recipes use `ws_runner/bin/walk_backend.dart` to start a unique
+disposable Compose project, discover its loopback gateway, pass `WALK_BACKEND_URL` to the
+child command, and run `docker compose down -v` on exit. Supplying that URL skips the wrapper;
+the caller owns cleanup. Resets destroy backend data, so never share an instance between runs or
+use a real backend. For the scoped deterministic and random recipes, Android `adb reverse`,
+Linux-to-macOS/Windows SSH tunnel, prerequisites and recovery after a forced kill, see the
+frontend's `docs/guides/testing.md` (Live backend walks). Offline fault walks are separate.
+
 ## Quality reference
 
 Run the quality command from tooling against a host checkout with `ws_runner/ws.sh --root <host> quality`.
