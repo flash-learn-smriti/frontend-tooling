@@ -32,6 +32,7 @@ class FileChange {
     this.created = false,
     this.binary = false,
     this.baseSource,
+    this.headSource,
   });
 
   /// The head path; for a deleted file, its base path.
@@ -49,6 +50,9 @@ class FileChange {
 
   /// The whole file at the base; `null` for a created file.
   final String? baseSource;
+
+  /// The current source when needed to validate added directives.
+  final String? headSource;
 }
 
 /// What a plan step's `removes:` frontmatter allows to disappear.

@@ -12,7 +12,37 @@ String _message(String name) =>
 
 List<String> _check(List<FileChange> files, {StepAllowances? step}) => <String>[
   for (final LintViolation v in const DeletedTestsRule().check(
-    ChangeSet(base: 'origin/dev', files: files, step: step),
+    ChangeSet(
+      base: 'origin/dev',
+      files: <FileChange>[
+        for (final FileChange f in files)
+          FileChange(
+            path: f.path,
+            oldPath: f.oldPath,
+            removed: f.removed,
+            added: f.added,
+            deleted: f.deleted,
+            created: f.created,
+            binary: f.binary,
+            baseSource: f.baseSource,
+            headSource:
+                f.headSource ??
+                List<String>.generate(
+                  f.added.fold<int>(
+                    0,
+                    (int max, ChangedLine l) => l.line > max ? l.line : max,
+                  ),
+                  (int i) =>
+                      f.added
+                          .where((ChangedLine l) => l.line == i + 1)
+                          .map((ChangedLine l) => l.text)
+                          .firstOrNull ??
+                      '',
+                ).join('\n'),
+          ),
+      ],
+      step: step,
+    ),
   ))
     '${v.path}:${v.line} ${v.message}',
 ];
@@ -25,6 +55,224 @@ FileChange _removed(
 }) => FileChange(path: path, removed: removed, added: added, deleted: deleted);
 
 void main() {
+  group('removed-test directives', () {
+    test(
+      'an added standalone directive in the same file allows the exact name',
+      () {
+        expect(
+          _check(<FileChange>[
+            _removed(
+              <ChangedLine>[_line(2, "test('old behavior', () {")],
+              added: <ChangedLine>[
+                _line(
+                  2,
+                  '  // removed-test:  old behavior  —  behavior is obsolete  ',
+                ),
+              ],
+            ),
+          ]),
+          isEmpty,
+        );
+      },
+    );
+
+    test('ignores directive-looking lines in strings and block comments', () {
+      for (final String source in <String>[
+        'final text = """\n// removed-test: old behavior — obsolete\n""";',
+        '/*\n// removed-test: old behavior — obsolete\n*/',
+      ]) {
+        expect(
+          _check(<FileChange>[
+            FileChange(
+              path: _kPath,
+              removed: <ChangedLine>[_line(2, "test('old behavior', () {")],
+              added: <ChangedLine>[
+                _line(2, '// removed-test: old behavior — obsolete'),
+              ],
+              headSource: source,
+            ),
+          ]),
+          hasLength(1),
+          reason: source,
+        );
+      }
+    });
+
+    test('uses the last spaced em dash for a name containing one', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(2, "test('old — behavior', () {")],
+            added: <ChangedLine>[
+              _line(2, '// removed-test: old — behavior — obsolete'),
+            ],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('a missing or blank reason does not allow deletion', () {
+      for (final String directive in <String>[
+        '// removed-test: old behavior',
+        '// removed-test: old behavior —',
+        '// removed-test: old behavior —   ',
+      ]) {
+        expect(
+          _check(<FileChange>[
+            _removed(
+              <ChangedLine>[_line(2, "test('old behavior', () {")],
+              added: <ChangedLine>[_line(2, directive)],
+            ),
+          ]),
+          hasLength(1),
+          reason: directive,
+        );
+      }
+    });
+
+    test('a directive in another file does not allow deletion', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[_line(2, "test('old behavior', () {")]),
+          FileChange(
+            path: 'packages/foo/test/b_test.dart',
+            added: <ChangedLine>[
+              _line(1, '// removed-test: old behavior — behavior is obsolete'),
+            ],
+          ),
+        ]),
+        hasLength(1),
+      );
+    });
+
+    test('a directive does not allow deletion when a step is present', () {
+      expect(
+        _check(<FileChange>[
+          _removed(
+            <ChangedLine>[_line(2, "test('old behavior', () {")],
+            added: <ChangedLine>[
+              _line(2, '// removed-test: old behavior — behavior is obsolete'),
+            ],
+          ),
+        ], step: const StepAllowances()),
+        hasLength(1),
+      );
+    });
+
+    test('a path-qualified directive allows a test in an entirely deleted file', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(2, "test('old behavior', () {"),
+          ], deleted: true),
+          FileChange(
+            path: 'packages/foo/test/b_test.dart',
+            added: <ChangedLine>[
+              _line(
+                1,
+                '// removed-test: $_kPath :: old behavior — behavior is obsolete',
+              ),
+            ],
+          ),
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('a path-qualified directive does not allow a different or modified file', () {
+      for (final (String, bool) target in <(String, bool)>[
+        ('packages/foo/test/other_test.dart', true),
+        (_kPath, false),
+      ]) {
+        expect(
+          _check(<FileChange>[
+            _removed(<ChangedLine>[
+              _line(2, "test('old behavior', () {"),
+            ], deleted: target.$2),
+            FileChange(
+              path: 'packages/foo/test/b_test.dart',
+              added: <ChangedLine>[
+                _line(
+                  1,
+                  '// removed-test: ${target.$1} :: old behavior — behavior is obsolete',
+                ),
+              ],
+            ),
+          ]),
+          hasLength(1),
+          reason: '$target',
+        );
+      }
+    });
+
+    test('an unqualified directive cannot allow deletion in another file', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(2, "test('old behavior', () {"),
+          ], deleted: true),
+          FileChange(
+            path: 'packages/foo/test/b_test.dart',
+            added: <ChangedLine>[
+              _line(1, '// removed-test: old behavior — behavior is obsolete'),
+            ],
+          ),
+        ]),
+        hasLength(1),
+      );
+    });
+
+    test('a path-qualified directive does not allow deletion with a step', () {
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(2, "test('old behavior', () {"),
+          ], deleted: true),
+          FileChange(
+            path: 'packages/foo/test/b_test.dart',
+            added: <ChangedLine>[
+              _line(
+                1,
+                '// removed-test: $_kPath :: old behavior — behavior is obsolete',
+              ),
+            ],
+          ),
+        ], step: const StepAllowances()),
+        hasLength(1),
+      );
+    });
+
+    test('only added standalone directives with exact names count', () {
+      for (final String directive in <String>[
+        'final x = 1; // removed-test: old behavior — behavior is obsolete',
+        '// removed-test: old  behavior — behavior is obsolete',
+        '// removed-test: old behavior (A1) — behavior is obsolete',
+        '// removed-test: old behavior - behavior is obsolete',
+      ]) {
+        expect(
+          _check(<FileChange>[
+            _removed(
+              <ChangedLine>[_line(2, "test('old behavior', () {")],
+              added: <ChangedLine>[_line(2, directive)],
+            ),
+          ]),
+          hasLength(1),
+          reason: directive,
+        );
+      }
+      expect(
+        _check(<FileChange>[
+          _removed(<ChangedLine>[
+            _line(1, '// removed-test: old behavior — behavior is obsolete'),
+            _line(2, "test('old behavior', () {"),
+          ]),
+        ]),
+        hasLength(1),
+      );
+    });
+  });
+
   group('DeletedTestsRule identity', () {
     test('has the rule id and guide', () {
       const DeletedTestsRule rule = DeletedTestsRule();

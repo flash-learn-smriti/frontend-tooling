@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
+import 'package:ws_runner/src/lint/removed_test_directive.dart';
 import 'package:ws_runner/src/lint/unified_diff.dart';
 import 'package:ws_runner/src/process/process_runner.dart';
 import 'package:ws_runner/src/workspace/host_files.dart';
@@ -181,13 +182,43 @@ Future<ChangeSet> readChangeSet(
   files.addAll(await _untrackedChanges(root, runner, hostFiles));
   return ChangeSet(
     base: base,
-    files: files,
+    files: <FileChange>[
+      for (final FileChange file in files)
+        _withDirectiveSource(root, file, hostFiles),
+    ],
     step: stepPath == null
         ? null
         : stepAllowances(
             hostFiles.file(p.join(root, stepPath)).readAsStringSync(),
             chainTests: earlierChainTests(root, stepPath, hostFiles: hostFiles),
           ),
+  );
+}
+
+FileChange _withDirectiveSource(
+  String root,
+  FileChange f,
+  HostFiles hostFiles,
+) {
+  if (f.deleted ||
+      !isTestFile(f.path) ||
+      !f.added.any((ChangedLine line) => removedTestName(line.text) != null)) {
+    return f;
+  }
+  final File file = hostFiles.file(p.join(root, f.path));
+  if (!file.existsSync()) {
+    return f;
+  }
+  return FileChange(
+    path: f.path,
+    oldPath: f.oldPath,
+    removed: f.removed,
+    added: f.added,
+    deleted: f.deleted,
+    created: f.created,
+    binary: f.binary,
+    baseSource: f.baseSource,
+    headSource: file.readAsStringSync(),
   );
 }
 

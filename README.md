@@ -20,6 +20,59 @@ at `../tooling`, or at `TOOLING_DIR` when set. CI clones this repo's `main`. The
 `<tooling>/ws_runner/ws.sh` and `dart run <tooling>/agentctl/bin/agentctl.dart` through its `just`
 recipes, and registers the marketplace from `../tooling/claude-marketplace`.
 
+## Web route walks
+
+The web runner requires Chrome and a compatible ChromeDriver on `PATH`. On Nix, enter
+`nix shell nixpkgs#chromedriver` before running it; Chrome must also be installed and available
+via Flutter's `CHROME_EXECUTABLE` when it is not found automatically.
+
+From the Flutter app directory, invoke the runner with a driver, defines file, optional
+comma-separated sizes (an empty string selects all), and one or more test targets:
+
+```sh
+zsh <tooling>/ws_runner/bin/route_walk_web.sh <driver.dart> <defines.json> <sizes> <target.dart> [target.dart ...]
+```
+
+It starts and stops ChromeDriver and runs each target in headless Chrome with WebAssembly.
+
+## Live route-walk backend
+
+The frontend's `LIVE=1` recipes use `ws_runner/bin/walk_backend.dart` to start a unique
+disposable Compose project, discover its loopback gateway, pass `WALK_BACKEND_URL` to the
+child command, and run `docker compose down -v` on exit. Supplying that URL skips the wrapper;
+the caller owns cleanup. Resets destroy backend data, so never share an instance between runs or
+use a real backend. For the scoped deterministic and random recipes, Android `adb reverse`,
+Linux-to-macOS/Windows SSH tunnel, prerequisites and recovery after a forced kill, see the
+frontend's `docs/guides/testing.md` (Live backend walks). Offline fault walks are separate.
+
+## Quality stats report
+
+`ws_runner/ws.sh --root <flutter-workspace> stats` (on Windows, `ws_runner/ws.ps1`)
+reads saved results and prints the path to `build/quality-stats/index.html`. It never
+runs a test, connects to a device, or updates a baseline. Open the page directly in a
+browser. Hosts can add a `just stats` alias and arrange for their existing collectors
+to write these inputs:
+
+| Input, relative to the host root | Source |
+| --- | --- |
+| `coverage/lcov.info` | Merged workspace line coverage (e.g. `ws test` with `COVERAGE=1`) |
+| `build/quality-stats/coverage-app/lcov.info` | Optional app-only coverage; add `index.html` in the same directory for the annotated `genhtml` drill-down |
+| `build/quality-stats/bench.json` | `agentctl bench` JSON, optionally with `revision` and `captured_at` |
+| `build/quality-stats/ui/<device>/<scenario>.json` | `dart run ws_runner/bin/bench_ui.dart --input … --baseline … --report … --revision …`, reusing the UI comparator |
+| `build/route-walk/run-*/` | `ws_runner/bin/record_route_walk.dart`: run metadata and native Flutter JSON test events or web case results |
+| `build/random-walk/run-*/` | Existing `random_walk.dart` metadata and trace; the report shows the seed, attempts, and last failed action type, not the raw log or action arguments |
+
+Inputs can come from different runs or commits; inspect each capture's metadata.
+The route-walk section shows the newest 20 captures of each kind without deleting older
+artifacts. Filtered walks and Android smoke sets are not full-suite runs. A random seed
+repeats choices, not asynchronous timing.
+Coverage percentage is calculated over the executable lines present in LCOV, not
+all source files. Missing captures don't fail the command; invalid captures are
+reported and give a nonzero exit. Compare performance only on the same environment
+and prefer an idle runner or a dedicated test device. To share the page as a private
+CI artifact, publish the HTML alongside the optional `coverage-app/` drill-down.
+Inspect artifacts first: they can contain source code, paths, and device metadata.
+
 ## Quality reference
 
 Run the quality command from tooling against a host checkout with `ws_runner/ws.sh --root <host> quality`.

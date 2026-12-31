@@ -593,6 +593,64 @@ route_walk: {name: route-walk, run: just route-walk}
       expect(r.data['checks'], <String, bool>{'route-walk:local': true});
     });
 
+    for (final bool succeeds in <bool>[true, false]) {
+      test(
+        'named web walk reports its own check on ${succeeds ? 'success' : 'failure'}',
+        () async {
+          final PlatformsConfig cfg = platformsOf('''
+hosts: {}
+route_walk: {name: web, run: just SIZES=desktop route-walk-web}
+''');
+          final _Local local = _Local();
+          final Future<GateResult> gate = routeWalkGate(
+            cfg,
+            _Fake().runner,
+            local.runner,
+          );
+          await _settle();
+          expect(local.started, <String>['just SIZES=desktop route-walk-web']);
+          local.pending['just SIZES=desktop route-walk-web']!.complete(
+            ProcResult(succeeds ? 0 : 1, succeeds ? '' : 'web page threw', ''),
+          );
+          final GateResult result = await gate;
+          expect(result.ok, succeeds);
+          expect(result.data['checks'], <String, bool>{
+            'route-walk:web': succeeds,
+          });
+          expect(result.summary, contains('web'));
+          if (!succeeds) {
+            expect(
+              result.details['route-walk:web'],
+              contains('web page threw'),
+            );
+          }
+        },
+      );
+    }
+
+    test(
+      'named remote route walk reports its name and failure output',
+      () async {
+        final _Fake remote = _Fake();
+        final PlatformsConfig cfg = platformsOf('''
+hosts:
+  mac: {ssh: mac, shell: zsh, dir: d}
+route_walk: {name: web, host: mac, run: just route-walk-web}
+''');
+        final Future<GateResult> gate = routeWalkGate(
+          cfg,
+          remote.runner,
+          _Local().runner,
+        );
+        await _settle();
+        remote.finish('mac', 'just route-walk-web', _red('browser failed'));
+        final GateResult result = await gate;
+        expect(result.ok, isFalse);
+        expect(result.data['checks'], <String, bool>{'route-walk:web': false});
+        expect(result.details['route-walk:web'], contains('browser failed'));
+      },
+    );
+
     test(
       'a failing route walk is a false check with its output tail in details',
       () async {

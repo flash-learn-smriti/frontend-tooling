@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/removed_test_directive.dart';
 import 'package:ws_runner/src/lint/source_comments.dart';
 import 'package:ws_runner/src/lint/structure.dart';
 import 'package:ws_runner/src/quality/quality_rules.dart';
@@ -155,7 +156,7 @@ class CommentsRule extends LintRule {
     final List<LintViolation> out = <LintViolation>[];
     final _PonytailRun run = _PonytailRun();
     for (final SourceComment c in comments) {
-      final String? message = _messageFor(c, run, api);
+      final String? message = _messageFor(path, c, run, api);
       if (message != null) {
         out.add(violation(path, c.line, message));
       }
@@ -164,6 +165,7 @@ class CommentsRule extends LintRule {
   }
 
   String? _messageFor(
+    String path,
     SourceComment c,
     _PonytailRun run,
     Set<int> Function() api,
@@ -173,6 +175,10 @@ class CommentsRule extends LintRule {
       return '`/* */` comment; ${_fix(c)}';
     }
     final String body = c.body.trim();
+    if (_isRemovedTestDirective(path, c)) {
+      run.reset();
+      return null;
+    }
     if (!c.isDoc && _directive.hasMatch(body)) {
       return null;
     }
@@ -191,6 +197,9 @@ class CommentsRule extends LintRule {
         ? '`///` on a declaration no public library exports; ${_fix(c)}'
         : 'prose comment; ${_fix(c)}';
   }
+
+  bool _isRemovedTestDirective(String path, SourceComment c) =>
+      !c.trailing && isTestFile(path) && removedTestName(c.text) != null;
 
   String? _resolve(String from, String uri) =>
       resolveUri(from, uri, packageDirs: _ownPackageDirs(from));
