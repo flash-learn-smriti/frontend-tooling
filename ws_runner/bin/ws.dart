@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:ws_runner/src/stats/stats_report.dart';
 import 'package:ws_runner/ws_runner.dart';
 
 Future<void> main(List<String> arguments) async {
@@ -37,6 +38,7 @@ Future<void> main(List<String> arguments) async {
         ..addFlag('fatal-warnings', negatable: false)
         ..addFlag('list', negatable: false),
     )
+    ..addCommand('stats')
     ..addCommand('boundary-report')
     ..addCommand(
       'analytics-sync',
@@ -65,7 +67,7 @@ Future<void> main(List<String> arguments) async {
     if (command == null) {
       throw const FormatException(
         'usage: ws [--root <dir>] <test|codegen|env-defines --env <name>|l10n|boundary-report|agents-sync|analytics-sync|'
-        'lint [--file <path|dir>]…|quality [options]> '
+        'lint [--file <path|dir>]…|quality [options]|stats> '
         '[options]',
       );
     }
@@ -124,6 +126,15 @@ Future<void> main(List<String> arguments) async {
           fatalWarnings: command['fatal-warnings'] as bool,
         ),
       );
+    }
+
+    if (command.name == 'stats') {
+      if (command.rest.isNotEmpty) {
+        throw FormatException(
+          'unexpected stats argument(s): ${command.rest.join(' ')}',
+        );
+      }
+      exit(await runStats(root));
     }
 
     if (command.name == 'boundary-report') {

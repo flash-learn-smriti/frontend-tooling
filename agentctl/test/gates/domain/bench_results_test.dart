@@ -79,6 +79,14 @@ void main() {
     );
   });
 
+  test('includes absolute baseline measurements in comparison rows', () {
+    const BenchMetrics before = <String, double>{'us': 5, 'peak_rss_kb': 42};
+    expect(
+      benchRow('p', 'b', <String, double>{'us': 8}, before),
+      containsPair('baseline_metrics', before),
+    );
+  });
+
   test('a benchmark without a baseline has no deltas', () {
     final Map<String, Object?> row = benchRow('p', 'b', <String, double>{
       'us': 5,

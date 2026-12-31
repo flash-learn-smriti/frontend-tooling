@@ -55,6 +55,7 @@ Future<int> run(List<String> args) async {
   if (platform == 'android' && size != 'mobile') {
     throw const FormatException('Android requires SIZES=mobile');
   }
+  final Stopwatch stopwatch = Stopwatch()..start();
   final Directory directory = await Directory('build/random-walk')
       .create(recursive: true);
   final Directory runDirectory = await directory.createTemp('run-');
@@ -63,10 +64,28 @@ Future<int> run(List<String> args) async {
   await trace.writeAsString('');
   final IOSink log = File('${runDirectory.path}/output.log').openWrite();
   final File metadata = File('${runDirectory.path}/run.json');
+  String? revision;
+  try {
+    final ProcessResult git = await Process.run('git', <String>[
+      'rev-parse',
+      'HEAD',
+    ], workingDirectory: Directory.current.path);
+    if (git.exitCode == 0) {
+      final String value = (git.stdout as String).trim();
+      if (value.isNotEmpty) {
+        revision = value;
+      }
+    }
+  } on ProcessException {
+    revision = null;
+  }
   final Map<String, Object?> runData = <String, Object?>{
     'platform': platform,
     'size': size,
     'config': config,
+    'mode': env['LIVE'] == '1' ? 'live' : 'offline',
+    if (revision case final String value) 'revision': value,
+    'captured_at': DateTime.now().toUtc().toIso8601String(),
     'exitCode': null,
   };
   await metadata.writeAsString(jsonEncode(runData), flush: true);
@@ -155,6 +174,7 @@ Future<int> run(List<String> args) async {
       environment: <String, String>{
         ...env,
         'FLOW': 'integration_test/random_walk/random_walk_test.dart',
+        'WALK_CAPTURE_KIND': 'random',
         'WALK_TRACE_URL': 'http://127.0.0.1:${server.port}/$token',
       },
     );
@@ -206,6 +226,7 @@ Future<int> run(List<String> args) async {
       }
     }
     runData['exitCode'] = code;
+    runData['duration_ms'] = stopwatch.elapsedMilliseconds;
     final File temporaryMetadata = File('${metadata.path}.tmp');
     await temporaryMetadata.writeAsString(jsonEncode(runData), flush: true);
     await temporaryMetadata.rename(metadata.path);

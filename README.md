@@ -45,6 +45,34 @@ use a real backend. For the scoped deterministic and random recipes, Android `ad
 Linux-to-macOS/Windows SSH tunnel, prerequisites and recovery after a forced kill, see the
 frontend's `docs/guides/testing.md` (Live backend walks). Offline fault walks are separate.
 
+## Quality stats report
+
+`ws_runner/ws.sh --root <flutter-workspace> stats` (on Windows, `ws_runner/ws.ps1`)
+reads saved results and prints the path to `build/quality-stats/index.html`. It never
+runs a test, connects to a device, or updates a baseline. Open the page directly in a
+browser. Hosts can add a `just stats` alias and arrange for their existing collectors
+to write these inputs:
+
+| Input, relative to the host root | Source |
+| --- | --- |
+| `coverage/lcov.info` | Merged workspace line coverage (e.g. `ws test` with `COVERAGE=1`) |
+| `build/quality-stats/coverage-app/lcov.info` | Optional app-only coverage; add `index.html` in the same directory for the annotated `genhtml` drill-down |
+| `build/quality-stats/bench.json` | `agentctl bench` JSON, optionally with `revision` and `captured_at` |
+| `build/quality-stats/ui/<device>/<scenario>.json` | `dart run ws_runner/bin/bench_ui.dart --input … --baseline … --report … --revision …`, reusing the UI comparator |
+| `build/route-walk/run-*/` | `ws_runner/bin/record_route_walk.dart`: run metadata and native Flutter JSON test events or web case results |
+| `build/random-walk/run-*/` | Existing `random_walk.dart` metadata and trace; the report shows the seed, attempts, and last failed action type, not the raw log or action arguments |
+
+Inputs can come from different runs or commits; inspect each capture's metadata.
+The route-walk section shows the newest 20 captures of each kind without deleting older
+artifacts. Filtered walks and Android smoke sets are not full-suite runs. A random seed
+repeats choices, not asynchronous timing.
+Coverage percentage is calculated over the executable lines present in LCOV, not
+all source files. Missing captures don't fail the command; invalid captures are
+reported and give a nonzero exit. Compare performance only on the same environment
+and prefer an idle runner or a dedicated test device. To share the page as a private
+CI artifact, publish the HTML alongside the optional `coverage-app/` drill-down.
+Inspect artifacts first: they can contain source code, paths, and device metadata.
+
 ## Quality reference
 
 Run the quality command from tooling against a host checkout with `ws_runner/ws.sh --root <host> quality`.

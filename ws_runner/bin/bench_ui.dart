@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:args/args.dart';
+import 'package:path/path.dart' as p;
 
 typedef _Json = Map<String, Object?>;
 typedef _Metrics = Map<String, num>;
@@ -32,6 +33,8 @@ void main(List<String> arguments) {
     ..addOption('input')
     ..addOption('baseline')
     ..addOption('device-state')
+    ..addOption('report')
+    ..addOption('revision')
     ..addFlag('update', negatable: false)
     ..addFlag('pretty', negatable: false);
   try {
@@ -69,7 +72,10 @@ void main(List<String> arguments) {
         ? null
         : _deviceState(File(statePath));
     final bool update = args.flag('update');
-    final _Metrics? deltas = _compare(
+    if (update && _samePath(input, baseline)) {
+      throw const FormatException('Input and baseline must differ');
+    }
+    final (:_Metrics? deltas, :_Json? baselineMetrics) = _compare(
       baseline,
       scenario,
       environment,
@@ -82,15 +88,38 @@ void main(List<String> arguments) {
       'metrics': metrics,
       'device_state': ?deviceState,
     };
-    if (update) {
-      if (baseline.existsSync() &&
-          FileSystemEntity.identicalSync(
-            input.resolveSymbolicLinksSync(),
-            baseline.resolveSymbolicLinksSync(),
-          )) {
-        throw const FormatException('Input and baseline must differ');
+    final String? reportPath = args.option('report');
+    if (reportPath != null) {
+      if (reportPath.isEmpty) {
+        throw const FormatException('Expected --report <path>');
       }
-      _writeBaseline(baseline, snapshot);
+      final File reportFile = File(reportPath);
+      if (_samePath(reportFile, input) ||
+          _samePath(reportFile, baseline) ||
+          (statePath != null && _samePath(reportFile, File(statePath)))) {
+        throw const FormatException(
+          'Report must differ from input and baseline (and device state)',
+        );
+      }
+      final String? revision = args.option('revision');
+      final _Json report = <String, Object?>{
+        ...snapshot,
+        'sample_counts': latencies ?? frames,
+        if (latencies != null) 'frame_counts': ?frames,
+        'comparison': deltas != null
+            ? 'comparable'
+            : baseline.existsSync()
+            ? 'not comparable'
+            : 'no baseline',
+        if (deltas != null) 'baseline_metrics': baselineMetrics,
+        'deltas': ?deltas,
+        if (revision != null && revision.isNotEmpty) 'revision': revision,
+        'captured_at': DateTime.now().toUtc().toIso8601String(),
+      };
+      _writeJson(reportFile, report);
+    }
+    if (update) {
+      _writeJson(baseline, snapshot);
     }
     if (args.flag('pretty')) {
       _printTable(
@@ -328,7 +357,7 @@ _Metrics _measureRun(List<Object?> run, double budget) {
 num _nearestRank(List<num> sorted, int percentile) =>
     sorted[(sorted.length * percentile - 1) ~/ 100];
 
-_Metrics? _compare(
+({_Metrics? deltas, _Json? baselineMetrics}) _compare(
   File baseline,
   String scenario,
   _Json environment,
@@ -336,7 +365,7 @@ _Metrics? _compare(
   required bool update,
 }) {
   if (!baseline.existsSync()) {
-    return null;
+    return (deltas: null, baselineMetrics: null);
   }
   final Object? previous;
   try {
@@ -347,7 +376,7 @@ _Metrics? _compare(
         'Cannot verify ownership of invalid baseline',
       );
     }
-    return null;
+    return (deltas: null, baselineMetrics: null);
   }
   final Object? previousEnvironment = previous is _Json
       ? previous['environment']
@@ -361,7 +390,7 @@ _Metrics? _compare(
         'Baseline must match the scenario and device',
       );
     }
-    return null;
+    return (deltas: null, baselineMetrics: null);
   }
   final Object? old = previous['metrics'];
   if (update && (old is! _Json || !_canReplace(old, metrics))) {
@@ -370,7 +399,7 @@ _Metrics? _compare(
   if (old is! _Json ||
       old.containsKey(_latencyP50) != metrics.containsKey(_latencyP50) ||
       !_sameJson(previousEnvironment, environment)) {
-    return null;
+    return (deltas: null, baselineMetrics: null);
   }
   final _Metrics deltas = <String, num>{};
   for (final String key in metrics.keys) {
@@ -379,11 +408,11 @@ _Metrics? _compare(
       continue;
     }
     if (value is! num || !value.isFinite || value < 0) {
-      return null;
+      return (deltas: null, baselineMetrics: null);
     }
     deltas[key] = metrics[key]! - value;
   }
-  return deltas;
+  return (deltas: deltas, baselineMetrics: old);
 }
 
 Set<String> _requiredKeys(_Metrics metrics) =>
@@ -407,15 +436,45 @@ bool _sameJson(Object? a, Object? b) {
   return a == b;
 }
 
-void _writeBaseline(File baseline, _Json snapshot) {
+bool _samePath(File first, File second) {
+  if (first.existsSync() &&
+      second.existsSync() &&
+      FileSystemEntity.identicalSync(first.path, second.path)) {
+    return true;
+  }
+
+  String resolved(File file) {
+    String absolute = p.normalize(p.absolute(file.path));
+    final List<String> missing = <String>[];
+    while (FileSystemEntity.typeSync(absolute) ==
+        FileSystemEntityType.notFound) {
+      final String parent = p.dirname(absolute);
+      if (parent == absolute) {
+        return p.normalize(p.absolute(file.path));
+      }
+      missing.insert(0, p.basename(absolute));
+      absolute = parent;
+    }
+    final String existingPath = switch (FileSystemEntity.typeSync(absolute)) {
+      FileSystemEntityType.directory => Directory(
+        absolute,
+      ).resolveSymbolicLinksSync(),
+      _ => File(absolute).resolveSymbolicLinksSync(),
+    };
+    return p.normalize(p.join(existingPath, p.joinAll(missing)));
+  }
+
+  return resolved(first) == resolved(second);
+}
+
+void _writeJson(File file, _Json snapshot) {
   final String json = const JsonEncoder.withIndent('  ').convert(snapshot);
-  baseline.parent.createSync(recursive: true);
-  final File temp = File('${baseline.path}.tmp$pid')
-    ..createSync(exclusive: true);
+  file.parent.createSync(recursive: true);
+  final File temp = File('${file.path}.tmp$pid')..createSync(exclusive: true);
   try {
     temp
       ..writeAsStringSync('$json\n', flush: true)
-      ..renameSync(baseline.path);
+      ..renameSync(file.path);
   } finally {
     if (temp.existsSync()) {
       temp.deleteSync();

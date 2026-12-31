@@ -227,7 +227,10 @@ GateResult _compare(
           value: BenchMetrics metrics,
         )
         in benchmarks.entries) {
-      rows.add(benchRow(dir, name, metrics, baseline.benchmarks[name]));
+      rows.add(<String, Object?>{
+        ...benchRow(dir, name, metrics, baseline.benchmarks[name]),
+        'baseline_machine_known': baseline.machine.isNotEmpty,
+      });
     }
   }
   return GateResult(

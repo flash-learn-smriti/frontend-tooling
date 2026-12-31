@@ -58,6 +58,119 @@ void main() {
       },
     );
 
+    test('exports dashboard report statuses and preserves stdout', () async {
+      await _writeInput(input, <List<List<int>>>[_samples()]);
+      final File reportFile = File('${directory.path}/report.json');
+
+      final ProcessResult absent = await _run(
+        input,
+        baseline,
+        report: reportFile,
+        revision: 'abc123',
+      );
+      expect(absent.exitCode, 0, reason: absent.stderr.toString());
+      expect(absent.stdout.toString(), isNotEmpty);
+      Map<String, Object?> report =
+          jsonDecode(await reportFile.readAsString()) as Map<String, Object?>;
+      expect(report['comparison'], 'no baseline');
+      expect(report, isNot(contains('baseline_metrics')));
+      expect(report['revision'], 'abc123');
+      expect(DateTime.parse(report['captured_at']! as String).isUtc, isTrue);
+      expect(report['sample_counts'], <int>[4]);
+
+      expect((await _run(input, baseline, update: true)).exitCode, 0);
+      final String previous = await baseline.readAsString();
+      await _writeInput(input, <List<List<int>>>[_samples()], device: 'other');
+      final ProcessResult incomparable = await _run(
+        input,
+        baseline,
+        report: reportFile,
+      );
+      expect(incomparable.exitCode, 0, reason: incomparable.stderr.toString());
+      report =
+          jsonDecode(await reportFile.readAsString()) as Map<String, Object?>;
+      expect(report['comparison'], 'not comparable');
+      expect(report, isNot(contains('baseline_metrics')));
+      expect(await baseline.readAsString(), previous);
+
+      await _writeInput(input, <List<List<int>>>[_samples()]);
+      final ProcessResult comparable = await _run(
+        input,
+        baseline,
+        report: reportFile,
+      );
+      expect(comparable.exitCode, 0, reason: comparable.stderr.toString());
+      report =
+          jsonDecode(await reportFile.readAsString()) as Map<String, Object?>;
+      expect(report['comparison'], 'comparable');
+      expect(report['baseline_metrics'], contains('ui_p50_us'));
+      expect((report['deltas']! as Map<String, Object?>)['ui_p50_us'], 0);
+      expect(await baseline.readAsString(), previous);
+
+      await _writeInput(input, <List<List<int>>>[
+        <List<int>>[
+          <int>[200, 200],
+          <int>[300, 300],
+          <int>[400, 400],
+          <int>[500, 500],
+        ],
+      ]);
+      final ProcessResult updateWithReport = await _run(
+        input,
+        baseline,
+        report: reportFile,
+        update: true,
+      );
+      expect(
+        updateWithReport.exitCode,
+        0,
+        reason: updateWithReport.stderr.toString(),
+      );
+      report =
+          jsonDecode(await reportFile.readAsString()) as Map<String, Object?>;
+      expect(
+        (report['baseline_metrics']! as Map<String, Object?>)['ui_p50_us'],
+        200,
+      );
+      expect((report['deltas']! as Map<String, Object?>)['ui_p50_us'], 100);
+      final Map<String, Object?> updated =
+          jsonDecode(await baseline.readAsString()) as Map<String, Object?>;
+      expect((updated['metrics']! as Map<String, Object?>)['ui_p50_us'], 300);
+    });
+
+    test('report cannot overwrite input or baseline', () async {
+      await _writeInput(input, <List<List<int>>>[_samples()]);
+      final String originalInput = await input.readAsString();
+      expect(
+        (await _run(input, baseline, report: input, update: true)).exitCode,
+        isNot(0),
+      );
+      expect(await input.readAsString(), originalInput);
+      expect(baseline.existsSync(), isFalse);
+
+      expect((await _run(input, baseline, update: true)).exitCode, 0);
+      final String originalBaseline = await baseline.readAsString();
+      expect(
+        (await _run(input, baseline, report: baseline, update: true)).exitCode,
+        isNot(0),
+      );
+      expect(await baseline.readAsString(), originalBaseline);
+
+      final File state = File('${directory.path}/state.json');
+      await state.writeAsString(
+        jsonEncode(<String, Object?>{
+          'before': <String, Object?>{},
+          'after': <String, Object?>{},
+        }),
+      );
+      final String originalState = await state.readAsString();
+      expect(
+        (await _run(input, baseline, report: state, state: state)).exitCode,
+        isNot(0),
+      );
+      expect(await state.readAsString(), originalState);
+    });
+
     test('reports ordered per-run sample counts in report-only JSON', () async {
       await _writeInput(input, <List<List<int>>>[
         _samples(),
@@ -573,6 +686,8 @@ Future<ProcessResult> _run(
   bool update = false,
   bool pretty = false,
   File? state,
+  File? report,
+  String? revision,
 }) => Process.run(Platform.resolvedExecutable, <String>[
   'run',
   'bin/bench_ui.dart',
@@ -583,6 +698,8 @@ Future<ProcessResult> _run(
   if (update) '--update',
   if (pretty) '--pretty',
   if (state != null) ...<String>['--device-state', state.path],
+  if (report != null) ...<String>['--report', report.path],
+  if (revision != null) ...<String>['--revision', revision],
 ], workingDirectory: Directory.current.path);
 
 Future<void> _writeLatencyInput(File file, List<int> latencyUs) async {
