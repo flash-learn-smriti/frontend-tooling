@@ -5,6 +5,9 @@ import 'package:path/path.dart' as p;
 import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/workspace/host_files.dart';
 
+part 'walk_cases.dart';
+part 'walk_stats.dart';
+
 typedef _Json = Map<String, Object?>;
 typedef _Counts = ({int hit, int total});
 
@@ -33,6 +36,7 @@ Future<int> runStats(
     files.directory(p.join(root, _reportDir, 'ui')),
     errors,
   );
+  final String walks = _walks(root, files, errors);
   final File report = files.file(p.join(root, _reportDir, 'index.html'));
   await report.parent.create(recursive: true);
   await report.writeAsString(
@@ -42,6 +46,7 @@ Future<int> runStats(
       annotatedApp: annotatedApp,
       bench: bench,
       ui: ui,
+      walks: walks,
     ), errors),
   );
   stdout.writeln('Quality stats: ${report.path}');
@@ -87,6 +92,7 @@ String _page(
     bool annotatedApp,
     String bench,
     List<String> ui,
+    String walks,
   })
   sections,
   List<String> errors,
@@ -97,6 +103,7 @@ String _page(
     :bool annotatedApp,
     :String bench,
     :List<String> ui,
+    :String walks,
   ) = sections;
   final String appLink = annotatedApp
       ? '<p><a href="coverage-app/index.html">Annotated app coverage</a></p>'
@@ -111,12 +118,13 @@ th{background:#eee}.regression{background:#ffe3de}.warning{background:#fff4cf;pa
 summary{cursor:pointer;padding:.35rem 0}nav a{margin-right:1rem}small{color:#555}
 </style></head><body><h1>Quality stats</h1>
 <p>Saved captures may be from different runs or commits.</p>
-<nav><a href="#coverage">Coverage</a><a href="#benchmarks">Benchmarks</a><a href="#ui">UI profiling</a></nav>
+<nav><a href="#coverage">Coverage</a><a href="#benchmarks">Benchmarks</a><a href="#ui">UI profiling</a><a href="#walks">Route walks</a></nav>
 ${errors.isEmpty ? '' : '<aside class="warning"><h2>Input warnings</h2>${_list(errors)}</aside>'}
 <section id="coverage"><h2>Line coverage</h2><h3>Workspace LCOV</h3>$workspace
 <h3>App-only LCOV</h3>$appLink$app</section>
 <section id="benchmarks"><h2>Benchmarks</h2>$bench</section>
 <section id="ui"><h2>UI profiling</h2>${ui.isEmpty ? _notRun : ui.join()}</section>
+<section id="walks"><h2>Route walks</h2>$walks</section>
 </body></html>
 ''';
 }
