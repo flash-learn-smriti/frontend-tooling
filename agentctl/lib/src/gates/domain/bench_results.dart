@@ -166,6 +166,7 @@ Map<String, Object?> benchRow(
     'package': package,
     'name': name,
     'baseline_us': before?[micros],
+    'baseline_metrics': ?before,
     'us': now[micros],
     'delta_percent': deltas[micros]?.round(),
     for (final String metric in <String>[instructions, peakRssKb])
