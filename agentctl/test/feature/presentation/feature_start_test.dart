@@ -18,6 +18,9 @@ import '../../support/recording_shell.dart';
 
 const String _kTopicMessage = 'TOPIC must be snake_case, e.g. browse_page';
 
+String _miseWarning(String wt) =>
+    '⚠ mise trust failed for $wt: run `mise trust` in that worktree before using its mise tools';
+
 void main() {
   late Fixture f;
   late List<String> said;
@@ -127,7 +130,12 @@ void main() {
 
     List<String> recipes() => <String>[
       for (final (String, List<dynamic>) c in shell.calls)
-        if (c.$1 != 'git') '${c.$1} ${c.$2.join(' ')}',
+        if (c.$1 != 'git' && c.$1 != 'mise') '${c.$1} ${c.$2.join(' ')}',
+    ];
+
+    List<int> miseCalls() => <int>[
+      for (int i = 0; i < shell.calls.length; i++)
+        if (shell.calls[i].$1 == 'mise') i,
     ];
 
     test('runs the deps, codegen and format recipes in order in the worktree '
@@ -234,6 +242,85 @@ void main() {
         said,
         contains('✔ committed regenerated code that was stale on dev'),
       );
+    });
+
+    test('a worktree without a mise.toml gets no mise call', () async {
+      final GateResult r = await start();
+
+      expect(r.ok, isTrue, reason: r.summary);
+      expect(miseCalls(), isEmpty);
+    });
+
+    group('mise trust', () {
+      setUp(() async {
+        f.write('mise.toml', '[tools]\ngh = "latest"\n');
+        await f.git(<String>['add', 'mise.toml']);
+        await f.git(<String>['commit', '-q', '-m', 'mise']);
+        await f.git(<String>['push', '-q', 'origin', 'HEAD:refs/heads/dev']);
+      });
+
+      test('trusts the new worktree mise.toml once, in the worktree, before '
+          'any recipe runs', () async {
+        final GateResult r = await start();
+
+        expect(r.ok, isTrue, reason: r.summary);
+        final List<int> trust = miseCalls();
+        expect(trust, hasLength(1));
+        expect(shell.calls[trust.single].$2, <String>[
+          'trust',
+          p.join(wt, 'mise.toml'),
+        ]);
+        expect(shell.cwds[trust.single], wt);
+        final int firstRecipe = shell.calls.indexWhere(
+          ((String, List<dynamic>) c) => c.$1 != 'git' && c.$1 != 'mise',
+        );
+        expect(trust.single, lessThan(firstRecipe));
+      });
+
+      test('a failing mise trust does not stop feature-start and says one line '
+          'naming the worktree and mise trust', () async {
+        shell.on(
+          (String e, List<String> a) => e == 'mise',
+          const ProcResult(1, '', 'untrusted'),
+        );
+
+        final GateResult r = await start();
+
+        expect(r.ok, isTrue, reason: r.summary);
+        expect(said.where((String l) => l.contains('mise')), <String>[
+          _miseWarning(wt),
+        ]);
+      });
+
+      test('a missing mise does not stop feature-start and says the same one '
+          'line', () async {
+        shell.on(
+          (String e, List<String> a) => e == 'mise',
+          const ProcResult(127, '', 'mise: No such file or directory'),
+        );
+
+        final GateResult r = await start();
+
+        expect(r.ok, isTrue, reason: r.summary);
+        expect(said.where((String l) => l.contains('mise')), <String>[
+          _miseWarning(wt),
+        ]);
+      });
+
+      test('an existing worktree gets its mise.toml trusted when feature-start '
+          'continues with it', () async {
+        await start();
+        final int before = miseCalls().length;
+        said.clear();
+
+        final GateResult r = await start();
+
+        expect(r.ok, isTrue, reason: r.summary);
+        expect(said.first, '• worktree $wt already exists');
+        final List<int> trust = miseCalls();
+        expect(trust, hasLength(before + 1));
+        expect(shell.cwds[trust.last], wt);
+      });
     });
   });
 

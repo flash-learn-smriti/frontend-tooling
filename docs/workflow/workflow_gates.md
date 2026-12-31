@@ -139,16 +139,17 @@ agentctl:
       - {name: linux, run: just build-gate linux}
       - {name: windows, host: win, run: just build-gate windows}
     route_walk:
+      - {name: web, run: just SIZES=desktop route-walk-web}
       - {host: win, run: just route-walk}
       - {host: mac, run: just route-walk}
 ```
 
 - `dir` is relative to the remote home. A `zsh` host runs `zsh -lic` (a login shell, so mise puts the tools on PATH); a `pwsh` host runs `mise exec -- pwsh` through `-EncodedCommand`, since Windows PowerShell 5.1 is what ssh lands in.
-- A build or a route walk without `host` runs locally in the worktree. `route_walk` is one entry or a list of them, at most one per host; each reports `route-walk:<host>` (`route-walk:local` without one).
-- An unknown host name, or a missing `run`, is a config error thrown at load.
+- A build or a route walk without `host` runs locally in the worktree. `route_walk` is one entry or a list of them, at most one per host. A named walk reports `route-walk:<name>`, except the legacy name `route-walk` uses the host name (or `local`); an unnamed walk uses the same legacy label. Labels must be unique across walks.
+- An unknown host name, missing `run`, or empty route walk `name` is a config error thrown at load.
 - `platform_gate_minutes` in `config.yaml` bounds `remote-tests`, `platform-builds`, `route-walk` and `chain-tests`; `chain-lint` and `chain-gate` keep `workspace_gate_minutes`.
 
-**Fixer briefs.** A red check named `<kind>:<host>` (`test:win`, `route-walk:win`) or `build:<name>` with a remote build gets a section "Reproduce on other hosts" that names the exact ssh command rerunning that command on that host. The fixer runs on Linux and may ssh to the host to rerun one test.
+**Fixer briefs.** A red check named `test:<host>`, `route-walk:<label>` or `build:<name>` that ran remotely gets a section "Reproduce on other hosts" that names the exact ssh command rerunning that command on that host. The fixer runs on Linux and may ssh to the host to rerun one test.
 
 ## quick
 

@@ -86,6 +86,17 @@ void main() {
     );
   });
 
+  test('allows removed-test directives in test files', () {
+    expect(
+      run(<String, String>{
+        'packages/foo/test/a_test.dart':
+            '// removed-test: old behavior — behavior is obsolete\n'
+            'void main() {}\n',
+      }),
+      isEmpty,
+    );
+  });
+
   test('a word that only starts with quality-ignore is prose', () {
     expect(
       run(<String, String>{

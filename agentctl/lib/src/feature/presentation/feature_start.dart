@@ -4,6 +4,7 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/feature/domain/local_env.dart';
 import 'package:agentctl/src/feature/presentation/lifecycle.dart';
 import 'package:agentctl/src/feature/presentation/local_env_files.dart';
+import 'package:agentctl/src/feature/presentation/mise_trust.dart';
 import 'package:agentctl/src/gates/domain/coverage.dart';
 import 'package:agentctl/src/gates/domain/deps.dart' show markResolved;
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
@@ -68,6 +69,7 @@ Future<GateResult> featureStart(
     await _addWorktree(repo, wt, featureBranch(topic), say);
   }
   final Workspace wtWs = Workspace(wt, ws.shell, files: ws.files);
+  await trustWorktreeMise(wtWs, say);
   final _FeatureStart start = _FeatureStart(
     ws: ws,
     wtWs: wtWs,

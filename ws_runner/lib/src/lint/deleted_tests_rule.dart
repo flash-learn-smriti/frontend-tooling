@@ -1,6 +1,9 @@
+import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
+import 'package:ws_runner/src/lint/removed_test_directive.dart';
+import 'package:ws_runner/src/lint/source_comments.dart';
 
 final RegExp _declaration = RegExp(
   r'''^\s*(?:testWidgets|goldenTest|blocTest|group|test)(?:<[^(]*>)?\(\s*(['"])((?:\\.|(?!\1).)*)\1''',
@@ -36,32 +39,85 @@ class DeletedTestsRule extends ChangeRule {
   @override
   List<LintViolation> check(ChangeSet change) {
     final Set<String> kept = _keptNames(change);
+    final Map<String, Set<String>> directives = change.step == null
+        ? <String, Set<String>>{
+            for (final FileChange file in change.files)
+              if (isTestFile(file.path) && !file.deleted)
+                file.path: _directives(file),
+          }
+        : <String, Set<String>>{};
+    final Set<String> deletedFileDirectives = directives.values
+        .expand((Set<String> names) => names)
+        .toSet();
     return <LintViolation>[
       for (final FileChange file in change.files)
-        if (_isTestFile(file.path) && !_wholeFileRemoved(file, change.step))
-          ..._deletedIn(file, kept),
+        if (isTestFile(file.path) && !_wholeFileRemoved(file, change.step))
+          ..._deletedIn(
+            file,
+            kept,
+            directives[file.path] ?? <String>{},
+            deletedFileDirectives,
+          ),
     ];
+  }
+
+  static Set<String> _directives(FileChange file) {
+    final String? source = file.headSource;
+    if (source == null ||
+        !file.added.any(
+          (ChangedLine line) => removedTestName(line.text) != null,
+        )) {
+      return <String>{};
+    }
+    final Set<int> added = file.added
+        .map((ChangedLine line) => line.line)
+        .toSet();
+    return <String>{
+      for (final SourceComment comment in sourceComments(
+        parseString(
+          content: source,
+          path: file.path,
+          throwIfDiagnostics: false,
+        ).unit,
+        source,
+      ))
+        if (!comment.trailing &&
+            !comment.isBlock &&
+            added.contains(comment.line))
+          ?removedTestName(comment.text),
+    };
   }
 
   static Set<String> _keptNames(ChangeSet change) => <String>{
     for (final String name in change.step?.tests ?? const <String>[])
       _untagged(name),
     for (final FileChange file in change.files)
-      if (_isTestFile(file.path))
+      if (isTestFile(file.path))
         for (final (_, String name) in _names(file.added)) _untagged(name),
   };
 
-  List<LintViolation> _deletedIn(FileChange file, Set<String> kept) =>
-      <LintViolation>[
-        for (final (int line, String name) in _names(file.removed))
-          if (!kept.contains(_untagged(name)))
-            violation(
-              file.path,
-              line,
-              'test "$name" was deleted; restore it, or list it under the '
-              "step's removes.tests",
-            ),
-      ];
+  List<LintViolation> _deletedIn(
+    FileChange file,
+    Set<String> kept,
+    Set<String> removed,
+    Set<String> deletedFileDirectives,
+  ) {
+    return <LintViolation>[
+      for (final (int line, String name) in _names(file.removed))
+        if (!kept.contains(_untagged(name)) &&
+            !removed.contains(name.trim()) &&
+            !(file.deleted &&
+                deletedFileDirectives.contains(
+                  '${file.path} :: ${name.trim()}',
+                )))
+          violation(
+            file.path,
+            line,
+            'test "$name" was deleted; restore it, or list it under the '
+            "step's removes.tests",
+          ),
+    ];
+  }
 
   static String _untagged(String name) =>
       name.replaceAll(_specTag, '').replaceAll(RegExp(r'\s+'), ' ').trim();
@@ -70,13 +126,6 @@ class DeletedTestsRule extends ChangeRule {
       file.deleted &&
       (step?.removesFiles.contains(file.path) == true ||
           step?.removesFiles.contains(file.oldPath) == true);
-
-  static bool _isTestFile(String path) =>
-      path.endsWith('.dart') &&
-      (path.startsWith('test/') ||
-          path.startsWith('integration_test/') ||
-          path.contains('/test/') ||
-          path.contains('/integration_test/'));
 
   static List<(int, String)> _names(List<ChangedLine> lines) => <(int, String)>[
     for (int i = 0; i < lines.length; i++)

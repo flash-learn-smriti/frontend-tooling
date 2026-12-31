@@ -150,6 +150,71 @@ route_walk:
       );
     });
 
+    test('named web route walk keeps its name and command', () {
+      final PlatformsConfig c = _parse('''
+hosts: {}
+route_walk: {name: web, run: just SIZES=desktop route-walk-web}
+''');
+
+      expect(c.routeWalks.single.name, 'web');
+      expect(c.routeWalks.single.run, 'just SIZES=desktop route-walk-web');
+      expect(c.routeWalks.single.host, isNull);
+    });
+
+    test('explicit and implicit labels cannot collide across hosts', () {
+      for (final String walks in <String>[
+        '''  - {name: web, host: mac, run: just web}
+  - {host: web, run: just desktop}
+''',
+        '''  - {host: web, run: just desktop}
+  - {name: web, host: mac, run: just web}
+''',
+      ]) {
+        expect(
+          () => _parse('''
+hosts:
+  mac: {ssh: mac, shell: zsh, dir: d}
+  web: {ssh: web, shell: zsh, dir: d}
+route_walk:
+$walks'''),
+          throwsA(
+            isA<FormatException>().having(
+              (FormatException e) => e.message,
+              'message',
+              'platforms.route_walk has duplicate check web',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('explicit empty or null route walk name is invalid', () {
+      for (final String name in <String>["''", "'   '", 'null']) {
+        expect(
+          () => _parse('route_walk: {name: $name, run: just web}\n'),
+          throwsA(
+            isA<FormatException>().having(
+              (FormatException e) => e.message,
+              'message',
+              'platforms.route_walk.name is required',
+            ),
+          ),
+        );
+      }
+    });
+
+    test('named route walks still reject duplicate hosts', () {
+      expect(
+        () => _parse('''
+hosts: {}
+route_walk:
+  - {name: web, run: just route-walk-web}
+  - {name: desktop, run: just route-walk}
+'''),
+        throwsFormatException,
+      );
+    });
+
     test('two route walks on one host is a FormatException', () {
       expect(
         () => _parse(
