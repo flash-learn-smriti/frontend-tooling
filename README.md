@@ -19,6 +19,8 @@ In `smriti-mono` this repo is the `tooling/` submodule, next to `frontend/`; the
 at `../tooling`, or at `TOOLING_DIR` when set. CI clones this repo's `main`. The frontend calls
 `<tooling>/ws_runner/ws.sh` and `dart run <tooling>/agentctl/bin/agentctl.dart` through its `just`
 recipes, and registers the marketplace from `../tooling/claude-marketplace`.
+The frontend's generated-file guard and post-edit lint and quality hooks in `.claude/hooks/`
+symlink to `scripts/` in this checkout, so they require `../tooling` even in a standalone frontend clone.
 
 ## Web route walks
 
