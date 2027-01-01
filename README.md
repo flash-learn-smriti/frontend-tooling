@@ -19,8 +19,16 @@ In `smriti-mono` this repo is the `tooling/` submodule, next to `frontend/`; the
 at `../tooling`, or at `TOOLING_DIR` when set. CI clones this repo's `main`. The frontend calls
 `<tooling>/ws_runner/ws.sh` and `dart run <tooling>/agentctl/bin/agentctl.dart` through its `just`
 recipes, and registers the marketplace from `../tooling/claude-marketplace`.
-The frontend's generated-file guard and post-edit lint and quality hooks in `.claude/hooks/`
-symlink to `scripts/` in this checkout, so they require `../tooling` even in a standalone frontend clone.
+The frontend's generated-file guard and post-edit lint and quality hooks live in `scripts/`. Its
+`.claude/hooks/tooling_hook.sh` runs them from `TOOLING_DIR`, the nearest `tooling/` above the
+checkout, or the clone `tool/tooling.sh` makes.
+
+`pi/smriti-post-edit.ts` runs the same hooks under Pi, in `frontend/`, its worktrees and `tooling/`.
+Install it once per machine, from this checkout:
+
+```bash
+ln -sfn "$PWD/pi/smriti-post-edit.ts" ~/.pi/agent/extensions/smriti-post-edit.ts
+```
 
 ## Web route walks
 
