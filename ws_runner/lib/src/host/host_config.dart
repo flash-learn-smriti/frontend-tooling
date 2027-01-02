@@ -207,6 +207,7 @@ class HostConfig {
     this.analytics,
     this.agentsSync,
     this.timings,
+    this.criticalOperations,
     this.lint = const LintConfig(),
   });
 
@@ -256,6 +257,7 @@ class HostConfig {
       analytics: _analytics(analytics),
       agentsSync: _agentsSync(agents),
       timings: _string(map, 'timings'),
+      criticalOperations: _string(map, 'critical_operations'),
       lint: _lint(_optMap(map, 'lint')),
     );
   }
@@ -293,6 +295,10 @@ class HostConfig {
 
   /// `timings`: root-relative path of the committed timings JSON.
   final String? timings;
+
+  /// `critical_operations`: root-relative path of the committed list of
+  /// operations that need a benchmark, read by `ws stats`.
+  final String? criticalOperations;
   final LintConfig lint;
 
   /// Applies [memberRoots] and the design widgets to [HostLayout].

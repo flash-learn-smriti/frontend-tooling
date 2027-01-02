@@ -681,11 +681,13 @@ void main() {
       '--no-pub',
       '--concurrency=8',
       '--coverage',
+      '--branch-coverage',
     ]);
     expect(args['b'], <String>[
       'test',
       '--concurrency=8',
       '--coverage-path=coverage/lcov.info',
+      '--branch-coverage',
     ]);
     expect(
       File(p.join(root, 'coverage', 'lcov.info')).readAsStringSync(),

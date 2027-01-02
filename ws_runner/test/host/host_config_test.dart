@@ -321,9 +321,11 @@ void main() {
     tearDown(() => dir.deleteSync(recursive: true));
 
     test('reads tooling.yaml at the root', () {
-      File('${dir.path}/tooling.yaml').writeAsStringSync('timings: t.json\n');
+      File('${dir.path}/tooling.yaml')
+          .writeAsStringSync('timings: t.json\ncritical_operations: c.json\n');
       final HostConfig c = HostConfig.load(dir.path);
       expect(c.timings, 't.json');
+      expect(c.criticalOperations, 'c.json');
       expect(c.root, dir.path);
       expect(c.resolve('t.json'), p.join(dir.path, 't.json'));
     });

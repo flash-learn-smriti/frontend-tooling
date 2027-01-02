@@ -1,10 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/commands/quality_command.dart';
+import 'package:ws_runner/src/host/host_config.dart';
 import 'package:ws_runner/src/io/io_host_files.dart';
 import 'package:ws_runner/src/workspace/host_files.dart';
 
+part 'quality_stats.dart';
 part 'walk_cases.dart';
 part 'walk_stats.dart';
 
@@ -37,6 +41,7 @@ Future<int> runStats(
     errors,
   );
   final String walks = _walks(root, files, errors);
+  final _Quality quality = await _quality(root, files, errors);
   final File report = files.file(p.join(root, _reportDir, 'index.html'));
   await report.parent.create(recursive: true);
   await report.writeAsString(
@@ -47,6 +52,8 @@ Future<int> runStats(
       bench: bench,
       ui: ui,
       walks: walks,
+      metrics: quality.metrics,
+      critical: quality.critical,
     ), errors),
   );
   stdout.writeln('Quality stats: ${report.path}');
@@ -93,6 +100,8 @@ String _page(
     String bench,
     List<String> ui,
     String walks,
+    String metrics,
+    String critical,
   })
   sections,
   List<String> errors,
@@ -104,6 +113,8 @@ String _page(
     :String bench,
     :List<String> ui,
     :String walks,
+    :String metrics,
+    :String critical,
   ) = sections;
   final String appLink = annotatedApp
       ? '<p><a href="coverage-app/index.html">Annotated app coverage</a></p>'
@@ -118,10 +129,12 @@ th{background:#eee}.regression{background:#ffe3de}.warning{background:#fff4cf;pa
 summary{cursor:pointer;padding:.35rem 0}nav a{margin-right:1rem}small{color:#555}
 </style></head><body><h1>Quality stats</h1>
 <p>Saved captures may be from different runs or commits.</p>
-<nav><a href="#coverage">Coverage</a><a href="#benchmarks">Benchmarks</a><a href="#ui">UI profiling</a><a href="#walks">Route walks</a></nav>
+<nav><a href="#coverage">Coverage</a><a href="#metrics">CRAP and branches</a><a href="#critical">Critical operations</a><a href="#benchmarks">Benchmarks</a><a href="#ui">UI profiling</a><a href="#walks">Route walks</a></nav>
 ${errors.isEmpty ? '' : '<aside class="warning"><h2>Input warnings</h2>${_list(errors)}</aside>'}
 <section id="coverage"><h2>Line coverage</h2><h3>Workspace LCOV</h3>$workspace
 <h3>App-only LCOV</h3>$appLink$app</section>
+<section id="metrics"><h2>CRAP and branch coverage</h2><p>Computed now from the saved workspace LCOV against the current sources.</p>$metrics</section>
+<section id="critical"><h2>Critical operations to benchmark</h2>$critical</section>
 <section id="benchmarks"><h2>Benchmarks</h2>$bench</section>
 <section id="ui"><h2>UI profiling</h2>${ui.isEmpty ? _notRun : ui.join()}</section>
 <section id="walks"><h2>Route walks</h2>$walks</section>
@@ -181,13 +194,27 @@ String _coverage(String text, DateTime time) {
   final _Counts total = _counts(
     packages.values.expand((Map<String, _Counts> files) => files.values),
   );
-  return '${_capture(time)}<p>Total: ${_coverageLabel(total)}</p>${packages.entries.map(_package).join()}';
+  final Map<String, _Counts> branches = <String, _Counts>{
+    for (final MapEntry<String, Map<(int, String, String), int>> file
+        in _parseBranches(text).entries)
+      if (file.value.isNotEmpty)
+        file.key: (
+          hit: file.value.values.where((int hits) => hits > 0).length,
+          total: file.value.length,
+        ),
+  };
+  final _Counts totalBranches = _counts(branches.values);
+  return '${_capture(time)}<p>Total: ${_coverageLabel(total)}${totalBranches.total == 0 ? '' : ' · ${_percent(totalBranches)} (${totalBranches.hit} / ${totalBranches.total} branches)'}</p>'
+      '${packages.entries.map((MapEntry<String, Map<String, _Counts>> package) => _package(package, branches)).join()}';
 }
 
-String _package(MapEntry<String, Map<String, _Counts>> entry) =>
+String _package(
+  MapEntry<String, Map<String, _Counts>> entry,
+  Map<String, _Counts> branches,
+) =>
     '<details><summary>${_escape(entry.key)}: ${_coverageLabel(_counts(entry.value.values))}</summary>'
-    '${_table(<String>['File', 'Lines hit / total', 'Coverage'], <String>[
-      for (final MapEntry<String, _Counts> file in entry.value.entries) _row(<Object?>[file.key, '${file.value.hit} / ${file.value.total}', _percent(file.value)]),
+    '${_table(<String>['File', 'Lines hit / total', 'Coverage', 'Branch coverage'], <String>[
+      for (final MapEntry<String, _Counts> file in entry.value.entries) _row(<Object?>[file.key, '${file.value.hit} / ${file.value.total}', _percent(file.value), _percent(branches[file.key] ?? (hit: 0, total: 0))]),
     ])}</details>';
 
 _Counts _counts(Iterable<_Counts> values) => values.fold(
