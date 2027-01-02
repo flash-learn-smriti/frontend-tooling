@@ -65,6 +65,7 @@ builds:
 
 Future<void> _settle() => Future<void>.delayed(Duration.zero);
 
+// lint-allow: smriti/test-mirror — the deadline cases of platform_gates.dart, beside its other tests
 void main() {
   group('platformBuildsGate deadline', () {
     test('every local build gets the time left of one shared deadline, never '

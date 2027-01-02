@@ -1,9 +1,10 @@
 import 'package:analyzer/dart/ast/ast.dart';
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/test_rule.dart';
 
-final RegExp _member = RegExp('^(?:apps|packages|tool)/([^/]+)/');
+RegExp get _member => HostLayout.anyMember('');
 final RegExp _srcUri = RegExp('^package:([^/]+)/src/');
 
 /// `smriti/test-src-imports`: a test imports another package only through
@@ -24,7 +25,7 @@ class TestSrcImportsRule extends TestLintRule {
     if (!source.contains('/src/')) {
       return const <LintViolation>[];
     }
-    final String own = _member.firstMatch(path)!.group(1)!;
+    final String own = _member.firstMatch(path)!.group(1)!.split('/').last;
     return <LintViolation>[
       for (final UriBasedDirective d
           in unit!.directives.whereType<UriBasedDirective>())

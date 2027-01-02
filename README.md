@@ -11,7 +11,7 @@ the app are maintained separately. A standalone Dart pub workspace.
 | `ws_runner/` | workspace runner: parallel test/lint across a host's packages (`ws_runner/ws.sh`) |
 | `claude-marketplace/` | Claude Code marketplace `smriti`: plugins `agentctl` (plan skills, plan-critic agent) and `dart-lsp` |
 | `scripts/` | one-off mock-migration helpers |
-| `docs/` | the workflow docs, see `docs/README.md` |
+| `docs/` | the workflow docs, see `docs/home.md` |
 
 ## How the frontend consumes it
 
@@ -204,6 +204,29 @@ rules are still printed. Dynamic calls conservatively
 keep possible targets, and the rule cannot see consumers outside the checkout. A passing scan
 means no unreachable declarations were found within this model, not that every declaration
 executes at runtime or that every finding can be deleted in isolation.
+
+## The agent workflow on this repo
+
+Features here run through the same workflow as the frontend's: `tooling.yaml` makes this repo an
+agentctl host and `scripts/just/workflow.just` carries the recipes (chains run on Linux only). Agents may change
+`agentctl/` only; everything else is a human step. Start from the main checkout, on `dev`:
+
+```zsh
+just feature-start TOPIC=<topic> ISSUE=<n>   # worktree ../tooling-wk-<topic>, self hosting on
+# fill in docs/specs/<topic>/requirements.md there, run claude, /agentctl:plan-feature <topic>
+just publish-plan TOPIC=<topic>
+just chain TOPIC=<topic> N=01
+```
+
+A run executes agentctl from the merge-base with `origin/dev`, never the worktree's
+(`docs/workflow/workflow_self_hosting.md`).
+
+### Files shared with the host repos
+
+This repo owns what the hosts share; a host holds a relative symlink (`../tooling/…` from its root),
+never a copy. The frontend links `scripts/just/` (the workflow recipes and their argument parsers),
+`docs/_templates/spec_*.md` and `.claude/agents/explorer.md`. Moving or renaming one of them breaks
+the frontend's link, so change both repos together, and keep their text free of one repo's details.
 
 ## Develop
 

@@ -388,6 +388,30 @@ void main() {
     });
   });
 
+  group('members at the host root', () {
+    test('are matched only when the host lists the empty root', () {
+      final RegExp before = HostLayout.anyMember(r'lib/.+\.dart$');
+      expect(before.hasMatch('agentctl/lib/a.dart'), isFalse);
+      expect(before.hasMatch('tool/agentctl/lib/a.dart'), isTrue);
+
+      HostLayout.apply(memberRoots: <String>['']);
+
+      final RegExp after = HostLayout.anyMember(r'lib/.+\.dart$');
+      expect(after.firstMatch('agentctl/lib/a.dart')!.group(1), 'agentctl');
+      expect(
+        after.firstMatch('packages/core/lib/a.dart')!.group(1),
+        'packages/core',
+      );
+      expect(after.hasMatch('a.dart'), isFalse);
+    });
+
+    test('get the test rules but not the app rules', () {
+      HostLayout.apply(memberRoots: <String>['']);
+      expect(isTestSource('agentctl/test/a_test.dart'), isTrue);
+      expect(HostLayout.appLib.hasMatch('agentctl/lib/a.dart'), isFalse);
+    });
+  });
+
   group('rules need their setting', () {
     const Map<String, String> sources = <String, String>{
       'packages/feature_a/pubspec.yaml': 'name: feature_a\n',

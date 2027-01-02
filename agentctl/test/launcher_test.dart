@@ -106,6 +106,7 @@ if [[ ${1:-} == compile ]]; then
 #!/usr/bin/env zsh
 echo ran
 printf 'bin\t%s\t%s\n' "\$AGENT_TRUSTED_ROOT" "\$*" >> "$STUB_LOG"
+print -rn -- "\${AGENTCTL_HOME-unset}" > "$STUB_LOG.home"
 EOF
   chmod +x "$out"
 fi
@@ -177,6 +178,12 @@ fi
       'dart\t${trusted()}\tcompile exe tool/agentctl/bin/agentctl.dart -o ${bin()}.tmp',
       'bin\t${trusted()}\trun-chain topic 01',
     ]);
+  });
+
+  test('the trusted binary is told where the worktree keeps agentctl', () {
+    requirements(flagged('self_hosting: true'));
+    expect(launch().exitCode, 0);
+    expect(File('$log.home').readAsStringSync(), p.join(repo, 'tool/agentctl'));
   });
 
   test('the launcher reuses the binary when its stamp matches the '

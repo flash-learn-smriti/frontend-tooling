@@ -33,6 +33,7 @@ class _UnreadableStore extends MemoryFileStore {
 
 void main() {
   test('the hash does not depend on listing order', () {
+    // lint-allow: smriti/vacuous-asserts — the property is that two listing orders hash alike
     expect(
       _hashOf(<String, String>{
         'a.dart': 'one',

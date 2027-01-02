@@ -1,0 +1,21 @@
+{
+  "permissions": {
+    "deny": [
+      "Edit(**/*.g.dart)",
+      "Edit(**/*.freezed.dart)",
+      "Edit(**/*.config.dart)"
+    ]
+  },
+  "extraKnownMarketplaces": {
+    "smriti": {
+      "source": {
+        "source": "directory",
+        "path": "../tooling/claude-marketplace"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "dart-lsp@smriti": true,
+    "agentctl@smriti": true
+  }
+}

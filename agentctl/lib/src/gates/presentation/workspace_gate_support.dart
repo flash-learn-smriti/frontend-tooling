@@ -66,3 +66,6 @@ Map<String, List<String>> failingPackageNames(Map<String, TestRun> failing) =>
           for (final TestOutcome t in e.value.failing.take(10)) t.name,
         ],
     };
+
+bool testsAgentctl(Workspace ws) =>
+    ws.members().contains(agentctlDir) && ws.exists('$agentctlDir/test');

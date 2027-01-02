@@ -22,6 +22,8 @@ A feature that changes the workflow's own code, `tool/agentctl`, runs with a fla
 
 `self_hosting: true` in the committed `requirements.md` frontmatter turns it on; absent or `false` is off, and nothing below applies. `just feature-start` with `SELF_HOSTING=1` writes it. Agents can never write `requirements.md`, so they cannot turn it on. The launcher, the orchestrator and the hooks all read the flag from the committed file, never from the worktree.
 
+A host can also set `agentctl.self_hosting: true` in `tooling.yaml`, as `frontend-tooling` does for itself. There agentctl sits at `agentctl/`, so read `tool/agentctl` below as that path, and it may be the host's only tested package.
+
 ## What opens
 
 Only `tool/agentctl` opens, for agent steps that name `packages: [tool/agentctl]`:

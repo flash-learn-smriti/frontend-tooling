@@ -55,12 +55,8 @@ void main() {
 
   test('state paths fall back to HOME of the host', () {
     expect(
-      p.join(
-        StatePaths.stateBase(<String, String>{'HOME': '/h'}, windows: false),
-        'agentctl',
-        'chain-totals.jsonl',
-      ),
-      p.join('/h', '.local', 'state', 'agentctl', 'chain-totals.jsonl'),
+      StatePaths.stateBase(<String, String>{'HOME': '/h'}, windows: false),
+      p.join('/h', '.local', 'state'),
     );
   });
 

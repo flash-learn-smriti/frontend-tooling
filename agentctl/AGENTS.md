@@ -1,7 +1,8 @@
 # agentctl — agent guide
 
 The deterministic gates and orchestrator for the plan → red → green → polish → review workflow.
-A pure Dart package in the melos workspace (`resolution: workspace`); no Flutter.
+A pure Dart package in this repo's workspace (`resolution: workspace`); no Flutter. It drives the
+frontend and this repo alike: each host's `tooling.yaml` configures it.
 
 ## Read these when
 

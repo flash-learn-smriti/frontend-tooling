@@ -40,7 +40,7 @@ Future<GateResult> workspaceGate(
   bool skipStatic = false,
 }) async {
   final List<String> packages = testPackages(ws);
-  if (packages.isEmpty) {
+  if (packages.isEmpty && !testsAgentctl(ws)) {
     throw GateError('no packages with a test/ directory');
   }
   final Map<String, Set<int>> changed = await changedLines(ws, git, base);

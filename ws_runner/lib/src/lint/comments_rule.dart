@@ -3,6 +3,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/removed_test_directive.dart';
 import 'package:ws_runner/src/lint/source_comments.dart';
@@ -11,7 +12,7 @@ import 'package:ws_runner/src/quality/quality_rules.dart';
 
 // quality-ignore: cohesion — appliesTo tests the Dart path pattern with no rule state, and the export index belongs to prepare and check
 
-final RegExp _dart = RegExp(r'^(apps|packages|tool)/[^/]+/.+\.dart$');
+RegExp get _dart => HostLayout.anyMember(r'.+\.dart$');
 final RegExp _libraryRoot = RegExp(
   r'^(packages|tool)/[^/]+/lib/([^/]+\.dart|(di|l10n)/.+\.dart)$',
 );

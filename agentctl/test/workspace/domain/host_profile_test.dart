@@ -99,6 +99,30 @@ void main() {
     });
   });
 
+  test('external_notes come from the host tooling.yaml, none by default', () {
+    final Directory host = _temp();
+    final Directory home = _temp();
+    HostProfile load() =>
+        loadHostProfile(hostRoot: host.path, agentctlHome: home.path);
+    expect(load().externalNotes, isEmpty);
+    _write(
+      host,
+      'tooling.yaml',
+      'agentctl:\n  external_notes: [planning, lessons/planner]\n',
+    );
+    expect(load().externalNotes, <String>{'planning', 'lessons/planner'});
+  });
+
+  test('agent docs are synced only when the host configures agents_sync', () {
+    final Directory host = _temp();
+    final Directory home = _temp();
+    HostProfile load() =>
+        loadHostProfile(hostRoot: host.path, agentctlHome: home.path);
+    expect(load().syncsAgentDocs, isFalse);
+    _write(host, 'tooling.yaml', 'agents_sync:\n  packages_dir: packages/\n');
+    expect(load().syncsAgentDocs, isTrue);
+  });
+
   group('a Dart host', () {
     test('has dart recipes, no codegen and needs no flutter', () {
       final Directory host = _temp();

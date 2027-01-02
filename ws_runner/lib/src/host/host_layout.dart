@@ -104,6 +104,17 @@ class HostLayout {
         : _designWidgetsPattern ??= RegExp('^${RegExp.escape(dir)}.+\\.dart\$');
   }
 
+  /// `^(<member>)/<tail>` over every directory that may hold a member:
+  /// `apps/`, `packages/`, `tool/` and [memberRoots], where `''` is the host
+  /// root itself. Group 1 is the member directory; [tail] is a regular
+  /// expression.
+  static RegExp anyMember(String tail) => _cache.putIfAbsent(
+    'm:$tail',
+    () => RegExp(
+      '^((?:${_alternation(<String>['apps/', 'packages/', 'tool/', ...memberRoots])})[^/]+)/$tail',
+    ),
+  );
+
   /// `^(<package root><name>)/<tail>`: group 1 is the package directory;
   /// [tail] is a regular expression.
   static RegExp packagePattern(String tail) => _cache.putIfAbsent(
@@ -121,4 +132,5 @@ class HostLayout {
       roots.map(RegExp.escape).join('|');
 }
 
-String _dir(String path) => path.endsWith('/') ? path : '$path/';
+String _dir(String path) =>
+    path.isEmpty || path.endsWith('/') ? path : '$path/';

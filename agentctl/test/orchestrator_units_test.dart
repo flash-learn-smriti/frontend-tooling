@@ -51,7 +51,6 @@ const List<String> _secretCliDenies = <String>[
 ];
 
 // lint-allow: smriti/test-mirror — unit checks spanning the agents, gates and workspace modules, not one source file
-
 void main() {
   group('trailers', () {
     test('render in key order and parse back', () {
@@ -991,6 +990,7 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
               as List<dynamic>;
       expect(
         deny,
+        // lint-allow: smriti/unordered-matchers — the deny list holds other tools too and its order has no meaning
         containsAll(<dynamic>[
           'Bash(secretspec get:*)',
           'Bash(secretspec export:*)',

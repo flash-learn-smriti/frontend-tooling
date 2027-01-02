@@ -4,10 +4,12 @@ import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/flutter_tests.dart';
 import 'package:agentctl/src/gates/domain/gate_cache.dart';
 import 'package:agentctl/src/gates/presentation/workspace_gate.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
 import '../../_gate_workspace.dart';
+import '../../support/host_profiles.dart';
 
 const String _kAgentctlLcov = 'SF:lib/a.dart\nDA:1,1\nDA:2,0\nend_of_record\n';
 
@@ -40,6 +42,28 @@ void main() {
         ),
       ),
     );
+  });
+
+  test('a host whose only tested package is agentctl is gated without '
+      'other packages', () async {
+    useProfile(const HostProfile(agentctlDir: 'agentctl'));
+    g
+      ..write('pubspec.yaml', 'name: tooling\nworkspace:\n  - agentctl\n')
+      ..write('agentctl/pubspec.yaml', 'name: agentctl\n')
+      ..write('agentctl/test/a_test.dart', 'void main() {}\n');
+    await g.commit('only agentctl');
+    base = await g.git(<String>['rev-parse', 'HEAD']);
+
+    final GateResult r = await workspaceGate(
+      g.ws,
+      gitFor(g.ws),
+      'chain-gate',
+      base,
+      skipStatic: true,
+    );
+
+    expect(r.ok, isTrue, reason: r.summary);
+    expect(r.data['packages_run'], 0);
   });
 
   test('a second run with an unchanged cache reruns no package and lists '

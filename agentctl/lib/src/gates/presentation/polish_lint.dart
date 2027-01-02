@@ -17,6 +17,9 @@ class LintResult {
 }
 
 Future<List<String>> agentsSyncViolations(Workspace ws) async {
+  if (!HostProfile.current.syncsAgentDocs) {
+    return const <String>[];
+  }
   final ProcResult r = await ws.run(
     'dart',
     HostProfile.current.wsArgs(<String>['agents-sync']),

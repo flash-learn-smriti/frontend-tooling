@@ -46,7 +46,7 @@ class FeatureStartCommand extends GateCommand {
   @override
   String get description =>
       'worktree ../<repo>-wk-<topic> on feat-<topic> from dev; '
-      '--self-hosting: its agents may change tool/agentctl';
+      '--self-hosting: its agents may change agentctl';
 
   @override
   Future<GateResult> gate() async {

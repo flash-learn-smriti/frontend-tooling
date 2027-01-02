@@ -306,7 +306,14 @@ void main() {
     final Failure? failure = r.getLeft().toNullable();
     expect(failure!.message, startsWith('flutter pub remove failed in '));
     expect(failure.message, endsWith(':\nboom'));
-    expect(failure, isA<GateFailure>());
+    expect(
+      failure,
+      isA<GateFailure>().having(
+        (GateFailure f) => f.isTransient,
+        'isTransient',
+        isFalse,
+      ),
+    );
     expect(cmds(), <String>['flutter pub remove equatable']);
   });
 
@@ -339,7 +346,14 @@ void main() {
     ).apply(step('version: 0.2.0\n$_kDeclared'));
 
     final Failure? failure = r.getLeft().toNullable();
-    expect(failure, isA<GateFailure>());
+    expect(
+      failure,
+      isA<GateFailure>().having(
+        (GateFailure f) => f.isTransient,
+        'isTransient',
+        isFalse,
+      ),
+    );
     expect(
       failure!.message,
       'flutter pub add failed in packages/demo: version solving failed (a plan '

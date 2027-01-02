@@ -6,11 +6,13 @@ import 'package:agentctl/src/gates/domain/step_context.dart';
 import 'package:agentctl/src/gates/presentation/polish_gate.dart';
 import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io/io_shell.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/shell.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
 
 import '../../_fixture.dart';
+import '../../support/host_profiles.dart';
 import '../../support/recording_shell.dart';
 
 final String _kBoundaryScript = Platform.isWindows
@@ -534,6 +536,15 @@ void main() {
       );
       expect(sync, isNonNegative);
       expect(lint, greaterThan(sync));
+    });
+
+    test('polish skips agents-sync on a host that configures none', () async {
+      useProfile(const HostProfile(syncsAgentDocs: false));
+
+      await polish(ctx, thenVerify: true);
+
+      expect(callIndex((List<String> a) => a.contains('agents-sync')), -1);
+      expect(callIndex((List<String> a) => a.contains('lint')), isNonNegative);
     });
 
     test('a failing agents-sync fails polish and its output joins the custom '

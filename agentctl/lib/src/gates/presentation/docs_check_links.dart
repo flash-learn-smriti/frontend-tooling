@@ -66,6 +66,9 @@ String? _resolveLinkTarget(
   if (name.isEmpty) {
     return f;
   }
+  if (HostProfile.current.externalNotes.contains(name)) {
+    return null;
+  }
   final List<String> candidates = _resolve(name, index.files, index.byName);
   if (candidates.isEmpty) {
     issues.add('$f: [[$raw]] does not resolve');

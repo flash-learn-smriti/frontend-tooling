@@ -6,9 +6,12 @@ import 'package:agentctl/src/workspace/data/io/io_file_store.dart';
 import 'package:agentctl/src/workspace/data/io/io_shell.dart';
 import 'package:agentctl/src/workspace/data/io/system_clock.dart';
 import 'package:agentctl/src/workspace/data/repositories/git_repository.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/retry.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:test/test.dart';
+
+import '../../support/host_profiles.dart';
 
 const String _kRetiredDocs = 'agent_docs';
 const String _kRetiredSpecs = 'specs';
@@ -127,6 +130,16 @@ void main() {
         'docs/guides/b.md: [[a#Nope]] has no heading "Nope"',
         'docs/home.md: [[b#Second heading]] has no heading "Second heading"',
       ]),
+    );
+  });
+
+  test('a link to a note the host lists as external is not reported', () async {
+    useProfile(const HostProfile(externalNotes: <String>{'planning'}));
+    expect(
+      await issues(<String, String?>{
+        'docs/guides/c.md': '[[planning#Step size]] [[planning|p]] [[gone]]\n',
+      }),
+      <String>['docs/guides/c.md: [[gone]] does not resolve'],
     );
   });
 

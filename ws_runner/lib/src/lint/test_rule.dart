@@ -1,14 +1,12 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-final RegExp _testPath = RegExp(
-  r'^(apps|packages|tool)/[^/]+/(test|integration_test)/.+\.dart$',
-);
-final RegExp _integrationPath = RegExp(
-  '^(apps|packages|tool)/[^/]+/integration_test/',
-);
+RegExp get _testPath =>
+    HostLayout.anyMember(r'(?:test|integration_test)/.+\.dart$');
+RegExp get _integrationPath => HostLayout.anyMember('integration_test/');
 
 /// The guide section every test-hygiene rule enforces.
 const String testLintGuide = 'docs/guides/testing.md#Lint rules';

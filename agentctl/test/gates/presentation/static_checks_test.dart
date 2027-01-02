@@ -87,7 +87,7 @@ void main() {
 
     final StaticChecks s = await runStaticChecks(ws, gitFor(ws), base);
 
-    expect(s.checks.keys, containsAll(<String>['lint', 'format', 'docs']));
+    expect(s.checks.keys, <String>['lint', 'format', 'docs']);
     expect(s.checks['lint'], isFalse);
     expect(s.details['lint'], contains('unused import'));
     expect(s.checks.containsKey('test'), isFalse);

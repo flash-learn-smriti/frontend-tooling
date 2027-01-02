@@ -1,8 +1,9 @@
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/change_rule.dart';
 import 'package:ws_runner/src/lint/change_set.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-final RegExp _libFile = RegExp('^((?:apps|packages|tool)/[^/]+)/lib/');
+RegExp get _libFile => HostLayout.anyMember('lib/');
 final RegExp _versionLine = RegExp('^version:[ \t]*[^ \t]');
 final RegExp _baseVersion = RegExp('^version:', multiLine: true);
 
