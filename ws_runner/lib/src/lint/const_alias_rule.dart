@@ -1,9 +1,10 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 
-final RegExp _libSource = RegExp(r'^(apps|packages|tool)/[^/]+/lib/.+\.dart$');
+RegExp get _libSource => HostLayout.anyMember(r'lib/.+\.dart$');
 
 final RegExp _privateInitializer = RegExp(r'=\s*_');
 

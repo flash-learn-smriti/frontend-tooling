@@ -14,7 +14,7 @@ related:
 ---
 # Gates
 
-A gate is an `agentctl` command that checks one thing about the work and prints a pass/fail JSON verdict. The orchestrator, never a model, reads it and decides the next transition ([[agentic_workflow]]). Seven gates run per step or per chain (`red`, `green`, `snap`, `polish`, `check`, the chain gate, `bench`), `quick` judges a review fix and `docs-check` guards the vault. Gates run in the gate sandbox ([[workflow_enforcement]]), and the unit's phase commit follows a green verdict ([[workflow_chain_run]]).
+A gate is an `agentctl` command that checks one thing about the work and prints a pass/fail JSON verdict. The orchestrator, never a model, reads it and decides the next transition ([[agentic_workflow]]). Seven gates run per step or per chain (`red`, `green`, `snap`, `polish`, `check`, the chain gate, `bench`), `quick` judges a review fix and `docs-check` guards the vault (links to the host's `agentctl.external_notes` are not checked). Gates run in the gate sandbox ([[workflow_enforcement]]), and the unit's phase commit follows a green verdict ([[workflow_chain_run]]).
 
 A red verdict goes to the fixer of its phase on the ladder, with the verdict and the work so far in a fresh session. Where a failure is listed below under *halts*, no agent can fix it: the run stops and a human acts ([[workflow_resumability]]). Any gate that times out twice, or reaches for pub.dev twice, halts too. A human may overrule one gate verdict once: [[workflow_resumability]] has the command and its limits.
 

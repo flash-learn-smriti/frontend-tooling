@@ -93,6 +93,8 @@ class HostProfile {
     this.specsDir = 'docs/specs',
     this.vaultDir = 'docs',
     this.vaultFolders,
+    this.externalNotes = const <String>{},
+    this.syncsAgentDocs = true,
     this.milestonesDir = 'docs/milestones',
     this.lessonsDir = 'docs/lessons',
     this.specTemplatesDir = 'docs/_templates',
@@ -144,6 +146,10 @@ class HostProfile {
   final String milestonesDir;
 
   final Set<String>? vaultFolders;
+
+  final Set<String> externalNotes;
+
+  final bool syncsAgentDocs;
 
   final String lessonsDir;
   final String specTemplatesDir;

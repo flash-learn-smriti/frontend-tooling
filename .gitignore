@@ -11,3 +11,4 @@
 .packages
 build/
 coverage/
+.agent/

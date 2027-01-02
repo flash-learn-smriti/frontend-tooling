@@ -1,13 +1,12 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/test_rule.dart';
 
-final RegExp _test = RegExp(
-  r'^((?:apps|packages|tool)/[^/]+)/test/(.+)_test\.dart$',
-);
-final RegExp _lib = RegExp(r'^(apps|packages|tool)/[^/]+/lib/.+\.dart$');
+RegExp get _test => HostLayout.anyMember(r'test/(.+)_test\.dart$');
+RegExp get _lib => HostLayout.anyMember(r'lib/.+\.dart$');
 final RegExp _main = RegExp(
   r'^[ \t]*(?:Future<void>|void)\s+main\s*\(',
   multiLine: true,

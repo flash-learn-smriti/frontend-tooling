@@ -1,0 +1,57 @@
+sdk: dart
+
+# agentctl/ and ws_runner/ sit at the repo root (''), so the member lint rules cover them; they are not
+# package or app roots, so the app rules don't. Self hosting opens agentctl to agents; ws_runner is
+# protected and changed by human steps.
+member_roots: ['']
+
+lint:
+  # golden-config: ws_runner's own tests hold golden-tagged sample sources
+  # comments, test-constants, test-name: findings from before the lint covered this repo; enable each
+  # once they are cleared
+  disabled: [golden-config, comments, test-constants, test-name]
+  analysis_include:
+    exempt: [agentctl, ws_runner]
+  unused_dependency:
+    tool_only: [freezed, json_serializable]
+
+agentctl:
+  base_branch: dev
+  branch_prefix: feat-
+  self_hosting: true
+  specs_dir: docs/specs
+  lessons_dir: docs/lessons
+  templates_dir: docs/_templates
+  vault_dir: docs
+  # notes in the frontend's vault the workflow docs link to
+  external_notes:
+    - planning
+    - documentation
+    - testing
+    - code_style
+    - obsidian-vault-research
+    - lessons/planner
+    - costs.base
+    - failures.base
+    - findings.base
+  version_pubspec: agentctl/pubspec.yaml
+  protected:
+    - ws_runner
+    - claude-marketplace
+    - scripts
+    - pi
+    - .claude
+    - .github
+    - docs
+    - justfile
+    - tooling.yaml
+    - AGENTS.md
+    - CLAUDE.md
+    - README.md
+    - pubspec.yaml
+  recipes:
+    deps: dart pub get
+    codegen: just codegen
+    format: just format
+    lint: just lint
+    test: just test

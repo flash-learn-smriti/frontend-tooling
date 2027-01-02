@@ -188,6 +188,7 @@ if (-not (Test-Path -LiteralPath $bin -PathType Leaf) -or $current -cne $base) {
     [IO.File]::WriteAllText($stamp, "$base`n", [Text.UTF8Encoding]::new($false))
 }
 
+$env:AGENTCTL_HOME = Join-Path $root $own
 $env:AGENT_TRUSTED_ROOT = $trusted
 & $bin @rest
 exit $LASTEXITCODE

@@ -11,12 +11,14 @@ import 'package:agentctl/src/core/infra_failure.dart';
 import 'package:agentctl/src/core/result.dart';
 import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:fpdart/fpdart.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:test/test.dart';
 
 import '../../../support/fake_github.dart';
+import '../../../support/host_profiles.dart';
 import '../../../support/mocks.dart';
 import '../../../support/run_unit.dart';
 
@@ -154,6 +156,37 @@ void main() {
       ]),
       () => git.out(<String>['clean', '-fd', '--', 'packages', 'apps']),
     ]);
+  });
+
+  test('a discarded attempt also resets agentctl under self hosting', () async {
+    useProfile(const HostProfile(agentctlDir: 'agentctl'));
+    u = RunUnit(selfHosting: true);
+    u.files.write('/w/agentctl/pubspec.yaml', 'name: agentctl\n');
+
+    await defer();
+
+    verify(
+      () => git.out(<String>[
+        'ls-tree',
+        '--name-only',
+        'HEAD',
+        '--',
+        'packages',
+        'apps',
+        'agentctl',
+        'pubspec.lock',
+      ]),
+    ).called(1);
+    verify(
+      () => git.out(<String>[
+        'clean',
+        '-fd',
+        '--',
+        'packages',
+        'apps',
+        'agentctl',
+      ]),
+    ).called(1);
   });
 
   test("a deferral commits 'chore(topic): defer review finding S1' and a "

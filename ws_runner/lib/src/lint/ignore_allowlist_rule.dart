@@ -1,8 +1,9 @@
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:ws_runner/src/host/host_layout.dart';
 import 'package:ws_runner/src/lint/lint_rule.dart';
 import 'package:ws_runner/src/lint/source_comments.dart';
 
-final RegExp _dart = RegExp(r'^(apps|packages|tool)/[^/]+/.+\.dart$');
+RegExp get _dart => HostLayout.anyMember(r'.+\.dart$');
 
 /// The diagnostics hand-written Dart may name in `// ignore:` and
 /// `// ignore_for_file:`. Shrink it; grow it only for a diagnostic with no clean code fix.

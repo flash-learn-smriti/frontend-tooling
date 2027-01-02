@@ -23,11 +23,14 @@ import 'package:agentctl/src/gates/domain/gates.dart';
 import 'package:agentctl/src/github/domain/entities/github_entities.dart';
 import 'package:agentctl/src/github/domain/repositories/git_hub_repository_interface.dart';
 import 'package:agentctl/src/plan/domain/spec_text.dart';
+import 'package:agentctl/src/workspace/domain/host_profile.dart';
 import 'package:agentctl/src/workspace/domain/repo.dart';
 import 'package:agentctl/src/workspace/domain/repositories/git_repository_interface.dart';
 import 'package:agentctl/src/workspace/domain/state_file.dart';
 import 'package:agentctl/src/workspace/domain/workspace.dart';
 import 'package:injectable/injectable.dart';
+import 'package:path/path.dart' as p;
+import 'package:ws_runner/ws_runner.dart' show HostLayout;
 
 // quality-ignore: dependency-fan-out — one fix attempt drives the escalation ladder, committer, ledger, reporter and lessons in turn
 @LazySingleton(scope: 'run')
@@ -236,14 +239,26 @@ class FindingFixer with RunAccess {
     await replyDeferred(deferred, book, save);
   }
 
+  List<String> get _agentDirs {
+    final String own = HostProfile.current.agentctlDir;
+    return <String>[
+      for (final String root in <String>[
+        ...HostLayout.packageRoots,
+        ...HostLayout.appRoots,
+      ])
+        root.substring(0, root.length - 1),
+      if (selfHosting && !p.isAbsolute(own)) own,
+    ];
+  }
+
   Future<void> _discardAttempt() async {
+    final List<String> dirs = _agentDirs;
     final List<String> tracked = (await git.out(<String>[
       'ls-tree',
       '--name-only',
       'HEAD',
       '--',
-      'packages',
-      'apps',
+      ...dirs,
       'pubspec.lock',
     ]).orThrow()).split('\n').where((String l) => l.trim().isNotEmpty).toList();
     if (tracked.isNotEmpty) {
@@ -256,7 +271,9 @@ class FindingFixer with RunAccess {
         ...tracked,
       ]).orThrow();
     }
-    await git.out(<String>['clean', '-fd', '--', 'packages', 'apps']).orThrow();
+    if (dirs.isNotEmpty) {
+      await git.out(<String>['clean', '-fd', '--', ...dirs]).orThrow();
+    }
   }
 
   Future<void> replyDeferred(

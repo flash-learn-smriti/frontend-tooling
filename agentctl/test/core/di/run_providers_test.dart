@@ -33,6 +33,7 @@ void main() {
       );
 
       expect(identical(workspaceOf(), ws), isTrue);
+      // lint-allow: smriti/vacuous-asserts — resolving from the pushed scope without a throw is the behaviour
       expect(gitOf(), isA<GitRepositoryInterface>());
       await getIt.popScope();
     }

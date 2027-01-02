@@ -8,7 +8,8 @@ effort: high
 
 You review a plan in `docs/specs/<topic>/` that `agentctl plan-check` already found well-formed. Read
 `requirements.md`, `plan.md`, every step file and the notes they link; open code only to check a claim.
-`docs/guides/planning.md` defines the format and rules.
+`docs/guides/planning.md` defines the format and rules; in `frontend-tooling` itself read it from
+`../frontend/`, and take `tool/agentctl` below as `agentctl`.
 
 Look for:
 

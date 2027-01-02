@@ -3,6 +3,21 @@ set windows-shell := ["pwsh", "-NoLogo", "-NoProfile", "-Command"]
 
 PKG := ""
 
+NAME     := env_var_or_default("NAME", "")
+ISSUE    := env_var_or_default("ISSUE", "")
+TOPIC    := env_var_or_default("TOPIC", "")
+N        := env_var_or_default("N", "")
+STEP     := env_var_or_default("STEP", "")
+YES      := env_var_or_default("YES", "")
+FORCE    := env_var_or_default("FORCE", "")
+RETRY    := env_var_or_default("RETRY", "")
+OVERRIDE := env_var_or_default("OVERRIDE", "")
+REASON   := env_var_or_default("REASON", "")
+AGENTCTL := "dart run agentctl/bin/agentctl.dart"
+TRUSTED  := "zsh agentctl/bin/agentctl_trusted.sh"
+
+import "scripts/workflow.just"
+
 default:
     @just --list
 
@@ -59,3 +74,10 @@ lint-code: analyze
 
 codegen:
     cd agentctl && dart run build_runner build --delete-conflicting-outputs
+
+# vault links, note names, folders, frontmatter
+[unix]
+docs-check:
+    #!/usr/bin/env zsh
+    set -euo pipefail
+    {{AGENTCTL}} docs-check | jq -r '.summary, (.issues // [] | .[])'

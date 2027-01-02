@@ -118,4 +118,6 @@ if [[ ! -x $bin || $(cat "$bin.sha" 2>/dev/null || true) != "$base" ]]; then
   printf '%s\n' "$base" >"$bin.sha"
 fi
 
-AGENT_TRUSTED_ROOT=$trusted exec "$bin" "$@"
+# A compiled binary cannot find its package. This names where agentctl sits in the host, so paths
+# stay host-relative; the tooling under it is still read from AGENT_TRUSTED_ROOT.
+AGENTCTL_HOME=$root/$own AGENT_TRUSTED_ROOT=$trusted exec "$bin" "$@"

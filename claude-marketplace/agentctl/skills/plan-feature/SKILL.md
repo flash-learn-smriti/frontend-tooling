@@ -14,7 +14,7 @@ Your only job is to **interrogate the user** and **divide the work**. You write 
 
 Topic: `$ARGUMENTS`. If it's empty, ask for one.
 
-You run **inside the feature worktree** (`…/frontend-wk-<topic>`, branch `feat-<topic>`). If the
+You run **inside the feature worktree** (`…/<repo>-wk-<topic>`, branch `feat-<topic>`). If the
 current directory isn't it, tell the user to run `just feature-start TOPIC=<topic> ISSUE=<n>`
 from the main checkout and start `claude` in the worktree it prints, and stop. If
 `docs/specs/<topic>/requirements.md` doesn't exist, tell them to run `just spec NAME=<topic>
@@ -23,6 +23,13 @@ ISSUE=<n>` in the worktree and fill it in, and stop.
 `docs/guides/planning.md` is the canonical description of the spec format, the step
 frontmatter, step size, the `tdd` modes and the chain run. Read it now; don't restate it in the
 plan. Read `docs/lessons/planner.md` too — earlier chains' planning mistakes.
+
+**Which repo.** The host is the repo the worktree belongs to, and its `tooling.yaml` says what is
+where. This skill names the frontend's paths. In `frontend-tooling` itself: `tool/agentctl` is
+`agentctl`, the only package an agent step may name; `ws_runner/`, `scripts/`, `claude-marketplace/`
+and the rest of `agentctl.protected` are human steps; a `docs/guides/` or `docs/lessons/` file the
+repo lacks is read from `../frontend/`, and never listed in a step's `read:` or `exemplar:`, which
+take paths in the host only. It has no UI, so skip breakpoints, goldens and `.arb` files.
 
 ## Phase 1 — Grill (do not skip, do not rush)
 
