@@ -1231,6 +1231,29 @@ diff --git a/packages/x/lib/gone.dart b/packages/x/lib/gone.dart
       expect(toolsOffSandboxPath(other.contains), hasLength(3));
     });
 
+    test('on NixOS the nix store dirs of PATH join the sandbox PATH', () {
+      const String path =
+          '/home/me/bin:/nix/store/a-just/bin:/nix/store/b-gone/bin';
+      final Set<String> nixos = <String>{
+        '/etc/NIXOS',
+        '/run/current-system/sw/bin/zsh',
+        '/run/current-system/sw/bin/git',
+        '/home/me/bin',
+        '/home/me/bin/just',
+        '/nix/store/a-just/bin',
+      };
+      expect(toolsOffSandboxPath(nixos.contains, path: path), <String>['just']);
+      nixos.add('/nix/store/a-just/bin/just');
+      expect(toolsOffSandboxPath(nixos.contains, path: path), isEmpty);
+      expect(sandboxPathFor(nixos.contains, path: path), <String>[
+        ...sandboxPath,
+        nixosSystemBin,
+        '/nix/store/a-just/bin',
+      ]);
+      final Set<String> other = nixos.difference(<String>{'/etc/NIXOS'});
+      expect(sandboxPathFor(other.contains, path: path), sandboxPath);
+    });
+
     test(
       'socat is a required tool off Windows (the agent sandbox needs it)',
       () {

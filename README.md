@@ -221,6 +221,9 @@ just chain TOPIC=<topic> N=01
 A run executes agentctl from the merge-base with `origin/dev`, never the worktree's
 (`docs/workflow/workflow_self_hosting.md`).
 
+On NixOS run it all inside this repo's `shell.nix`: `nix-shell`, or `direnv allow` once. It brings
+Dart, `just` and the sandbox tools; Claude Code is your own install. Nothing goes in the system profile.
+
 ### Files shared with the host repos
 
 This repo owns what the hosts share; a host holds a relative symlink (`../tooling/…` from its root),
