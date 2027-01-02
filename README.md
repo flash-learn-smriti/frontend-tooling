@@ -208,7 +208,7 @@ executes at runtime or that every finding can be deleted in isolation.
 ## The agent workflow on this repo
 
 Features here run through the same workflow as the frontend's: `tooling.yaml` makes this repo an
-agentctl host and `scripts/workflow.just` carries the recipes (Linux only). Agents may change
+agentctl host and `scripts/just/workflow.just` carries the recipes (chains run on Linux only). Agents may change
 `agentctl/` only; everything else is a human step. Start from the main checkout, on `dev`:
 
 ```zsh
@@ -220,6 +220,13 @@ just chain TOPIC=<topic> N=01
 
 A run executes agentctl from the merge-base with `origin/dev`, never the worktree's
 (`docs/workflow/workflow_self_hosting.md`).
+
+### Files shared with the host repos
+
+This repo owns what the hosts share; a host holds a relative symlink (`../tooling/…` from its root),
+never a copy. The frontend links `scripts/just/` (the workflow recipes and their argument parsers),
+`docs/_templates/spec_*.md` and `.claude/agents/explorer.md`. Moving or renaming one of them breaks
+the frontend's link, so change both repos together, and keep their text free of one repo's details.
 
 ## Develop
 

@@ -14,9 +14,13 @@ RETRY    := env_var_or_default("RETRY", "")
 OVERRIDE := env_var_or_default("OVERRIDE", "")
 REASON   := env_var_or_default("REASON", "")
 AGENTCTL := "dart run agentctl/bin/agentctl.dart"
-TRUSTED  := "zsh agentctl/bin/agentctl_trusted.sh"
+TRUSTED  := if os_family() == "windows" { "& ./agentctl/bin/agentctl_trusted.ps1" } else { "zsh agentctl/bin/agentctl_trusted.sh" }
+SLUG     := env_var_or_default("SLUG", "")
 
-import "scripts/workflow.just"
+MAIN_CHECKOUT       := "../tooling"
+FEATURE_START_FLAGS := "--self-hosting"
+
+import "scripts/just/workflow.just"
 
 default:
     @just --list
