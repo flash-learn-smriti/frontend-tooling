@@ -289,7 +289,7 @@ List<String> _testArgs(
   'test',
   if (m.isFlutter) '--no-pub',
   '--concurrency=$concurrency',
-  if (coverage) _coverageArg(m),
+  if (coverage) ...<String>[_coverageArg(m), '--branch-coverage'],
   ...?plan?.targets,
 ];
 

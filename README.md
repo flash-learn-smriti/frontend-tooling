@@ -59,13 +59,17 @@ frontend's `docs/guides/testing.md` (Live backend walks). Offline fault walks ar
 
 `ws_runner/ws.sh --root <flutter-workspace> stats` (on Windows, `ws_runner/ws.ps1`)
 reads saved results and prints the path to `build/quality-stats/index.html`. It never
-runs a test, connects to a device, or updates a baseline. Open the page directly in a
+runs a test, connects to a device, or updates a baseline. From the saved coverage and
+critical-operation list it computes CRAP, branch coverage and benchmark coverage against the
+current sources, and writes `build/quality-stats/quality-evidence.json`, which
+`ws quality --evidence` accepts. Open the page directly in a
 browser. Hosts can add a `just stats` alias and arrange for their existing collectors
 to write these inputs:
 
 | Input, relative to the host root | Source |
 | --- | --- |
-| `coverage/lcov.info` | Merged workspace line coverage (e.g. `ws test` with `COVERAGE=1`) |
+| `coverage/lcov.info` | Merged workspace line and branch coverage (e.g. `ws test` with `COVERAGE=1`) |
+| The file `critical_operations:` names in `tooling.yaml` | Hand-maintained `critical` and `benchmarks` evidence ([Quality reference](#quality-reference)); a record may list the measured bench names in `baseline` |
 | `build/quality-stats/coverage-app/lcov.info` | Optional app-only coverage; add `index.html` in the same directory for the annotated `genhtml` drill-down |
 | `build/quality-stats/bench.json` | `agentctl bench` JSON, optionally with `revision` and `captured_at` |
 | `build/quality-stats/ui/<device>/<scenario>.json` | `dart run ws_runner/bin/bench_ui.dart --input … --baseline … --report … --revision …`, reusing the UI comparator |
