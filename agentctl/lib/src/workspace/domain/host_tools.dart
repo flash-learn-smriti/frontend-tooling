@@ -27,17 +27,37 @@ const List<String> sandboxPath = <String>['/usr/local/bin', '/usr/bin', '/bin'];
 /// ro-binds /run/current-system and appends this dir on NixOS (/etc/NIXOS).
 const String nixosSystemBin = '/run/current-system/sw/bin';
 
-/// [sandboxPath] plus the NixOS system profile when [exists] sees /etc/NIXOS.
+/// [sandboxPath], plus the system profile and the nix store dirs of [path] (a
+/// nix shell's tools) when [exists] sees /etc/NIXOS.
 /// Keep in step with `sandbox_path` in sandbox/run.sh.
-List<String> sandboxPathFor(bool Function(String path) exists) => <String>[
+List<String> sandboxPathFor(
+  bool Function(String path) exists, {
+  String path = '',
+}) => <String>[
   ...sandboxPath,
-  if (exists('/etc/NIXOS')) nixosSystemBin,
+  if (exists('/etc/NIXOS')) ...<String>[
+    nixosSystemBin,
+    for (final String d in path.split(':'))
+      if (d.startsWith('/nix/store/') && exists(d)) d,
+  ],
 ];
+
+/// The PATH run.sh inherits, or '' off NixOS, where [sandboxPathFor] ignores it.
+Future<String> hostPath(Workspace ws) async {
+  if (!ws.files.exists('/etc/NIXOS')) {
+    return '';
+  }
+  final ProcResult r = await ws.run('printenv', <String>['PATH']);
+  return r.ok ? r.stdout.trim() : '';
+}
 
 const List<String> sandboxTools = <String>['zsh', 'git', 'just'];
 
-List<String> toolsOffSandboxPath(bool Function(String path) exists) {
-  final List<String> dirs = sandboxPathFor(exists);
+List<String> toolsOffSandboxPath(
+  bool Function(String path) exists, {
+  String path = '',
+}) {
+  final List<String> dirs = sandboxPathFor(exists, path: path);
   return <String>[
     for (final String t in sandboxTools)
       if (!dirs.any((String d) => exists('$d/$t'))) t,
@@ -60,18 +80,28 @@ Future<void> requireTools(Workspace ws) async {
       '${missing.contains('gh') ? '\n  gh: install it (e.g. `mise use -g gh`), then `gh auth login`' : ''}',
     );
   }
-  final List<String> off = Platform.isWindows
-      ? const <String>[]
-      : toolsOffSandboxPath(ws.files.exists);
-  if (off.isNotEmpty) {
-    throw GateError(
-      'not installed system-wide: ${off.join(', ')}. The sandboxes hide '
-      '\$HOME and only search ${sandboxPathFor(ws.files.exists).join(':')}; install them there.',
-    );
+  if (!Platform.isWindows) {
+    await _requireSandboxTools(ws);
   }
   if (!(await ws.run('gh', <String>['auth', 'status'])).ok) {
     throw GateError('gh is not logged in: run `gh auth login`');
   }
+}
+
+Future<void> _requireSandboxTools(Workspace ws) async {
+  final String path = await hostPath(ws);
+  final List<String> off = toolsOffSandboxPath(ws.files.exists, path: path);
+  if (off.isEmpty) {
+    return;
+  }
+  final String dirs = sandboxPathFor(ws.files.exists, path: path).join(':');
+  final String nix = ws.files.exists('/etc/NIXOS')
+      ? ', or run inside nix-shell'
+      : '';
+  throw GateError(
+    'not installed system-wide: ${off.join(', ')}. The sandboxes hide '
+    '\$HOME and only search $dirs; install them there$nix.',
+  );
 }
 
 Workspace pinGitDir(Workspace ws) {
